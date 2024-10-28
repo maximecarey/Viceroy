@@ -1,8 +1,6 @@
 #include <iostream>
 #include <SDL2/SDL.h>
-#include "libcolonize.h"
 
-using namespace Colonize;
 
 int main(int argc, char** argv) {
 
@@ -11,7 +9,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    SDL_Window* window = SDL_CreateWindow("Colonization Assets Viewer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600, SDL_WINDOW_OPENGL);
+    SDL_Window* window = SDL_CreateWindow("Colonization", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600, SDL_WINDOW_OPENGL);
     if(window == NULL)
     {
         std::cout << "Error during window creation : " << std::endl;
@@ -39,7 +37,7 @@ int main(int argc, char** argv) {
         SDL_RenderPresent(renderer);
     }
 
-    testFunction();
+    // testFunction();
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

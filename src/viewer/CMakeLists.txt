@@ -1,11 +1,27 @@
 cmake_minimum_required(VERSION 3.5.0)
 project(viewer VERSION 0.1.0 LANGUAGES C CXX)
 
-find_package(SDL2 REQUIRED)
-include_directories(${SDL2_INCLUDE_DIRS})
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(viewer)
-target_include_directories(viewer PRIVATE ../libcolonize)
-target_sources(viewer PRIVATE main.cpp)
-target_link_libraries(viewer ${SDL2_LIBRARIES} libColonize)
-add_dependencies(viewer copy_assets)
+# Find dependencies
+find_package(SDL2 REQUIRED)
+
+add_executable(viewer 
+    src/main.cpp
+    src/SDLViewer.cpp
+    src/AssetViewer.cpp
+)
+
+target_include_directories(viewer 
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(viewer 
+    PRIVATE
+        colonize::colonize
+        SDL2::SDL2
+)
+
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -1,6 +1,4 @@
-#ifndef FAB_DECOMPRESSOR_H
-#define FAB_DECOMPRESSOR_H
-
+#pragma once
 #include <cstdint>
 #include <vector>
 #include <stdexcept>
@@ -12,8 +10,6 @@ namespace Colonize {
 
     class FabDecompressor {
     public:
-        FabDecompressor();
-
         std::vector<uint8_t> decompress(const std::vector<uint8_t>& input);
 
     private:
@@ -25,6 +21,3 @@ namespace Colonize {
     };
 
 } // namespace Colonize
-
-
-#endif // FAB_DECOMPRESSOR_H

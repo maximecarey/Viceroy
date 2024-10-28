@@ -1,5 +1,6 @@
-#include "libcolonize.h"
-#include "MadsPack.h"
+#include "colonize/MadsPack.h"
+#include "colonize/FabDecompressor.h"
+#include "colonize/utils.h"
 #include <cstring>
 #include <iostream>
 #include <fstream>

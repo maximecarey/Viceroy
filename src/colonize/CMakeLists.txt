@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.5.0)
+project(colonize VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(colonize
+    src/FabDecompressor.cpp
+    src/MadsPack.cpp
+    src/Palette.cpp
+    src/RleDecoder.cpp
+    src/SpriteSheet.cpp
+    src/Picture.cpp
+    src/Font.cpp
+)
+
+# Make sure we're using the correct include path
+target_include_directories(colonize 
+    PUBLIC 
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+# Add namespaced alias
+add_library(colonize::colonize ALIAS colonize)

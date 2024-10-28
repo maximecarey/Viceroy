@@ -14,6 +14,7 @@ enum CompressionType {
 };
   
 struct MadsPackEntry {
+    public:
     CompressionType _type;
     uint8_t _priority;
     uint32_t _size;
@@ -32,7 +33,6 @@ class MadsPack {
      static bool isCompressed(std::istream &stream);
      MadsPack(std::istream &stream);
      MadsPack(const char* filename);
-     ~MadsPack();
  
      int getCount() const { return _count; }
      MadsPackEntry &getItem(int index) const {
