@@ -32,9 +32,9 @@ void MadsPack::initialize(std::istream& stream) {
         throw std::runtime_error("Attempted to decompress a resource that was not MadsPacked");
     }
 
-    stream.seekg(14);
+    stream.seekg(14, std::_Ios_Seekdir::_S_beg);
 
-    _count = ReadLE<uint32_t>(stream);
+    _count = ReadLE<uint16_t>(stream);
     _items = new MadsPackEntry[_count];
 
     std::vector<uint8_t> headerData(0xA0);

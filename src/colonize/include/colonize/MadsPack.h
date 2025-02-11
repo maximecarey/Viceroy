@@ -8,7 +8,7 @@
     
 namespace Colonize {
 
-enum CompressionType {
+enum CompressionType : uint8_t {
     COMPRESS_NONE = 0,
     COMPRESS_FAB = 1
 };
@@ -25,7 +25,7 @@ struct MadsPackEntry {
 class MadsPack {
  private:
      MadsPackEntry *_items;
-     uint32_t _count;
+     uint16_t _count;
      int _dataOffset;
  
      void initialize(std::istream &stream);
