@@ -23,10 +23,13 @@ public:
 private:
     void handleSpriteEvent(const SDL_Event& event, size_t maxFrames);
     void handleBasicEvent(const SDL_Event& event);
-    void renderSprite(const Colonize::MadsPackEntry& entry);
+    void renderSprite(const Colonize::Sprite& sprite);
     void renderFontGrid(const Colonize::MadsPack& pack);
     void renderFrame(const Colonize::MadsPackEntry& entry);
     void renderPicture(const Colonize::Picture& picture);
+
+    SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, 
+                                         const Colonize::Palette& palette);
 
     SDL_Window* _window;
     SDL_Renderer* _renderer;

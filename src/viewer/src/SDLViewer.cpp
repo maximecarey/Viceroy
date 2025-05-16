@@ -44,96 +44,6 @@ SDLViewer::~SDLViewer() {
    SDL_Quit();
 }
 
-void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
-   _running = true;
-   _currentFrame = 0;
-   
-   while (_running) {
-       SDL_Event event;
-       while (SDL_PollEvent(&event)) {
-           handleSpriteEvent(event, pack.getCount());
-       }
-
-       SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-       SDL_RenderClear(_renderer);
-
-       renderSprite(pack.getItem(_currentFrame));
-       
-       SDL_RenderPresent(_renderer);
-   }
-}
-
-void SDLViewer::viewFont(const Colonize::MadsPack& pack) {
-   _running = true;
-   
-   while (_running) {
-       SDL_Event event;
-       while (SDL_PollEvent(&event)) {
-           handleBasicEvent(event);
-       }
-
-       SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-       SDL_RenderClear(_renderer);
-
-       renderFontGrid(pack);
-       
-       SDL_RenderPresent(_renderer);
-   }
-}
-
-void SDLViewer::viewAnimation(const Colonize::MadsPack& pack) {
-   _running = true;
-   _currentFrame = 0;
-   _lastFrameTime = std::chrono::steady_clock::now();
-   constexpr int FPS = 15; // Adjust based on original game's FPS
-   
-   while (_running) {
-       SDL_Event event;
-       while (SDL_PollEvent(&event)) {
-           handleBasicEvent(event);
-       }
-
-       auto currentTime = std::chrono::steady_clock::now();
-       auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>
-                     (currentTime - _lastFrameTime).count();
-
-       if (elapsed > (1000 / FPS)) {
-           _currentFrame = (_currentFrame + 1) % pack.getCount();
-           _lastFrameTime = currentTime;
-       }
-
-       SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-       SDL_RenderClear(_renderer);
-
-       renderFrame(pack.getItem(_currentFrame));
-       
-       SDL_RenderPresent(_renderer);
-   }
-}
-
-void SDLViewer::handleSpriteEvent(const SDL_Event& event, size_t maxFrames) {
-   switch (event.type) {
-       case SDL_QUIT:
-           _running = false;
-           break;
-       case SDL_KEYDOWN:
-           switch (event.key.keysym.sym) {
-               case SDLK_ESCAPE:
-                   _running = false;
-                   break;
-               case SDLK_RIGHT:
-               case SDLK_DOWN:
-                   _currentFrame = (_currentFrame + 1) % maxFrames;
-                   break;
-               case SDLK_LEFT:
-               case SDLK_UP:
-                   _currentFrame = (_currentFrame - 1 + maxFrames) % maxFrames;
-                   break;
-           }
-           break;
-   }
-}
-
 void SDLViewer::handleBasicEvent(const SDL_Event& event) {
    if (event.type == SDL_QUIT || 
        (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
@@ -141,11 +51,12 @@ void SDLViewer::handleBasicEvent(const SDL_Event& event) {
    }
 }
 
-void SDLViewer::renderPicture(const Colonize::Picture& picture) {
+SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, const Colonize::Palette& palette) 
+{
     // Create surface with indexed colors
     SDL_Surface* surface = SDL_CreateRGBSurface(0, 
-        picture.getWidth(), 
-        picture.getHeight(), 
+        width, 
+        height, 
         8,  // 8 bits per pixel for indexed color
         0, 0, 0, 0);
 
@@ -155,7 +66,6 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
 
     // Set up the palette
     SDL_Color sdlPalette[256];
-    const Colonize::Palette& palette = picture.hasPalette() ? picture.getPalette() : *_palette;
     
     for (size_t i = 0; i < palette.size(); ++i) {
         const auto& color = palette.getColor(i);
@@ -164,7 +74,6 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
     SDL_SetPaletteColors(surface->format->palette, sdlPalette, 0, 256);
 
     // Copy the pixel data
-    const auto& pixels = picture.getPixels();
     std::memcpy(surface->pixels, pixels.data(), pixels.size());
 
     // Create texture from surface
@@ -174,6 +83,16 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
     if (!texture) {
         throw std::runtime_error("Failed to create texture: " + std::string(SDL_GetError()));
     }
+
+    return texture;
+}
+
+void SDLViewer::renderPicture(const Colonize::Picture& picture) {
+
+    SDL_Texture* texture = this->createTextureFromPixels(picture.getPixels(), 
+        picture.getWidth(), 
+        picture.getHeight(), 
+        picture.hasPalette() ? picture.getPalette() : *_palette);
 
     // Get window size for scaling
     int windowWidth, windowHeight;
@@ -219,19 +138,166 @@ void SDLViewer::viewPicture(const Colonize::MadsPack& pack) {
     delete picture;
 }
 
-void SDLViewer::renderSprite(const Colonize::MadsPackEntry& entry) {
-   // TODO: Implement sprite rendering
-   // 1. Create texture from entry._data
-   // 2. Set up source and destination rectangles
-   // 3. Render the texture
+
+void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
+    _running = true;
+    _currentFrame = 0;
+ 
+    Colonize::SpriteSheet *spriteSheet = new Colonize::SpriteSheet(pack);
+ 
+    if (spriteSheet->hasPalette()) {
+       _palette = std::make_unique<Colonize::Palette>(spriteSheet->getPalette()); 
+    }
+    
+    while (_running) {
+        SDL_Event event;
+ 
+        SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(_renderer);
+ 
+        renderSprite(spriteSheet->getSprite(_currentFrame));
+        
+        SDL_RenderPresent(_renderer);
+        while (SDL_PollEvent(&event)) {
+             handleSpriteEvent(event, spriteSheet->getSpriteCount());
+        }
+    }
+ }
+ 
+ void SDLViewer::handleSpriteEvent(const SDL_Event& event, size_t maxFrames) {
+    switch (event.type) {
+        case SDL_QUIT:
+            _running = false;
+            break;
+        case SDL_KEYDOWN:
+            switch (event.key.keysym.sym) {
+                case SDLK_ESCAPE:
+                    _running = false;
+                    break;
+                case SDLK_RIGHT:
+                case SDLK_DOWN:
+                    _currentFrame = (_currentFrame + 1) % maxFrames;
+                    break;
+                case SDLK_LEFT:
+                case SDLK_UP:
+                    _currentFrame = (_currentFrame - 1 + maxFrames) % maxFrames;
+                    break;
+            }
+            break;
+    }
+ }
+
+void SDLViewer::renderSprite(const Colonize::Sprite& sprite) {
+    SDL_Texture* texture = createTextureFromPixels(sprite.getPixels(), 
+        sprite.getWidth(), 
+        sprite.getHeight(), 
+        *_palette);
+
+    // Render the texture
+    SDL_Rect dstRect;
+    dstRect.x = 0; // Position on screen
+    dstRect.y = 0;
+    dstRect.w = sprite.getWidth();
+    dstRect.h = sprite.getHeight();
+
+    SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
+    SDL_DestroyTexture(texture);
+    SDL_RenderPresent(_renderer);
 }
 
+void SDLViewer::viewFont(const Colonize::MadsPack& pack) {
+    _running = true;
+
+    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(_renderer);
+
+    renderFontGrid(pack);
+    
+    SDL_RenderPresent(_renderer);
+
+    while (_running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            handleBasicEvent(event);
+        }
+    }
+ }
+ 
+
 void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
-   // TODO: Implement font grid rendering
-   // 1. Create a grid layout
-   // 2. Render each character in its grid cell
-   // 3. Add character codes or indices
+    const char characters[] = "!\"$%()+,-./:;?01234567890ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const size_t numChars = sizeof(characters) - 1; // Exclude null terminator
+
+    Colonize::Font *font = new Colonize::Font(pack);
+
+    uint8_t height = font->getMaxHeight();
+    uint8_t width = font->getMaxWidth();
+
+    int x = 0;
+    int y = 0;
+
+    for(int i = 0; i < numChars; ++i) {
+        char c = characters[i];
+        // Get the pixel data for the character
+        auto pixels = font->getCharacterPixels(c);
+        if (pixels.empty()) continue;
+
+        uint8_t charWidth = font->getCharWidth(c);
+
+        SDL_Texture* texture = createTextureFromPixels(pixels, 
+            charWidth, 
+            font->getMaxHeight(), 
+            *_palette);
+
+        int divider = 800 / width;
+        
+        // Calculate position
+        x = (i % divider) * (width + 1); 
+        y = (i / divider) * (height + 1); // Move to next row after 16 characters
+        if (y >= 600) break; // Prevent going out of window bounds
+        // Set the destination rectangle for rendering    
+
+        // Render the texture
+        SDL_Rect dstRect;
+        dstRect.x = x; // Position on screen
+        dstRect.y = y;
+        dstRect.w = font->getCharWidth(c);
+        dstRect.h = font->getMaxHeight();
+
+        SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
+        SDL_DestroyTexture(texture);
+    }
 }
+
+void SDLViewer::viewAnimation(const Colonize::MadsPack& pack) {
+    _running = true;
+    _currentFrame = 0;
+    _lastFrameTime = std::chrono::steady_clock::now();
+    constexpr int FPS = 15; // Adjust based on original game's FPS
+    
+    while (_running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            handleBasicEvent(event);
+        }
+ 
+        auto currentTime = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>
+                      (currentTime - _lastFrameTime).count();
+ 
+        if (elapsed > (1000 / FPS)) {
+            _currentFrame = (_currentFrame + 1) % pack.getCount();
+            _lastFrameTime = currentTime;
+        }
+ 
+        SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(_renderer);
+ 
+        renderFrame(pack.getItem(_currentFrame));
+        
+        SDL_RenderPresent(_renderer);
+    }
+ }
 
 void SDLViewer::renderFrame(const Colonize::MadsPackEntry& entry) {
    // TODO: Implement animation frame rendering
