@@ -7,12 +7,14 @@
 
 namespace Colonize {
 
+
+
 bool MadsPack::isCompressed(std::istream &stream)
 {
-    char buffer[8];
+    char buffer[12];
     stream.seekg(std::ios_base::beg);
-    stream.read(buffer, 8);
-    if(!std::strncmp(buffer, "MADSPACK", 8)) {
+    stream.read(buffer, 12);
+    if(!std::strncmp(buffer, "MADSPACK 2.0", 12)) {
         return true;
     }
     return false;
@@ -40,7 +42,7 @@ void MadsPack::initialize(std::istream& stream) {
     std::vector<uint8_t> headerData(0xA0);
     stream.read(reinterpret_cast<char*>(headerData.data()), 0xA0);
 
-    for(int i = 0; i < _count; ++i) {
+    for(int i = 0; i < _count; i++) {
         // Calculate offset into header data
         size_t headerOffset = i * 10;
         

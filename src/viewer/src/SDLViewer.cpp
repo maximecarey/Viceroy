@@ -202,17 +202,21 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
     SDL_RenderPresent(_renderer);
 }
 
-void SDLViewer::viewPicture(const Colonize::Picture& picture) {
+void SDLViewer::viewPicture(const Colonize::MadsPack& pack) {
     _running = true;
     
+    Colonize::Picture *picture = new Colonize::Picture(pack);
+
     while (_running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             handleBasicEvent(event);
         }
 
-        renderPicture(picture);
+        renderPicture(*picture);
     }
+
+    delete picture;
 }
 
 void SDLViewer::renderSprite(const Colonize::MadsPackEntry& entry) {

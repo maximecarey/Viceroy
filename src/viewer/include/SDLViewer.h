@@ -18,7 +18,7 @@ public:
     void viewSprites(const Colonize::MadsPack& pack);
     void viewFont(const Colonize::MadsPack& pack);
     void viewAnimation(const Colonize::MadsPack& pack);
-    void viewPicture(const Colonize::Picture& picture);  // Add this
+    void viewPicture(const Colonize::MadsPack& pack);
 
 private:
     void handleSpriteEvent(const SDL_Event& event, size_t maxFrames);
@@ -26,7 +26,7 @@ private:
     void renderSprite(const Colonize::MadsPackEntry& entry);
     void renderFontGrid(const Colonize::MadsPack& pack);
     void renderFrame(const Colonize::MadsPackEntry& entry);
-    void renderPicture(const Colonize::Picture& picture);  // Add this
+    void renderPicture(const Colonize::Picture& picture);
 
     SDL_Window* _window;
     SDL_Renderer* _renderer;

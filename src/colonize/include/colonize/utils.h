@@ -5,20 +5,23 @@
 #include <cstdint>
 
 namespace Colonize {
-    template<typename T> inline T ReadLE(std::istream& inputstream) {
-        char bytes[sizeof(T)];
-        for (size_t i = sizeof(T); i > 0; i--) {
-            bytes[i - 1] = inputstream.get();
+    template <typename T>
+    T ReadLE(std::istream& stream) {
+        T value = 0;
+        char buffer[sizeof(T)];
+        stream.read(buffer, sizeof(T));
+        for (size_t i = 0; i < sizeof(T); ++i) {
+            value |= static_cast<T>(static_cast<unsigned char>(buffer[i])) << (i * 8);
         }
-        return *reinterpret_cast<T*>(bytes);
+        return value;
     }
-
-
-    template<typename T> inline T ReadLE(uint8_t* ptr) {
-        char bytes[sizeof(T)];
-        for (size_t i = sizeof(T); i > 0; i--) {
-            bytes[i - 1] = *(ptr++);
+    
+    template <typename T>
+    T ReadLE(const uint8_t* data) {
+        T value = 0;
+        for (size_t i = 0; i < sizeof(T); ++i) {
+            value |= static_cast<T>(data[i]) << (i * 8);
         }
-        return *reinterpret_cast<T*>(bytes);
+        return value;
     }
 }

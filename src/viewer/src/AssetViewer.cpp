@@ -26,6 +26,8 @@ void AssetViewer::viewAsset(const std::filesystem::path& filepath) {
     SDLViewer viewer;
 
     switch(type) {
+        case Colonize::AssetType::PICTURE:
+            viewer.viewPicture(*_madsPack);
         case Colonize::AssetType::SPRITE:
             viewer.viewSprites(*_madsPack);
             break;
