@@ -13,3 +13,4 @@ assets
 !assets/.gitkeep
 build
 lib
+.DS_Store
