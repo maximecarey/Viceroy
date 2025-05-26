@@ -151,16 +151,15 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
     
     while (_running) {
         SDL_Event event;
- 
+
+        while(SDL_PollEvent(&event)) {
+            handleSpriteEvent(event, spriteSheet->getSpriteCount());
+        }
+
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
- 
+        // Render the current sprite frame
         renderSprite(spriteSheet->getSprite(_currentFrame));
-        
-        SDL_RenderPresent(_renderer);
-        while (SDL_PollEvent(&event)) {
-             handleSpriteEvent(event, spriteSheet->getSpriteCount());
-        }
     }
  }
  
@@ -176,6 +175,7 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
                     break;
                 case SDLK_RIGHT:
                 case SDLK_DOWN:
+                case SDLK_SPACE:
                     _currentFrame = (_currentFrame + 1) % maxFrames;
                     break;
                 case SDLK_LEFT:
