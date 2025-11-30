@@ -11,6 +11,8 @@ Colonize::AssetType AssetViewer::detectAssetType(const std::string& extension, c
     if (ext == ".SS")  return Colonize::AssetType::SPRITE;
     if (ext == ".FF")  return Colonize::AssetType::FONT;
     if (ext == ".MOV") return Colonize::AssetType::ANIMATION;
+    if (ext == ".MP")  return Colonize::AssetType::MAP;
+    if (ext == ".SAV") return Colonize::AssetType::SAVEGAME;
     
     // Check if this is an animation TXT file
     if (ext == ".TXT") {
@@ -31,6 +33,9 @@ void AssetViewer::viewAsset(const std::filesystem::path& filepath) {
     if (type == Colonize::AssetType::ANIMATION) {
         // Animation files are TXT files, handle them differently
         viewer.viewAnimation(filepath.string());
+    } else if (type == Colonize::AssetType::MAP || type == Colonize::AssetType::SAVEGAME) {
+        // Map and savegame files use the map viewer
+        viewer.viewMap(filepath.string());
     } else {
         // Other types are MadsPack files
         std::ifstream file(filepath, std::ios::binary);

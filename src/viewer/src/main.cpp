@@ -13,6 +13,8 @@ int main(int argc, char* argv[]) {
         std::cout << "  .SS  - Sprite sheets\n";
         std::cout << "  .FF  - Fonts\n";
         std::cout << "  .TXT - Animations (OPENING.TXT, CLOSING.TXT, WOODCUT.TXT)\n";
+        std::cout << "  .MP  - Map files\n";
+        std::cout << "  .SAV - Save game files\n";
         return 1;
     }
 

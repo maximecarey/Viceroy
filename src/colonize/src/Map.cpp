@@ -1,0 +1,320 @@
+#include "colonize/Map.h"
+#include <fstream>
+#include <stdexcept>
+#include <cstring>
+#include <sstream>
+
+namespace Colonize {
+
+// ============================================================================
+// Terrain Name Helpers
+// ============================================================================
+
+static const char* kLandTerrainNames[] = {
+    "Tundra", "Desert", "Plains", "Prairie",
+    "Grassland", "Savannah", "Marsh", "Swamp"
+};
+
+static const char* kLandTerrainNamesForested[] = {
+    "Boreal Forest", "Scrub Forest", "Mixed Forest", "Broadleaf Forest",
+    "Conifer Forest", "Tropical Forest", "Wetland Forest", "Rain Forest"
+};
+
+static const char* kWaterTerrainNames[] = {
+    "Arctic", "Sea", "Sea Lane", "Ocean", "Ocean", "Ocean", "Ocean", "Ocean"
+};
+
+const char* getLandTerrainName(LandTerrain terrain, bool forested) {
+    int index = static_cast<int>(terrain);
+    if (index < 0 || index > 7) return "Unknown";
+    return forested ? kLandTerrainNamesForested[index] : kLandTerrainNames[index];
+}
+
+const char* getWaterTerrainName(WaterTerrain terrain) {
+    int index = static_cast<int>(terrain);
+    if (index < 0 || index > 2) return "Unknown";
+    return kWaterTerrainNames[index];
+}
+
+const char* Map::getTerrainName(int tileType, bool forested, bool water) {
+    if (water) {
+        return kWaterTerrainNames[tileType & 0x07];
+    }
+    return forested ? kLandTerrainNamesForested[tileType & 0x07] : kLandTerrainNames[tileType & 0x07];
+}
+
+// ============================================================================
+// Map Implementation
+// ============================================================================
+
+void Map::create(int width, int height) {
+    width_ = width;
+    height_ = height;
+    valid_ = true;
+    flags_ = 0;
+    
+    int mapSize = width * height;
+    tiles_.resize(mapSize);
+    contiguousBody_.resize(mapSize);
+    
+    // Fill with ocean by default (Sea flag 0x18 + Sea type 0x01)
+    std::fill(tiles_.begin(), tiles_.end(), TerrainFeature::Sea | 0x01);
+    std::fill(contiguousBody_.begin(), contiguousBody_.end(), 0);
+}
+
+bool Map::load(const std::string& path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return false;
+    }
+    
+    std::streamsize fileSize = file.tellg();
+    file.seekg(0, std::ios::beg);
+    
+    // Read header (6 bytes)
+    CompactMapHeader header;
+    file.read(reinterpret_cast<char*>(&header), sizeof(header));
+    if (!file) return false;
+    
+    // Validate dimensions
+    if (header.width == 0 || header.height == 0 ||
+        header.width > 256 || header.height > 256) {
+        return false;
+    }
+    
+    width_ = header.width;
+    height_ = header.height;
+    flags_ = header.flags;
+    
+    int mapSize = width_ * height_;
+    
+    // Expected file size: header (6) + tiles (W*H) + skip layer (W*H) + contiguousBody (W*H)
+    // = 6 + 3 * W * H
+    std::streamsize expectedSize = sizeof(CompactMapHeader) + mapSize * 3;
+    if (fileSize < expectedSize) {
+        // File too small
+        return false;
+    }
+    
+    // Read tiles at offset 6 (first W*H bytes after header)
+    tiles_.resize(mapSize);
+    file.read(reinterpret_cast<char*>(tiles_.data()), mapSize);
+    if (!file) return false;
+    
+    // Skip the second W*H bytes (offset 6 + W*H)
+    std::vector<uint8_t> skipLayer(mapSize);
+    file.read(reinterpret_cast<char*>(skipLayer.data()), mapSize);
+    if (!file) return false;
+    
+    // Read contiguousBody at offset 6 + (W*H * 2)
+    contiguousBody_.resize(mapSize);
+    file.read(reinterpret_cast<char*>(contiguousBody_.data()), mapSize);
+    if (!file) return false;
+    
+    valid_ = true;
+    return true;
+}
+
+bool Map::save(const std::string& path) const {
+    if (!valid_) return false;
+    
+    std::ofstream file(path, std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    
+    // Write header
+    CompactMapHeader header;
+    header.width = static_cast<uint16_t>(width_);
+    header.height = static_cast<uint16_t>(height_);
+    header.flags = flags_;
+    file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    
+    int mapSize = width_ * height_;
+    
+    // Write tiles
+    file.write(reinterpret_cast<const char*>(tiles_.data()), mapSize);
+    
+    // Write skip layer (zeros)
+    std::vector<uint8_t> skipLayer(mapSize, 0);
+    file.write(reinterpret_cast<const char*>(skipLayer.data()), mapSize);
+    
+    // Write contiguousBody
+    file.write(reinterpret_cast<const char*>(contiguousBody_.data()), mapSize);
+    
+    return file.good();
+}
+
+uint8_t Map::getTile(int x, int y) const {
+    if (!isValidCoord(x, y)) {
+        return 0;
+    }
+    int index = y * width_ + x;
+    return tiles_[index];
+}
+
+void Map::setTile(int x, int y, uint8_t value) {
+    if (!isValidCoord(x, y)) {
+        return;
+    }
+    int index = y * width_ + x;
+    tiles_[index] = value;
+}
+
+uint8_t Map::getContiguousBody(int x, int y) const {
+    if (!isValidCoord(x, y)) {
+        return 0;
+    }
+    int index = y * width_ + x;
+    return contiguousBody_[index];
+}
+
+void Map::setContiguousBody(int x, int y, uint8_t value) {
+    if (!isValidCoord(x, y)) {
+        return;
+    }
+    int index = y * width_ + x;
+    contiguousBody_[index] = value;
+}
+
+TerrainInfo Map::getTerrain(int x, int y) const {
+    TerrainInfo info;
+    
+    if (!isValidCoord(x, y)) {
+        return info;
+    }
+    
+    uint8_t tile = getTile(x, y);
+    
+    // Decode terrain byte based on C# format:
+    // Lower 3 bits: Terrain type (0-7)
+    // Bit 3: Light forest part of forest mask
+    // Bit 4: Heavy forest part of forest mask (or Sea flag when 0x18)
+    // Bit 5: Hills
+    // Bit 6: River  
+    // Bit 7: Mountain
+    
+    info.tileType = tile & TerrainFeature::TerrainTypeMask;
+    
+    // Check if water (Sea flag = 0x18)
+    uint8_t forestBits = tile & TerrainFeature::ForestMask;
+    info.isWater = (forestBits == TerrainFeature::Sea);
+    
+    if (!info.isWater) {
+        info.hasLightForest = (forestBits == TerrainFeature::LightForest);
+        info.hasHeavyForest = (forestBits == TerrainFeature::HeavyForest);
+    }
+    
+    // Physical features
+    info.hasHills = (tile & TerrainFeature::Hills) != 0;
+    info.hasRiver = (tile & TerrainFeature::River) != 0;
+    info.hasMountain = (tile & TerrainFeature::Mountain) != 0;
+    
+    // Major river is both River and Mountain flags set (0xC0)
+    info.hasMajorRiver = (tile & TerrainFeature::MajorRiver) == TerrainFeature::MajorRiver;
+    
+    return info;
+}
+
+std::string Map::generatePreview() const {
+    std::ostringstream ss;
+    
+    // Character representation for terrain
+    static const char landChars[] = "TdPpGsSm";  // Tundra, desert, Plains, prairie, Grassland, savannah, marsh, swamp
+    
+    for (int y = 0; y < height_; ++y) {
+        for (int x = 0; x < width_; ++x) {
+            TerrainInfo terrain = getTerrain(x, y);
+            
+            char c;
+            if (terrain.isWater) {
+                if (terrain.isArctic()) {
+                    c = '#';
+                } else if (terrain.isSeaLane()) {
+                    c = '.';
+                } else {
+                    c = '~';
+                }
+            } else {
+                c = landChars[terrain.tileType & 0x07];
+                if (terrain.hasForest()) {
+                    c = std::toupper(c);  // Capitalize for forested
+                }
+                if (terrain.hasMountain && !terrain.hasMajorRiver) {
+                    c = '^';
+                } else if (terrain.hasHills) {
+                    c = 'n';
+                } else if (terrain.hasMajorRiver) {
+                    c = '=';
+                } else if (terrain.hasRiver) {
+                    c = '-';
+                }
+            }
+            
+            ss << c;
+        }
+        ss << '\n';
+    }
+    
+    return ss.str();
+}
+
+MapData Map::toSaveGameMapData() const {
+    MapData mapData{};
+    
+    // The savegame format has 4 layers, map files have 3
+    // For now, just copy the tiles to layer 0 (terrain layer)
+    int mapSize = std::min(static_cast<int>(tiles_.size()), static_cast<int>(MAP_SIZE));
+    std::memcpy(mapData.layer[0], tiles_.data(), mapSize);
+    
+    // Other layers would need to be populated based on game requirements
+    std::memset(mapData.layer[1], 0, MAP_SIZE);
+    std::memset(mapData.layer[2], 0, MAP_SIZE);
+    std::memset(mapData.layer[3], 0, MAP_SIZE);
+    
+    return mapData;
+}
+
+// ============================================================================
+// Utility Functions
+// ============================================================================
+
+int calculateMovementCost(const TerrainInfo& terrain) {
+    if (terrain.isWater) {
+        return 1;  // Sea movement
+    }
+    
+    int cost = 1;
+    
+    // Base terrain costs
+    switch (terrain.tileType) {
+        case 6:  // Marsh
+        case 7:  // Swamp
+            cost = 3;
+            break;
+        default:
+            cost = 1;
+            break;
+    }
+    
+    // Modifiers
+    if (terrain.hasForest()) cost += 1;
+    if (terrain.hasHills) cost += 1;
+    if (terrain.hasMountain && !terrain.hasMajorRiver) cost += 2;
+    
+    return cost;
+}
+
+bool canBuildColony(const TerrainInfo& terrain) {
+    if (terrain.isWater) return false;
+    if (terrain.hasMountain && !terrain.hasMajorRiver) return false;
+    return true;
+}
+
+bool canImprove(const TerrainInfo& terrain) {
+    if (terrain.isWater) return false;
+    if (terrain.hasMountain && !terrain.hasMajorRiver) return false;
+    return true;
+}
+
+} // namespace Colonize

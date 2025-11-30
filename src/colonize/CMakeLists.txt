@@ -15,6 +15,8 @@ add_library(colonize
     src/Animation.cpp
     src/TextParser.cpp
     src/GameData.cpp
+    src/SaveGame.cpp
+    src/Map.cpp
 )
 
 # Make sure we're using the correct include path

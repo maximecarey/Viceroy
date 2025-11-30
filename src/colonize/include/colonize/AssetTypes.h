@@ -5,6 +5,8 @@ namespace Colonize {
         PICTURE,    // .PIK - Game pictures/images
         SPRITE,     // .SS  - Sprite sheets
         FONT,       // .FF  - Font files
-        ANIMATION   // .MOV - Animation sequences
+        ANIMATION,  // .MOV - Animation sequences
+        MAP,        // .MP  - Map files
+        SAVEGAME    // .SAV - Save game files
     };
 }

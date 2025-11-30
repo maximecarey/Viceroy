@@ -42,6 +42,12 @@ SDLViewer::SDLViewer()
 }
 
 SDLViewer::~SDLViewer() {
+   // Clean up terrain textures
+   for (auto* tex : _terrainTextures) {
+       if (tex) SDL_DestroyTexture(tex);
+   }
+   _terrainTextures.clear();
+   
    if (_renderer) SDL_DestroyRenderer(_renderer);
    if (_window) SDL_DestroyWindow(_window);
    SDL_Quit();
@@ -145,6 +151,7 @@ void SDLViewer::viewPicture(const Colonize::MadsPack& pack) {
 void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
     _running = true;
     _currentFrame = 0;
+    _zoomLevel = 4;  // Start at 4x zoom for small sprites
  
     Colonize::SpriteSheet *spriteSheet = new Colonize::SpriteSheet(pack);
  
@@ -161,9 +168,22 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
 
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
+        
+        // Update window title with sprite info
+        const auto& sprite = spriteSheet->getSprite(_currentFrame);
+        std::string title = "Sprite " + std::to_string(_currentFrame) + "/" + 
+                           std::to_string(spriteSheet->getSpriteCount()) +
+                           " | " + std::to_string(sprite.getWidth()) + "x" + 
+                           std::to_string(sprite.getHeight()) +
+                           " | Zoom: " + std::to_string(_zoomLevel) + "x" +
+                           " | +/-/1-5: zoom, arrows: navigate";
+        SDL_SetWindowTitle(_window, title.c_str());
+        
         // Render the current sprite frame
-        renderSprite(spriteSheet->getSprite(_currentFrame));
+        renderSprite(sprite);
     }
+    
+    delete spriteSheet;
  }
  
  void SDLViewer::handleSpriteEvent(const SDL_Event& event, size_t maxFrames) {
@@ -185,6 +205,27 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
                 case SDLK_UP:
                     _currentFrame = (_currentFrame - 1 + maxFrames) % maxFrames;
                     break;
+                case SDLK_PLUS:
+                case SDLK_EQUALS:
+                case SDLK_KP_PLUS:
+                    _zoomLevel = std::min(_zoomLevel + 1, 16);
+                    break;
+                case SDLK_MINUS:
+                case SDLK_KP_MINUS:
+                    _zoomLevel = std::max(_zoomLevel - 1, 1);
+                    break;
+                case SDLK_1: _zoomLevel = 1; break;
+                case SDLK_2: _zoomLevel = 2; break;
+                case SDLK_3: _zoomLevel = 4; break;
+                case SDLK_4: _zoomLevel = 8; break;
+                case SDLK_5: _zoomLevel = 16; break;
+            }
+            break;
+        case SDL_MOUSEWHEEL:
+            if (event.wheel.y > 0) {
+                _zoomLevel = std::min(_zoomLevel + 1, 16);
+            } else if (event.wheel.y < 0) {
+                _zoomLevel = std::max(_zoomLevel - 1, 1);
             }
             break;
     }
@@ -201,12 +242,16 @@ void SDLViewer::renderSprite(const Colonize::Sprite& sprite) {
         sprite.getHeight(), 
         *_palette);
 
-    // Render the texture
+    // Get window size
+    int windowWidth, windowHeight;
+    SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+
+    // Render the texture with zoom, centered
     SDL_Rect dstRect;
-    dstRect.x = 0; // Position on screen
-    dstRect.y = 0;
-    dstRect.w = sprite.getWidth();
-    dstRect.h = sprite.getHeight();
+    dstRect.w = sprite.getWidth() * _zoomLevel;
+    dstRect.h = sprite.getHeight() * _zoomLevel;
+    dstRect.x = (windowWidth - dstRect.w) / 2;
+    dstRect.y = (windowHeight - dstRect.h) / 2;
 
     SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
     SDL_DestroyTexture(texture);
@@ -486,5 +531,195 @@ void SDLViewer::loadSpriteSheets(const Colonize::Animation& animation, const std
         } catch (const std::exception& e) {
             std::cout << "Error loading " << fullPath << ": " << e.what() << "\n";
         }
+    }
+}
+
+// ============================================================================
+// Map Viewing
+// ============================================================================
+
+void SDLViewer::loadTerrainSprites() {
+    std::ifstream file(TERRAIN_SPRITES, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("Cannot open " + std::string(TERRAIN_SPRITES));
+    }
+    
+    auto madsPack = std::make_unique<Colonize::MadsPack>(file);
+    _terrainSprites = std::make_unique<Colonize::SpriteSheet>(*madsPack);
+    
+    // Pre-create textures for all terrain tiles
+    _terrainTextures.clear();
+    for (size_t i = 0; i < _terrainSprites->getSpriteCount(); ++i) {
+        const auto& sprite = _terrainSprites->getSprite(i);
+        SDL_Texture* tex = createTextureFromPixels(
+            sprite.getPixels(),
+            sprite.getWidth(),
+            sprite.getHeight(),
+            *_palette
+        );
+        _terrainTextures.push_back(tex);
+    }
+    
+    std::cout << "Loaded " << _terrainTextures.size() << " terrain tiles from " << TERRAIN_SPRITES << "\n";
+}
+
+int SDLViewer::getTileIndex(uint8_t terrainByte, int y, int mapHeight) const {
+    // Based on the C# logic from Form1.cs:
+    // baseTile = tile & 7 (terrain type 0-7)
+    // if SEA flag (0x18): baseTile += 9
+    // if baseTile == 1 (desert) and has forest: baseTile = 8 (arctic)
+    // if first or last row: baseTile = 9 (arctic ocean)
+    
+    int baseTile = terrainByte & 0x07;
+    
+    // Check for sea (0x18 flag)
+    bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    
+    if (isSea) {
+        baseTile += 9;
+    }
+    
+    // Special case: desert with forest becomes arctic (tile 8)
+    if (baseTile == 1) {
+        bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) ||
+                        (terrainByte & Colonize::TerrainFeature::HeavyForest);
+        if (hasForest) {
+            baseTile = 8;
+        }
+    }
+    
+    // First and last rows are arctic ocean
+    if (y == 0 || y == mapHeight - 1) {
+        baseTile = 9;
+    }
+    
+    // Clamp to available tiles
+    if (baseTile >= static_cast<int>(_terrainTextures.size())) {
+        baseTile = 0;
+    }
+    
+    return baseTile;
+}
+
+void SDLViewer::handleMapEvent(const SDL_Event& event) {
+    const int scrollSpeed = 16;
+    
+    switch (event.type) {
+        case SDL_QUIT:
+            _running = false;
+            break;
+        case SDL_KEYDOWN:
+            switch (event.key.keysym.sym) {
+                case SDLK_ESCAPE:
+                    _running = false;
+                    break;
+                case SDLK_LEFT:
+                case SDLK_a:
+                    _scrollX -= scrollSpeed;
+                    break;
+                case SDLK_RIGHT:
+                case SDLK_d:
+                    _scrollX += scrollSpeed;
+                    break;
+                case SDLK_UP:
+                case SDLK_w:
+                    _scrollY -= scrollSpeed;
+                    break;
+                case SDLK_DOWN:
+                case SDLK_s:
+                    _scrollY += scrollSpeed;
+                    break;
+                case SDLK_HOME:
+                    _scrollX = 0;
+                    _scrollY = 0;
+                    break;
+            }
+            break;
+    }
+    
+    // Clamp scroll position
+    if (_map && _map->isValid()) {
+        int windowWidth, windowHeight;
+        SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+        
+        int mapPixelWidth = (_map->getWidth() - 2) * TILE_SIZE;
+        int mapPixelHeight = _map->getHeight() * TILE_SIZE;
+        
+        int maxScrollX = std::max(0, mapPixelWidth - windowWidth);
+        int maxScrollY = std::max(0, mapPixelHeight - windowHeight);
+        
+        _scrollX = std::max(0, std::min(_scrollX, maxScrollX));
+        _scrollY = std::max(0, std::min(_scrollY, maxScrollY));
+    }
+}
+
+void SDLViewer::renderMap() {
+    if (!_map || !_map->isValid()) return;
+    
+    int windowWidth, windowHeight;
+    SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+    
+    // Clear screen
+    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(_renderer);
+    
+    // Calculate visible tile range
+    int startTileX = _scrollX / TILE_SIZE;
+    int startTileY = _scrollY / TILE_SIZE;
+    int endTileX = std::min(startTileX + (windowWidth / TILE_SIZE) + 2, _map->getWidth() - 1);
+    int endTileY = std::min(startTileY + (windowHeight / TILE_SIZE) + 2, _map->getHeight());
+    
+    // Render visible tiles
+    for (int y = startTileY; y < endTileY; ++y) {
+        for (int x = std::max(1, startTileX); x < endTileX; ++x) {
+            uint8_t terrainByte = _map->getTile(x, y);
+            int tileIndex = getTileIndex(terrainByte, y, _map->getHeight());
+            
+            if (tileIndex >= 0 && tileIndex < static_cast<int>(_terrainTextures.size())) {
+                SDL_Rect dstRect;
+                dstRect.x = (x - 1) * TILE_SIZE - _scrollX;
+                dstRect.y = y * TILE_SIZE - _scrollY;
+                dstRect.w = TILE_SIZE;
+                dstRect.h = TILE_SIZE;
+                
+                SDL_RenderCopy(_renderer, _terrainTextures[tileIndex], nullptr, &dstRect);
+            }
+        }
+    }
+    
+    // Draw info text
+    std::string info = "Map: " + std::to_string(_map->getWidth()) + "x" + std::to_string(_map->getHeight()) +
+                      " | Scroll: " + std::to_string(_scrollX) + "," + std::to_string(_scrollY) +
+                      " | Arrow keys/WASD to scroll, Home to reset, ESC to quit";
+    SDL_SetWindowTitle(_window, info.c_str());
+    
+    SDL_RenderPresent(_renderer);
+}
+
+void SDLViewer::viewMap(const std::string& mapFilePath) {
+    _running = true;
+    _scrollX = 0;
+    _scrollY = 0;
+    
+    // Load terrain sprites
+    loadTerrainSprites();
+    
+    // Load the map
+    _map = std::make_unique<Colonize::Map>();
+    if (!_map->load(mapFilePath)) {
+        throw std::runtime_error("Failed to load map: " + mapFilePath);
+    }
+    
+    std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
+    
+    // Main loop
+    while (_running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            handleMapEvent(event);
+        }
+        
+        renderMap();
+        SDL_Delay(16);  // ~60 FPS
     }
 }
