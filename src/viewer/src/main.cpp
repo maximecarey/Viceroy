@@ -8,7 +8,11 @@ int main(int argc, char* argv[]) {
     if (argc != 2) {
         std::cout << "Colonization Asset Viewer\n";
         std::cout << "Usage: " << argv[0] << " <filename>\n";
-        std::cout << "Supported formats: .PIK, .SS, .FF, .MOV\n";
+        std::cout << "Supported formats:\n";
+        std::cout << "  .PIK - Pictures\n";
+        std::cout << "  .SS  - Sprite sheets\n";
+        std::cout << "  .FF  - Fonts\n";
+        std::cout << "  .TXT - Animations (OPENING.TXT, CLOSING.TXT, WOODCUT.TXT)\n";
         return 1;
     }
 

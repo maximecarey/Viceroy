@@ -1,8 +1,11 @@
 #include "SDLViewer.h"
 #include <stdexcept>
+#include <iostream>
 #include <fstream>
 #include <string>
 #include <cstring>
+#include <filesystem>
+#include <map>
 
 SDLViewer::SDLViewer() 
    : _window(nullptr), _renderer(nullptr), _running(false), _currentFrame(0) {
@@ -188,6 +191,11 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
  }
 
 void SDLViewer::renderSprite(const Colonize::Sprite& sprite) {
+    // Skip rendering if sprite has invalid dimensions
+    if (sprite.getWidth() == 0 || sprite.getHeight() == 0) {
+        return;
+    }
+    
     SDL_Texture* texture = createTextureFromPixels(sprite.getPixels(), 
         sprite.getWidth(), 
         sprite.getHeight(), 
@@ -269,37 +277,214 @@ void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
     }
 }
 
-void SDLViewer::viewAnimation(const Colonize::MadsPack& pack) {
+void SDLViewer::viewAnimation(const std::string& txtFilePath) {
     _running = true;
     _currentFrame = 0;
     _lastFrameTime = std::chrono::steady_clock::now();
-    constexpr int FPS = 15; // Adjust based on original game's FPS
     
-    while (_running) {
+    // Load the animation script
+    Colonize::Animation animation;
+    animation.load(txtFilePath);
+    
+    // Determine base path for loading sprite sheets
+    std::filesystem::path path(txtFilePath);
+    std::string basePath = path.parent_path().string();
+    if (!basePath.empty() && basePath.back() != '/') {
+        basePath += '/';
+    }
+    
+    // Load required sprite sheets
+    loadSpriteSheets(animation, basePath);
+    
+    // For woodcut animations, just display titles
+    if (animation.getType() == Colonize::AnimationType::Woodcut) {
+        std::cout << "Woodcut animation with " << animation.getWoodcuts().size() << " entries:\n";
+        for (const auto& title : animation.getWoodcuts()) {
+            std::cout << "  - " << title << "\n";
+        }
+        // For now, just wait for escape
+        while (_running) {
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                handleBasicEvent(event);
+            }
+            SDL_Delay(16);
+        }
+        return;
+    }
+    
+    // Animation loop
+    constexpr int DEFAULT_FPS = 15;
+    const auto& sequences = animation.getSequences();
+    
+    if (sequences.empty()) {
+        std::cout << "No animation sequences found\n";
+        return;
+    }
+    
+    size_t currentSeq = 0;
+    
+    while (_running && currentSeq < sequences.size()) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             handleBasicEvent(event);
+            // Allow skipping with space
+            if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_SPACE) {
+                currentSeq++;
+                _currentFrame = 0;
+            }
         }
- 
+        
         auto currentTime = std::chrono::steady_clock::now();
+        const auto& seq = sequences[currentSeq];
+        int frameDelay = seq.delay > 0 ? seq.delay : (1000 / DEFAULT_FPS);
         auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>
                       (currentTime - _lastFrameTime).count();
- 
-        if (elapsed > (1000 / FPS)) {
-            _currentFrame = (_currentFrame + 1) % pack.getCount();
+        if (elapsed > frameDelay) {
+            auto it = _spriteSheets.find(seq.series);
+            if (it != _spriteSheets.end()) {
+                SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+                SDL_RenderClear(_renderer);
+                size_t frameCount = it->second->getSpriteCount();
+                size_t spriteIdx = seq.frame;
+                if (seq.repeats > 0) {
+                    spriteIdx += _currentFrame;
+                }
+                // For infinite repeat (-1), always show starting frame
+                if (seq.repeats < 0) {
+                    spriteIdx = seq.frame;
+                }
+                // Clamp spriteIdx to frameCount
+                if (spriteIdx >= frameCount) {
+                    spriteIdx = frameCount - 1;
+                }
+                const auto& sprite = it->second->getSprite(spriteIdx);
+                if (sprite.getWidth() > 0 && sprite.getHeight() > 0) {
+                    SDL_Texture* texture = createTextureFromPixels(sprite.getPixels(), 
+                        sprite.getWidth(), 
+                        sprite.getHeight(), 
+                        *_palette);
+                    int windowWidth, windowHeight;
+                    SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+                    SDL_Rect dstRect;
+                    dstRect.w = sprite.getWidth();
+                    dstRect.h = sprite.getHeight();
+                    dstRect.x = (windowWidth - dstRect.w) / 2;
+                    dstRect.y = (windowHeight - dstRect.h) / 2;
+                    SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
+                    SDL_DestroyTexture(texture);
+                }
+                SDL_RenderPresent(_renderer);
+                // Advance frame
+                if (seq.repeats < 0) {
+                    // Infinite repeat: do not advance sequence or frame
+                    // Only handle events (ESC/SPACE)
+                } else if (seq.repeats == 0) {
+                    // Only show starting frame, advance immediately
+                    currentSeq++;
+                    _currentFrame = 0;
+                } else {
+                    _currentFrame++;
+                    if (_currentFrame >= seq.repeats) {
+                        currentSeq++;
+                        _currentFrame = 0;
+                    }
+                }
+            } else {
+                // Sprite sheet not found, skip to next
+                currentSeq++;
+                _currentFrame = 0;
+            }
             _lastFrameTime = currentTime;
         }
- 
-        SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-        SDL_RenderClear(_renderer);
- 
-        renderFrame(pack.getItem(_currentFrame));
         
-        SDL_RenderPresent(_renderer);
+        SDL_Delay(1);
     }
- }
+    
+    // Clear sprite sheets
+    _spriteSheets.clear();
+}
 
-void SDLViewer::renderFrame(const Colonize::MadsPackEntry& entry) {
-   // TODO: Implement animation frame rendering
-   // Similar to sprite rendering but for animation frames
+std::string SDLViewer::getSpriteSheetPath(int seriesNum, const std::string& baseName) {
+    // Animation sprite sheet naming patterns:
+    // OPENING: OPEN* files (OPENFISH.SS, OPENGUY.SS, OPENMON1.SS, etc.)
+    // CLOSING: CLOS-* files (CLOS-BEL.SS, CLOS-FWK.SS, etc.)
+    
+    std::map<std::string, std::map<int, std::string>> seriesMap = {
+        {"OPENING", {
+            {0, "OPENWND1.SS"},
+            {1, "OPENSUN.SS"},
+            {2, "OPENMON1.SS"},
+            {3, "OPENMON2.SS"},
+            {4, "OPENMON3.SS"},
+            {5, "OPENMON3.SS"},
+            {6, "OPENFISH.SS"},
+            {7, "OPENGUY.SS"},
+            {8, "OPENLOGO.SS"},
+            {9, "OPENBONK.SS"}
+        }},
+        {"CLOSING", {
+            {0, "CLOS-HAT.SS"},
+            {1, "CLOS-LDY.SS"},
+            {2, "CLOS-MAN.SS"},
+            {3, "CLOS-MIL.SS"},
+            {4, "CLOS-FWK.SS"},
+            {5, "CLOS-ROC.SS"},
+            {6, "CLOS-BEL.SS"}
+        }}
+    };
+    
+    auto baseIt = seriesMap.find(baseName);
+    if (baseIt != seriesMap.end()) {
+        auto seriesIt = baseIt->second.find(seriesNum);
+        if (seriesIt != baseIt->second.end()) {
+            return seriesIt->second;
+        }
+    }
+    
+    return "";
+}
+
+void SDLViewer::loadSpriteSheets(const Colonize::Animation& animation, const std::string& basePath) {
+    auto requiredSeries = animation.getRequiredSeries();
+    
+    // Determine which animation type to get proper sprite sheet names
+    std::string animBaseName;
+    if (animation.getType() == Colonize::AnimationType::Opening) {
+        animBaseName = "OPENING";
+    } else if (animation.getType() == Colonize::AnimationType::Closing) {
+        animBaseName = "CLOSING";
+    }
+    
+    for (int series : requiredSeries) {
+        std::string filename = getSpriteSheetPath(series, animBaseName);
+        if (filename.empty()) {
+            std::cout << "Warning: No sprite sheet mapping for series " << series << "\n";
+            continue;
+        }
+        
+        std::string fullPath = basePath + filename;
+        
+        try {
+            std::ifstream file(fullPath, std::ios::binary);
+            if (!file) {
+                std::cout << "Warning: Could not open " << fullPath << "\n";
+                continue;
+            }
+            
+            auto madsPack = std::make_unique<Colonize::MadsPack>(file);
+            auto spriteSheet = std::make_unique<Colonize::SpriteSheet>(*madsPack);
+            
+            // Update palette if sprite sheet has one
+            if (spriteSheet->hasPalette()) {
+                _palette = std::make_unique<Colonize::Palette>(spriteSheet->getPalette());
+            }
+            
+            _spriteSheets[series] = std::move(spriteSheet);
+            std::cout << "Loaded sprite sheet " << filename << " for series " << series << "\n";
+            
+        } catch (const std::exception& e) {
+            std::cout << "Error loading " << fullPath << ": " << e.what() << "\n";
+        }
+    }
 }

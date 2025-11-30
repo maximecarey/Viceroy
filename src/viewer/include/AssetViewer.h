@@ -8,7 +8,7 @@
 class AssetViewer {
 
 public:
-   static Colonize::AssetType detectAssetType(const std::string& extension);
+   static Colonize::AssetType detectAssetType(const std::string& extension, const std::string& filename);
    void viewAsset(const std::filesystem::path& filepath);
 
 private:

@@ -12,6 +12,9 @@ add_library(colonize
     src/SpriteSheet.cpp
     src/Picture.cpp
     src/Font.cpp
+    src/Animation.cpp
+    src/TextParser.cpp
+    src/GameData.cpp
 )
 
 # Make sure we're using the correct include path
