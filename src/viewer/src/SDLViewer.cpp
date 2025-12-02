@@ -60,9 +60,140 @@ void SDLViewer::handleBasicEvent(const SDL_Event& event) {
    }
 }
 
-SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, const Colonize::Palette& palette) 
+void SDLViewer::loadUIFont() {
+    if (_uiFont) return;  // Already loaded
+    
+    try {
+        std::ifstream fontFile("FONTSMAL.FF", std::ios::binary);
+        if (!fontFile) {
+            std::cerr << "Warning: Could not load UI font FONTSMAL.FF\n";
+            return;
+        }
+        auto fontPack = std::make_unique<Colonize::MadsPack>(fontFile);
+        _uiFont = std::make_unique<Colonize::Font>(*fontPack);
+    } catch (const std::exception& e) {
+        std::cerr << "Warning: Failed to load UI font: " << e.what() << "\n";
+    }
+}
+
+void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRight) {
+    // Simple bitmap font for digits and basic characters
+    // Each character is 5x7 pixels, scaled up
+    const int charWidth = 5;
+    const int charHeight = 7;
+    const int scale = 3;
+    const int spacing = 2;
+    
+    // Simple 5x7 bitmap patterns for digits and slash
+    static const uint8_t digits[11][7] = {
+        {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // 0
+        {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, // 1
+        {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F}, // 2
+        {0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E}, // 3
+        {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, // 4
+        {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, // 5
+        {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, // 6
+        {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, // 7
+        {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, // 8
+        {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, // 9
+        {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00}, // / (slash)
+    };
+    
+    // Calculate total width if right-aligned
+    int totalWidth = 0;
+    if (alignRight) {
+        for (char c : text) {
+            if ((c >= '0' && c <= '9') || c == '/') {
+                totalWidth += (charWidth + spacing) * scale;
+            } else if (c == ' ') {
+                totalWidth += charWidth * scale;
+            }
+        }
+        x -= totalWidth;
+    }
+    
+    int curX = x;
+    
+    // Set color to white
+    SDL_SetRenderDrawColor(_renderer, 255, 255, 255, 255);
+    
+    for (char c : text) {
+        const uint8_t* pattern = nullptr;
+        
+        if (c >= '0' && c <= '9') {
+            pattern = digits[c - '0'];
+        } else if (c == '/') {
+            pattern = digits[10];
+        } else if (c == ' ') {
+            curX += charWidth * scale;
+            continue;
+        } else {
+            curX += (charWidth + spacing) * scale;
+            continue;
+        }
+        
+        // Draw the character
+        for (int row = 0; row < charHeight; ++row) {
+            for (int col = 0; col < charWidth; ++col) {
+                if (pattern[row] & (0x10 >> col)) {
+                    SDL_Rect rect = {
+                        curX + col * scale,
+                        y + row * scale,
+                        scale,
+                        scale
+                    };
+                    SDL_RenderFillRect(_renderer, &rect);
+                }
+            }
+        }
+        
+        curX += (charWidth + spacing) * scale;
+    }
+}
+
+SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, const Colonize::Palette& palette, bool transparentGray) 
 {
-    // Create surface with indexed colors
+    if (transparentGray) {
+        // Use 32-bit RGBA surface for transparency support
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);  // RGBA masks
+        
+        if (!surface) {
+            throw std::runtime_error("Failed to create surface: " + std::string(SDL_GetError()));
+        }
+        
+        // Must account for pitch (row stride) which may differ from width * 4
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        for (int y = 0; y < height; ++y) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
+            for (int x = 0; x < width; ++x) {
+                size_t srcIdx = y * width + x;
+                if (srcIdx >= pixels.size()) break;
+                
+                const auto& color = palette.getColor(pixels[srcIdx]);
+                // Make gray (206, 206, 206) transparent
+                if (color.r == 206 && color.g == 206 && color.b == 206) {
+                    row[x] = 0;  // Fully transparent
+                } else {
+                    row[x] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
+                }
+            }
+        }
+        
+        SDL_Texture* texture = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (!texture) {
+            throw std::runtime_error("Failed to create texture: " + std::string(SDL_GetError()));
+        }
+        
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        return texture;
+    }
+    
+    // Original indexed color path
     SDL_Surface* surface = SDL_CreateRGBSurface(0, 
         width, 
         height, 
@@ -107,17 +238,12 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
     int windowWidth, windowHeight;
     SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
 
-    // Calculate scaling to fit window while maintaining aspect ratio
-    float scaleX = static_cast<float>(windowWidth) / picture.getWidth();
-    float scaleY = static_cast<float>(windowHeight) / picture.getHeight();
-    float scale = std::min(scaleX, scaleY);
-
-    // Calculate destination rectangle
+    // Calculate destination rectangle with zoom
     SDL_Rect dstRect;
-    dstRect.w = static_cast<int>(picture.getWidth() * scale);
-    dstRect.h = static_cast<int>(picture.getHeight() * scale);
-    dstRect.x = (windowWidth - dstRect.w) / 2;   // Center horizontally
-    dstRect.y = (windowHeight - dstRect.h) / 2;  // Center vertically
+    dstRect.w = static_cast<int>(picture.getWidth() * _zoomLevel);
+    dstRect.h = static_cast<int>(picture.getHeight() * _zoomLevel);
+    dstRect.x = (windowWidth - dstRect.w) / 2;
+    dstRect.y = (windowHeight - dstRect.h) / 2;
 
     // Clear screen
     SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
@@ -126,22 +252,41 @@ void SDLViewer::renderPicture(const Colonize::Picture& picture) {
     // Render the texture
     SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
     SDL_DestroyTexture(texture);
-
-    SDL_RenderPresent(_renderer);
 }
 
 void SDLViewer::viewPicture(const Colonize::MadsPack& pack) {
     _running = true;
+    _zoomLevel = 1;  // Start at 1x for pictures
+    _showOverlay = true;
     
     Colonize::Picture *picture = new Colonize::Picture(pack);
 
     while (_running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            handleBasicEvent(event);
+            handleSpriteEvent(event, 1);  // Reuse sprite event handler for zoom
         }
 
         renderPicture(*picture);
+        
+        // Render overlay
+        if (_showOverlay) {
+            int windowWidth, windowHeight;
+            SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+            
+            std::string info = std::to_string(picture->getWidth()) + "x" + std::to_string(picture->getHeight());
+            renderText(info, windowWidth - 10, 10, true);
+        }
+        
+        // Update title
+        std::string title = "Picture Viewer | " + 
+                           std::to_string(picture->getWidth()) + "x" + 
+                           std::to_string(picture->getHeight()) +
+                           " | Zoom: " + std::to_string(_zoomLevel) + "x" +
+                           " | +/-: zoom, T: toggle overlay";
+        SDL_SetWindowTitle(_window, title.c_str());
+        
+        SDL_RenderPresent(_renderer);
     }
 
     delete picture;
@@ -152,8 +297,10 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
     _running = true;
     _currentFrame = 0;
     _zoomLevel = 4;  // Start at 4x zoom for small sprites
+    _showOverlay = true;
  
     Colonize::SpriteSheet *spriteSheet = new Colonize::SpriteSheet(pack);
+    _totalFrames = spriteSheet->getSpriteCount();
  
     if (spriteSheet->hasPalette()) {
        _palette = std::make_unique<Colonize::Palette>(spriteSheet->getPalette()); 
@@ -171,16 +318,26 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
         
         // Update window title with sprite info
         const auto& sprite = spriteSheet->getSprite(_currentFrame);
-        std::string title = "Sprite " + std::to_string(_currentFrame) + "/" + 
-                           std::to_string(spriteSheet->getSpriteCount()) +
-                           " | " + std::to_string(sprite.getWidth()) + "x" + 
+        std::string title = "Sprite Viewer | " + 
+                           std::to_string(sprite.getWidth()) + "x" + 
                            std::to_string(sprite.getHeight()) +
                            " | Zoom: " + std::to_string(_zoomLevel) + "x" +
-                           " | +/-/1-5: zoom, arrows: navigate";
+                           " | +/-: zoom, arrows: navigate, T: toggle overlay";
         SDL_SetWindowTitle(_window, title.c_str());
         
         // Render the current sprite frame
         renderSprite(sprite);
+        
+        // Render overlay text
+        if (_showOverlay) {
+            int windowWidth, windowHeight;
+            SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+            
+            std::string counter = std::to_string(_currentFrame + 1) + "/" + std::to_string(_totalFrames);
+            renderText(counter, windowWidth - 10, 10, true);
+        }
+        
+        SDL_RenderPresent(_renderer);
     }
     
     delete spriteSheet;
@@ -219,6 +376,7 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
                 case SDLK_3: _zoomLevel = 4; break;
                 case SDLK_4: _zoomLevel = 8; break;
                 case SDLK_5: _zoomLevel = 16; break;
+                case SDLK_t: _showOverlay = !_showOverlay; break;
             }
             break;
         case SDL_MOUSEWHEEL:
@@ -255,25 +413,47 @@ void SDLViewer::renderSprite(const Colonize::Sprite& sprite) {
 
     SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
     SDL_DestroyTexture(texture);
-    SDL_RenderPresent(_renderer);
+    // Note: SDL_RenderPresent is called by the caller after overlay rendering
 }
 
 void SDLViewer::viewFont(const Colonize::MadsPack& pack) {
     _running = true;
-
-    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-    SDL_RenderClear(_renderer);
-
-    renderFontGrid(pack);
+    _zoomLevel = 2;  // Start at 2x for fonts (they're usually small)
+    _showOverlay = true;
     
-    SDL_RenderPresent(_renderer);
+    Colonize::Font *font = new Colonize::Font(pack);
 
     while (_running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            handleBasicEvent(event);
+            handleSpriteEvent(event, 1);  // Reuse sprite event handler for zoom
         }
+
+        SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);  // Black background
+        SDL_RenderClear(_renderer);
+
+        renderFontGrid(pack);
+        
+        // Render overlay
+        if (_showOverlay) {
+            int windowWidth, windowHeight;
+            SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+            
+            std::string info = "H:" + std::to_string(font->getMaxHeight());
+            renderText(info, windowWidth - 10, 10, true);
+        }
+        
+        // Update title
+        std::string title = "Font Viewer | Height: " + 
+                           std::to_string(font->getMaxHeight()) +
+                           " | Zoom: " + std::to_string(_zoomLevel) + "x" +
+                           " | +/-: zoom, T: toggle overlay";
+        SDL_SetWindowTitle(_window, title.c_str());
+        
+        SDL_RenderPresent(_renderer);
     }
+    
+    delete font;
  }
  
 
@@ -285,6 +465,12 @@ void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
 
     uint8_t height = font->getMaxHeight();
     uint8_t width = font->getMaxWidth();
+    
+    int scaledWidth = width * _zoomLevel;
+    int scaledHeight = height * _zoomLevel;
+
+    int windowWidth, windowHeight;
+    SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
 
     int x = 0;
     int y = 0;
@@ -296,30 +482,42 @@ void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
         if (pixels.empty()) continue;
 
         uint8_t charWidth = font->getCharWidth(c);
+        int pixelWidth = font->getCharPixelWidth(c);
 
         SDL_Texture* texture = createTextureFromPixels(pixels, 
-            charWidth, 
+            pixelWidth, 
             font->getMaxHeight(), 
-            *_palette);
+            *_palette,
+            true);  // Make gray background transparent
 
-        int divider = 800 / width;
+        int divider = windowWidth / (scaledWidth + 2);
+        if (divider < 1) divider = 1;
         
         // Calculate position
-        x = (i % divider) * (width + 1); 
-        y = (i / divider) * (height + 1); // Move to next row after 16 characters
-        if (y >= 600) break; // Prevent going out of window bounds
+        x = (i % divider) * (scaledWidth + 2); 
+        y = (i / divider) * (scaledHeight + 2); // Move to next row
+        if (y >= windowHeight) break; // Prevent going out of window bounds
         // Set the destination rectangle for rendering    
 
-        // Render the texture
+        // Render the texture (use charWidth for display, not pixelWidth)
         SDL_Rect dstRect;
         dstRect.x = x; // Position on screen
         dstRect.y = y;
-        dstRect.w = font->getCharWidth(c);
-        dstRect.h = font->getMaxHeight();
+        dstRect.w = charWidth * _zoomLevel;
+        dstRect.h = height * _zoomLevel;
+        
+        // Source rect to clip to actual charWidth
+        SDL_Rect srcRect;
+        srcRect.x = 0;
+        srcRect.y = 0;
+        srcRect.w = charWidth;
+        srcRect.h = font->getMaxHeight();
 
-        SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
+        SDL_RenderCopy(_renderer, texture, &srcRect, &dstRect);
         SDL_DestroyTexture(texture);
     }
+    
+    delete font;
 }
 
 void SDLViewer::viewAnimation(const std::string& txtFilePath) {
@@ -608,6 +806,13 @@ void SDLViewer::handleMapEvent(const SDL_Event& event) {
         case SDL_QUIT:
             _running = false;
             break;
+        case SDL_MOUSEWHEEL:
+            if (event.wheel.y > 0) {
+                _zoomLevel = std::min(_zoomLevel + 1, 8);
+            } else if (event.wheel.y < 0) {
+                _zoomLevel = std::max(_zoomLevel - 1, 1);
+            }
+            break;
         case SDL_KEYDOWN:
             switch (event.key.keysym.sym) {
                 case SDLK_ESCAPE:
@@ -633,6 +838,23 @@ void SDLViewer::handleMapEvent(const SDL_Event& event) {
                     _scrollX = 0;
                     _scrollY = 0;
                     break;
+                case SDLK_PLUS:
+                case SDLK_EQUALS:
+                case SDLK_KP_PLUS:
+                    _zoomLevel = std::min(_zoomLevel + 1, 8);
+                    break;
+                case SDLK_MINUS:
+                case SDLK_KP_MINUS:
+                    _zoomLevel = std::max(_zoomLevel - 1, 1);
+                    break;
+                case SDLK_1: _zoomLevel = 1; break;
+                case SDLK_2: _zoomLevel = 2; break;
+                case SDLK_3: _zoomLevel = 3; break;
+                case SDLK_4: _zoomLevel = 4; break;
+                case SDLK_5: _zoomLevel = 5; break;
+                case SDLK_t:
+                    _showOverlay = !_showOverlay;
+                    break;
             }
             break;
     }
@@ -642,8 +864,9 @@ void SDLViewer::handleMapEvent(const SDL_Event& event) {
         int windowWidth, windowHeight;
         SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
         
-        int mapPixelWidth = (_map->getWidth() - 2) * TILE_SIZE;
-        int mapPixelHeight = _map->getHeight() * TILE_SIZE;
+        int scaledTileSize = TILE_SIZE * _zoomLevel;
+        int mapPixelWidth = (_map->getWidth() - 2) * scaledTileSize;
+        int mapPixelHeight = _map->getHeight() * scaledTileSize;
         
         int maxScrollX = std::max(0, mapPixelWidth - windowWidth);
         int maxScrollY = std::max(0, mapPixelHeight - windowHeight);
@@ -659,15 +882,17 @@ void SDLViewer::renderMap() {
     int windowWidth, windowHeight;
     SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
     
+    int scaledTileSize = TILE_SIZE * _zoomLevel;
+    
     // Clear screen
     SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
     SDL_RenderClear(_renderer);
     
     // Calculate visible tile range
-    int startTileX = _scrollX / TILE_SIZE;
-    int startTileY = _scrollY / TILE_SIZE;
-    int endTileX = std::min(startTileX + (windowWidth / TILE_SIZE) + 2, _map->getWidth() - 1);
-    int endTileY = std::min(startTileY + (windowHeight / TILE_SIZE) + 2, _map->getHeight());
+    int startTileX = _scrollX / scaledTileSize;
+    int startTileY = _scrollY / scaledTileSize;
+    int endTileX = std::min(startTileX + (windowWidth / scaledTileSize) + 2, _map->getWidth() - 1);
+    int endTileY = std::min(startTileY + (windowHeight / scaledTileSize) + 2, _map->getHeight());
     
     // Render visible tiles
     for (int y = startTileY; y < endTileY; ++y) {
@@ -677,20 +902,30 @@ void SDLViewer::renderMap() {
             
             if (tileIndex >= 0 && tileIndex < static_cast<int>(_terrainTextures.size())) {
                 SDL_Rect dstRect;
-                dstRect.x = (x - 1) * TILE_SIZE - _scrollX;
-                dstRect.y = y * TILE_SIZE - _scrollY;
-                dstRect.w = TILE_SIZE;
-                dstRect.h = TILE_SIZE;
+                dstRect.x = (x - 1) * scaledTileSize - _scrollX;
+                dstRect.y = y * scaledTileSize - _scrollY;
+                dstRect.w = scaledTileSize;
+                dstRect.h = scaledTileSize;
                 
                 SDL_RenderCopy(_renderer, _terrainTextures[tileIndex], nullptr, &dstRect);
             }
         }
     }
     
+    // Render overlay
+    if (_showOverlay) {
+        // Calculate current tile under center
+        int centerTileX = (_scrollX + windowWidth / 2) / scaledTileSize;
+        int centerTileY = (_scrollY + windowHeight / 2) / scaledTileSize;
+        
+        std::string info = std::to_string(centerTileX) + "," + std::to_string(centerTileY);
+        renderText(info, windowWidth - 10, 10, true);
+    }
+    
     // Draw info text
     std::string info = "Map: " + std::to_string(_map->getWidth()) + "x" + std::to_string(_map->getHeight()) +
-                      " | Scroll: " + std::to_string(_scrollX) + "," + std::to_string(_scrollY) +
-                      " | Arrow keys/WASD to scroll, Home to reset, ESC to quit";
+                      " | Zoom: " + std::to_string(_zoomLevel) + "x" +
+                      " | +/-/wheel: zoom, WASD: scroll, T: toggle overlay, ESC: quit";
     SDL_SetWindowTitle(_window, info.c_str());
     
     SDL_RenderPresent(_renderer);
@@ -700,6 +935,8 @@ void SDLViewer::viewMap(const std::string& mapFilePath) {
     _running = true;
     _scrollX = 0;
     _scrollY = 0;
+    _zoomLevel = 2;  // Start at 2x for maps
+    _showOverlay = true;
     
     // Load terrain sprites
     loadTerrainSprites();

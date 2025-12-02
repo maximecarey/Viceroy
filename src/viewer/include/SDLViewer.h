@@ -46,7 +46,7 @@ private:
     void loadSpriteSheets(const Colonize::Animation& animation, const std::string& basePath);
 
     SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, 
-                                         const Colonize::Palette& palette);
+                                         const Colonize::Palette& palette, bool transparentGray = false);
 
     SDL_Window* _window;
     SDL_Renderer* _renderer;
@@ -66,4 +66,13 @@ private:
     int _scrollY = 0;
     int _zoomLevel = 4;  // Default zoom for sprites
     float _mapZoom = 1.0f;  // Zoom for map view
+    
+    // UI overlay
+    bool _showOverlay = true;
+    std::unique_ptr<Colonize::Font> _uiFont;
+    size_t _totalFrames = 0;  // For sprite viewer
+    
+    // Helper for text rendering
+    void loadUIFont();
+    void renderText(const std::string& text, int x, int y, bool alignRight = false);
 };

@@ -15,7 +15,10 @@ Font::Font(const MadsPack& madsPack) {
     _maxHeight = fontData[0];
     _maxWidth = fontData[1];
 
-    // Read character widths (shifted by 1)
+    // Read character widths
+    // File has 128 bytes of width data at offset 2
+    // Character widths are shifted: char N uses width at file position 2+(N-1)
+    // So _charWidths[1] = file[2], _charWidths[2] = file[3], etc.
     _charWidths[0] = 0;
     std::memcpy(_charWidths.data() + 1, fontData.data() + 2, 127);
 
@@ -24,10 +27,12 @@ Font::Font(const MadsPack& madsPack) {
     uint32_t fontDataSize = fontData.size() - startOffset;
 
     // Read character offsets
+    // Offsets are also shifted: char N uses offset at file position 2+128+(N-1)*2
+    // So _charOffsets[1] = file[2+128+0], _charOffsets[2] = file[2+128+2], etc.
     _charOffsets[0] = 0;
     for (size_t i = 1; i < 128; ++i) {
         uint16_t val;
-        std::memcpy(&val, fontData.data() + (2 + 128 + i * 2), 2);
+        std::memcpy(&val, fontData.data() + (2 + 128 + (i - 1) * 2), 2);
         _charOffsets[i] = val - startOffset;
     }
 
@@ -58,20 +63,22 @@ std::vector<uint8_t> Font::getCharacterPixels(char c) const {
 std::vector<uint8_t> Font::decodeCharacter(char c, size_t& dataOffset) const {
     char theChar = c & 0x7F;
     int charWidth = _charWidths[theChar];
-    int bpp = calculateBpp(charWidth);
+    int charBpp = calculateBpp(charWidth);
     
     std::vector<uint8_t> pixels;
-    pixels.reserve(_maxHeight * charWidth);
+    pixels.reserve(_maxHeight * charBpp * 4);
 
     for (int i = 0; i < _maxHeight; ++i) {
-        for (int j = 0; j < bpp; ++j) {
+        // Each character stores exactly charBpp bytes per row (no padding)
+        for (int j = 0; j < charBpp; ++j) {
             uint8_t val = _charData[dataOffset++];
             
-            // Decode 4 pixels from each byte
-            for (int bit = 7; bit >= 0; bit -= 2) {
-                uint8_t nib = ((val >> bit) & 0x3);
-                pixels.push_back(FONT_COLORS[nib]);
-            }
+            // Decode 4 pixels from each byte (2 bits each, MSB first)
+            // Bits 7-6, then 5-4, then 3-2, then 1-0
+            pixels.push_back(FONT_COLORS[(val >> 6) & 0x03]);
+            pixels.push_back(FONT_COLORS[(val >> 4) & 0x03]);
+            pixels.push_back(FONT_COLORS[(val >> 2) & 0x03]);
+            pixels.push_back(FONT_COLORS[(val >> 0) & 0x03]);
         }
     }
 

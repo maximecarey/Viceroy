@@ -18,14 +18,23 @@ public:
     uint8_t getMaxWidth() const { return _maxWidth; }
     uint8_t getCharWidth(char c) const { return _charWidths[c & 0x7F]; }
     
+    // Get the pixel width for a character (may be larger than charWidth due to encoding)
+    int getCharPixelWidth(char c) const {
+        int charWidth = _charWidths[c & 0x7F];
+        if (charWidth == 0) return 0;
+        return calculateBpp(charWidth) * 4;
+    }
+    
     // Get the pixel data for a specific character
     std::vector<uint8_t> getCharacterPixels(char c) const;
     
     // Helper to calculate string width with given spacing
     int calculateStringWidth(const std::string& text, int spaceWidth) const;
+    
+    // Calculate bytes per pixel row for a given character width
+    static int calculateBpp(int charWidth);
 
 private:
-    static int calculateBpp(int charWidth);
     std::vector<uint8_t> decodeCharacter(char c, size_t& dataOffset) const;
 
     uint8_t _maxHeight;
