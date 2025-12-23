@@ -213,8 +213,12 @@ SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixe
     }
     SDL_SetPaletteColors(surface->format->palette, sdlPalette, 0, 256);
 
-    // Copy the pixel data
-    std::memcpy(surface->pixels, pixels.data(), pixels.size());
+    // Copy the pixel data row by row, accounting for pitch
+    uint8_t* surfacePixels = static_cast<uint8_t*>(surface->pixels);
+    int pitch = surface->pitch;
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(surfacePixels + y * pitch, pixels.data() + y * width, width);
+    }
 
     // Create texture from surface
     SDL_Texture* texture = SDL_CreateTextureFromSurface(_renderer, surface);

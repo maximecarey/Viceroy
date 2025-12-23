@@ -1,5 +1,6 @@
 #include "colonize/RleDecoder.h"
 #include <stdexcept>
+#include <algorithm>
 
 namespace Colonize {
 
@@ -8,79 +9,97 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
                                       size_t length, 
                                       size_t height, 
                                       size_t width) {
-    std::vector<uint8_t> output(width * height, 0);
+    // Initialize output buffer - will be filled with transparency (255) as needed
+    std::vector<uint8_t> output(width * height, CMD_LINE_END);
+    
     size_t inPos = offset;
     const size_t endPos = offset + length;
     bool spriteEnd = false;
-
+    
     try {
         for (size_t y = 0; y < height && !spriteEnd; ++y) {
-            size_t outPos = y * width;
+            size_t outPos = y * width;  // Seek to line start
             bool newLine = false;
-            uint8_t cmd = input[inPos++];
-
+            size_t x = 0;
+            
+            if (inPos >= endPos) break;
+            int cmd = input[inPos++];
+            
+            // 0xFC (252) = end of sprite
             if (cmd == CMD_SPRITE_END) {
                 spriteEnd = true;
                 break;
             }
-
+            
+            // 0xFF (255) = entire line is transparent
             if (cmd == CMD_LINE_END) {
+                // Fill line with transparency
+                while (x < width) {
+                    output[outPos + x] = CMD_LINE_END;
+                    x++;
+                }
                 newLine = true;
             }
+            // 0xFD (253) = count/value pairs mode
             else if (cmd == CMD_SPECIAL) {
-                size_t x = 0;
-                while (x < width) {
+                while (x < width && inPos < endPos) {
                     cmd = input[inPos++];
                     if (cmd == CMD_LINE_END) {
+                        // Fill rest of line with transparency
+                        while (x < width) {
+                            output[outPos + x] = CMD_LINE_END;
+                            x++;
+                        }
                         newLine = true;
                         break;
                     }
-                    uint8_t value = input[inPos++];
-                    for (int i = 0; i < cmd && x < width; ++i, ++x) {
-                        output[outPos + x] = (value != CMD_SPECIAL) ? value : 255;
+                    int v = input[inPos++];
+                    // Write 'cmd' pixels of value 'v' (0xFD becomes 0xFF)
+                    while (cmd-- > 0) {
+                        if (x < width) {
+                            output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : v;
+                        }
+                        x++;
                     }
                 }
             }
+            // Normal mode - mixed literals and RLE runs
             else {
-                size_t x = 0;
-                while (x < width) {
+                while (x < width && inPos < endPos) {
                     cmd = input[inPos++];
                     if (cmd == CMD_LINE_END) {
+                        // Fill rest of line with transparency
+                        while (x < width) {
+                            output[outPos + x] = CMD_LINE_END;
+                            x++;
+                        }
                         newLine = true;
                         break;
                     }
+                    // 0xFE (254) = RLE run
                     if (cmd == CMD_RUN) {
-                        uint8_t count = input[inPos++];
-                        uint8_t value = input[inPos++];
-                        for (int i = 0; i < count && x < width; ++i, ++x) {
-                            output[outPos + x] = (value != CMD_SPECIAL) ? value : 255;
+                        int count = input[inPos++];
+                        int v = input[inPos++];
+                        while (count-- > 0) {
+                            if (x < width) {
+                                output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : v;
+                            }
+                            x++;
                         }
                     }
                     else {
-                        output[outPos + x] = (cmd != CMD_SPECIAL) ? cmd : 255;
-                        ++x;
+                        // Single literal pixel (0xFD becomes 0xFF)
+                        output[outPos + x] = (cmd == CMD_SPECIAL) ? CMD_LINE_END : cmd;
+                        x++;
                     }
                 }
             }
-
-            if (!newLine) {
-                while (input[inPos++] != CMD_LINE_END && inPos < endPos) {
-                    // Skip until line end
+            
+            // If line not terminated, skip to next 0xFF
+            if (!newLine && inPos < endPos) {
+                while (inPos < endPos && input[inPos++] != CMD_LINE_END) {
+                    // Skip until line end marker
                 }
-            }
-        }
-
-        if (!spriteEnd && inPos < endPos) {
-            uint8_t v = input[inPos];
-            if (v != CMD_SPRITE_END) {
-                // Handle error or special case if needed
-            }
-        }
-
-        // Fill remaining space with 255 if needed
-        for (size_t i = 0; i < output.size(); ++i) {
-            if (output[i] == 0) {
-                output[i] = 255;
             }
         }
     }
