@@ -60,3 +60,14 @@ void AssetViewer::viewAsset(const std::filesystem::path& filepath) {
         }
     }
 }
+
+void AssetViewer::exportAsset(const std::filesystem::path& filepath, const std::string& outputPath) {
+    Colonize::AssetType type = detectAssetType(filepath.extension().string(), filepath.filename().string());
+    
+    if (type != Colonize::AssetType::MAP && type != Colonize::AssetType::SAVEGAME) {
+        throw std::runtime_error("Export is only supported for .MP and .SAV files");
+    }
+    
+    SDLViewer viewer;
+    viewer.exportMap(filepath.string(), outputPath);
+}

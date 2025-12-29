@@ -10,9 +10,12 @@
 #include <colonize/Font.h>
 #include <colonize/Animation.h>
 #include <colonize/Map.h>
+#include <colonize/PhysSprites.h>
+#include <colonize/SaveGame.h>
 
 static constexpr const char* DEFAULT_PALETTE = "VICEROY.PAL";
 static constexpr const char* TERRAIN_SPRITES = "TERRAIN.SS";
+static constexpr const char* PHYS_SPRITES = "PHYS0.SS";
 static constexpr int TILE_SIZE = 16;
 
 class SDLViewer {
@@ -25,6 +28,9 @@ public:
     void viewAnimation(const std::string& txtFilePath);
     void viewPicture(const Colonize::MadsPack& pack);
     void viewMap(const std::string& mapFilePath);
+    
+    // Export map to BMP file without running event loop
+    void exportMap(const std::string& mapFilePath, const std::string& outputPath);
 
 private:
     void handleSpriteEvent(const SDL_Event& event, size_t maxFrames);
@@ -37,9 +43,37 @@ private:
     
     // Load terrain sprites for map rendering
     void loadTerrainSprites();
+    void loadPhysSprites();
+    void createBlendMasks();  // Create blend mask textures from PHYS sprites
     
     // Get the tile index for a terrain byte
     int getTileIndex(uint8_t terrainByte, int y, int mapHeight) const;
+    
+    // Get base terrain type (0-7) from a terrain byte, -1 if water
+    int getBaseTerrainType(uint8_t terrainByte) const;
+    
+    // Get terrain byte at coordinates (handles both Map and SaveGame)
+    uint8_t getTerrainAt(int x, int y) const;
+    
+    // Render terrain blending for a tile
+    void renderTerrainBlending(int x, int y, int scaledTileSize);
+    
+    // Get PHYS sprite indices for terrain features at a tile
+    
+    // Get PHYS sprite indices for terrain features at a tile
+    std::vector<int> getPhysSpriteIndices(int x, int y) const;
+    
+    // Render shorelines for a water tile (8x8 sprites at corners)
+    void renderShorelines(int x, int y, int scaledTileSize);
+    
+    // Export current map view to a BMP file
+    void exportMapToBMP(const std::string& filename);
+    
+    // Check if neighbor has the same feature (for connected sprites)
+    bool hasFeatureAt(int x, int y, uint8_t featureMask) const;
+    
+    // Get resource sprite index for a tile (-1 if no resource)
+    int getResourceSpriteIndex(int x, int y) const;
     
     // Helper to load sprite sheets for animation
     std::string getSpriteSheetPath(int seriesNum, const std::string& baseName);
@@ -60,12 +94,18 @@ private:
     
     // Map rendering
     std::unique_ptr<Colonize::Map> _map;
+    std::unique_ptr<Colonize::SaveGame> _saveGame;  // For save game viewing
     std::unique_ptr<Colonize::SpriteSheet> _terrainSprites;
+    std::unique_ptr<Colonize::SpriteSheet> _physSprites;
     std::vector<SDL_Texture*> _terrainTextures;
+    std::vector<SDL_Texture*> _physTextures;
+    std::vector<SDL_Texture*> _blendMasks;  // Blend masks for terrain transitions (N, E, S, W)
     int _scrollX = 0;
     int _scrollY = 0;
     int _zoomLevel = 4;  // Default zoom for sprites
     float _mapZoom = 1.0f;  // Zoom for map view
+    bool _showFeatures = true;  // Toggle terrain feature overlays
+    bool _showResources = true; // Toggle resource overlays
     
     // UI overlay
     bool _showOverlay = true;

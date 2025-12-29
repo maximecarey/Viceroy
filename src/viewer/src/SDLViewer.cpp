@@ -1,4 +1,6 @@
 #include "SDLViewer.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 #include <stdexcept>
 #include <iostream>
 #include <fstream>
@@ -6,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <algorithm>
 
 SDLViewer::SDLViewer() 
    : _window(nullptr), _renderer(nullptr), _running(false), _currentFrame(0) {
@@ -47,6 +50,12 @@ SDLViewer::~SDLViewer() {
        if (tex) SDL_DestroyTexture(tex);
    }
    _terrainTextures.clear();
+   
+   // Clean up phys textures
+   for (auto* tex : _physTextures) {
+       if (tex) SDL_DestroyTexture(tex);
+   }
+   _physTextures.clear();
    
    if (_renderer) SDL_DestroyRenderer(_renderer);
    if (_window) SDL_DestroyWindow(_window);
@@ -381,6 +390,7 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
                 case SDLK_4: _zoomLevel = 8; break;
                 case SDLK_5: _zoomLevel = 16; break;
                 case SDLK_t: _showOverlay = !_showOverlay; break;
+                case SDLK_e: exportMapToBMP("/tmp/map_export.bmp"); break;
             }
             break;
         case SDL_MOUSEWHEEL:
@@ -765,12 +775,1114 @@ void SDLViewer::loadTerrainSprites() {
     std::cout << "Loaded " << _terrainTextures.size() << " terrain tiles from " << TERRAIN_SPRITES << "\n";
 }
 
+void SDLViewer::loadPhysSprites() {
+    std::ifstream file(PHYS_SPRITES, std::ios::binary);
+    if (!file) {
+        std::cerr << "Warning: Cannot open " << PHYS_SPRITES << " - terrain features will not be rendered\n";
+        return;
+    }
+    
+    auto madsPack = std::make_unique<Colonize::MadsPack>(file);
+    _physSprites = std::make_unique<Colonize::SpriteSheet>(*madsPack);
+    
+    // Use the sprite sheet's palette if it has one, otherwise use the global palette
+    const Colonize::Palette& palette = _physSprites->hasPalette() ? _physSprites->getPalette() : *_palette;
+    
+    // Pre-create textures for all phys tiles with transparency (index 0 = transparent)
+    _physTextures.clear();
+    for (size_t i = 0; i < _physSprites->getSpriteCount(); ++i) {
+        const auto& sprite = _physSprites->getSprite(i);
+        
+        // Create RGBA texture with index 0 as transparent
+        int width = sprite.getWidth();
+        int height = sprite.getHeight();
+        const auto& pixels = sprite.getPixels();
+        
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);  // RGBA masks
+        
+        if (!surface) {
+            _physTextures.push_back(nullptr);
+            continue;
+        }
+        
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        for (int y = 0; y < height; ++y) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
+            for (int x = 0; x < width; ++x) {
+                size_t srcIdx = y * width + x;
+                if (srcIdx >= pixels.size()) break;
+                
+                uint8_t paletteIdx = pixels[srcIdx];
+                const auto& color = palette.getColor(paletteIdx);
+                
+                // Treat index 0, index 255, or gray (129,129,129) as transparent
+                // PHYS0.SS uses palette index 255 (RGB 129,129,129) for transparency
+                if (paletteIdx == 0 || paletteIdx == 255 || 
+                    (color.r == 129 && color.g == 129 && color.b == 129)) {
+                    row[x] = 0;  // Fully transparent
+                } else {
+                    row[x] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
+                }
+            }
+        }
+        
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (tex) {
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        }
+        _physTextures.push_back(tex);
+    }
+    
+    std::cout << "Loaded " << _physTextures.size() << " phys tiles from " << PHYS_SPRITES;
+    if (_physSprites->hasPalette()) {
+        std::cout << " (using embedded palette)";
+    }
+    std::cout << "\n";
+    
+    // Create blend mask textures
+    createBlendMasks();
+}
+
+void SDLViewer::createBlendMasks() {
+    // Blend masks are at indices 104-107 (BlendNorth, BlendEast, BlendSouth, BlendWest)
+    // We need to create special textures where the grayscale value becomes alpha
+    
+    if (!_physSprites || _physSprites->getSpriteCount() < 108) {
+        std::cerr << "Warning: PHYS sprites don't have blend masks\n";
+        return;
+    }
+    
+    const Colonize::Palette& palette = _physSprites->hasPalette() ? _physSprites->getPalette() : *_palette;
+    
+    _blendMasks.clear();
+    
+    // Create 4 blend mask textures (N, E, S, W)
+    for (int dir = 0; dir < 4; ++dir) {
+        int spriteIdx = Colonize::PhysSpecial::BlendNorth + dir;  // 104, 105, 106, 107
+        const auto& sprite = _physSprites->getSprite(spriteIdx);
+        
+        int width = sprite.getWidth();
+        int height = sprite.getHeight();
+        const auto& pixels = sprite.getPixels();
+        
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+        
+        if (!surface) {
+            _blendMasks.push_back(nullptr);
+            continue;
+        }
+        
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        for (int y = 0; y < height; ++y) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
+            for (int x = 0; x < width; ++x) {
+                size_t srcIdx = y * width + x;
+                if (srcIdx >= pixels.size()) break;
+                
+                uint8_t paletteIdx = pixels[srcIdx];
+                const auto& color = palette.getColor(paletteIdx);
+                
+                // Use the grayscale luminance as alpha
+                // White (255,255,255) = fully opaque, Black (0,0,0) = fully transparent
+                uint8_t alpha = (color.r + color.g + color.b) / 3;
+                
+                // Store white color with computed alpha (will be modulated by texture color)
+                row[x] = 0xFF | (0xFF << 8) | (0xFF << 16) | (alpha << 24);
+            }
+        }
+        
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (tex) {
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        }
+        _blendMasks.push_back(tex);
+    }
+    
+    std::cout << "Created " << _blendMasks.size() << " blend masks\n";
+}
+
+int SDLViewer::getBaseTerrainType(uint8_t terrainByte) const {
+    // Check for water first
+    bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isWater) return -1;  // Water tiles don't blend with land
+    
+    // Return base terrain type (0-7)
+    return terrainByte & 0x07;
+}
+
+uint8_t SDLViewer::getTerrainAt(int x, int y) const {
+    if (_saveGame) {
+        if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) return 0xFF;
+        auto tile = _saveGame->getTile(0, x, y);
+        return tile.full;
+    } else if (_map && _map->isValid()) {
+        // For map files, x needs offset adjustment
+        int mapX = x + 1;  // Account for edge column
+        if (!_map->isValidCoord(mapX, y)) return 0xFF;
+        return _map->getTile(mapX, y);
+    }
+    return 0xFF;
+}
+
+void SDLViewer::renderTerrainBlending(int x, int y, int scaledTileSize) {
+    if (_blendMasks.size() < 4 || !_physSprites || !_terrainSprites) return;
+    
+    uint8_t centerTerrain = getTerrainAt(x, y);
+    int centerType = getBaseTerrainType(centerTerrain);
+    
+    // Skip water tiles (they use shorelines, not blending)
+    if (centerType < 0) return;
+    
+    // Get map height for tile index calculation
+    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : (_map ? _map->getHeight() : 72);
+    
+    // Check each direction: North, East, South, West
+    // Direction offsets: N=(0,-1), E=(1,0), S=(0,1), W=(-1,0)
+    const int dx[] = {0, 1, 0, -1};
+    const int dy[] = {-1, 0, 1, 0};
+    
+    const Colonize::Palette& palette = _physSprites->hasPalette() ? _physSprites->getPalette() : *_palette;
+    const Colonize::Palette& terrainPalette = _terrainSprites->hasPalette() ? _terrainSprites->getPalette() : *_palette;
+    
+    SDL_Rect dstRect;
+    dstRect.x = x * scaledTileSize - _scrollX;
+    dstRect.y = y * scaledTileSize - _scrollY;
+    dstRect.w = scaledTileSize;
+    dstRect.h = scaledTileSize;
+    
+    for (int dir = 0; dir < 4; ++dir) {
+        int nx = x + dx[dir];
+        int ny = y + dy[dir];
+        
+        uint8_t neighborTerrain = getTerrainAt(nx, ny);
+        int neighborType = getBaseTerrainType(neighborTerrain);
+        
+        // Skip if neighbor is water or same terrain type
+        if (neighborType < 0 || neighborType == centerType) continue;
+        
+        // Get the neighbor's tile texture index
+        int neighborTileIdx = getTileIndex(neighborTerrain, ny, mapHeight);
+        if (neighborTileIdx < 0 || neighborTileIdx >= static_cast<int>(_terrainSprites->getSpriteCount())) continue;
+        
+        // Get blend mask sprite (indices 104-107)
+        int maskSpriteIdx = Colonize::PhysSpecial::BlendNorth + dir;
+        if (maskSpriteIdx >= static_cast<int>(_physSprites->getSpriteCount())) continue;
+        
+        const auto& maskSprite = _physSprites->getSprite(maskSpriteIdx);
+        const auto& terrainSprite = _terrainSprites->getSprite(neighborTileIdx);
+        const auto& maskPixels = maskSprite.getPixels();
+        const auto& terrainPixels = terrainSprite.getPixels();
+        
+        int width = maskSprite.getWidth();
+        int height = maskSprite.getHeight();
+        
+        // Create a surface with terrain pixels masked by blend mask alpha
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+        if (!surface) continue;
+        
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        for (int py = 0; py < height; ++py) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+            for (int px = 0; px < width; ++px) {
+                size_t idx = py * width + px;
+                if (idx >= maskPixels.size() || idx >= terrainPixels.size()) break;
+                
+                // Blend masks use binary dithering:
+                // - Index 255 (gray 129,129,129) = transparent (don't show neighbor)
+                // - Index 0 (black) = opaque (show neighbor terrain)
+                uint8_t maskIdx = maskPixels[idx];
+                uint8_t alpha = (maskIdx == 0) ? 255 : 0;  // Black = opaque, anything else = transparent
+                
+                // Get terrain color
+                uint8_t terrainIdx = terrainPixels[idx];
+                const auto& terrainColor = terrainPalette.getColor(terrainIdx);
+                
+                // Combine: terrain RGB with mask-derived alpha
+                row[px] = terrainColor.r | (terrainColor.g << 8) | (terrainColor.b << 16) | (alpha << 24);
+            }
+        }
+        
+        SDL_Texture* blendTex = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (blendTex) {
+            SDL_SetTextureBlendMode(blendTex, SDL_BLENDMODE_BLEND);
+            SDL_RenderCopy(_renderer, blendTex, nullptr, &dstRect);
+            SDL_DestroyTexture(blendTex);
+        }
+    }
+}
+
+bool SDLViewer::hasFeatureAt(int x, int y, uint8_t featureMask) const {
+    uint8_t tile = 0;
+    
+    if (_saveGame) {
+        if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) return false;
+        auto t = _saveGame->getTile(0, x, y);
+        tile = t.full;
+    } else if (_map) {
+        if (!_map->isValidCoord(x, y)) return false;
+        tile = _map->getTile(x, y);
+    } else {
+        return false;
+    }
+    
+    // Check if it's water - water tiles don't have terrain features like mountains/hills
+    // But rivers CAN exist on water tiles (river mouths)
+    bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isWater && featureMask != Colonize::TerrainFeature::River) return false;
+    
+    // Special case for mountains: major rivers (0xC0) have the mountain bit set but aren't mountains
+    if (featureMask == Colonize::TerrainFeature::Mountain) {
+        bool isMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
+        if (isMajorRiver) return false;
+    }
+    
+    // Special case for hills: tiles with mountains shouldn't connect as hills
+    // (mountains may have hills bit set but should only connect as mountains)
+    if (featureMask == Colonize::TerrainFeature::Hills) {
+        bool hasMountain = (tile & Colonize::TerrainFeature::Mountain) != 0;
+        bool isMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
+        if (hasMountain && !isMajorRiver) return false;
+    }
+    
+    return (tile & featureMask) != 0;
+}
+
+std::vector<int> SDLViewer::getPhysSpriteIndices(int x, int y) const {
+    std::vector<int> indices;
+    
+    uint8_t tile = 0;
+    bool validCoord = false;
+    
+    if (_saveGame) {
+        if (x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT) {
+            auto t = _saveGame->getTile(0, x, y);
+            tile = t.full;
+            validCoord = true;
+        }
+    } else if (_map && _map->isValidCoord(x, y)) {
+        tile = _map->getTile(x, y);
+        validCoord = true;
+    }
+    
+    if (!validCoord) return indices;
+    
+    // Parse terrain info
+    Colonize::TerrainInfo info;
+    info.tileType = (tile & 0x07);
+    info.hasLightForest = (tile & 0x08) != 0;
+    info.hasHeavyForest = (tile & 0x10) != 0;
+    info.isWater = (tile & 0x18) == 0x18;
+    info.hasHills = (tile & 0x20) != 0;
+    info.hasRiver = (tile & 0x40) != 0;
+    info.hasMountain = (tile & 0x80) != 0;
+    info.hasMajorRiver = (tile & 0xC0) == 0xC0;
+    
+    // Helper to check if a tile is water
+    // Helper to check if a tile is land (not water)
+    auto isLandAt = [this](int lx, int ly) -> bool {
+        uint8_t ltile = 0;
+        if (_saveGame) {
+            if (lx < 0 || lx >= Colonize::MAP_WIDTH || ly < 0 || ly >= Colonize::MAP_HEIGHT) return false; // Out of bounds = water
+            auto lt = _saveGame->getTile(0, lx, ly);
+            ltile = lt.full;
+        } else if (_map) {
+            if (!_map->isValidCoord(lx, ly)) return false;
+            ltile = _map->getTile(lx, ly);
+        } else {
+            return false;
+        }
+        return (ltile & 0x18) != 0x18;  // Not sea = land
+    };
+    
+    // Shorelines are rendered separately (8x8 sprites at corners) - skip water tiles here
+    if (info.isWater) {
+        return indices;
+    }
+    
+    // Helper to compute connection mask for a feature
+    auto getConnections = [this](int cx, int cy, uint8_t featureMask) -> uint8_t {
+        uint8_t connections = 0;
+        if (hasFeatureAt(cx + 1, cy, featureMask)) connections |= Colonize::PhysConnection::East;
+        if (hasFeatureAt(cx - 1, cy, featureMask)) connections |= Colonize::PhysConnection::West;
+        if (hasFeatureAt(cx, cy + 1, featureMask)) connections |= Colonize::PhysConnection::South;
+        if (hasFeatureAt(cx, cy - 1, featureMask)) connections |= Colonize::PhysConnection::North;
+        return connections;
+    };
+    
+    // Render order (bottom to top): Forests, Mountains/Hills, Rivers
+
+    // 1. Forests (skip for desert+forest which uses cacti tile instead)
+    bool isDesertWithForest = (info.tileType == 1) && info.hasForest();
+    if (info.hasForest() && !isDesertWithForest) {
+        // Check for forest connections - need to check both light and heavy forest
+        // but exclude desert+cacti tiles (tile type 1 with forest) since they look different
+        uint8_t connections = 0;
+        auto hasForestAt = [this](int fx, int fy) -> bool {
+            uint8_t ftile = 0;
+            if (_saveGame) {
+                if (fx < 0 || fx >= Colonize::MAP_WIDTH || fy < 0 || fy >= Colonize::MAP_HEIGHT) return false;
+                auto ft = _saveGame->getTile(0, fx, fy);
+                ftile = ft.full;
+            } else if (_map) {
+                if (!_map->isValidCoord(fx, fy)) return false;
+                ftile = _map->getTile(fx, fy);
+            } else {
+                return false;
+            }
+            // Check for light forest (0x08) or heavy forest (0x10), but not water
+            bool hasForest = ((ftile & 0x08) != 0 || (ftile & 0x10) != 0) && ((ftile & 0x18) != 0x18);
+            // Exclude desert with cacti (tile type 1 with forest flag)
+            bool isDesertCacti = (ftile & 0x07) == 1 && hasForest;
+            return hasForest && !isDesertCacti;
+        };
+        if (hasForestAt(x + 1, y)) connections |= Colonize::PhysConnection::East;
+        if (hasForestAt(x - 1, y)) connections |= Colonize::PhysConnection::West;
+        if (hasForestAt(x, y + 1)) connections |= Colonize::PhysConnection::South;
+        if (hasForestAt(x, y - 1)) connections |= Colonize::PhysConnection::North;
+        indices.push_back(Colonize::PhysBase::Forest + connections);
+    }
+    
+    // 2. Mountains (priority over hills)
+    if (info.hasMountain && !info.hasMajorRiver) {
+        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::Mountain);
+        indices.push_back(Colonize::PhysBase::Mountain + connections);
+    }
+    // Hills
+    else if (info.hasHills) {
+        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::Hills);
+        indices.push_back(Colonize::PhysBase::Hill + connections);
+    }
+    
+    // 3. Rivers (rendered last, on top)
+    if (info.hasMajorRiver) {
+        // Major rivers use the first set (0-15)
+        uint8_t connections = 0;
+        // Check for major or minor river connections
+        if (hasFeatureAt(x + 1, y, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::East;
+        if (hasFeatureAt(x - 1, y, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::West;
+        if (hasFeatureAt(x, y + 1, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::South;
+        if (hasFeatureAt(x, y - 1, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::North;
+        indices.push_back(Colonize::PhysBase::MajorRiver + connections);
+    }
+    else if (info.hasRiver) {
+        // Small rivers use the second set (16-31)
+        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::River);
+        indices.push_back(Colonize::PhysBase::SmallRiver + connections);
+    }
+    
+    return indices;
+}
+
+int SDLViewer::getResourceSpriteIndex(int x, int y) const {
+    if (!_saveGame) return -1;
+    
+    // Get Layer 2 tile which contains resource info
+    auto t2 = _saveGame->getTile(2, x, y);
+    uint8_t val = t2.full;
+    
+    // Also get terrain to check if it's water
+    auto t0 = _saveGame->getTile(0, x, y);
+    bool isWater = (t0.full & 0x18) == 0x18;
+    
+    // Skip if it's fog of war, zero, or water tile
+    if (val == 0 || (val & 0xF0) == 0xF0) return -1;
+    
+    int resourceType = -1;
+    
+    // Check for Lost City Rumour - only on LAND tiles with value 0x01
+    // (0x01 on water is probably sea lane markers, not lost cities)
+    if (val == 0x01 && !isWater) {
+        resourceType = Colonize::PhysSpecial::LostCityRumour;  // Index 103
+        return resourceType;
+    }
+    
+    // Check for resources in 0x60-0x6F range only (only makes sense on land)
+    if ((val & 0xF0) == 0x60 && !isWater) {
+        int resIdx = (val & 0x0F);  // Extract resource index from low nibble
+        
+        // Map resource index to PHYS sprite index
+        // NAMES.TXT order: 0=Depleted, 1=Oasis, 2=Wheat, 3=Cotton, 4=Tobacco,
+        // 5=Sugar, 6=Minerals, 7=Fishery, 8=Beaver, 9=Game, 10=Timber, 11=Timber, 12=Silver, 13=Ore
+        switch (resIdx) {
+            case 1: resourceType = Colonize::PhysResource::Oasis; break;
+            case 2: resourceType = Colonize::PhysResource::Wheat; break;
+            case 3: resourceType = Colonize::PhysResource::Cotton; break;
+            case 4: resourceType = Colonize::PhysResource::Tobacco; break;
+            case 5: resourceType = Colonize::PhysResource::SugarCane; break;
+            case 6: resourceType = Colonize::PhysResource::IronOre; break;      // Minerals
+            case 7: resourceType = Colonize::PhysResource::Fishery; break;
+            case 8: resourceType = Colonize::PhysResource::Fur; break;          // Beaver
+            case 9: resourceType = Colonize::PhysResource::Deer; break;         // Game
+            case 10: resourceType = Colonize::PhysResource::Pine; break;        // Prime Timber
+            case 11: resourceType = Colonize::PhysResource::Pine; break;        // Prime Timber (duplicate)
+            case 12: resourceType = Colonize::PhysResource::BigSilver; break;   // Silver
+            case 13: resourceType = Colonize::PhysResource::SmallSilver; break; // Ore
+            default: break;
+        }
+    }
+    
+    return resourceType;
+}
+
+void SDLViewer::renderShorelines(int x, int y, int scaledTileSize) {
+    // Shorelines are rendered on WATER tiles that border land.
+    // The shoreline sprites use masking:
+    //   - Index 0 (black) = transparent, shows water beneath
+    //   - Index 255 (gray) = sample from adjacent land tile's terrain texture
+    //   - Other indices = actual colors (grass green, water blue)
+    
+    int dataX = _saveGame ? x : (x + 1);
+    
+    // Get tile info
+    uint8_t tile = 0;
+    bool validCoord = false;
+    
+    if (_saveGame) {
+        if (dataX >= 0 && dataX < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT) {
+            auto t = _saveGame->getTile(0, dataX, y);
+            tile = t.full;
+            validCoord = true;
+        }
+    } else if (_map && _map->isValidCoord(dataX, y)) {
+        tile = _map->getTile(dataX, y);
+        validCoord = true;
+    }
+    
+    if (!validCoord) return;
+    
+    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    
+    // Only render shorelines on WATER tiles (but not arctic - first/last rows)
+    bool isWater = (tile & 0x18) == 0x18;
+    bool isArctic = (y == 0 || y == mapHeight - 1);
+    if (!isWater || isArctic) return;
+    
+    // Check if this is a river mouth (water tile with river flags)
+    bool hasRiver = (tile & 0x40) != 0;
+    bool hasMajorRiver = (tile & 0xC0) == 0xC0;
+    bool isRiverMouth = hasRiver || hasMajorRiver;
+    
+    // Helper to check if a land tile has a river coming from it
+    auto hasRiverAt = [this](int rx, int ry) -> bool {
+        uint8_t rtile = 0;
+        if (_saveGame) {
+            if (rx < 0 || rx >= Colonize::MAP_WIDTH || ry < 0 || ry >= Colonize::MAP_HEIGHT) return false;
+            auto rt = _saveGame->getTile(0, rx, ry);
+            rtile = rt.full;
+        } else if (_map) {
+            if (!_map->isValidCoord(rx, ry)) return false;
+            rtile = _map->getTile(rx, ry);
+        } else {
+            return false;
+        }
+        // Must be land with river
+        bool isLand = (rtile & 0x18) != 0x18;
+        bool hasRiver = (rtile & 0x40) != 0 || (rtile & 0xC0) == 0xC0;
+        return isLand && hasRiver;
+    };
+    
+    // Helper to check if a tile is land and get its terrain byte
+    // Arctic tiles (first/last row) are treated as land for shoreline purposes
+    // Out of bounds Y (above/below map) is also arctic/land
+    auto getLandTerrain = [this, mapHeight](int lx, int ly) -> std::pair<bool, uint8_t> {
+        // Out of bounds Y = arctic = land
+        if (ly < 0 || ly >= mapHeight) {
+            return {true, 0};  // Treat as land (arctic)
+        }
+        
+        uint8_t ltile = 0;
+        if (_saveGame) {
+            if (lx < 0 || lx >= Colonize::MAP_WIDTH) 
+                return {false, 0};  // Out of bounds X = water (wrapping ocean)
+            auto lt = _saveGame->getTile(0, lx, ly);
+            ltile = lt.full;
+        } else if (_map) {
+            if (!_map->isValidCoord(lx, ly)) return {false, 0};
+            ltile = _map->getTile(lx, ly);
+        } else {
+            return {false, 0};
+        }
+        // Arctic (first/last row) counts as land
+        bool isArctic = (ly == 0 || ly == mapHeight - 1);
+        bool isLand = isArctic || (ltile & 0x18) != 0x18;
+        return {isLand, ltile};
+    };
+    
+    // Check all 8 neighbors for land
+    auto [landN, terrainN] = getLandTerrain(dataX, y - 1);
+    auto [landS, terrainS] = getLandTerrain(dataX, y + 1);
+    auto [landE, terrainE] = getLandTerrain(dataX + 1, y);
+    auto [landW, terrainW] = getLandTerrain(dataX - 1, y);
+    auto [landNE, terrainNE] = getLandTerrain(dataX + 1, y - 1);
+    auto [landNW, terrainNW] = getLandTerrain(dataX - 1, y - 1);
+    auto [landSE, terrainSE] = getLandTerrain(dataX + 1, y + 1);
+    auto [landSW, terrainSW] = getLandTerrain(dataX - 1, y + 1);
+    
+    // Skip if no land neighbors
+    if (!landN && !landS && !landE && !landW && !landNE && !landNW && !landSE && !landSW) return;
+    
+    // Calculate screen position
+    int screenX = x * scaledTileSize - _scrollX;
+    int screenY = y * scaledTileSize - _scrollY;
+    int halfSize = scaledTileSize / 2;
+    
+    // Determine river mouth sprite to render AFTER shorelines (if this is a river mouth)
+    int riverMouthSprite = -1;
+    if (isRiverMouth) {
+        // Find which cardinal direction has land with a river connecting to this water tile
+        bool riverFromN = landN && hasRiverAt(dataX, y - 1);
+        bool riverFromS = landS && hasRiverAt(dataX, y + 1);
+        bool riverFromE = landE && hasRiverAt(dataX + 1, y);
+        bool riverFromW = landW && hasRiverAt(dataX - 1, y);
+        
+        // Pick the appropriate river mouth sprite based on direction
+        if (riverFromN) {
+            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigNorth 
+                                             : Colonize::PhysRiverMouth::SmallNorth;
+        } else if (riverFromS) {
+            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigSouth 
+                                             : Colonize::PhysRiverMouth::SmallSouth;
+        } else if (riverFromE) {
+            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigEast 
+                                             : Colonize::PhysRiverMouth::SmallEast;
+        } else if (riverFromW) {
+            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigWest 
+                                             : Colonize::PhysRiverMouth::SmallWest;
+        }
+    }
+    
+    // Helper to render a full 16x16 cove tile with land texture masking
+    // Gray (255) = sample from land, other colors are already rendered (including water)
+    // Also applies blending mask if blendTerrain differs from landTerrain
+    // blendDir: 0=North, 2=South
+    auto renderCoveWithMask = [&](int spriteIdx, uint8_t landTerrain, int landY, 
+                                   uint8_t blendTerrain, int blendY, int blendDir) -> bool {
+        if (spriteIdx < 0 || !_physSprites || spriteIdx >= static_cast<int>(_physSprites->getSpriteCount())) return false;
+        if (!_terrainSprites) return false;
+        
+        int landTileIdx = getTileIndex(landTerrain, landY, mapHeight);
+        if (landTileIdx < 0 || landTileIdx >= static_cast<int>(_terrainSprites->getSpriteCount())) return false;
+        
+        const auto& coveSprite = _physSprites->getSprite(spriteIdx);
+        const auto& covePixels = coveSprite.getPixels();
+        int spriteW = coveSprite.getWidth();
+        int spriteH = coveSprite.getHeight();
+        const auto& physPalette = _physSprites->getPalette();
+        
+        const auto& landSprite = _terrainSprites->getSprite(landTileIdx);
+        const auto& landPixels = landSprite.getPixels();
+        int landW = landSprite.getWidth();
+        int landH = landSprite.getHeight();
+        
+        // Check if we need blending with N/S terrain
+        int landType = getBaseTerrainType(landTerrain);
+        int blendType = getBaseTerrainType(blendTerrain);
+        bool needsBlend = (landType >= 0 && blendType >= 0 && landType != blendType);
+        
+        // Get blend terrain sprite if needed
+        const std::vector<uint8_t>* blendTerrainPixels = nullptr;
+        const std::vector<uint8_t>* blendMaskPixels = nullptr;
+        if (needsBlend) {
+            int blendTileIdx = getTileIndex(blendTerrain, blendY, mapHeight);
+            if (blendTileIdx >= 0 && blendTileIdx < static_cast<int>(_terrainSprites->getSpriteCount())) {
+                blendTerrainPixels = &_terrainSprites->getSprite(blendTileIdx).getPixels();
+            }
+            // Get blend mask (104=N, 106=S)
+            int maskSpriteIdx = Colonize::PhysSpecial::BlendNorth + blendDir;
+            if (maskSpriteIdx < static_cast<int>(_physSprites->getSpriteCount())) {
+                blendMaskPixels = &_physSprites->getSprite(maskSpriteIdx).getPixels();
+            }
+            if (!blendTerrainPixels || !blendMaskPixels) needsBlend = false;
+        }
+        
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteW, spriteH, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+        if (!surface) return false;
+        
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        for (int py = 0; py < spriteH; ++py) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+            for (int px = 0; px < spriteW; ++px) {
+                uint8_t palIdx = covePixels[py * spriteW + px];
+                
+                if (palIdx == 255) {
+                    // Gray mask - sample from land terrain texture
+                    int sampleX = px < landW ? px : landW - 1;
+                    int sampleY = py < landH ? py : landH - 1;
+                    size_t sampleIdx = sampleY * landW + sampleX;
+                    
+                    uint8_t landPalIdx = landPixels[sampleIdx];
+                    auto [r, g, b] = _palette->getColor(landPalIdx);
+                    
+                    // Apply blending if needed
+                    if (needsBlend && sampleIdx < blendMaskPixels->size() && sampleIdx < blendTerrainPixels->size()) {
+                        uint8_t maskIdx = (*blendMaskPixels)[sampleIdx];
+                        if (maskIdx == 0) {  // Black = show blend terrain
+                            uint8_t blendPalIdx = (*blendTerrainPixels)[sampleIdx];
+                            auto blendColor = _palette->getColor(blendPalIdx);
+                            r = blendColor.r;
+                            g = blendColor.g;
+                            b = blendColor.b;
+                        }
+                    }
+                    
+                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                } else {
+                    // Regular color (including water - no transparency)
+                    auto [r, g, b] = physPalette.getColor(palIdx);
+                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                }
+            }
+        }
+        
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (tex) {
+            SDL_Rect dstRect = { screenX, screenY, scaledTileSize, scaledTileSize };
+            SDL_RenderCopy(_renderer, tex, nullptr, &dstRect);
+            SDL_DestroyTexture(tex);
+        }
+        return true;
+    };
+    
+    // Check for cove patterns: water tile with land on two adjacent cardinals + the diagonal between them
+    // These use full 16x16 tiles (150-153) with built-in water colors
+    // Only apply if the OPPOSITE cardinal directions are water (to avoid overlapping patterns)
+    // Use terrain texture from the WEST land when connecting west, EAST land when connecting east
+    // Apply blending with N/S terrain if different
+    bool renderedCove = false;
+    if (landN && landNW && landW && !landS && !landE) {
+        // Land on N, NW, W - water pocket in SE corner - use W terrain, blend with N
+        renderCoveWithMask(Colonize::PhysMisc::CoveSE, terrainW, y, terrainN, y - 1, 0);
+        renderedCove = true;
+    }
+    else if (landN && landNE && landE && !landS && !landW) {
+        // Land on N, NE, E - water pocket in SW corner - use E terrain, blend with N
+        renderCoveWithMask(Colonize::PhysMisc::CoveSW, terrainE, y, terrainN, y - 1, 0);
+        renderedCove = true;
+    }
+    else if (landS && landSW && landW && !landN && !landE) {
+        // Land on S, SW, W - water pocket in NE corner - use W terrain, blend with S
+        renderCoveWithMask(Colonize::PhysMisc::CoveNE, terrainW, y, terrainS, y + 1, 2);
+        renderedCove = true;
+    }
+    else if (landS && landSE && landE && !landN && !landW) {
+        // Land on S, SE, E - water pocket in NW corner - use E terrain, blend with S
+        renderCoveWithMask(Colonize::PhysMisc::CoveNW, terrainE, y, terrainS, y + 1, 2);
+        renderedCove = true;
+    }
+    
+    // If we rendered a cove, skip 8x8 shoreline rendering but still render river mouth on top
+    if (renderedCove) {
+        // Render river mouth sprite on top of cove if applicable
+        if (riverMouthSprite >= 0 && riverMouthSprite < static_cast<int>(_physTextures.size()) && 
+            _physTextures[riverMouthSprite]) {
+            SDL_Rect dstRect = { screenX, screenY, scaledTileSize, scaledTileSize };
+            SDL_RenderCopy(_renderer, _physTextures[riverMouthSprite], nullptr, &dstRect);
+        }
+        return;
+    }
+    
+    // Helper to render an 8x8 shoreline sprite with land texture masking
+    auto renderCornerWithMask = [&](int spriteIdx, int cornerX, int cornerY, uint8_t landTerrain, int landY) {
+        if (spriteIdx < 0 || !_physSprites || spriteIdx >= static_cast<int>(_physSprites->getSpriteCount())) return;
+        if (!_terrainSprites) return;
+        
+        // Get the land tile's terrain texture index
+        int landTileIdx = getTileIndex(landTerrain, landY, mapHeight);
+        if (landTileIdx < 0 || landTileIdx >= static_cast<int>(_terrainSprites->getSpriteCount())) {
+            // Fallback: just render the sprite normally if no land texture
+            if (spriteIdx < static_cast<int>(_physTextures.size()) && _physTextures[spriteIdx]) {
+                SDL_Rect dstRect = { screenX + cornerX, screenY + cornerY, halfSize, halfSize };
+                SDL_RenderCopy(_renderer, _physTextures[spriteIdx], nullptr, &dstRect);
+            }
+            return;
+        }
+        
+        // Get the shoreline sprite data
+        const auto& shoreSprite = _physSprites->getSprite(spriteIdx);
+        const auto& shorePixels = shoreSprite.getPixels();
+        int spriteW = shoreSprite.getWidth();
+        int spriteH = shoreSprite.getHeight();
+        const auto& physPalette = _physSprites->getPalette();
+        
+        // Get the land terrain sprite data for sampling
+        const auto& landSprite = _terrainSprites->getSprite(landTileIdx);
+        const auto& landPixels = landSprite.getPixels();
+        int landW = landSprite.getWidth();
+        int landH = landSprite.getHeight();
+        
+        // Create a temporary surface for the masked result
+        SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteW, spriteH, 32,
+            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+        if (!surface) return;
+        
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        int pitch = surface->pitch;
+        
+        // Determine which 8x8 region of the 16x16 land tile to sample from
+        // based on which corner of the water tile we're rendering
+        // cornerX/cornerY are: (0,0)=NW, (halfSize,0)=NE, (0,halfSize)=SW, (halfSize,halfSize)=SE
+        // For NW corner of water tile, sample from SE corner of land tile (if land is to NW)
+        // But actually we need to sample based on WHERE the land is relative to water
+        int landOffsetX = 0;
+        int landOffsetY = 0;
+        
+        // The shoreline is on a water tile. The land tile is adjacent.
+        // We sample from the part of the land tile that's closest to this water tile.
+        // cornerX/Y tells us which corner of the water tile.
+        // If corner is NW (0,0), land could be N, W, or NW - sample from bottom/right of land tile
+        if (cornerX == 0 && cornerY == 0) {
+            // NW corner - land is likely N or W, sample from SE part of land tile
+            landOffsetX = 8;
+            landOffsetY = 8;
+        } else if (cornerX == halfSize && cornerY == 0) {
+            // NE corner - land is likely N or E, sample from SW part of land tile
+            landOffsetX = 0;
+            landOffsetY = 8;
+        } else if (cornerX == 0 && cornerY == halfSize) {
+            // SW corner - land is likely S or W, sample from NE part of land tile
+            landOffsetX = 8;
+            landOffsetY = 0;
+        } else {
+            // SE corner - land is likely S or E, sample from NW part of land tile
+            landOffsetX = 0;
+            landOffsetY = 0;
+        }
+        
+        for (int py = 0; py < spriteH; ++py) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+            for (int px = 0; px < spriteW; ++px) {
+                uint8_t palIdx = shorePixels[py * spriteW + px];
+                
+                if (palIdx == 0) {
+                    // Transparent - show water beneath
+                    row[px] = 0;
+                } else if (palIdx == 255) {
+                    // Gray mask - sample from land terrain texture at corresponding position
+                    int sampleX = landOffsetX + px;
+                    int sampleY = landOffsetY + py;
+                    if (sampleX >= landW) sampleX = landW - 1;
+                    if (sampleY >= landH) sampleY = landH - 1;
+                    
+                    uint8_t landPalIdx = landPixels[sampleY * landW + sampleX];
+                    auto [r, g, b] = _palette->getColor(landPalIdx);
+                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                } else {
+                    // Regular color from shoreline palette
+                    auto [r, g, b] = physPalette.getColor(palIdx);
+                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                }
+            }
+        }
+        
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(_renderer, surface);
+        SDL_FreeSurface(surface);
+        
+        if (tex) {
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+            SDL_Rect dstRect = { screenX + cornerX, screenY + cornerY, halfSize, halfSize };
+            SDL_RenderCopy(_renderer, tex, nullptr, &dstRect);
+            SDL_DestroyTexture(tex);
+        }
+    };
+    
+    // Simple helper for rendering without mask (when we have the pre-made texture)
+    auto renderCorner = [&](int spriteIdx, int cornerX, int cornerY) {
+        if (spriteIdx < 0 || spriteIdx >= static_cast<int>(_physTextures.size()) || !_physTextures[spriteIdx]) return;
+        SDL_Rect dstRect = { screenX + cornerX, screenY + cornerY, halfSize, halfSize };
+        SDL_RenderCopy(_renderer, _physTextures[spriteIdx], nullptr, &dstRect);
+    };
+    
+    // Shoreline sprite selection:
+    // For a WATER tile with land neighbors, we draw shoreline sprites showing land extending into water.
+    //
+    // Sprites 112-115 (Extend): Show grass extending from one cardinal direction
+    //   112: Grass on left (land to W)
+    //   113: Grass on top (land to N)  
+    //   114: Grass on right (land to E)
+    //   115: Grass on bottom (land to S)
+    //
+    // Sprites 116-119 (Corner): Small water corners when land is only diagonal
+    // Sprites 128-131 (Inner): Grass fills corner when land on two adjacent cardinals
+    
+    // NW corner (top-left 8x8) of water tile
+    {
+        int sprite = -1;
+        uint8_t landTerrain = 0;
+        int landY = y;
+        
+        if (landN && landW) {
+            // Land on both N and W - inner corner, grass fills from both directions
+            sprite = Colonize::PhysShoreline::InnerSE;  // 128
+            landTerrain = terrainN;  // Use north land's terrain
+            landY = y - 1;
+        } else if (landN) {
+            sprite = Colonize::PhysShoreline::ExtendSouth;  // 113 - grass from N
+            landTerrain = terrainN;
+            landY = y - 1;
+        } else if (landW) {
+            sprite = Colonize::PhysShoreline::ExtendEast;  // 112 - grass from W
+            landTerrain = terrainW;
+            landY = y;
+        } else if (landNW) {
+            // Only diagonal - small corner sprite
+            sprite = Colonize::PhysShoreline::CornerSE;  // 116
+            landTerrain = terrainNW;
+            landY = y - 1;
+        }
+        if (sprite >= 0) renderCornerWithMask(sprite, 0, 0, landTerrain, landY);
+    }
+    
+    // NE corner (top-right 8x8) of water tile
+    {
+        int sprite = -1;
+        uint8_t landTerrain = 0;
+        int landY = y;
+        
+        if (landN && landE) {
+            sprite = Colonize::PhysShoreline::InnerSW;  // 129
+            landTerrain = terrainN;
+            landY = y - 1;
+        } else if (landN) {
+            sprite = Colonize::PhysShoreline::ExtendSouth;  // 113
+            landTerrain = terrainN;
+            landY = y - 1;
+        } else if (landE) {
+            sprite = Colonize::PhysShoreline::ExtendWest;  // 114
+            landTerrain = terrainE;
+            landY = y;
+        } else if (landNE) {
+            sprite = Colonize::PhysShoreline::CornerSW;  // 117
+            landTerrain = terrainNE;
+            landY = y - 1;
+        }
+        if (sprite >= 0) renderCornerWithMask(sprite, halfSize, 0, landTerrain, landY);
+    }
+    
+    // SW corner (bottom-left 8x8) of water tile
+    {
+        int sprite = -1;
+        uint8_t landTerrain = 0;
+        int landY = y;
+        
+        if (landS && landW) {
+            sprite = Colonize::PhysShoreline::InnerNE;  // 131
+            landTerrain = terrainS;
+            landY = y + 1;
+        } else if (landS) {
+            sprite = Colonize::PhysShoreline::ExtendNorth;  // 115
+            landTerrain = terrainS;
+            landY = y + 1;
+        } else if (landW) {
+            sprite = Colonize::PhysShoreline::ExtendEast;  // 112
+            landTerrain = terrainW;
+            landY = y;
+        } else if (landSW) {
+            sprite = Colonize::PhysShoreline::CornerNE;  // 119
+            landTerrain = terrainSW;
+            landY = y + 1;
+        }
+        if (sprite >= 0) renderCornerWithMask(sprite, 0, halfSize, landTerrain, landY);
+    }
+    
+    // SE corner (bottom-right 8x8) of water tile
+    {
+        int sprite = -1;
+        uint8_t landTerrain = 0;
+        int landY = y;
+        
+        if (landS && landE) {
+            sprite = Colonize::PhysShoreline::InnerNW;  // 130
+            landTerrain = terrainS;
+            landY = y + 1;
+        } else if (landS) {
+            sprite = Colonize::PhysShoreline::ExtendNorth;  // 115
+            landTerrain = terrainS;
+            landY = y + 1;
+        } else if (landE) {
+            sprite = Colonize::PhysShoreline::ExtendWest;  // 114
+            landTerrain = terrainE;
+            landY = y;
+        } else if (landSE) {
+            sprite = Colonize::PhysShoreline::CornerNW;  // 118
+            landTerrain = terrainSE;
+            landY = y + 1;
+        }
+        if (sprite >= 0) renderCornerWithMask(sprite, halfSize, halfSize, landTerrain, landY);
+    }
+    
+    // Render river mouth sprite on top of shorelines
+    if (riverMouthSprite >= 0 && riverMouthSprite < static_cast<int>(_physTextures.size()) && 
+        _physTextures[riverMouthSprite]) {
+        SDL_Rect dstRect = { screenX, screenY, scaledTileSize, scaledTileSize };
+        SDL_RenderCopy(_renderer, _physTextures[riverMouthSprite], nullptr, &dstRect);
+    }
+}
+
+void SDLViewer::exportMapToBMP(const std::string& filename) {
+    if (!_map && !_saveGame) return;
+    
+    // Get map dimensions
+    int mapWidth = _saveGame ? Colonize::MAP_WIDTH : _map->getWidth();
+    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    int tileSize = 16;  // Export at 1:1 scale
+    
+    int imageWidth = mapWidth * tileSize;
+    int imageHeight = mapHeight * tileSize;
+    
+    // Create a render target texture
+    SDL_Texture* renderTarget = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_RGBA8888,
+                                                   SDL_TEXTUREACCESS_TARGET,
+                                                   imageWidth, imageHeight);
+    if (!renderTarget) {
+        std::cerr << "Failed to create render target: " << SDL_GetError() << std::endl;
+        return;
+    }
+    
+    // Save current state
+    int savedScrollX = _scrollX;
+    int savedScrollY = _scrollY;
+    int savedZoom = _zoomLevel;
+    
+    // Set up for export
+    _scrollX = 0;
+    _scrollY = 0;
+    _zoomLevel = 1;
+    
+    // Set render target
+    SDL_SetRenderTarget(_renderer, renderTarget);
+    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(_renderer);
+    
+    // Render the entire map
+    int scaledTileSize = tileSize * _zoomLevel;
+    
+    // Adjust x offset for Map files (they start at column 1, not 0)
+    int xOffset = _saveGame ? 0 : -1;
+    
+    for (int y = 0; y < mapHeight; ++y) {
+        for (int x = 0; x < mapWidth; ++x) {
+            // Get tile
+            uint8_t tile = 0;
+            if (_saveGame) {
+                auto t = _saveGame->getTile(0, x, y);
+                tile = t.full;
+            } else if (_map->isValidCoord(x + 1, y)) {
+                tile = _map->getTile(x + 1, y);
+            }
+            
+            // Get tile index and render base terrain
+            int tileIdx = getTileIndex(tile, y, mapHeight);
+            if (tileIdx >= 0 && tileIdx < static_cast<int>(_terrainTextures.size()) && _terrainTextures[tileIdx]) {
+                SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_RenderCopy(_renderer, _terrainTextures[tileIdx], nullptr, &dstRect);
+            }
+            
+            // Render terrain blending
+            renderTerrainBlending(x - xOffset, y, scaledTileSize);
+            
+            // Render shorelines
+            renderShorelines(x - xOffset, y, scaledTileSize);
+            
+            // Render terrain features
+            auto indices = getPhysSpriteIndices(x - xOffset, y);
+            for (int idx : indices) {
+                if (idx >= 0 && idx < static_cast<int>(_physTextures.size()) && _physTextures[idx]) {
+                    SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                    SDL_RenderCopy(_renderer, _physTextures[idx], nullptr, &dstRect);
+                }
+            }
+            
+            // Render resources
+            int resourceIdx = getResourceSpriteIndex(x - xOffset, y);
+            if (resourceIdx >= 0 && resourceIdx < static_cast<int>(_physTextures.size()) && _physTextures[resourceIdx]) {
+                SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_RenderCopy(_renderer, _physTextures[resourceIdx], nullptr, &dstRect);
+            }
+        }
+    }
+    
+    // Create surface to hold the pixels (32-bit ARGB)
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, imageWidth, imageHeight, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        std::cerr << "Failed to create surface: " << SDL_GetError() << std::endl;
+        SDL_SetRenderTarget(_renderer, nullptr);
+        SDL_DestroyTexture(renderTarget);
+        _scrollX = savedScrollX;
+        _scrollY = savedScrollY;
+        _zoomLevel = savedZoom;
+        return;
+    }
+    
+    // Read pixels from render target (while still set as target)
+    if (SDL_RenderReadPixels(_renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
+                             surface->pixels, surface->pitch) != 0) {
+        std::cerr << "Failed to read pixels: " << SDL_GetError() << std::endl;
+        SDL_FreeSurface(surface);
+        SDL_SetRenderTarget(_renderer, nullptr);
+        SDL_DestroyTexture(renderTarget);
+        _scrollX = savedScrollX;
+        _scrollY = savedScrollY;
+        _zoomLevel = savedZoom;
+        return;
+    }
+    
+    // Reset render target
+    SDL_SetRenderTarget(_renderer, nullptr);
+    
+    // Convert ARGB to RGBA for stb_image_write
+    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    std::vector<uint8_t> rgbaPixels(imageWidth * imageHeight * 4);
+    for (int i = 0; i < imageWidth * imageHeight; ++i) {
+        uint32_t p = pixels[i];
+        rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;  // R
+        rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;   // G
+        rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;   // B
+        rgbaPixels[i * 4 + 3] = 255;               // A
+    }
+    
+    // Save as PNG
+    if (stbi_write_png(filename.c_str(), imageWidth, imageHeight, 4, rgbaPixels.data(), imageWidth * 4) == 0) {
+        std::cerr << "Failed to save PNG" << std::endl;
+    } else {
+        std::cout << "Exported map to " << filename << " (" << imageWidth << "x" << imageHeight << ")" << std::endl;
+    }
+    
+    // Cleanup
+    SDL_FreeSurface(surface);
+    SDL_DestroyTexture(renderTarget);
+    
+    // Restore state
+    _scrollX = savedScrollX;
+    _scrollY = savedScrollY;
+    _zoomLevel = savedZoom;
+}
+
 int SDLViewer::getTileIndex(uint8_t terrainByte, int y, int mapHeight) const {
     // Based on the C# logic from Form1.cs:
     // baseTile = tile & 7 (terrain type 0-7)
     // if SEA flag (0x18): baseTile += 9
-    // if baseTile == 1 (desert) and has forest: baseTile = 8 (arctic)
-    // if first or last row: baseTile = 9 (arctic ocean)
+    // if baseTile == 1 (desert) and has forest: baseTile = 8 (cacti)
+    // if first or last row: baseTile = 9 (arctic)
     
     int baseTile = terrainByte & 0x07;
     
@@ -781,7 +1893,7 @@ int SDLViewer::getTileIndex(uint8_t terrainByte, int y, int mapHeight) const {
         baseTile += 9;
     }
     
-    // Special case: desert with forest becomes arctic (tile 8)
+    // Special case: desert with forest becomes cacti (tile 8)
     if (baseTile == 1) {
         bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) ||
                         (terrainByte & Colonize::TerrainFeature::HeavyForest);
@@ -790,7 +1902,7 @@ int SDLViewer::getTileIndex(uint8_t terrainByte, int y, int mapHeight) const {
         }
     }
     
-    // First and last rows are arctic ocean
+    // First and last rows are arctic (tile 9)
     if (y == 0 || y == mapHeight - 1) {
         baseTile = 9;
     }
@@ -859,18 +1971,35 @@ void SDLViewer::handleMapEvent(const SDL_Event& event) {
                 case SDLK_t:
                     _showOverlay = !_showOverlay;
                     break;
+                case SDLK_f:
+                    _showFeatures = !_showFeatures;
+                    std::cout << "Terrain features: " << (_showFeatures ? "ON" : "OFF") << "\n";
+                    break;
+                case SDLK_r:
+                    _showResources = !_showResources;
+                    std::cout << "Resources: " << (_showResources ? "ON" : "OFF") << "\n";
+                    break;
             }
             break;
     }
     
     // Clamp scroll position
-    if (_map && _map->isValid()) {
+    int mapWidth = 0, mapHeight = 0;
+    if (_saveGame) {
+        mapWidth = Colonize::MAP_WIDTH;
+        mapHeight = Colonize::MAP_HEIGHT;
+    } else if (_map && _map->isValid()) {
+        mapWidth = _map->getWidth() - 2;  // Exclude edge columns
+        mapHeight = _map->getHeight();
+    }
+    
+    if (mapWidth > 0 && mapHeight > 0) {
         int windowWidth, windowHeight;
         SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
         
         int scaledTileSize = TILE_SIZE * _zoomLevel;
-        int mapPixelWidth = (_map->getWidth() - 2) * scaledTileSize;
-        int mapPixelHeight = _map->getHeight() * scaledTileSize;
+        int mapPixelWidth = mapWidth * scaledTileSize;
+        int mapPixelHeight = mapHeight * scaledTileSize;
         
         int maxScrollX = std::max(0, mapPixelWidth - windowWidth);
         int maxScrollY = std::max(0, mapPixelHeight - windowHeight);
@@ -881,7 +2010,17 @@ void SDLViewer::handleMapEvent(const SDL_Event& event) {
 }
 
 void SDLViewer::renderMap() {
-    if (!_map || !_map->isValid()) return;
+    // Get dimensions from SaveGame or Map
+    int mapWidth = 0, mapHeight = 0;
+    if (_saveGame) {
+        mapWidth = Colonize::MAP_WIDTH;
+        mapHeight = Colonize::MAP_HEIGHT;
+    } else if (_map && _map->isValid()) {
+        mapWidth = _map->getWidth() - 2;  // Exclude edge columns for .MP files
+        mapHeight = _map->getHeight();
+    }
+    
+    if (mapWidth == 0 || mapHeight == 0) return;
     
     int windowWidth, windowHeight;
     SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
@@ -895,23 +2034,95 @@ void SDLViewer::renderMap() {
     // Calculate visible tile range
     int startTileX = _scrollX / scaledTileSize;
     int startTileY = _scrollY / scaledTileSize;
-    int endTileX = std::min(startTileX + (windowWidth / scaledTileSize) + 2, _map->getWidth() - 1);
-    int endTileY = std::min(startTileY + (windowHeight / scaledTileSize) + 2, _map->getHeight());
+    int endTileX = std::min(startTileX + (windowWidth / scaledTileSize) + 2, mapWidth);
+    int endTileY = std::min(startTileY + (windowHeight / scaledTileSize) + 2, mapHeight);
     
-    // Render visible tiles
+    // Render visible tiles - base terrain
     for (int y = startTileY; y < endTileY; ++y) {
-        for (int x = std::max(1, startTileX); x < endTileX; ++x) {
-            uint8_t terrainByte = _map->getTile(x, y);
-            int tileIndex = getTileIndex(terrainByte, y, _map->getHeight());
+        for (int x = startTileX; x < endTileX; ++x) {
+            uint8_t terrainByte = 0;
+            int actualMapHeight = mapHeight;
+            
+            if (_saveGame) {
+                // Get terrain from SaveGame layer 0
+                auto tile = _saveGame->getTile(0, x, y);
+                terrainByte = tile.full;
+            } else if (_map && _map->isValid()) {
+                // Get terrain from Map (offset by 1 for edge column)
+                terrainByte = _map->getTile(x + 1, y);
+                actualMapHeight = _map->getHeight();
+            }
+            
+            int tileIndex = getTileIndex(terrainByte, y, actualMapHeight);
             
             if (tileIndex >= 0 && tileIndex < static_cast<int>(_terrainTextures.size())) {
                 SDL_Rect dstRect;
-                dstRect.x = (x - 1) * scaledTileSize - _scrollX;
+                dstRect.x = x * scaledTileSize - _scrollX;
                 dstRect.y = y * scaledTileSize - _scrollY;
                 dstRect.w = scaledTileSize;
                 dstRect.h = scaledTileSize;
                 
                 SDL_RenderCopy(_renderer, _terrainTextures[tileIndex], nullptr, &dstRect);
+            }
+        }
+    }
+    
+    // Render terrain blending between different terrain types
+    for (int y = startTileY; y < endTileY; ++y) {
+        for (int x = startTileX; x < endTileX; ++x) {
+            renderTerrainBlending(x, y, scaledTileSize);
+        }
+    }
+    
+    // Render shorelines on land tiles (8x8 sprites at tile corners)
+    if (_showFeatures && !_physTextures.empty()) {
+        for (int y = startTileY; y < endTileY; ++y) {
+            for (int x = startTileX; x < endTileX; ++x) {
+                // For shorelines, x is both the screen position and data lookup position
+                // (SaveGame has no offset, Map has offset handled inside renderShorelines)
+                renderShorelines(x, y, scaledTileSize);
+            }
+        }
+    }
+    
+    // Render terrain feature overlays (mountains, hills, rivers, forests)
+    if (_showFeatures && !_physTextures.empty()) {
+        for (int y = startTileY; y < endTileY; ++y) {
+            for (int x = startTileX; x < endTileX; ++x) {
+                // Use the appropriate x offset for the getPhysSpriteIndices lookup
+                int lookupX = _saveGame ? x : (x + 1);
+                std::vector<int> physIndices = getPhysSpriteIndices(lookupX, y);
+                
+                for (int physIdx : physIndices) {
+                    if (physIdx >= 0 && physIdx < static_cast<int>(_physTextures.size()) && _physTextures[physIdx]) {
+                        SDL_Rect dstRect;
+                        dstRect.x = x * scaledTileSize - _scrollX;
+                        dstRect.y = y * scaledTileSize - _scrollY;
+                        dstRect.w = scaledTileSize;
+                        dstRect.h = scaledTileSize;
+                        
+                        SDL_RenderCopy(_renderer, _physTextures[physIdx], nullptr, &dstRect);
+                    }
+                }
+            }
+        }
+    }
+    
+    // Render resource overlays (only for SaveGame files)
+    if (_showResources && _saveGame && !_physTextures.empty()) {
+        for (int y = startTileY; y < endTileY; ++y) {
+            for (int x = startTileX; x < endTileX; ++x) {
+                int resourceIdx = getResourceSpriteIndex(x, y);
+                
+                if (resourceIdx >= 0 && resourceIdx < static_cast<int>(_physTextures.size()) && _physTextures[resourceIdx]) {
+                    SDL_Rect dstRect;
+                    dstRect.x = x * scaledTileSize - _scrollX;
+                    dstRect.y = y * scaledTileSize - _scrollY;
+                    dstRect.w = scaledTileSize;
+                    dstRect.h = scaledTileSize;
+                    
+                    SDL_RenderCopy(_renderer, _physTextures[resourceIdx], nullptr, &dstRect);
+                }
             }
         }
     }
@@ -927,9 +2138,17 @@ void SDLViewer::renderMap() {
     }
     
     // Draw info text
-    std::string info = "Map: " + std::to_string(_map->getWidth()) + "x" + std::to_string(_map->getHeight()) +
-                      " | Zoom: " + std::to_string(_zoomLevel) + "x" +
-                      " | +/-/wheel: zoom, WASD: scroll, T: toggle overlay, ESC: quit";
+    std::string info;
+    if (_saveGame) {
+        info = "SaveGame: " + std::to_string(mapWidth) + "x" + std::to_string(mapHeight);
+    } else {
+        info = "Map: " + std::to_string(mapWidth) + "x" + std::to_string(mapHeight);
+    }
+    info += " | Zoom: " + std::to_string(_zoomLevel) + "x" +
+            " | Features: " + (_showFeatures ? "ON" : "OFF") +
+            (_saveGame ? (" | Resources: " + std::string(_showResources ? "ON" : "OFF")) : "") +
+            " | +/-: zoom, WASD: scroll, F: features" + 
+            (_saveGame ? ", R: resources" : "") + ", T: overlay, ESC: quit";
     SDL_SetWindowTitle(_window, info.c_str());
     
     SDL_RenderPresent(_renderer);
@@ -941,17 +2160,42 @@ void SDLViewer::viewMap(const std::string& mapFilePath) {
     _scrollY = 0;
     _zoomLevel = 2;  // Start at 2x for maps
     _showOverlay = true;
+    _showFeatures = true;
+    _showResources = true;
     
     // Load terrain sprites
     loadTerrainSprites();
     
-    // Load the map
-    _map = std::make_unique<Colonize::Map>();
-    if (!_map->load(mapFilePath)) {
-        throw std::runtime_error("Failed to load map: " + mapFilePath);
-    }
+    // Load physical feature sprites (mountains, hills, rivers, forests)
+    loadPhysSprites();
     
-    std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
+    // Check if this is a .SAV file or .MP file
+    std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+    
+    if (ext == ".SAV") {
+        // Load as save game
+        _saveGame = std::make_unique<Colonize::SaveGame>();
+        if (!_saveGame->load(mapFilePath)) {
+            throw std::runtime_error("Failed to load save game: " + mapFilePath);
+        }
+        
+        // Create a Map from the SaveGame data for terrain rendering
+        _map = std::make_unique<Colonize::Map>();
+        // Initialize with save game dimensions (58x72)
+        // The map will be populated from save game layer 0 (terrain)
+        
+        std::cout << "Loaded save game: " << Colonize::MAP_WIDTH << "x" << Colonize::MAP_HEIGHT << "\n";
+        std::cout << "  Press 'R' to toggle resource display\n";
+    } else {
+        // Load as map file
+        _map = std::make_unique<Colonize::Map>();
+        if (!_map->load(mapFilePath)) {
+            throw std::runtime_error("Failed to load map: " + mapFilePath);
+        }
+        
+        std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
+    }
     
     // Main loop
     while (_running) {
@@ -963,4 +2207,148 @@ void SDLViewer::viewMap(const std::string& mapFilePath) {
         renderMap();
         SDL_Delay(16);  // ~60 FPS
     }
+}
+
+void SDLViewer::exportMap(const std::string& mapFilePath, const std::string& outputPath) {
+    _scrollX = 0;
+    _scrollY = 0;
+    _zoomLevel = 1;  // Export at 1:1 scale
+    _showFeatures = true;
+    _showResources = true;
+    
+    // Load terrain sprites
+    loadTerrainSprites();
+    
+    // Load physical feature sprites
+    loadPhysSprites();
+    
+    // Check if this is a .SAV file or .MP file
+    std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+    
+    if (ext == ".SAV") {
+        _saveGame = std::make_unique<Colonize::SaveGame>();
+        if (!_saveGame->load(mapFilePath)) {
+            throw std::runtime_error("Failed to load save game: " + mapFilePath);
+        }
+        std::cout << "Loaded save game: " << Colonize::MAP_WIDTH << "x" << Colonize::MAP_HEIGHT << "\n";
+    } else {
+        _map = std::make_unique<Colonize::Map>();
+        if (!_map->load(mapFilePath)) {
+            throw std::runtime_error("Failed to load map: " + mapFilePath);
+        }
+        std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
+    }
+    
+    // Get map dimensions
+    int mapWidth = _saveGame ? Colonize::MAP_WIDTH : _map->getWidth();
+    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    int tileSize = 16;
+    int scaledTileSize = tileSize * _zoomLevel;
+    
+    int imageWidth = mapWidth * scaledTileSize;
+    int imageHeight = mapHeight * scaledTileSize;
+    
+    std::cout << "Exporting " << imageWidth << "x" << imageHeight << " image to " << outputPath << "...\n";
+    
+    // Create a render target texture
+    SDL_Texture* renderTarget = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_RGBA8888,
+                                                   SDL_TEXTUREACCESS_TARGET,
+                                                   imageWidth, imageHeight);
+    if (!renderTarget) {
+        throw std::runtime_error("Failed to create render target: " + std::string(SDL_GetError()));
+    }
+    
+    // Set render target
+    SDL_SetRenderTarget(_renderer, renderTarget);
+    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(_renderer);
+    
+    // Render the entire map
+    for (int y = 0; y < mapHeight; ++y) {
+        for (int x = 0; x < mapWidth; ++x) {
+            // For map display, screen coordinate matches data coordinate for SaveGame
+            // For Map files, data is at x+1, screen is at x
+            int dataX = _saveGame ? x : (x + 1);
+            int screenX = x;
+            
+            // Get tile
+            uint8_t tile = 0;
+            if (_saveGame) {
+                auto t = _saveGame->getTile(0, dataX, y);
+                tile = t.full;
+            } else if (_map->isValidCoord(dataX, y)) {
+                tile = _map->getTile(dataX, y);
+            }
+            
+            // Get tile index and render base terrain
+            int tileIdx = getTileIndex(tile, y, mapHeight);
+            if (tileIdx >= 0 && tileIdx < static_cast<int>(_terrainTextures.size()) && _terrainTextures[tileIdx]) {
+                SDL_Rect dstRect = { screenX * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_RenderCopy(_renderer, _terrainTextures[tileIdx], nullptr, &dstRect);
+            }
+            
+            // Render terrain blending
+            renderTerrainBlending(screenX, y, scaledTileSize);
+            
+            // Render shorelines
+            renderShorelines(screenX, y, scaledTileSize);
+            
+            // Render terrain features (forests, hills, mountains, rivers)
+            auto indices = getPhysSpriteIndices(screenX, y);
+            for (int idx : indices) {
+                if (idx >= 0 && idx < static_cast<int>(_physTextures.size()) && _physTextures[idx]) {
+                    SDL_Rect dstRect = { screenX * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                    SDL_RenderCopy(_renderer, _physTextures[idx], nullptr, &dstRect);
+                }
+            }
+            
+            // Render resources
+            int resourceIdx = getResourceSpriteIndex(screenX, y);
+            if (resourceIdx >= 0 && resourceIdx < static_cast<int>(_physTextures.size()) && _physTextures[resourceIdx]) {
+                SDL_Rect dstRect = { screenX * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_RenderCopy(_renderer, _physTextures[resourceIdx], nullptr, &dstRect);
+            }
+        }
+    }
+    
+    // Read pixels from render target
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, imageWidth, imageHeight, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        SDL_DestroyTexture(renderTarget);
+        throw std::runtime_error("Failed to create surface: " + std::string(SDL_GetError()));
+    }
+    
+    if (SDL_RenderReadPixels(_renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
+                             surface->pixels, surface->pitch) != 0) {
+        SDL_FreeSurface(surface);
+        SDL_DestroyTexture(renderTarget);
+        throw std::runtime_error("Failed to read pixels: " + std::string(SDL_GetError()));
+    }
+    
+    // Reset render target
+    SDL_SetRenderTarget(_renderer, nullptr);
+    
+    // Convert ARGB to RGBA for stb_image_write
+    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    std::vector<uint8_t> rgbaPixels(imageWidth * imageHeight * 4);
+    for (int i = 0; i < imageWidth * imageHeight; ++i) {
+        uint32_t p = pixels[i];
+        rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;  // R
+        rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;   // G
+        rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;   // B
+        rgbaPixels[i * 4 + 3] = 255;               // A
+    }
+    
+    // Save as PNG
+    if (stbi_write_png(outputPath.c_str(), imageWidth, imageHeight, 4, rgbaPixels.data(), imageWidth * 4) == 0) {
+        SDL_FreeSurface(surface);
+        SDL_DestroyTexture(renderTarget);
+        throw std::runtime_error("Failed to save PNG");
+    }
+    
+    std::cout << "Exported to " << outputPath << "\n";
+    
+    SDL_FreeSurface(surface);
+    SDL_DestroyTexture(renderTarget);
 }
