@@ -300,6 +300,7 @@ void SDLViewer::viewPicture(const Colonize::MadsPack& pack) {
         SDL_SetWindowTitle(_window, title.c_str());
         
         SDL_RenderPresent(_renderer);
+        SDL_Delay(16);  // ~60 FPS cap
     }
 
     delete picture;
@@ -351,6 +352,7 @@ void SDLViewer::viewSprites(const Colonize::MadsPack& pack) {
         }
         
         SDL_RenderPresent(_renderer);
+        SDL_Delay(16);  // ~60 FPS cap
     }
     
     delete spriteSheet;
@@ -465,6 +467,7 @@ void SDLViewer::viewFont(const Colonize::MadsPack& pack) {
         SDL_SetWindowTitle(_window, title.c_str());
         
         SDL_RenderPresent(_renderer);
+        SDL_Delay(16);  // ~60 FPS cap
     }
     
     delete font;
