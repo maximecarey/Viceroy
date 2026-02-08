@@ -7,6 +7,7 @@ namespace Colonize {
         FONT,       // .FF  - Font files
         ANIMATION,  // .MOV - Animation sequences
         MAP,        // .MP  - Map files
-        SAVEGAME    // .SAV - Save game files
+        SAVEGAME,   // .SAV - Save game files
+        PALETTE     // .PAL - Palette files
     };
 }

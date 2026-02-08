@@ -28,6 +28,7 @@ public:
     void viewAnimation(const std::string& txtFilePath);
     void viewPicture(const Colonize::MadsPack& pack);
     void viewMap(const std::string& mapFilePath);
+    void viewPalette(const std::string& palFilePath);
     
     // Export map to BMP file without running event loop
     void exportMap(const std::string& mapFilePath, const std::string& outputPath);
@@ -115,4 +116,5 @@ private:
     // Helper for text rendering
     void loadUIFont();
     void renderText(const std::string& text, int x, int y, bool alignRight = false);
+    void renderPaletteText(const std::string& text, int x, int y);
 };

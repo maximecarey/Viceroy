@@ -160,6 +160,197 @@ void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRigh
     }
 }
 
+void SDLViewer::renderPaletteText(const std::string& text, int x, int y) {
+    // Extended bitmap font for palette viewer - supports 0-9, A-F, R, G, B, :, (, ), space, comma
+    const int charWidth = 5;
+    const int charHeight = 7;
+    const int scale = 1;
+    const int spacing = 1;
+    
+    // 5x7 bitmap patterns
+    static const uint8_t chars[26][7] = {
+        {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // 0
+        {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, // 1
+        {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F}, // 2
+        {0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E}, // 3
+        {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, // 4
+        {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, // 5
+        {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, // 6
+        {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, // 7
+        {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, // 8
+        {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, // 9
+        {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, // A
+        {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}, // B
+        {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, // C
+        {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}, // D
+        {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, // E
+        {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, // F
+        {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, // R (16)
+        {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}, // G (17)
+        {0x00, 0x00, 0x04, 0x00, 0x00, 0x04, 0x00}, // : (18)
+        {0x04, 0x08, 0x10, 0x10, 0x10, 0x08, 0x04}, // ( (19)
+        {0x04, 0x02, 0x01, 0x01, 0x01, 0x02, 0x04}, // ) (20)
+        {0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x08}, // , (21)
+        {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, // space (22)
+        {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}, // - (23)
+        {0x04, 0x0E, 0x15, 0x04, 0x04, 0x04, 0x04}, // up arrow (24) - unused
+        {0x04, 0x04, 0x04, 0x04, 0x15, 0x0E, 0x04}, // down arrow (25) - unused
+    };
+    
+    int curX = x;
+    
+    SDL_SetRenderDrawColor(_renderer, 255, 255, 255, 255);
+    
+    for (char c : text) {
+        int patternIndex = -1;
+        
+        if (c >= '0' && c <= '9') {
+            patternIndex = c - '0';
+        } else if (c >= 'A' && c <= 'F') {
+            patternIndex = 10 + (c - 'A');
+        } else if (c >= 'a' && c <= 'f') {
+            patternIndex = 10 + (c - 'a');
+        } else if (c == 'R' || c == 'r') {
+            patternIndex = 16;
+        } else if (c == 'G' || c == 'g') {
+            patternIndex = 17;
+        } else if (c == 'B' || c == 'b') {
+            patternIndex = 11;  // Reuse 'B' pattern
+        } else if (c == ':') {
+            patternIndex = 18;
+        } else if (c == '(') {
+            patternIndex = 19;
+        } else if (c == ')') {
+            patternIndex = 20;
+        } else if (c == ',') {
+            patternIndex = 21;
+        } else if (c == ' ') {
+            curX += charWidth * scale;
+            continue;
+        } else if (c == '-') {
+            patternIndex = 23;
+        } else {
+            curX += (charWidth + spacing) * scale;
+            continue;
+        }
+        
+        const uint8_t* pattern = chars[patternIndex];
+        
+        for (int row = 0; row < charHeight; ++row) {
+            for (int col = 0; col < charWidth; ++col) {
+                if (pattern[row] & (0x10 >> col)) {
+                    SDL_Rect rect = {
+                        curX + col * scale,
+                        y + row * scale,
+                        scale,
+                        scale
+                    };
+                    SDL_RenderFillRect(_renderer, &rect);
+                }
+            }
+        }
+        
+        curX += (charWidth + spacing) * scale;
+    }
+}
+
+void SDLViewer::viewPalette(const std::string& palFilePath) {
+    // Load the palette from file
+    std::ifstream palFile(palFilePath, std::ios::binary);
+    if (!palFile) {
+        throw std::runtime_error("Cannot open palette file: " + palFilePath);
+    }
+    
+    Colonize::Palette palette(palFile);
+    
+    _running = true;
+    _scrollX = 0;
+    _scrollY = 0;
+    
+    // Layout constants
+    const int colorSize = 64;        // 64x64 color squares
+    const int textHeight = 20;       // Height for text below color (2 lines)
+    const int cellWidth = 110;       // Width of each cell (color + text)
+    const int cellHeight = colorSize + textHeight + 4;  // Total cell height
+    const int margin = 10;           // Margin around the grid
+    
+    while (_running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            handleBasicEvent(event);
+            
+            if (event.type == SDL_KEYDOWN) {
+                const int scrollSpeed = 50;
+                switch (event.key.keysym.sym) {
+                    case SDLK_UP:
+                        _scrollY = std::max(0, _scrollY - scrollSpeed);
+                        break;
+                    case SDLK_DOWN:
+                        _scrollY += scrollSpeed;
+                        break;
+                    case SDLK_HOME:
+                        _scrollY = 0;
+                        break;
+                }
+            } else if (event.type == SDL_MOUSEWHEEL) {
+                _scrollY = std::max(0, _scrollY - event.wheel.y * 30);
+            }
+        }
+        
+        // Clear screen with dark gray background
+        SDL_SetRenderDrawColor(_renderer, 32, 32, 32, 255);
+        SDL_RenderClear(_renderer);
+        
+        int windowWidth, windowHeight;
+        SDL_GetWindowSize(_window, &windowWidth, &windowHeight);
+        
+        // Calculate how many columns fit in the window
+        int colsPerRow = std::max(1, (windowWidth - margin) / cellWidth);
+        
+        // Render each color
+        for (size_t i = 0; i < palette.size(); ++i) {
+            int col = i % colsPerRow;
+            int row = i / colsPerRow;
+            
+            int x = margin + col * cellWidth;
+            int y = margin + row * cellHeight - _scrollY;
+            
+            // Skip if off-screen
+            if (y + cellHeight < 0 || y > windowHeight) continue;
+            
+            // Get the color
+            Colonize::Color color = palette.getColor(static_cast<uint8_t>(i));
+            
+            // Draw color square
+            SDL_Rect colorRect = { x, y, colorSize, colorSize };
+            SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, 255);
+            SDL_RenderFillRect(_renderer, &colorRect);
+            
+            // Draw border around color square
+            SDL_SetRenderDrawColor(_renderer, 128, 128, 128, 255);
+            SDL_RenderDrawRect(_renderer, &colorRect);
+            
+            // Render palette index and RGB below color
+            char indexStr[8];
+            snprintf(indexStr, sizeof(indexStr), "%3d", static_cast<int>(i));
+            renderPaletteText(indexStr, x, y + colorSize + 2);
+            
+            char rgbStr[20];
+            snprintf(rgbStr, sizeof(rgbStr), "(%d,%d,%d)", color.r, color.g, color.b);
+            renderPaletteText(rgbStr, x, y + colorSize + 11);
+        }
+        
+        // Update title
+        std::string title = "Palette Viewer | " + 
+                           std::to_string(palette.size()) + " colors" +
+                           " | Arrow keys/scroll: navigate, Esc: exit";
+        SDL_SetWindowTitle(_window, title.c_str());
+        
+        SDL_RenderPresent(_renderer);
+        SDL_Delay(16);
+    }
+}
+
 SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, const Colonize::Palette& palette, bool transparentGray) 
 {
     if (transparentGray) {
