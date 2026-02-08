@@ -4,16 +4,45 @@ project(viceroy VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Generate build date in original game format: day-MonthAbbrev-year (e.g., 8-Feb-2026)
+string(TIMESTAMP BUILD_DATE "%d-%b-%Y")
+
+# Try to get git commit hash
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT GIT_COMMIT)
+    set(GIT_COMMIT "unknown")
+endif()
+
+# Generate Version.h from template
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/Version.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/include/Version.h
+    @ONLY
+)
+
 # Find dependencies
 find_package(SDL2 REQUIRED)
 
 add_executable(viceroy 
     src/main.cpp
+    src/Dialog.cpp
+    src/DialogRenderer.cpp
+    src/FontManager.cpp
+    src/AssetManager.cpp
+    src/Screen.cpp
+    src/MainMenuScreen.cpp
 )
 
 target_include_directories(viceroy PRIVATE
     ${SDL2_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )
 
 target_link_libraries(viceroy PRIVATE

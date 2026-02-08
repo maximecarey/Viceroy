@@ -1,45 +1,147 @@
 #include <iostream>
+#include <string>
 #include <SDL2/SDL.h>
+#include "Screen.h"
+#include "MainMenuScreen.h"
+#include "Dialog.h"
+#include "DialogRenderer.h"
+#include "FontManager.h"
+#include "AssetManager.h"
+#include "Version.h"
 
+// Screen dimensions (2x original 320x200)
+constexpr int SCREEN_WIDTH = 640;
+constexpr int SCREEN_HEIGHT = 400;
+
+// Assets path (relative to working directory)
+const std::string ASSETS_PATH = "assets/";
 
 int main(int argc, char** argv) {
+    // Determine assets path from command line or default
+    std::string assetsPath = ASSETS_PATH;
+    if (argc > 1) {
+        assetsPath = argv[1];
+        if (!assetsPath.empty() && assetsPath.back() != '/') {
+            assetsPath += '/';
+        }
+    }
 
-    if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) < 0) {
-        std::cout << "Error during SDL2 Initialization : " << SDL_GetError() << std::endl;
+    std::cout << "Viceroy " << Viceroy::VERSION << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
+
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) < 0) {
+        std::cerr << "Error during SDL2 Initialization: " << SDL_GetError() << std::endl;
         return 1;
     }
 
-    SDL_Window* window = SDL_CreateWindow("Colonization", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600, SDL_WINDOW_OPENGL);
-    if(window == NULL)
-    {
-        std::cout << "Error during window creation : " << std::endl;
+    SDL_Window* window = SDL_CreateWindow(
+        "Colonization - Viceroy", 
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 
+        SCREEN_WIDTH, SCREEN_HEIGHT, 
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
+    );
+    if (window == nullptr) {
+        std::cerr << "Error during window creation: " << SDL_GetError() << std::endl;
+        SDL_Quit();
         return 1;
     }
 
     SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
-    if(renderer == NULL)
-    {
-        std::cout << "Error during renderer creation : " << std::endl;
+    if (renderer == nullptr) {
+        std::cerr << "Error during renderer creation: " << SDL_GetError() << std::endl;
+        SDL_DestroyWindow(window);
+        SDL_Quit();
         return 1;
     }
 
-    // Main loop
-
-    while(true) {
-        SDL_Event e;
-        if(SDL_WaitEvent(&e)) {
-            if(e.type == SDL_QUIT)
-            {
-                break;
-            }
-        }
-        SDL_RenderClear(renderer);
-        SDL_RenderPresent(renderer);
+    // Create font manager (shared across components)
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsPath);
+    if (!fontManager->loadStandardFonts()) {
+        std::cerr << "Warning: Could not load fonts from " << assetsPath << std::endl;
+    }
+    if (!fontManager->loadDefaultPalette()) {
+        std::cerr << "Warning: Could not load default palette from " << assetsPath << std::endl;
     }
 
-    // testFunction();
+    // Load dialogs from GAME.TXT
+    Viceroy::DialogManager dialogManager;
+    if (!dialogManager.loadFromFile(assetsPath + "GAME.TXT")) {
+        std::cerr << "Warning: Could not load GAME.TXT from " << assetsPath << std::endl;
+    } else {
+        std::cout << "Loaded " << dialogManager.getDialogNames().size() << " dialogs from GAME.TXT" << std::endl;
+    }
+
+    // Create dialog renderer
+    Viceroy::DialogRenderer dialogRenderer(renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
+    dialogRenderer.setFontManager(fontManager);
+
+    // Create asset manager (textures are converted to true RGB at load time)
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsPath);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+    
+    // Connect dialog renderer to asset manager for wood tile backgrounds
+    dialogRenderer.setAssetManager(&assetManager);
+
+    // Create screen manager and configure shared resources
+    Viceroy::ScreenManager screenManager;
+    screenManager.setDialogManager(&dialogManager);
+    screenManager.setDialogRenderer(&dialogRenderer);
+    screenManager.setAssetManager(&assetManager);
+    screenManager.setFontManager(fontManager);
+    screenManager.setAssetsPath(assetsPath);
+
+    // Start with main menu screen
+    screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>());
+
+    // Main loop
+    bool running = true;
+    Uint32 lastTime = SDL_GetTicks();
+    
+    while (running && screenManager.hasScreens()) {
+        Uint32 currentTime = SDL_GetTicks();
+        float deltaTime = (currentTime - lastTime) / 1000.0f;
+        lastTime = currentTime;
+        
+        // Process events
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) {
+                running = false;
+                break;
+            }
+            
+            if (event.type == SDL_WINDOWEVENT && 
+                event.window.event == SDL_WINDOWEVENT_RESIZED) {
+                dialogRenderer.setScreenSize(event.window.data1, event.window.data2);
+            }
+            
+            Viceroy::ScreenResult result = screenManager.handleEvent(event);
+            if (result == Viceroy::ScreenResult::Exit) {
+                running = false;
+            }
+        }
+
+        // Update
+        if (running) {
+            Viceroy::ScreenResult result = screenManager.update(deltaTime);
+            if (result == Viceroy::ScreenResult::Exit) {
+                running = false;
+            }
+        }
+
+        // Render
+        if (running) {
+            screenManager.render(renderer);
+            SDL_RenderPresent(renderer);
+        }
+        
+        SDL_Delay(16);  // ~60 FPS cap
+    }
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
+    
+    return 0;
 }

@@ -1,0 +1,228 @@
+#include "Dialog.h"
+#include <algorithm>
+#include <cctype>
+
+namespace Viceroy {
+
+// ============================================================================
+// Dialog implementation
+// ============================================================================
+
+Dialog::Dialog(const Colonize::TextEntry& entry) {
+    parseFromEntry(entry);
+}
+
+void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
+    _name = entry.name;
+    _label = entry.label;
+    
+    // Copy UI properties
+    _width = entry.ui.width;
+    _x = entry.ui.x;
+    _y = entry.ui.y;
+    _smallFont = entry.ui.smallFont;
+    _isCheckbox = entry.ui.checkbox;
+    
+    // Copy content lines
+    _lines = entry.lines;
+    
+    // Parse options
+    for (const auto& optText : entry.options) {
+        DialogOption opt;
+        opt.text = extractHotkeyText(optText, opt.hotkey);
+        
+        // Check if this is an input field (contains underscores)
+        if (optText.find("______") != std::string::npos) {
+            _hasInputField = true;
+        }
+        
+        _options.push_back(opt);
+    }
+    
+    // Set default selection
+    if (entry.ui.defaultOption.has_value()) {
+        // Default is 1-indexed in the file
+        _selectedIndex = entry.ui.defaultOption.value() - 1;
+        if (_selectedIndex < 0) _selectedIndex = 0;
+        if (_selectedIndex >= static_cast<int>(_options.size())) {
+            _selectedIndex = static_cast<int>(_options.size()) - 1;
+        }
+    }
+    
+    // Set default input text if provided
+    if (entry.ui.defaultText.has_value()) {
+        _inputText = entry.ui.defaultText.value();
+    }
+}
+
+std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) const {
+    hotkey = '\0';
+    std::string result;
+    result.reserve(text.size());
+    
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '~' && i + 1 < text.size()) {
+            hotkey = std::tolower(text[i + 1]);
+            result += text[i + 1];  // Keep the character but without ~
+            ++i;  // Skip the next character
+        } else {
+            result += text[i];
+        }
+    }
+    
+    return result;
+}
+
+void Dialog::setSelectedIndex(int index) {
+    if (index >= 0 && index < static_cast<int>(_options.size())) {
+        _selectedIndex = index;
+    }
+}
+
+void Dialog::selectNext() {
+    if (_options.empty()) return;
+    
+    int startIndex = _selectedIndex;
+    do {
+        _selectedIndex = (_selectedIndex + 1) % static_cast<int>(_options.size());
+        if (_options[_selectedIndex].enabled) return;
+    } while (_selectedIndex != startIndex);
+}
+
+void Dialog::selectPrevious() {
+    if (_options.empty()) return;
+    
+    int startIndex = _selectedIndex;
+    do {
+        _selectedIndex = (_selectedIndex - 1 + static_cast<int>(_options.size())) 
+                        % static_cast<int>(_options.size());
+        if (_options[_selectedIndex].enabled) return;
+    } while (_selectedIndex != startIndex);
+}
+
+void Dialog::toggleCurrentCheckbox() {
+    if (!_isCheckbox || _options.empty()) return;
+    if (_selectedIndex >= 0 && _selectedIndex < static_cast<int>(_options.size())) {
+        _options[_selectedIndex].checked = !_options[_selectedIndex].checked;
+    }
+}
+
+bool Dialog::handleHotkey(char key) {
+    char lowerKey = std::tolower(key);
+    
+    for (size_t i = 0; i < _options.size(); ++i) {
+        if (_options[i].enabled && _options[i].hotkey == lowerKey) {
+            _selectedIndex = static_cast<int>(i);
+            if (_isCheckbox) {
+                toggleCurrentCheckbox();
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+DialogResult Dialog::getResult() const {
+    DialogResult result;
+    result.selectedOption = _selectedIndex;
+    result.inputText = _inputText;
+    
+    if (_isCheckbox) {
+        for (const auto& opt : _options) {
+            result.checkboxStates.push_back(opt.checked);
+        }
+    }
+    
+    return result;
+}
+
+void Dialog::appendInputChar(char c) {
+    if (_hasInputField && std::isprint(static_cast<unsigned char>(c))) {
+        _inputText += c;
+    }
+}
+
+void Dialog::backspaceInput() {
+    if (_hasInputField && !_inputText.empty()) {
+        _inputText.pop_back();
+    }
+}
+
+void Dialog::setPlaceholder(const std::string& placeholder, const std::string& value) {
+    _placeholders[placeholder] = value;
+}
+
+std::string Dialog::applyPlaceholders(const std::string& text) const {
+    if (_placeholders.empty()) {
+        return text;
+    }
+    
+    std::string result = text;
+    for (const auto& [placeholder, value] : _placeholders) {
+        size_t pos = 0;
+        while ((pos = result.find(placeholder, pos)) != std::string::npos) {
+            result.replace(pos, placeholder.length(), value);
+            pos += value.length();
+        }
+    }
+    return result;
+}
+
+std::vector<Colonize::FormattedText> Dialog::getProcessedLines() const {
+    if (_placeholders.empty()) {
+        return _lines;
+    }
+    
+    std::vector<Colonize::FormattedText> processed;
+    processed.reserve(_lines.size());
+    
+    for (const auto& line : _lines) {
+        Colonize::FormattedText processedLine;
+        processedLine.centered = line.centered;
+        processedLine.underscore = line.underscore;
+        processedLine.newParagraph = line.newParagraph;
+        
+        for (const auto& span : line.spans) {
+            Colonize::TextSpan processedSpan;
+            processedSpan.text = applyPlaceholders(span.text);
+            processedSpan.emphasized = span.emphasized;
+            processedLine.spans.push_back(processedSpan);
+        }
+        
+        processed.push_back(processedLine);
+    }
+    
+    return processed;
+}
+
+// ============================================================================
+// DialogManager implementation
+// ============================================================================
+
+void DialogManager::loadFromTextFile(const Colonize::TextFile& textFile) {
+    _textFile = textFile;
+}
+
+bool DialogManager::loadFromFile(const std::string& path) {
+    Colonize::TextParser parser;
+    _textFile = parser.parseFile(path);
+    return !_textFile.getEntries().empty();
+}
+
+std::unique_ptr<Dialog> DialogManager::createDialog(const std::string& name) const {
+    const auto* entry = _textFile.getEntry(name);
+    if (!entry) {
+        return nullptr;
+    }
+    return std::make_unique<Dialog>(*entry);
+}
+
+bool DialogManager::hasDialog(const std::string& name) const {
+    return _textFile.hasEntry(name);
+}
+
+std::vector<std::string> DialogManager::getDialogNames() const {
+    return _textFile.getEntryNames();
+}
+
+} // namespace Viceroy

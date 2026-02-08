@@ -1,0 +1,160 @@
+#pragma once
+
+#include <string>
+#include <vector>
+#include <memory>
+#include <optional>
+#include <functional>
+#include <unordered_map>
+#include "colonize/TextParser.h"
+
+namespace Viceroy {
+
+/**
+ * Represents a dialog option that can be selected.
+ */
+struct DialogOption {
+    std::string text;       // Display text (may include hotkey markers)
+    char hotkey = '\0';     // Hotkey character (from ~ marker)
+    bool checked = false;   // For checkbox dialogs
+    bool enabled = true;    // Whether this option can be selected
+};
+
+/**
+ * Result of a dialog interaction.
+ */
+struct DialogResult {
+    int selectedOption = -1;              // 0-indexed option, -1 if cancelled
+    std::vector<bool> checkboxStates;     // For checkbox dialogs
+    std::string inputText;                // For dialogs with text input
+    bool cancelled = false;
+};
+
+/**
+ * Runtime state for a dialog instance.
+ * Wraps a TextEntry from the parsed GAME.TXT and adds runtime state.
+ */
+class Dialog {
+public:
+    /**
+     * Create a dialog from a parsed text entry.
+     * @param entry The parsed text entry from TextParser.
+     */
+    explicit Dialog(const Colonize::TextEntry& entry);
+    
+    // Accessors
+    const std::string& getName() const { return _name; }
+    const std::string& getLabel() const { return _label; }
+    
+    // Content
+    const std::vector<Colonize::FormattedText>& getLines() const { return _lines; }
+    std::vector<Colonize::FormattedText> getProcessedLines() const;
+    const std::vector<DialogOption>& getOptions() const { return _options; }
+    std::vector<DialogOption>& getOptions() { return _options; }
+    
+    // UI Properties
+    std::optional<int> getWidth() const { return _width; }
+    std::optional<int> getX() const { return _x; }
+    std::optional<int> getY() const { return _y; }
+    bool useSmallFont() const { return _smallFont; }
+    bool isCheckbox() const { return _isCheckbox; }
+    
+    // Selection state
+    int getSelectedIndex() const { return _selectedIndex; }
+    void setSelectedIndex(int index);
+    void selectNext();
+    void selectPrevious();
+    
+    // Toggle checkbox state at current selection
+    void toggleCurrentCheckbox();
+    
+    // Check if a hotkey matches an option and select it
+    bool handleHotkey(char key);
+    
+    // Get the current result
+    DialogResult getResult() const;
+    
+    // Input text (for dialogs with text input fields)
+    const std::string& getInputText() const { return _inputText; }
+    void setInputText(const std::string& text) { _inputText = text; }
+    void appendInputChar(char c);
+    void backspaceInput();
+    
+    // Check if dialog has input field (looks for underscores in options)
+    bool hasInputField() const { return _hasInputField; }
+    
+    // Format text with placeholder values
+    void setPlaceholder(const std::string& placeholder, const std::string& value);
+    
+private:
+    void parseFromEntry(const Colonize::TextEntry& entry);
+    std::string extractHotkeyText(const std::string& text, char& hotkey) const;
+    std::string applyPlaceholders(const std::string& text) const;
+    
+    std::string _name;
+    std::string _label;
+    
+    // Content
+    std::vector<Colonize::FormattedText> _lines;
+    std::vector<DialogOption> _options;
+    
+    // UI Properties
+    std::optional<int> _width;
+    std::optional<int> _x;
+    std::optional<int> _y;
+    bool _smallFont = false;
+    bool _isCheckbox = false;
+    
+    // Runtime state
+    int _selectedIndex = 0;
+    std::string _inputText;
+    bool _hasInputField = false;
+    
+    // Placeholder substitutions
+    std::unordered_map<std::string, std::string> _placeholders;
+};
+
+/**
+ * Manages dialog resources and provides dialog instances.
+ */
+class DialogManager {
+public:
+    DialogManager() = default;
+    
+    /**
+     * Load dialogs from a text file (typically GAME.TXT).
+     * @param textFile The parsed text file.
+     */
+    void loadFromTextFile(const Colonize::TextFile& textFile);
+    
+    /**
+     * Load dialogs from a file path.
+     * @param path Path to the text file.
+     * @return True if loaded successfully.
+     */
+    bool loadFromFile(const std::string& path);
+    
+    /**
+     * Create a dialog instance by name.
+     * @param name The dialog entry name (without @).
+     * @return A new Dialog instance, or nullptr if not found.
+     */
+    std::unique_ptr<Dialog> createDialog(const std::string& name) const;
+    
+    /**
+     * Check if a dialog exists.
+     * @param name The dialog entry name.
+     * @return True if the dialog exists.
+     */
+    bool hasDialog(const std::string& name) const;
+    
+    /**
+     * Get all available dialog names.
+     */
+    std::vector<std::string> getDialogNames() const;
+
+private:
+    Colonize::TextFile _textFile;
+};
+
+} // namespace Viceroy

@@ -1,0 +1,189 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include "Dialog.h"
+#include "FontManager.h"
+#include "colonize/Font.h"
+#include "colonize/Palette.h"
+
+namespace Viceroy {
+
+// Forward declarations
+class AssetManager;
+
+/**
+ * Text alignment options.
+ */
+enum class TextAlign {
+    Left,
+    Center,
+    Right
+};
+
+/**
+ * Color scheme for dialog rendering.
+ * Colors matched to VGA palette indices from VICEROY.PAL.
+ */
+struct DialogColors {
+    SDL_Color background = {0x00, 0x00, 0x00, 0x00};      // Transparent (no background)
+    SDL_Color border = {0x40, 0x30, 0x20, 0xFF};          // Dark brown
+    SDL_Color text = {84, 148, 52, 0xFF};                 // Palette[68] - Green
+    SDL_Color emphasis = {204, 148, 52, 0xFF};            // Palette[80] - Golden
+    SDL_Color hotkey = {204, 148, 52, 0xFF};              // Same as emphasis for hotkeys
+    SDL_Color selected = {53, 33, 26, 0xFF};              // Dark brown (same as bevel)
+    SDL_Color selectedText = {0xFF, 0xFF, 0xFF, 0xFF};    // White text on selection
+    SDL_Color checkbox = {84, 148, 52, 0xFF};             // Same as text
+    SDL_Color checkboxFill = {204, 148, 52, 0xFF};        // Golden checkmark
+};
+
+/**
+ * Cached texture for a rendered character.
+ */
+struct CharacterTexture {
+    SDL_Texture* texture = nullptr;
+    int width = 0;
+    int height = 0;
+};
+
+/**
+ * Renders dialogs using SDL2.
+ */
+class DialogRenderer {
+public:
+    /**
+     * Create a dialog renderer.
+     * @param renderer The SDL renderer to use.
+     * @param screenWidth The screen width for centering.
+     * @param screenHeight The screen height for centering.
+     */
+    DialogRenderer(SDL_Renderer* renderer, int screenWidth, int screenHeight);
+    ~DialogRenderer();
+    
+    // Non-copyable
+    DialogRenderer(const DialogRenderer&) = delete;
+    DialogRenderer& operator=(const DialogRenderer&) = delete;
+    
+    /**
+     * Set the font manager to use for text rendering.
+     * @param fontManager Shared pointer to the font manager.
+     */
+    void setFontManager(std::shared_ptr<FontManager> fontManager);
+    
+    /**
+     * Set the asset manager for loading background textures.
+     * @param assetManager Pointer to the asset manager.
+     */
+    void setAssetManager(AssetManager* assetManager);
+    
+    /**
+     * Update screen dimensions (e.g., on window resize).
+     * This recalculates the scaling factors.
+     */
+    void setScreenSize(int width, int height);
+    
+    /**
+     * Get the current scale factors.
+     */
+    float getScaleX() const { return _scaleX; }
+    float getScaleY() const { return _scaleY; }
+    
+    /**
+     * Render a dialog to the screen.
+     * @param dialog The dialog to render.
+     */
+    void renderDialog(const Dialog& dialog);
+    
+    /**
+     * Set custom colors for rendering.
+     */
+    void setColors(const DialogColors& colors) { _colors = colors; }
+    
+    /**
+     * Get the current color scheme.
+     */
+    const DialogColors& getColors() const { return _colors; }
+    
+    /**
+     * Check if the renderer is ready (has fonts loaded).
+     */
+    bool isReady() const { return _fontManager && _fontManager->isReady(); }
+    
+private:
+    // Text rendering
+    void renderText(const std::string& text, int x, int y, 
+                    const Colonize::Font& font, SDL_Color color,
+                    TextAlign align = TextAlign::Left);
+    
+    void renderFormattedLine(const Colonize::FormattedText& line, int x, int y,
+                             int maxWidth, const Colonize::Font& font);
+    
+    // Character rendering
+    SDL_Texture* getCharTexture(char c, const Colonize::Font& font, SDL_Color color);
+    void clearCharCache();
+    
+    // Dialog box rendering
+    void renderDialogBox(int x, int y, int width, int height);
+    void renderBorder(int x, int y, int width, int height, int thickness);
+    
+    // Option rendering
+    void renderOption(const DialogOption& option, int x, int y, int width,
+                      bool selected, bool isCheckbox, const Colonize::Font& font);
+    
+    // Calculate dimensions
+    int calculateTextWidth(const std::string& text, const Colonize::Font& font);
+    int calculateDialogHeight(const Dialog& dialog, int width);
+    
+    // Word wrapping
+    std::vector<std::string> wrapText(const std::string& text, int maxWidth,
+                                      const Colonize::Font& font);
+
+    SDL_Renderer* _renderer;
+    int _screenWidth;
+    int _screenHeight;
+    
+    // Font manager (shared)
+    std::shared_ptr<FontManager> _fontManager;
+    
+    // Asset manager for loading textures
+    AssetManager* _assetManager = nullptr;
+    
+    // Character texture cache: key is (char, fontPtr, colorRGBA)
+    std::unordered_map<uint64_t, CharacterTexture> _charCache;
+    
+    // Colors
+    DialogColors _colors;
+    
+    // Scaling helpers
+    int scaleX(int value) const { return static_cast<int>(value * _scaleX); }
+    int scaleY(int value) const { return static_cast<int>(value * _scaleY); }
+    int scaleFont(int value) const { return static_cast<int>(value * std::min(_scaleX, _scaleY)); }
+    
+    float _scaleX = 1.0f;
+    float _scaleY = 1.0f;
+    
+    // Original game resolution
+    static constexpr int ORIGINAL_WIDTH = 320;
+    static constexpr int ORIGINAL_HEIGHT = 200;
+    
+    // Constants (in original resolution units)
+    static constexpr int BORDER_SIZE = 3;       // 3 pixel border (black, brown, bevel)
+    static constexpr int TEXT_MARGIN = 3;       // 3 pixel spacing from inner ridge for main text
+    static constexpr int MENU_MARGIN = 1;       // 1 pixel spacing from inner ridge for menu section
+    static constexpr int MENU_HIGHLIGHT_PAD = 1; // 1 pixel padding above text in highlight
+    static constexpr int MENU_TEXT_INDENT = 5;  // 5 pixel indent for menu item text
+    static constexpr int TEXT_TO_MENU_SPACING = 4;  // 4 pixel gap between text and menu
+    static constexpr int TEXT_PADDING = BORDER_SIZE + TEXT_MARGIN;  // Total padding for text section
+    static constexpr int MENU_PADDING = BORDER_SIZE + MENU_MARGIN;  // Total padding for menu section
+    static constexpr int PADDING = TEXT_PADDING;  // Default padding (for backward compat)
+    static constexpr int LINE_SPACING = 2;
+    static constexpr int OPTION_SPACING = 3;
+    static constexpr int BORDER_THICKNESS = 4;  // Thicker for visible beveled wood effect
+    static constexpr int CHECKBOX_SIZE = 8;
+    static constexpr int CHECKBOX_MARGIN = 3;
+    static constexpr int DEFAULT_WIDTH = 190;
+};
+
+} // namespace Viceroy
