@@ -1,11 +1,11 @@
 #include "MainMenuScreen.h"
-#include "AssetManager.h"
 #include "Version.h"
 #include <iostream>
 
 namespace Viceroy {
 
 void MainMenuScreen::onEnter() {
+    setBackgroundPicture("OPENMENU.PIK");
     createMainDialog();
 }
 
@@ -15,8 +15,6 @@ void MainMenuScreen::onExit() {
 
 void MainMenuScreen::onResume() {
     // Returning from a sub-screen - recreate main dialog
-    _showingModal = false;
-    _modalDialog.reset();
     createMainDialog();
 }
 
@@ -31,51 +29,12 @@ void MainMenuScreen::createMainDialog() {
     }
 }
 
-void MainMenuScreen::showQuitDialog() {
-    if (!_dialogManager) return;
-    
-    _modalDialog = _dialogManager->createDialog("DOS");
-    if (_modalDialog) {
-        _showingModal = true;
-    }
-}
-
 ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
     if (event.type != SDL_KEYDOWN) {
         return ScreenResult::Continue;
     }
     
     SDL_Keycode key = event.key.keysym.sym;
-    
-    // Handle modal dialog if showing
-    if (_showingModal && _modalDialog) {
-        switch (key) {
-            case SDLK_UP:
-                _modalDialog->selectPrevious();
-                break;
-            case SDLK_DOWN:
-                _modalDialog->selectNext();
-                break;
-            case SDLK_RETURN:
-            case SDLK_KP_ENTER:
-                return handleQuitDialogResult(_modalDialog->getSelectedIndex());
-            case SDLK_ESCAPE:
-                // Cancel modal - return to main dialog
-                _showingModal = false;
-                _modalDialog.reset();
-                break;
-            default:
-                // Check for hotkey
-                if (key >= SDLK_a && key <= SDLK_z) {
-                    char c = static_cast<char>(key);
-                    if (_modalDialog->handleHotkey(c)) {
-                        return handleQuitDialogResult(_modalDialog->getSelectedIndex());
-                    }
-                }
-                break;
-        }
-        return ScreenResult::Continue;
-    }
     
     // Handle main dialog
     if (_mainDialog) {
@@ -140,46 +99,17 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
     return ScreenResult::Continue;
 }
 
-ScreenResult MainMenuScreen::handleQuitDialogResult(int option) {
-    if (option == 0) {
-        // First option: Exit to DOS / Quit
-        return ScreenResult::Exit;
-    } else {
-        // Second option: Cancel - return to main menu
-        _showingModal = false;
-        _modalDialog.reset();
-        return ScreenResult::Continue;
-    }
-}
-
 ScreenResult MainMenuScreen::update(float deltaTime) {
-    if (_pendingQuit) {
-        return ScreenResult::Exit;
-    }
     return ScreenResult::Continue;
 }
 
 void MainMenuScreen::render(SDL_Renderer* renderer) {
-    // Clear with black
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderClear(renderer);
-    
-    // Render background using AssetManager
-    if (_assetManager) {
-        const CachedTexture* background = _assetManager->loadPicture(BACKGROUND_PICTURE);
-        if (background && background->texture) {
-            SDL_RenderCopy(renderer, background->texture, nullptr, nullptr);
-        }
-    }
+    // Render background (handled by base class)
+    Screen::render(renderer);
     
     // Render main dialog
     if (_mainDialog && _dialogRenderer) {
         _dialogRenderer->renderDialog(*_mainDialog);
-    }
-    
-    // Render modal dialog on top if showing
-    if (_showingModal && _modalDialog && _dialogRenderer) {
-        _dialogRenderer->renderDialog(*_modalDialog);
     }
 }
 

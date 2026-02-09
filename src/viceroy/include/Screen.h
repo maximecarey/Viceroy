@@ -12,6 +12,17 @@ namespace Viceroy {
 
 class ScreenManager;  // Forward declaration
 class AssetManager;   // Forward declaration
+struct CachedTexture;       // Forward declaration
+struct CachedSpriteSheet;   // Forward declaration
+
+/**
+ * Type of background rendering for a screen.
+ */
+enum class BackgroundType {
+    None,           // No background (just clear to black)
+    Picture,        // Full-screen picture (.PIK)
+    TiledSprite     // Tiled sprite from sprite sheet (.SS)
+};
 
 /**
  * Result of a screen update - determines flow control.
@@ -67,9 +78,29 @@ public:
     
     /**
      * Render the screen.
+     * Base implementation clears screen and renders background.
+     * Override in subclasses and call Screen::render(renderer) first.
      * @param renderer The SDL renderer.
      */
-    virtual void render(SDL_Renderer* renderer) = 0;
+    virtual void render(SDL_Renderer* renderer);
+    
+    /**
+     * Set a picture as the screen background.
+     * @param filename The picture filename (e.g., "OPENMENU.PIK").
+     */
+    void setBackgroundPicture(const std::string& filename);
+    
+    /**
+     * Set a tiled sprite as the screen background.
+     * @param filename The sprite sheet filename (e.g., "WOODTILE.SS").
+     * @param spriteIndex The sprite index to tile.
+     */
+    void setBackgroundTiledSprite(const std::string& filename, size_t spriteIndex = 0);
+    
+    /**
+     * Clear the background (no picture or tiling).
+     */
+    void clearBackground();
     
     /**
      * Set the screen manager (called by ScreenManager).
@@ -107,12 +138,25 @@ public:
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
 
 protected:
+    /**
+     * Render just the background (clear + picture/tiles).
+     * Called by render(), can also be called separately if needed.
+     */
+    void renderBackground(SDL_Renderer* renderer);
+    
     ScreenManager* _screenManager = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
     AssetManager* _assetManager = nullptr;
     std::shared_ptr<FontManager> _fontManager;
     std::string _assetsPath;
+    
+    // Background rendering
+    BackgroundType _backgroundType = BackgroundType::None;
+    std::string _backgroundFilename;
+    size_t _backgroundSpriteIndex = 0;
+    const CachedTexture* _backgroundTexture = nullptr;
+    const CachedSpriteSheet* _backgroundSpriteSheet = nullptr;
 };
 
 /**

@@ -40,25 +40,11 @@ private:
     // Create the main menu dialog with version placeholders
     void createMainDialog();
     
-    // Create the DOS/quit confirmation dialog
-    void showQuitDialog();
-    
     // Handle main menu option selection
     ScreenResult handleMainMenuSelection(int option);
-    
-    // Handle quit dialog result
-    ScreenResult handleQuitDialogResult(int option);
 
     // Dialogs
     std::unique_ptr<Dialog> _mainDialog;
-    std::unique_ptr<Dialog> _modalDialog;
-    
-    // State
-    bool _showingModal = false;
-    bool _pendingQuit = false;
-    
-    // Background filename
-    static constexpr const char* BACKGROUND_PICTURE = "OPENMENU.PIK";
 };
 
 } // namespace Viceroy
