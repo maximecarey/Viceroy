@@ -1,0 +1,780 @@
+# Game State Documentation
+
+## Overview
+
+The runtime `GameState` class represents the complete state of a running Colonization game. It mirrors the save file structure from `SaveGame.h` but is designed for runtime manipulation during gameplay.
+
+The save file format and the runtime state are intentionally aligned so that:
+- Loading a save file populates `GameState` directly
+- Saving writes `GameState` back to the binary format
+- All game logic operates on `GameState`
+
+---
+
+## Constants
+
+```cpp
+// Map dimensions
+constexpr int MAP_WIDTH = 58;           // Full map width including border
+constexpr int MAP_HEIGHT = 72;          // Full map height including border
+constexpr int MAP_VISIBLE_WIDTH = 56;   // Playable area width
+constexpr int MAP_VISIBLE_HEIGHT = 70;  // Playable area height
+constexpr int MAP_SIZE = 58 * 72;       // 4176 tiles
+
+// Entity limits
+constexpr int MAX_UNITS = 300;
+constexpr int MAX_COLONIES = 100;
+constexpr int MAX_TRIBES = 100;         // Indian villages
+constexpr int MAX_TRADE_ROUTES = 12;
+
+// Player counts
+constexpr int NUM_NATIONS = 4;          // European powers
+constexpr int NUM_INDIAN_NATIONS = 8;   // Native tribes
+constexpr int NUM_FOUNDING_FATHERS = 25;
+constexpr int NUM_CARGO_TYPES = 16;
+```
+
+---
+
+## State Categories
+
+### 1. Game Header / Global State
+
+Core game progression and settings.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `year` | uint16_t | Current game year (starts at 1492) |
+| `autumn` | bool | Season: false = Spring, true = Autumn |
+| `turn` | uint16_t | Turn counter |
+| `difficulty` | Difficulty | Game difficulty (0-4) |
+| `activeUnit` | uint16_t | Index of currently selected unit |
+| `foundingFather[25]` | int8_t[] | Nation owning each father (-1 = unclaimed) |
+| `nationRelation[4]` | int16_t[] | Diplomacy between European nations |
+| `expeditionaryForce[4]` | uint16_t[] | King's expeditionary force: Regulars, Cavalry, Man-O-War, Artillery |
+| `countdown[16]` | uint16_t[] | Various game timers |
+| `events` | EventFlags | Woodcut events that have been shown |
+
+#### Difficulty Enum
+
+| Value | Name | Description |
+|-------|------|-------------|
+| 0 | Discoverer | Easiest |
+| 1 | Explorer | |
+| 2 | Conquistador | Medium |
+| 3 | Governor | |
+| 4 | Viceroy | Hardest |
+
+#### GameOptions Bitfield
+
+| Flag | Description |
+|------|-------------|
+| `tutorialHints` | Show tutorial hints |
+| `waterColorCycling` | Animate water tiles |
+| `combatAnalysis` | Show combat odds |
+| `autosave` | Auto-save each turn |
+| `endOfTurn` | Prompt at end of turn |
+| `fastPieceSlide` | Fast unit movement animation |
+| `cheat` | Cheat mode enabled |
+| `showForeignMoves` | Show other European moves |
+| `showIndianMoves` | Show Indian moves |
+
+#### ColonyReportOptions Bitfield
+
+| Flag | Description |
+|------|-------------|
+| `labelsOnCargoAndTerrain` | Show labels on map |
+| `labelsOnBuildings` | Show building labels |
+| `reportNewCargosAvailable` | Report new cargo |
+| `reportInefficientGovernment` | Report government issues |
+| `reportToolsNeededForProduction` | Report tool shortages |
+| `reportRawMaterialsShortages` | Report material shortages |
+| `reportFoodShortages` | Report food issues |
+| `reportWhenColonistsTrained` | Report training completion |
+| `reportSonsOfLibertyMembership` | Report liberty status |
+| `reportRebelMajorities` | Report rebel majority |
+
+#### EventFlags (Woodcut Events Shown)
+
+| Flag | Event |
+|------|-------|
+| `discoveryOfTheNewWorld` | First landfall |
+| `buildingAColony` | First colony founded |
+| `meetingTheNatives` | First native contact |
+| `theAztecEmpire` | Met Aztecs |
+| `theIncaNation` | Met Incas |
+| `discoveryOfThePacificOcean` | Reached Pacific |
+| `enteringIndianVillage` | Entered village |
+| `theFountainOfYouth` | Found fountain |
+| `cargoFromTheNewWorld` | First cargo to Europe |
+| `meetingFellowEuropeans` | Met other Europeans |
+| `colonyBurning` | Colony attacked |
+| `colonyDestroyed` | Colony destroyed |
+| `indianRaid` | Indian raid occurred |
+
+---
+
+### 2. Players (4 European Powers)
+
+One `PlayerData` per nation, tracks identity and control.
+
+| Field | Type | Size | Description |
+|-------|------|------|-------------|
+| `name` | char[] | 24 | Leader/player name |
+| `country` | char[] | 24 | Country name (e.g., "England") |
+| `control` | PlayerControl | 1 | Human (0), AI (1), or Withdrawn (2) |
+| `foundedColonies` | uint8_t | 1 | Counter for colony naming |
+| `diplomacy` | uint8_t | 1 | Diplomacy stance |
+
+#### PlayerControl Enum
+
+| Value | Name | Description |
+|-------|------|-------------|
+| 0 | Human | Human-controlled |
+| 1 | AI | Computer-controlled |
+| 2 | Withdrawn | Eliminated from game |
+
+---
+
+### 3. Nations (4 European Powers)
+
+One `NationData` per nation, tracks economy and progress.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `taxRate` | uint8_t | Current tax rate (0-100) |
+| `recruit[3]` | uint8_t[] | 3 colonist types available in Europe |
+| `recruitCount` | uint8_t | Recruitment penalty counter |
+| `libertyBellsTotal` | uint16_t | Total accumulated liberty bells |
+| `libertyBellsLastTurn` | uint16_t | Bells produced last turn |
+| `nextFoundingFather` | int16_t | Father being recruited (-1 = none) |
+| `foundingFatherCount` | uint16_t | Number of founding fathers obtained |
+| `villagesBurned` | uint8_t | Indian villages destroyed |
+| `artilleryCount` | uint16_t | Artillery penalty counter |
+| `boycottBitmap` | uint16_t | 16-bit flags for boycotted goods |
+| `gold` | uint32_t | Treasury amount |
+| `crosses` | uint16_t | Accumulated crosses for immigration |
+| `indianRelation[8]` | uint8_t[] | Relation with each Indian nation |
+| `trade` | TradeData | Economic/trade statistics |
+
+#### TradeData
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `euroPrice[16]` | uint8_t[] | Current European price per cargo type |
+| `nr[16]` | int16_t[] | Trade counters |
+| `gold[16]` | int32_t[] | Gold earned per cargo type |
+| `tons[16]` | int32_t[] | Tons traded per cargo type |
+| `tons2[16]` | int32_t[] | Secondary tonnage tracking |
+
+#### Boycott Bitmap
+
+Each bit corresponds to a cargo type (0-15). When set, that good is boycotted by the King.
+
+---
+
+### 4. Units (up to 300)
+
+Each unit represents a colonist, ship, wagon, or military unit.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `x`, `y` | uint8_t | Position on map |
+| `type` | UnitType | Unit type (0-22) |
+| `owner` | uint8_t (4 bits) | Owner nation (0-3 European, 4-11 Indian) |
+| `moves` | uint8_t | Movement points remaining this turn |
+| `order` | UnitOrder | Current order |
+| `holdsOccupied` | uint8_t | Cargo slots used (0-6 for ships) |
+| `cargoItem[0-5]` | uint8_t (4 bits each) | Cargo type in each hold |
+| `cargoHold[6]` | uint8_t[] | Quantity in each hold |
+| `turnsWorked` | uint8_t | Turns spent on current task |
+| `profession` | Profession | Innate profession (or treasure value × 100) |
+| `transportChain` | TransportChain | Linked list for units aboard transports |
+
+#### Unit Location States
+
+Units can exist in several location contexts:
+
+| Location | Description | Position Values |
+|----------|-------------|-----------------|
+| **On Map** | Walking/sailing on the world map | `x`, `y` = map coordinates (0-57, 0-71) |
+| **In Colony** | Working or garrisoned in a colony | `x`, `y` = colony coordinates |
+| **On Transport** | Aboard a ship or wagon train | `x`, `y` = transport's coordinates, linked via `transportChain` |
+| **In Europe** | At the European port | `x` = 255 (special marker), `y` = port state |
+| **At Sea (to Europe)** | Sailing to Europe | En route, tracked separately |
+| **At Sea (from Europe)** | Sailing from Europe | En route, tracked separately |
+
+#### Unit Equipment & Transformation
+
+Units transform between types based on equipment:
+
+| Base Unit | + Equipment | = Result |
+|-----------|-------------|----------|
+| Colonist | + 50 Muskets | Soldier |
+| Colonist | + 100 Tools | Pioneer |
+| Colonist | + 50 Horses | Scout |
+| Soldier | + 50 Horses | Dragoon |
+| Scout | + 50 Muskets | Dragoon |
+| Colonist | (in church) | Missionary |
+| Brave | + 50 Muskets | Armed Brave |
+| Brave | + 50 Horses | Mounted Brave |
+| Armed Brave | + 50 Horses | Mounted Warrior |
+
+When a unit is de-equipped (e.g., Soldier loses muskets), it reverts to the base Colonist type but retains its profession.
+
+#### Unit Profession vs Type
+
+- **Type**: What the unit currently IS (Soldier, Pioneer, Ship, etc.) — determines movement, combat, abilities
+- **Profession**: What the colonist's specialty IS (Expert Farmer, Master Blacksmith, etc.) — determines production bonuses
+
+A "Veteran Soldier" is a Soldier (type) with profession = VeteranSoldier, giving combat bonuses.
+A "Master Carpenter working as Pioneer" is a Pioneer (type) with profession = MasterCarpenter.
+
+#### Movement Points
+
+| Terrain | Cost | Notes |
+|---------|------|-------|
+| Grassland, Plains, Prairie, Savannah, Desert | 1 | Base land terrain |
+| Forest (any type) | 2 | Forested terrain |
+| Hills | 2 | Hilly terrain |
+| Marsh, Swamp | 2-3 | Wetlands |
+| Mountains | 3 | Impassable for wagons |
+| Road | 1/3 | Roads reduce movement cost |
+| River | 1/3 | Rivers aid movement |
+| Ocean/Sea | 1 | Ships only |
+
+Movement points are restored at the start of each turn. Base movement varies by unit type (see UnitType table).
+
+#### Combat Values
+
+| Value | Description |
+|-------|-------------|
+| **Attack** | Offensive strength when initiating combat |
+| **Combat** | Defensive strength when attacked |
+
+Combat is modified by:
+- Terrain defense bonuses (forest +50%, hills +100%, fortified +50%)
+- Veteran status (+50%)
+- Artillery bonus vs. fortifications
+- Founding father bonuses (George Washington, etc.)
+
+#### UnitType Enum
+
+| Value | Name | Move | Attack | Combat | Cargo | Notes |
+|-------|------|------|--------|--------|-------|-------|
+| 0 | Colonist | 1 | 0 | 1 | 0 | Base colonist |
+| 1 | Soldier | 1 | 2 | 2 | 0 | Armed with muskets |
+| 2 | Pioneer | 1 | 0 | 1 | 0 | Has tools |
+| 3 | Missionary | 2 | 0 | 1 | 0 | Converts natives |
+| 4 | Dragoon | 4 | 3 | 3 | 0 | Mounted soldier |
+| 5 | Scout | 4 | 1 | 1 | 0 | Mounted explorer |
+| 6 | ToryRegular | 1 | 5 | 5 | 0 | King's infantry |
+| 7 | ContinentalCavalry | 4 | 5 | 5 | 0 | Revolutionary cavalry |
+| 8 | ToryCavalry | 4 | 6 | 6 | 0 | King's cavalry |
+| 9 | ContinentalArmy | 1 | 4 | 4 | 0 | Revolutionary infantry |
+| 10 | Treasure | 1 | 0 | 0 | 0 | Treasure transport |
+| 11 | Artillery | 1 | 7 | 5 | 0 | Cannon |
+| 12 | WagonTrain | 2 | 0 | 1 | 2 | Land transport |
+| 13 | Caravel | 4 | 0 | 2 | 2 | Small ship |
+| 14 | Merchantman | 5 | 0 | 6 | 4 | Medium ship |
+| 15 | Galleon | 6 | 0 | 10 | 6 | Large ship |
+| 16 | Privateer | 8 | 8 | 8 | 2 | Fast warship |
+| 17 | Frigate | 6 | 16 | 16 | 4 | Warship |
+| 18 | ManOWar | 5 | 24 | 24 | 6 | Battleship |
+| 19 | Brave | 1 | 1 | 1 | 0 | Indian warrior |
+| 20 | ArmedBrave | 1 | 2 | 2 | 0 | Armed Indian |
+| 21 | MountedBrave | 4 | 2 | 2 | 0 | Mounted Indian |
+| 22 | MountedWarrior | 4 | 3 | 3 | 0 | Elite mounted Indian |
+
+#### Unit Categories
+
+| Category | Types | Abilities |
+|----------|-------|-----------|
+| **Land Units** | Colonist, Soldier, Pioneer, Missionary, Dragoon, Scout, Artillery, Treasure | Walk on land, enter colonies |
+| **Mounted Units** | Dragoon, Scout, MountedBrave, MountedWarrior, ContinentalCavalry, ToryCavalry | 4 move points, can retreat |
+| **Naval Units** | Caravel, Merchantman, Galleon, Privateer, Frigate, ManOWar | Sail on water, transport cargo/units |
+| **Transport Units** | WagonTrain, Caravel, Merchantman, Galleon, Privateer, Frigate, ManOWar | Carry other units |
+| **Combat Ships** | Privateer, Frigate, ManOWar | Attack other ships |
+| **Indian Units** | Brave, ArmedBrave, MountedBrave, MountedWarrior | Controlled by Indian nations |
+| **King's Units** | ToryRegular, ToryCavalry, ManOWar (in expeditionary force) | Attack player during revolution |
+
+#### UnitOrder Enum
+
+| Value | Name | Key | Description |
+|-------|------|-----|-------------|
+| 0 | None | - | No orders, awaiting commands |
+| 1 | Sentry | S | Skip turns until enemy unit enters visible range |
+| 2 | Fortify | F | Defensive stance, +50% combat, skip turns |
+| 3 | TradeRoute | T | Follow automated trade route |
+| 4 | GoTo | G | Move toward destination each turn |
+| 5 | LiveInVillage | L | Colonist living in Indian village (learning) |
+| 6 | Fortified | F | Currently fortified (after fortify completes) |
+| 7 | BuildColony | B | Pioneer building new colony |
+| 8 | Plow | P | Pioneer clearing forest / plowing field |
+| 9 | BuildRoad | R | Pioneer building road |
+
+#### Pioneer Work Progress
+
+`turnsWorked` tracks progress on current task:
+- **Plow (clear forest)**: 2-4 turns depending on terrain
+- **Plow (create farmland)**: 2-3 turns depending on terrain  
+- **Build Road**: 2-4 turns depending on terrain
+- **Expert Lumberjack / Hardy Pioneer**: Work completes faster
+
+#### Cargo System
+
+Ships and wagon trains have cargo holds:
+
+| Unit Type | Cargo Capacity | Notes |
+|-----------|---------------|-------|
+| WagonTrain | 2 | Land transport |
+| Caravel | 2 | Small ship |
+| Merchantman | 4 | Medium ship |
+| Galleon | 6 | Large ship |
+| Privateer | 2 | Fast warship |
+| Frigate | 4 | Warship |
+| ManOWar | 6 | Battleship |
+
+Each hold can contain:
+- **Cargo goods**: 100 units of any cargo type (0-15)
+- **Units**: One colonist/soldier/etc. per slot used
+
+The `cargoItem[0-5]` and `cargoHold[6]` arrays track what's in each slot:
+- For goods: `cargoItem[n]` = cargo type, `cargoHold[n]` = quantity (1-100)
+- For units: Tracked via `transportChain` linked list, `holdsOccupied` counts slots used
+
+#### TransportChain
+
+Units aboard ships/wagons form a doubly-linked list:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `nextUnitIdx` | int16_t | Next unit index in transport (-1 = end of list) |
+| `prevUnitIdx` | int16_t | Previous unit index / transport unit index (-1 = none) |
+
+To find all units on a transport:
+1. Get transport unit's first passenger from separate tracking
+2. Follow `nextUnitIdx` chain until -1
+
+#### Treasure Units
+
+The Treasure unit type (10) is special:
+- `profession` field stores treasure value × 100 (e.g., 500 = 50,000 gold)
+- Cannot fight, must be escorted
+- Delivers gold to King when reaching Europe (player gets 50% on Galleon, less without)
+- Created when conquistadors defeat Aztec/Inca cities
+
+#### Special Unit States
+
+| State | Description | Tracked By |
+|-------|-------------|------------|
+| **Active** | Currently selected unit | `header.activeUnit` |
+| **Awaiting Orders** | No orders, turn not ended | `order == None`, `moves > 0` |
+| **Turn Complete** | Has moved or ordered | `moves == 0` or `order != None` |
+| **In Combat** | Attacking/defending | Transient, not persisted |
+| **Learning** | Colonist in Indian village | `order == LiveInVillage` |
+| **Training** | Unit being trained in school | Tracked in colony data |
+| **Damaged** | Ship damaged in combat | Tracked via special flag |
+
+---
+
+### 5. Colonies (up to 100)
+
+Each colony tracks buildings, population, and production.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `x`, `y` | uint8_t | Map position |
+| `name` | char[24] | Colony name |
+| `nation` | uint8_t | Owning nation (0-3) |
+| `population` | uint8_t | Number of colonists |
+| `occupation[32]` | uint8_t[] | Current job of each colonist slot |
+| `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
+| `tiles[8]` | int8_t[] | Colonist index working each surrounding tile (-1 = none) |
+| `buildings` | BuildingFlags | What buildings exist |
+| `customHouse` | CustomHouseFlags | Auto-export settings |
+| `hammers` | uint16_t | Accumulated production hammers |
+| `buildingInProduction` | uint8_t | Building being constructed (255 = none) |
+| `stock[16]` | int16_t[] | Cargo stockpiles (can be negative) |
+| `rebelDividend` | uint32_t | Rebel sentiment numerator |
+| `rebelDivisor` | uint32_t | Rebel sentiment denominator |
+
+#### BuildingFlags
+
+Buildings are tracked as upgrade levels (0 = none, 1+ = upgrade tier):
+
+| Field | Bits | Levels | Buildings |
+|-------|------|--------|-----------|
+| `stockade` | 3 | 0-3 | None → Stockade → Fort → Fortress |
+| `armory` | 3 | 0-3 | None → Armory → Magazine → Arsenal |
+| `docks` | 3 | 0-3 | None → Docks → Drydock → Shipyard |
+| `townHall` | 3 | 1-3 | Level 1 → Level 2 → Level 3 |
+| `schoolhouse` | 3 | 0-3 | None → Schoolhouse → College → University |
+| `warehouse` | 2 | 0-2 | None → Warehouse → Expansion |
+| `stables` | 1 | 0-1 | None → Stable |
+| `customHouse` | 1 | 0-1 | None → Custom House |
+| `printingPress` | 2 | 0-2 | None → Printing Press → Newspaper |
+| `weaversHouse` | 3 | 0-3 | None → House → Shop → Textile Mill |
+| `tobacconistsHouse` | 3 | 0-3 | None → House → Shop → Cigar Factory |
+| `rumDistillersHouse` | 3 | 0-3 | None → House → Distillery → Rum Factory |
+| `capitol` | 2 | 0-2 | None → Capitol → Expansion |
+| `furTradersHouse` | 3 | 0-3 | None → House → Post → Fur Factory |
+| `carpentersShop` | 2 | 0-2 | None → Carpenter's Shop → Lumber Mill |
+| `church` | 2 | 0-2 | None → Church → Cathedral |
+| `blacksmithsHouse` | 3 | 0-3 | None → House → Shop → Iron Works |
+
+#### CustomHouseFlags
+
+One bit per cargo type (0-15), indicates auto-export when Custom House is built.
+
+#### Tile Assignment
+
+The 8 tiles surrounding a colony are indexed 0-7 (clockwise from north). `tiles[i]` contains the colonist slot index working that tile, or -1 if unworked.
+
+---
+
+### 6. Indian Tribes/Villages (up to 100)
+
+Each village tracks population and relations.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `x`, `y` | uint8_t | Map position |
+| `nation` | IndianNation | Tribe (0-7) |
+| `state` | TribeState | State flags |
+| `population` | uint8_t | Village population |
+| `mission` | int8_t | Mission owner (-1 = none, 0-3 = nation) |
+| `lastCargoBought` | int8_t | Last cargo type bought (-1 = none) |
+| `lastCargoSold` | int8_t | Last cargo type sold (-1 = none) |
+| `panic` | uint8_t | Panic level |
+| `populationLoss` | uint8_t | Deaths this turn |
+
+#### IndianNation Enum
+
+| Value | Name | Tech Level | Treasure |
+|-------|------|------------|----------|
+| 0 | Inca | Civilized | Jewelled Relics |
+| 1 | Aztec | Advanced | Gold Bars |
+| 2 | Arawak | Agrarian | Bone Jewelry |
+| 3 | Iroquois | Agrarian | Wood Carvings |
+| 4 | Cherokee | Agrarian | Turquoise |
+| 5 | Apache | Semi-Nomadic | Beads |
+| 6 | Sioux | Semi-Nomadic | Beads |
+| 7 | Tupi | Semi-Nomadic | Gems |
+
+#### TribeState Flags
+
+| Flag | Description |
+|------|-------------|
+| `artillery` | Artillery has been nearby |
+| `learned` | Skill has been learned from village |
+| `capital` | Is tribal capital |
+| `scouted` | Visited by scout |
+
+---
+
+### 7. Indian Relations (8 tribes × per nation data)
+
+Global relations between Indian nations and European powers.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `level` | uint8_t | Civilization level |
+| `armedBraves` | uint8_t | +2 per 100 muskets sold to tribe |
+| `horseHerds` | uint8_t | Horse population from trades |
+| `stock[16]` | int16_t[] | Trading stock per cargo (can be negative) |
+| `meeting[4]` | MeetingStatus[] | Met each European nation |
+| `aggr[4]` | AggressionLevel[] | Aggression toward each nation |
+
+---
+
+### 8. Map (58 × 72 × 4 layers)
+
+The map consists of 4 layers of tile data.
+
+#### Map Layers
+
+| Layer | Purpose |
+|-------|---------|
+| 0 | Base terrain + forest + water + physical features |
+| 1 | Improvements (roads, plowed fields) |
+| 2 | Discovery/visibility per nation (fog of war) |
+| 3 | Overlays (lost city rumors, special resources) |
+
+#### MapTile Union (Layer 0)
+
+| Field | Bits | Description |
+|-------|------|-------------|
+| `tile` | 3 | Base terrain type (0-7) |
+| `forest` | 1 | Has forest |
+| `water` | 1 | Is water tile |
+| `phys` | 3 | Physical feature overlay |
+
+#### Base Terrain Types (Unforested)
+
+| Value | Name |
+|-------|------|
+| 0 | Tundra |
+| 1 | Desert |
+| 2 | Plains |
+| 3 | Prairie |
+| 4 | Grassland |
+| 5 | Savannah |
+| 6 | Marsh |
+| 7 | Swamp |
+
+#### Forested Terrain (forest bit = 1)
+
+| Value | Name |
+|-------|------|
+| 0 | Boreal Forest |
+| 1 | Scrub Forest |
+| 2 | Mixed Forest |
+| 3 | Broadleaf Forest |
+| 4 | Conifer Forest |
+| 5 | Tropical Forest |
+| 6 | Wetland Forest |
+| 7 | Rain Forest |
+
+#### Water Terrain (water bit = 1)
+
+| Value | Name |
+|-------|------|
+| 0 | Arctic |
+| 1 | Ocean |
+| 2 | Sea Lane |
+
+#### Physical Features (phys field)
+
+| Value | Feature |
+|-------|---------|
+| 0x00 | None |
+| 0x08 | Light Forest |
+| 0x10 | Heavy Forest |
+| 0x18 | Sea (water flag) |
+| 0x20 | Hills |
+| 0x40 | River |
+| 0x80 | Mountain |
+| 0xC0 | Major River |
+
+---
+
+### 9. Trade Routes (up to 12)
+
+Automated cargo transport routes.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | char[32] | Route name |
+| `type` | uint8_t | 0 = land (wagon), 1 = sea (ship) |
+| `entries` | uint8_t | Number of stops (1-4) |
+| `entry[4]` | TradeRouteEntry[] | Up to 4 destinations |
+
+#### TradeRouteEntry
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `destination` | uint16_t | Colony index |
+| `unloadingSize` | uint8_t (4 bits) | Number of cargo types to unload |
+| `loadingSize` | uint8_t (4 bits) | Number of cargo types to load |
+| `cargo[2]` | TradeRouteCargo[] | [0] = loading, [1] = unloading |
+
+#### TradeRouteCargo
+
+Six 4-bit cargo type indices packed into 3 bytes.
+
+---
+
+### 10. Viewport / UI State
+
+Camera and view settings.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `x`, `y` | uint16_t | Active unit position |
+| `zoomLevel` | uint8_t | Map zoom: 0=15×12, 1=30×24, 2=60×48, 3=120×96 |
+| `viewportX`, `viewportY` | uint16_t | Camera position |
+
+---
+
+## Cargo Types
+
+| Index | Name | Raw/Processed |
+|-------|------|---------------|
+| 0 | Food | Raw |
+| 1 | Sugar | Raw |
+| 2 | Tobacco | Raw |
+| 3 | Cotton | Raw |
+| 4 | Furs | Raw |
+| 5 | Lumber | Raw |
+| 6 | Ore | Raw |
+| 7 | Silver | Raw |
+| 8 | Horses | Special |
+| 9 | Rum | Processed (from Sugar) |
+| 10 | Cigars | Processed (from Tobacco) |
+| 11 | Cloth | Processed (from Cotton) |
+| 12 | Coats | Processed (from Furs) |
+| 13 | Trade Goods | Special |
+| 14 | Tools | Processed (from Ore) |
+| 15 | Muskets | Processed (from Tools) |
+
+---
+
+## Professions
+
+| Index | Name | Specialty |
+|-------|------|-----------|
+| 0 | Expert Farmer | Food production |
+| 1 | Master Sugar Planter | Sugar production |
+| 2 | Master Tobacco Planter | Tobacco production |
+| 3 | Master Cotton Planter | Cotton production |
+| 4 | Expert Fur Trapper | Fur trapping |
+| 5 | Expert Lumberjack | Lumber production |
+| 6 | Expert Ore Miner | Ore mining |
+| 7 | Expert Silver Miner | Silver mining |
+| 8 | Expert Fisherman | Fishing |
+| 9 | Master Distiller | Rum production |
+| 10 | Master Tobacconist | Cigar production |
+| 11 | Master Weaver | Cloth production |
+| 12 | Master Fur Trader | Coat production |
+| 13 | Master Carpenter | Construction |
+| 14 | Master Blacksmith | Tool production |
+| 15 | Master Gunsmith | Musket production |
+| 16 | Firebrand Preacher | Cross production |
+| 17 | Elder Statesman | Liberty bell production |
+| 18 | Student | Learning |
+| 19 | Free Colonist | No specialty |
+| 20 | Hardy Pioneer | Road/field building |
+| 21 | Veteran Soldier | Combat bonus |
+| 22 | Jesuit Missionary | Native conversion |
+| 23 | Seasoned Scout | Exploration |
+| 24 | Veteran Dragoon | Mounted combat |
+| 25 | Indentured Servant | Penalty to production |
+| 26 | Petty Criminal | Penalty to production |
+| 27 | Indian Convert | Native convert |
+
+---
+
+## GameState Class Interface
+
+```cpp
+class GameState {
+public:
+    // Factory methods
+    static std::unique_ptr<GameState> createNewGame(
+        Colonize::Difficulty difficulty,
+        Colonize::Nation nation,
+        const std::string& leaderName
+    );
+    
+    static std::unique_ptr<GameState> loadFromSaveGame(
+        const Colonize::SaveGame& save
+    );
+    
+    // Serialization
+    Colonize::SaveGame toSaveGame() const;
+    
+    // Time
+    uint16_t getYear() const;
+    bool isAutumn() const;
+    uint16_t getTurn() const;
+    void advanceTurn();
+    
+    // Difficulty
+    Colonize::Difficulty getDifficulty() const;
+    
+    // Players
+    Colonize::Nation getHumanNation() const;
+    const Colonize::PlayerData& getPlayer(int index) const;
+    
+    // Nations
+    const Colonize::NationData& getNation(int index) const;
+    uint32_t getGold(Colonize::Nation nation) const;
+    
+    // Map
+    const Colonize::MapData& getMap() const;
+    Colonize::MapTile getTile(int layer, int x, int y) const;
+    void setTile(int layer, int x, int y, Colonize::MapTile tile);
+    
+    // Units
+    const std::vector<Colonize::UnitData>& getUnits() const;
+    Colonize::UnitData* getUnit(int index);
+    int addUnit(const Colonize::UnitData& unit);
+    void removeUnit(int index);
+    
+    // Colonies
+    const std::vector<Colonize::ColonyData>& getColonies() const;
+    Colonize::ColonyData* getColony(int index);
+    int addColony(const Colonize::ColonyData& colony);
+    
+    // Tribes
+    const std::vector<Colonize::TribeData>& getTribes() const;
+    
+    // Trade Routes
+    const std::array<Colonize::TradeRouteData, 12>& getTradeRoutes() const;
+    
+    // Viewport
+    int getViewportX() const;
+    int getViewportY() const;
+    void setViewport(int x, int y);
+    int getZoomLevel() const;
+    void setZoomLevel(int level);
+    
+    // Active unit
+    int getActiveUnitIndex() const;
+    void setActiveUnitIndex(int index);
+
+private:
+    // Mirror of SaveGame structures
+    Colonize::SaveGameHeader _header;
+    std::array<Colonize::PlayerData, 4> _players;
+    std::array<Colonize::NationData, 4> _nations;
+    std::vector<Colonize::UnitData> _units;
+    std::vector<Colonize::ColonyData> _colonies;
+    std::vector<Colonize::TribeData> _tribes;
+    std::array<Colonize::IndianRelationsData, 8> _indianRelations;
+    Colonize::MapData _map;
+    Colonize::StuffData _stuff;
+    std::array<Colonize::TradeRouteData, 12> _tradeRoutes;
+};
+```
+
+---
+
+## New Game Initialization
+
+When `createNewGame()` is called:
+
+1. **Header**
+   - Year: 1492
+   - Season: Spring (autumn = false)
+   - Turn: 0
+   - Difficulty: As specified
+   - All founding fathers: -1 (unclaimed)
+   - All events: Not shown
+   - Expeditionary force: Based on difficulty
+
+2. **Players**
+   - Player 0: Human, specified nation and name
+   - Players 1-3: AI, other nations, default leader names
+
+3. **Nations**
+   - Tax rate: 0%
+   - Gold: Based on difficulty
+   - No boycotts
+   - No founding fathers
+   - Generate initial recruit pool
+
+4. **Map**
+   - Generate empty ocean (placeholder) or use specified map
+   - All tiles: Sea (0x18)
+
+5. **Units**
+   - Starting ship at Europe port
+   - Starting colonists aboard
+
+6. **Colonies**: Empty
+
+7. **Tribes**: Generated based on map (placeholder: none)
+
+8. **Trade Routes**: Empty
