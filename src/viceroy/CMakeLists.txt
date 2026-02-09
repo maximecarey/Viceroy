@@ -37,6 +37,9 @@ add_executable(viceroy
     src/AssetManager.cpp
     src/Screen.cpp
     src/MainMenuScreen.cpp
+    src/GameState.cpp
+    src/NewGameScreen.cpp
+    src/GameScreen.cpp
 )
 
 target_include_directories(viceroy PRIVATE

@@ -95,6 +95,12 @@ void Screen::render(SDL_Renderer* renderer) {
     renderBackground(renderer);
 }
 
+void Screen::pushScreen(std::unique_ptr<Screen> screen) {
+    if (_screenManager) {
+        _screenManager->pushScreen(std::move(screen));
+    }
+}
+
 // ============================================================================
 // ScreenManager implementation
 // ============================================================================

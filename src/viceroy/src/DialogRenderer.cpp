@@ -304,21 +304,23 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
             continue;
         }
         
-        SDL_Texture* tex = getCharTexture(c, font, color);
-        if (tex) {
-            int charWidth = font.getCharWidth(c);
+        const CharacterTexture* charTex = getCharTextureInfo(c, font, color);
+        if (charTex && charTex->texture) {
+            int charWidth = charTex->charWidth;
             int scaledCharWidth = scaleX(charWidth);
-            // Destination rect is scaled
-            SDL_Rect dstRect = {currentX, y, scaledCharWidth, scaledFontHeight};
-            // Source rect is original size
-            SDL_Rect srcRect = {0, 0, charWidth, fontHeight};
-            SDL_RenderCopy(_renderer, tex, &srcRect, &dstRect);
+            int scaledTexWidth = scaleX(charTex->width);
+            // Destination rect uses actual texture width to include shadow
+            SDL_Rect dstRect = {currentX, y, scaledTexWidth, scaledFontHeight};
+            // Source rect is full texture
+            SDL_Rect srcRect = {0, 0, charTex->width, charTex->height};
+            SDL_RenderCopy(_renderer, charTex->texture, &srcRect, &dstRect);
+            // Advance by logical character width (not including shadow overlap)
             currentX += scaledCharWidth;
         }
     }
 }
 
-SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, SDL_Color color) {
+const CharacterTexture* DialogRenderer::getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color) {
     if (!_fontManager || !_fontManager->getPalette()) return nullptr;
     
     // Create cache key from char, font pointer, and color
@@ -330,7 +332,7 @@ SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, 
     
     auto it = _charCache.find(key);
     if (it != _charCache.end()) {
-        return it->second.texture;
+        return &it->second;
     }
     
     // Create new texture
@@ -346,7 +348,7 @@ SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, 
         return nullptr;
     }
     
-    // Create RGBA surface
+    // Create RGBA surface - same size as pixel data
     SDL_Surface* surface = SDL_CreateRGBSurface(0, pixelWidth, height, 32,
         0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
     
@@ -356,7 +358,11 @@ SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, 
     
     uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
     int pitch = surface->pitch;
+    const auto& palette = _fontManager->getPalette();
     
+    // Render using palette structure but with custom colors
+    // Font palette typically has: transparent (0 or gray), foreground (bright), shadow (dark)
+    // We map foreground → requested color, shadow → black
     for (int row = 0; row < height; ++row) {
         uint32_t* rowPtr = reinterpret_cast<uint32_t*>(surfaceBytes + row * pitch);
         for (int col = 0; col < pixelWidth; ++col) {
@@ -364,13 +370,22 @@ SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, 
             if (srcIdx >= pixels.size()) break;
             
             uint8_t palIdx = pixels[srcIdx];
+            const auto& palColor = palette->getColor(palIdx);
             
-            // Index 0 is typically transparent, and white (0xFF) is background
-            if (palIdx == 0 || palIdx == 0xFF) {
+            // Index 0 is transparent, gray (206,206,206) is also transparent
+            if (palIdx == 0 || (palColor.r == 206 && palColor.g == 206 && palColor.b == 206)) {
                 rowPtr[col] = 0;  // Transparent
             } else {
-                // Use the specified color for non-transparent pixels
-                rowPtr[col] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
+                // Calculate luminance to determine if foreground or shadow
+                int luminance = (palColor.r * 299 + palColor.g * 587 + palColor.b * 114) / 1000;
+                
+                if (luminance > 128) {
+                    // Bright pixel = foreground, use requested color
+                    rowPtr[col] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
+                } else {
+                    // Dark pixel = shadow, use black
+                    rowPtr[col] = 0x00 | (0x00 << 8) | (0x00 << 16) | (0xFF << 24);
+                }
             }
         }
     }
@@ -382,12 +397,19 @@ SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, 
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
         CharacterTexture charTex;
         charTex.texture = texture;
-        charTex.width = pixelWidth;
+        charTex.width = pixelWidth;    // Actual texture width
         charTex.height = height;
-        _charCache[key] = charTex;
+        charTex.charWidth = font.getCharWidth(c);  // Logical width for spacing
+        auto result = _charCache.emplace(key, charTex);
+        return &result.first->second;
     }
     
-    return texture;
+    return nullptr;
+}
+
+SDL_Texture* DialogRenderer::getCharTexture(char c, const Colonize::Font& font, SDL_Color color) {
+    const CharacterTexture* charTex = getCharTextureInfo(c, font, color);
+    return charTex ? charTex->texture : nullptr;
 }
 
 void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int width,

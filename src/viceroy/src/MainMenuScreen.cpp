@@ -1,4 +1,5 @@
 #include "MainMenuScreen.h"
+#include "NewGameScreen.h"
 #include "Version.h"
 #include <iostream>
 
@@ -71,18 +72,15 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
     
     switch (menuOption) {
         case MainMenuOption::NewWorldGame:
-            std::cout << "Starting New World game..." << std::endl;
-            // TODO: Push game setup screen
+            pushScreen(std::make_unique<NewGameScreen>(NewGameType::NewWorld));
             break;
             
         case MainMenuOption::AmericaGame:
-            std::cout << "Starting America game..." << std::endl;
-            // TODO: Push game setup screen with America map
+            pushScreen(std::make_unique<NewGameScreen>(NewGameType::America));
             break;
             
         case MainMenuOption::CustomizeWorld:
-            std::cout << "Customizing world..." << std::endl;
-            // TODO: Push customize screen
+            pushScreen(std::make_unique<NewGameScreen>(NewGameType::CustomWorld));
             break;
             
         case MainMenuOption::LoadGame:

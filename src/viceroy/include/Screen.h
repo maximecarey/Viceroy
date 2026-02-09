@@ -136,6 +136,17 @@ public:
      */
     AssetManager* getAssetManager() const { return _assetManager; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
+    
+    /**
+     * Get the screen manager.
+     */
+    ScreenManager* getScreenManager() const { return _screenManager; }
+    
+    /**
+     * Push a new screen onto the stack.
+     * Convenience method that delegates to ScreenManager.
+     */
+    void pushScreen(std::unique_ptr<Screen> screen);
 
 protected:
     /**

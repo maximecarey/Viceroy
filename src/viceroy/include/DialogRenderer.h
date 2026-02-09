@@ -44,8 +44,9 @@ struct DialogColors {
  */
 struct CharacterTexture {
     SDL_Texture* texture = nullptr;
-    int width = 0;
+    int width = 0;       // Actual texture width (includes shadow)
     int height = 0;
+    int charWidth = 0;   // Logical character width for spacing
 };
 
 /**
@@ -121,6 +122,7 @@ private:
                              int maxWidth, const Colonize::Font& font);
     
     // Character rendering
+    const CharacterTexture* getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color);
     SDL_Texture* getCharTexture(char c, const Colonize::Font& font, SDL_Color color);
     void clearCharCache();
     
