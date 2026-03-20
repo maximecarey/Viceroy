@@ -6,6 +6,8 @@
 #include "Dialog.h"
 #include "DialogRenderer.h"
 #include "FontManager.h"
+#include "LabelManager.h"
+#include "TextCache.h"
 #include "AssetManager.h"
 #include "Version.h"
 
@@ -71,6 +73,14 @@ int main(int argc, char** argv) {
         std::cout << "Loaded " << dialogManager.getDialogNames().size() << " dialogs from GAME.TXT" << std::endl;
     }
 
+    // Load labels from LABELS.TXT
+    Viceroy::LabelManager labelManager;
+    if (!labelManager.loadFromFile(assetsPath + "LABELS.TXT")) {
+        std::cerr << "Warning: Could not load LABELS.TXT from " << assetsPath << std::endl;
+    } else {
+        std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
+    }
+
     // Create dialog renderer
     Viceroy::DialogRenderer dialogRenderer(renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
     dialogRenderer.setFontManager(fontManager);
@@ -83,12 +93,17 @@ int main(int argc, char** argv) {
     // Connect dialog renderer to asset manager for wood tile backgrounds
     dialogRenderer.setAssetManager(&assetManager);
 
+    // Create shared text cache for rendered text textures
+    auto textCache = std::make_shared<Viceroy::TextCache>();
+
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;
     screenManager.setDialogManager(&dialogManager);
     screenManager.setDialogRenderer(&dialogRenderer);
+    screenManager.setLabelManager(&labelManager);
     screenManager.setAssetManager(&assetManager);
     screenManager.setFontManager(fontManager);
+    screenManager.setTextCache(textCache);
     screenManager.setAssetsPath(assetsPath);
 
     // Start with main menu screen
@@ -114,6 +129,7 @@ int main(int argc, char** argv) {
             if (event.type == SDL_WINDOWEVENT && 
                 event.window.event == SDL_WINDOWEVENT_RESIZED) {
                 dialogRenderer.setScreenSize(event.window.data1, event.window.data2);
+                textCache->clear();
             }
             
             Viceroy::ScreenResult result = screenManager.handleEvent(event);

@@ -35,6 +35,8 @@ add_executable(viceroy
     src/DialogRenderer.cpp
     src/FontManager.cpp
     src/AssetManager.cpp
+    src/LabelManager.cpp
+    src/TextCache.cpp
     src/Screen.cpp
     src/MainMenuScreen.cpp
     src/GameState.cpp
@@ -50,7 +52,7 @@ target_include_directories(viceroy PRIVATE
 
 target_link_libraries(viceroy PRIVATE
     SDL2::SDL2
-    colonize::colonize
+    sdlutil::sdlutil
 )
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

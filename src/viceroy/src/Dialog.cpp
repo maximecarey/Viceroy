@@ -1,6 +1,7 @@
 #include "Dialog.h"
 #include <algorithm>
 #include <cctype>
+#include <iostream>
 
 namespace Viceroy {
 
@@ -74,30 +75,47 @@ std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) con
 }
 
 void Dialog::setSelectedIndex(int index) {
+    if (index < 0) { // Wrap around to the end
+        _selectedIndex = static_cast<int>(_options.size()) - 1 + index;
+        return;
+    }
+    if (index > _options.size() - 1) { // Wrap around to the beginning
+        _selectedIndex = index - static_cast<int>(_options.size());
+        return;
+    }
     if (index >= 0 && index < static_cast<int>(_options.size())) {
         _selectedIndex = index;
+        std::cout << "Selected index set to " << _selectedIndex << std::endl;
     }
+
 }
 
 void Dialog::selectNext() {
-    if (_options.empty()) return;
+    if (_options.empty()) {
+        std::cerr << "No options available to select." << std::endl;
+        return;
+    }
     
-    int startIndex = _selectedIndex;
-    do {
-        _selectedIndex = (_selectedIndex + 1) % static_cast<int>(_options.size());
-        if (_options[_selectedIndex].enabled) return;
-    } while (_selectedIndex != startIndex);
+    setSelectedIndex(_selectedIndex + 1);
 }
 
 void Dialog::selectPrevious() {
-    if (_options.empty()) return;
+    if (_options.empty()) {
+        std::cerr << "No options available to select." << std::endl;
+        return;
+    }
     
-    int startIndex = _selectedIndex;
-    do {
-        _selectedIndex = (_selectedIndex - 1 + static_cast<int>(_options.size())) 
-                        % static_cast<int>(_options.size());
-        if (_options[_selectedIndex].enabled) return;
-    } while (_selectedIndex != startIndex);
+    setSelectedIndex(_selectedIndex - 1);
+}
+
+void Dialog::setOptions(const std::vector<DialogOption>& options) {
+    _options = options;
+    _selectedIndex = 0;
+}
+
+void Dialog::setOptions(std::vector<DialogOption>&& options) {
+    _options = std::move(options);
+    _selectedIndex = 0;
 }
 
 void Dialog::toggleCurrentCheckbox() {
@@ -212,6 +230,7 @@ bool DialogManager::loadFromFile(const std::string& path) {
 std::unique_ptr<Dialog> DialogManager::createDialog(const std::string& name) const {
     const auto* entry = _textFile.getEntry(name);
     if (!entry) {
+        std::cerr << "Dialog entry '" << name << "' not found in text file." << std::endl;
         return nullptr;
     }
     return std::make_unique<Dialog>(*entry);

@@ -51,41 +51,29 @@ struct MapGenParams {
 
 /**
  * Base class for setup sub-screens within NewGameScreen.
- * These are lightweight screens that don't go on the ScreenManager stack.
+ * Inherits from Screen to get access to text rendering utilities.
+ * These screens don't go on the ScreenManager stack - they're managed by NewGameScreen.
  */
-class SetupSubScreen {
+class SetupSubScreen : public Screen {
 public:
     virtual ~SetupSubScreen() = default;
-    
-    /**
-     * Called when sub-screen becomes active.
-     */
-    virtual void onEnter() = 0;
     
     /**
      * Handle an SDL event.
      * @return SubScreenResult indicating what to do next.
      */
-    virtual SubScreenResult handleEvent(const SDL_Event& event) = 0;
+    virtual SubScreenResult handleSubScreenEvent(const SDL_Event& event) = 0;
     
-    /**
-     * Render the sub-screen.
-     */
-    virtual void render(SDL_Renderer* renderer) = 0;
-    
-    /**
-     * Set resources (called by NewGameScreen before onEnter).
-     */
-    void setResources(AssetManager* assets, DialogManager* dialogs, DialogRenderer* dialogRenderer) {
-        _assetManager = assets;
-        _dialogManager = dialogs;
-        _dialogRenderer = dialogRenderer;
+    // Screen::handleEvent is implemented to delegate to handleSubScreenEvent
+    ScreenResult handleEvent(const SDL_Event& event) override {
+        // SubScreens are managed by NewGameScreen, not ScreenManager
+        // This shouldn't be called directly, but provide a safe default
+        SubScreenResult result = handleSubScreenEvent(event);
+        if (result == SubScreenResult::Cancel) {
+            return ScreenResult::PopScreen;
+        }
+        return ScreenResult::Continue;
     }
-
-protected:
-    AssetManager* _assetManager = nullptr;
-    DialogManager* _dialogManager = nullptr;
-    DialogRenderer* _dialogRenderer = nullptr;
 };
 
 /**
@@ -94,7 +82,7 @@ protected:
 class DifficultySubScreen : public SetupSubScreen {
 public:
     void onEnter() override;
-    SubScreenResult handleEvent(const SDL_Event& event) override;
+    SubScreenResult handleSubScreenEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
     
     Colonize::Difficulty getResult() const { return _selectedDifficulty; }
@@ -110,7 +98,7 @@ private:
 class NationSubScreen : public SetupSubScreen {
 public:
     void onEnter() override;
-    SubScreenResult handleEvent(const SDL_Event& event) override;
+    SubScreenResult handleSubScreenEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
     
     Colonize::Nation getResult() const { return _selectedNation; }
@@ -118,12 +106,6 @@ public:
 private:
     std::unique_ptr<Dialog> _dialog;
     Colonize::Nation _selectedNation = Colonize::Nation::English;
-    
-    // Flag sprites for each nation
-    const CachedSpriteSheet* _flagSprites[4] = {nullptr, nullptr, nullptr, nullptr};
-    static constexpr const char* FLAG_FILES[] = {
-        "ENGLND1.SS", "FRANCE1.SS", "SPAIN1.SS", "DUTCH1.SS"
-    };
 };
 
 /**
@@ -132,7 +114,7 @@ private:
 class LeaderNameSubScreen : public SetupSubScreen {
 public:
     void onEnter() override;
-    SubScreenResult handleEvent(const SDL_Event& event) override;
+    SubScreenResult handleSubScreenEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
     
     /**
@@ -156,7 +138,7 @@ private:
 class CustomizeSubScreen : public SetupSubScreen {
 public:
     void onEnter() override;
-    SubScreenResult handleEvent(const SDL_Event& event) override;
+    SubScreenResult handleSubScreenEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
     
     MapGenParams getResult() const { return _params; }

@@ -166,9 +166,11 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
     // Empty line
     if (trimmedLine.empty()) {
         if (state.currentEntry && !state.inOptions) {
-            // Preserve empty lines in content
-            FormattedText ft;
-            state.currentEntry->lines.push_back(ft);
+            // If we already have content lines, mark that we saw an empty line
+            // This signals that subsequent lines should be treated as options
+            if (!state.currentEntry->lines.empty()) {
+                state.sawEmptyLine = true;
+            }
         }
         return;
     }
@@ -217,14 +219,15 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             file.addEntry(std::move(entry));
             state.currentEntry = file.getEntry(directive);
             state.inOptions = false;
+            state.sawEmptyLine = false;
         }
         return;
     }
     
     // Regular content line
     if (state.currentEntry) {
-        if (state.inOptions) {
-            // This is an option line
+        if (state.inOptions || state.sawEmptyLine) {
+            // This is an option line (either explicit @options or implicit after empty line)
             state.currentEntry->options.push_back(trimmedLine);
         } else if (isTableRow(trimmedLine)) {
             // Table data

@@ -178,6 +178,7 @@ private:
         std::string currentLabel;
         TextEntry* currentEntry = nullptr;
         bool inOptions = false;
+        bool sawEmptyLine = false;  // Track if we've seen an empty line after content
     };
     
     void parseLine(const std::string& line, ParseState& state, TextFile& file) const;

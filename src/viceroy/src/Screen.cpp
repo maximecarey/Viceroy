@@ -1,5 +1,7 @@
 #include "Screen.h"
 #include "AssetManager.h"
+#include "RenderedTextTexture.h"
+#include "colonize/Font.h"
 
 namespace Viceroy {
 
@@ -102,6 +104,146 @@ void Screen::pushScreen(std::unique_ptr<Screen> screen) {
 }
 
 // ============================================================================
+// Text Rendering Utilities
+// ============================================================================
+
+int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
+                     SDL_Color color, FontType fontType, TextAlign align) {
+    if (!_fontManager || !_fontManager->isReady() || text.empty()) {
+        return 0;
+    }
+    
+    const Colonize::Font* font = _fontManager->getFont(fontType);
+    if (!font) font = _fontManager->getNormalFont();
+    if (!font) return 0;
+    
+    // Get screen size for scaling
+    int screenW, screenH;
+    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    float scaleX = static_cast<float>(screenW) / 320.0f;
+    float scaleY = static_cast<float>(screenH) / 200.0f;
+    
+    // Check cache for a pre-rendered texture
+    const CachedTextEntry* cached = nullptr;
+    if (_textCache) {
+        cached = _textCache->find(text, color, fontType, scaleX, scaleY);
+    }
+    
+    if (cached && cached->texture) {
+        // Cache hit - just blit the pre-rendered texture
+        int startX = x;
+        if (align == TextAlign::Center) {
+            startX = x - cached->width / 2;
+        } else if (align == TextAlign::Right) {
+            startX = x - cached->width;
+        }
+        
+        SDL_Rect dstRect = {startX, y, cached->width, cached->height};
+        SDL_RenderCopy(renderer, cached->texture, nullptr, &dstRect);
+        return cached->height;
+    }
+    
+    Colonize::TextRenderOptions renderOptions;
+    renderOptions.textColor = SDLUtil::toRGBA(color);
+    renderOptions.highlightColor = Colonize::RGBA{113, 79, 56, 255};
+    renderOptions.shadowColor = Colonize::RGBA{0, 0, 0, 255};
+
+    Colonize::RenderedText renderedText = font->renderText(text, renderOptions);
+    int scaledTextWidth = static_cast<int>(renderedText.width * scaleX);
+    int scaledTextHeight = static_cast<int>(renderedText.height * scaleY);
+
+    if (scaledTextWidth <= 0 || scaledTextHeight <= 0) {
+        return 0;
+    }
+
+    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(renderer, renderedText);
+    
+    if (!texture) {
+        return 0;
+    }
+    
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    
+    // Calculate position with alignment
+    int startX = x;
+    if (align == TextAlign::Center) {
+        startX = x - scaledTextWidth / 2;
+    } else if (align == TextAlign::Right) {
+        startX = x - scaledTextWidth;
+    }
+    
+    SDL_Rect dstRect = {startX, y, scaledTextWidth, scaledTextHeight};
+    SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+    
+    // Store in cache (cache takes ownership of a new texture copy;
+    // we rendered once and will reuse on subsequent frames)
+    if (_textCache) {
+        CachedTextEntry entry;
+        entry.texture = texture;  // Transfer ownership to cache
+        entry.width = scaledTextWidth;
+        entry.height = scaledTextHeight;
+        _textCache->store(text, color, fontType, scaleX, scaleY, std::move(entry));
+    } else {
+        SDL_DestroyTexture(texture);
+    }
+    
+    return scaledTextHeight;
+}
+
+int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
+                       bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
+    int lineHeight = getLineHeight(fontType);
+    
+    if (selected) {
+        SDL_SetRenderDrawColor(renderer, highlightColor.r, highlightColor.g, 
+                               highlightColor.b, highlightColor.a);
+        SDL_Rect highlightRect = {x, y, width, lineHeight};
+        SDL_RenderFillRect(renderer, &highlightRect);
+    }
+    
+    // Small indent for text
+    int screenW, screenH;
+    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    int indent = static_cast<int>(5 * (static_cast<float>(screenW) / 320.0f));
+    
+    drawText(renderer, text, x + indent, y, textColor, fontType, TextAlign::Left);
+    
+    return lineHeight;
+}
+
+int Screen::measureText(const std::string& text, FontType fontType) {
+    if (!_fontManager || !_fontManager->isReady()) return 0;
+    
+    const Colonize::Font* font = _fontManager->getFont(fontType);
+    if (!font) font = _fontManager->getNormalFont();
+    if (!font) return 0;
+    
+    return font->measureTextWidth(text, 4);
+}
+
+int Screen::getLineHeight(FontType fontType) {
+    if (!_fontManager || !_fontManager->isReady()) return 16;  // Default fallback
+    
+    const Colonize::Font* font = _fontManager->getFont(fontType);
+    if (!font) font = _fontManager->getNormalFont();
+    if (!font) return 16;
+    
+    // Note: Returns unscaled height. Caller should scale if needed.
+    return font->getMaxHeight();
+}
+
+void Screen::getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) {
+    SDL_GetRendererOutputSize(renderer, &outWidth, &outHeight);
+}
+
+void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) {
+    int screenW, screenH;
+    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    outScaleX = static_cast<float>(screenW) / 320.0f;
+    outScaleY = static_cast<float>(screenH) / 200.0f;
+}
+
+// ============================================================================
 // ScreenManager implementation
 // ============================================================================
 
@@ -195,6 +337,8 @@ void ScreenManager::configureScreen(Screen* screen) {
     screen->setScreenManager(this);
     screen->setDialogManager(_dialogManager);
     screen->setDialogRenderer(_dialogRenderer);
+    screen->setLabelManager(_labelManager);
+    screen->setTextCache(_textCache);
     screen->setAssetManager(_assetManager);
     screen->setFontManager(_fontManager);
     screen->setAssetsPath(_assetsPath);

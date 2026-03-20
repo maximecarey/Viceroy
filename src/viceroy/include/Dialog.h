@@ -15,9 +15,11 @@ namespace Viceroy {
  */
 struct DialogOption {
     std::string text;       // Display text (may include hotkey markers)
+    std::string inputText;  // Current input text (for input field options)
     char hotkey = '\0';     // Hotkey character (from ~ marker)
     bool checked = false;   // For checkbox dialogs
     bool enabled = true;    // Whether this option can be selected
+    bool isInputField = false; // True if this option is an input field (all underscores)
 };
 
 /**
@@ -51,6 +53,8 @@ public:
     std::vector<Colonize::FormattedText> getProcessedLines() const;
     const std::vector<DialogOption>& getOptions() const { return _options; }
     std::vector<DialogOption>& getOptions() { return _options; }
+    void setOptions(const std::vector<DialogOption>& options);
+    void setOptions(std::vector<DialogOption>&& options);
     
     // UI Properties
     std::optional<int> getWidth() const { return _width; }

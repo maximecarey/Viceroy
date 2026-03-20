@@ -21,7 +21,7 @@ target_include_directories(viewer
 
 target_link_libraries(viewer 
     PRIVATE
-        colonize::colonize
+    sdlutil::sdlutil
         SDL2::SDL2
 )
 

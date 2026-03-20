@@ -7,6 +7,8 @@
 #include "Dialog.h"
 #include "DialogRenderer.h"
 #include "FontManager.h"
+#include "LabelManager.h"
+#include "TextCache.h"
 
 namespace Viceroy {
 
@@ -120,6 +122,18 @@ public:
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
     
     /**
+     * Get the label manager.
+     */
+    LabelManager* getLabelManager() const { return _labelManager; }
+    void setLabelManager(LabelManager* manager) { _labelManager = manager; }
+    
+    /**
+     * Get the text cache.
+     */
+    std::shared_ptr<TextCache> getTextCache() const { return _textCache; }
+    void setTextCache(std::shared_ptr<TextCache> cache) { _textCache = cache; }
+    
+    /**
      * Get the font manager.
      */
     std::shared_ptr<FontManager> getFontManager() const { return _fontManager; }
@@ -147,6 +161,80 @@ public:
      * Convenience method that delegates to ScreenManager.
      */
     void pushScreen(std::unique_ptr<Screen> screen);
+    
+    // ========================================================================
+    // Text Rendering Utilities
+    // ========================================================================
+    
+    /**
+     * Text alignment options for rendering.
+     */
+    enum class TextAlign {
+        Left,
+        Center,
+        Right
+    };
+    
+    /**
+     * Draw text at a position.
+     * @param renderer The SDL renderer.
+     * @param text The text to draw.
+     * @param x X position in screen coordinates.
+     * @param y Y position in screen coordinates.
+     * @param color Text color.
+     * @param fontType Font type to use.
+     * @param align Text alignment.
+     * @return Height of the rendered text line.
+     */
+    int drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
+                 SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
+    
+    /**
+     * Draw a menu option with selection highlight.
+     * @param renderer The SDL renderer.
+     * @param text The option text.
+     * @param x X position.
+     * @param y Y position.
+     * @param width Width of the highlight area.
+     * @param selected Whether this option is selected.
+     * @param textColor Color for the text.
+     * @param highlightColor Color for the selection highlight.
+     * @param fontType Font type to use.
+     * @return Height of the rendered option.
+     */
+    int drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
+                   bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType = FontType::Normal);
+    
+    /**
+     * Measure text width in screen coordinates.
+     * @param text The text to measure.
+     * @param fontType Font type to use.
+     * @return Width in pixels.
+     */
+    int measureText(const std::string& text, FontType fontType = FontType::Normal);
+    
+    /**
+     * Get line height in screen coordinates.
+     * @param fontType Font type to use.
+     * @return Height in pixels.
+     */
+    int getLineHeight(FontType fontType = FontType::Normal);
+    
+    /**
+     * Get current screen dimensions.
+     * @param renderer The SDL renderer.
+     * @param outWidth Output width.
+     * @param outHeight Output height.
+     */
+    void getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight);
+    
+    /**
+     * Get scale factors from original 320x200 resolution.
+     * @param renderer The SDL renderer.
+     * @param outScaleX Output X scale factor.
+     * @param outScaleY Output Y scale factor.
+     */
+    void getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY);
 
 protected:
     /**
@@ -158,8 +246,10 @@ protected:
     ScreenManager* _screenManager = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
+    LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
     std::shared_ptr<FontManager> _fontManager;
+    std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
     
     // Background rendering
@@ -187,7 +277,9 @@ public:
      */
     void setDialogManager(DialogManager* manager) { _dialogManager = manager; }
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
+    void setLabelManager(LabelManager* manager) { _labelManager = manager; }
     void setFontManager(std::shared_ptr<FontManager> manager) { _fontManager = manager; }
+    void setTextCache(std::shared_ptr<TextCache> cache) { _textCache = cache; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
     
@@ -239,8 +331,10 @@ private:
     std::stack<std::unique_ptr<Screen>> _screens;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
+    LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
     std::shared_ptr<FontManager> _fontManager;
+    std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
 };
 

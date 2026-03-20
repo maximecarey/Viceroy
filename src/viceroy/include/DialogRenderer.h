@@ -31,8 +31,12 @@ struct DialogColors {
     SDL_Color background = {0x00, 0x00, 0x00, 0x00};      // Transparent (no background)
     SDL_Color border = {0x40, 0x30, 0x20, 0xFF};          // Dark brown
     SDL_Color text = {84, 148, 52, 0xFF};                 // Palette[68] - Green
+    SDL_Color textHighlight = {121, 73, 52, 0xFF};        // Light brown font highlight
     SDL_Color emphasis = {204, 148, 52, 0xFF};            // Palette[80] - Golden
+    SDL_Color emphasisHighlight = {244, 204, 120, 0xFF};  // Lighter golden font highlight
     SDL_Color hotkey = {204, 148, 52, 0xFF};              // Same as emphasis for hotkeys
+    SDL_Color hotkeyHighlight = {244, 204, 120, 0xFF};    // Hotkey highlight color
+    SDL_Color fontShadow = {0x00, 0x00, 0x00, 0xFF};      // Shared font shadow color
     SDL_Color selected = {53, 33, 26, 0xFF};              // Dark brown (same as bevel)
     SDL_Color selectedText = {0xFF, 0xFF, 0xFF, 0xFF};    // White text on selection
     SDL_Color checkbox = {84, 148, 52, 0xFF};             // Same as text
@@ -94,8 +98,9 @@ public:
     /**
      * Render a dialog to the screen.
      * @param dialog The dialog to render.
+     * @param showFrame Whether to render the dialog frame (background and border). Set to false for just text and options.
      */
-    void renderDialog(const Dialog& dialog);
+    void renderDialog(const Dialog& dialog, bool showFrame = true);
     
     /**
      * Set custom colors for rendering.
@@ -117,13 +122,14 @@ private:
     void renderText(const std::string& text, int x, int y, 
                     const Colonize::Font& font, SDL_Color color,
                     TextAlign align = TextAlign::Left);
+    SDL_Color getFontHighlightColor(SDL_Color color) const;
+    SDL_Color getFontShadowColor(SDL_Color color) const;
     
     void renderFormattedLine(const Colonize::FormattedText& line, int x, int y,
                              int maxWidth, const Colonize::Font& font);
     
     // Character rendering
     const CharacterTexture* getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color);
-    SDL_Texture* getCharTexture(char c, const Colonize::Font& font, SDL_Color color);
     void clearCharCache();
     
     // Dialog box rendering
@@ -137,10 +143,6 @@ private:
     // Calculate dimensions
     int calculateTextWidth(const std::string& text, const Colonize::Font& font);
     int calculateDialogHeight(const Dialog& dialog, int width);
-    
-    // Word wrapping
-    std::vector<std::string> wrapText(const std::string& text, int maxWidth,
-                                      const Colonize::Font& font);
 
     SDL_Renderer* _renderer;
     int _screenWidth;

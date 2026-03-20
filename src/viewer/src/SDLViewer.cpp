@@ -1,4 +1,5 @@
 #include "SDLViewer.h"
+#include "RenderedTextTexture.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 #include <stdexcept>
@@ -73,9 +74,9 @@ void SDLViewer::loadUIFont() {
     if (_uiFont) return;  // Already loaded
     
     try {
-        std::ifstream fontFile("FONTSMAL.FF", std::ios::binary);
+        std::ifstream fontFile("FONTTINY.FF", std::ios::binary);
         if (!fontFile) {
-            std::cerr << "Warning: Could not load UI font FONTSMAL.FF\n";
+            std::cerr << "Warning: Could not load UI font FONTTINY.FF\n";
             return;
         }
         auto fontPack = std::make_unique<Colonize::MadsPack>(fontFile);
@@ -85,173 +86,34 @@ void SDLViewer::loadUIFont() {
     }
 }
 
-void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRight) {
-    // Simple bitmap font for digits and basic characters
-    // Each character is 5x7 pixels, scaled up
-    const int charWidth = 5;
-    const int charHeight = 7;
-    const int scale = 3;
-    const int spacing = 2;
-    
-    // Simple 5x7 bitmap patterns for digits and slash
-    static const uint8_t digits[11][7] = {
-        {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // 0
-        {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, // 1
-        {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F}, // 2
-        {0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E}, // 3
-        {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, // 4
-        {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, // 5
-        {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, // 6
-        {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, // 7
-        {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, // 8
-        {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, // 9
-        {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00}, // / (slash)
-    };
-    
-    // Calculate total width if right-aligned
-    int totalWidth = 0;
-    if (alignRight) {
-        for (char c : text) {
-            if ((c >= '0' && c <= '9') || c == '/') {
-                totalWidth += (charWidth + spacing) * scale;
-            } else if (c == ' ') {
-                totalWidth += charWidth * scale;
-            }
-        }
-        x -= totalWidth;
+void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRight, int scale,
+                           const Colonize::Font* font) {
+    loadUIFont();
+    const Colonize::Font* activeFont = font ? font : _uiFont.get();
+    if (!activeFont || text.empty()) {
+        return;
     }
-    
-    int curX = x;
-    
-    // Set color to white
-    SDL_SetRenderDrawColor(_renderer, 255, 255, 255, 255);
-    
-    for (char c : text) {
-        const uint8_t* pattern = nullptr;
-        
-        if (c >= '0' && c <= '9') {
-            pattern = digits[c - '0'];
-        } else if (c == '/') {
-            pattern = digits[10];
-        } else if (c == ' ') {
-            curX += charWidth * scale;
-            continue;
-        } else {
-            curX += (charWidth + spacing) * scale;
-            continue;
-        }
-        
-        // Draw the character
-        for (int row = 0; row < charHeight; ++row) {
-            for (int col = 0; col < charWidth; ++col) {
-                if (pattern[row] & (0x10 >> col)) {
-                    SDL_Rect rect = {
-                        curX + col * scale,
-                        y + row * scale,
-                        scale,
-                        scale
-                    };
-                    SDL_RenderFillRect(_renderer, &rect);
-                }
-            }
-        }
-        
-        curX += (charWidth + spacing) * scale;
+
+    Colonize::TextRenderOptions options;
+    options.textColor = {255, 255, 255, 255};
+    options.highlightColor = {200, 200, 200, 255};
+    options.shadowColor = {0, 0, 0, 255};
+
+    Colonize::RenderedText renderedText = activeFont->renderText(text, options);
+    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
+    if (!texture) {
+        return;
     }
+
+    int drawScale = std::max(scale, 1);
+    int drawX = alignRight ? x - renderedText.width * drawScale : x;
+    SDL_Rect dstRect = {drawX, y, renderedText.width * drawScale, renderedText.height * drawScale};
+    SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
+    SDL_DestroyTexture(texture);
 }
 
 void SDLViewer::renderPaletteText(const std::string& text, int x, int y) {
-    // Extended bitmap font for palette viewer - supports 0-9, A-F, R, G, B, :, (, ), space, comma
-    const int charWidth = 5;
-    const int charHeight = 7;
-    const int scale = 1;
-    const int spacing = 1;
-    
-    // 5x7 bitmap patterns
-    static const uint8_t chars[26][7] = {
-        {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // 0
-        {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, // 1
-        {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F}, // 2
-        {0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E}, // 3
-        {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, // 4
-        {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, // 5
-        {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, // 6
-        {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, // 7
-        {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, // 8
-        {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, // 9
-        {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, // A
-        {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}, // B
-        {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, // C
-        {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}, // D
-        {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, // E
-        {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, // F
-        {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, // R (16)
-        {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}, // G (17)
-        {0x00, 0x00, 0x04, 0x00, 0x00, 0x04, 0x00}, // : (18)
-        {0x04, 0x08, 0x10, 0x10, 0x10, 0x08, 0x04}, // ( (19)
-        {0x04, 0x02, 0x01, 0x01, 0x01, 0x02, 0x04}, // ) (20)
-        {0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x08}, // , (21)
-        {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, // space (22)
-        {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}, // - (23)
-        {0x04, 0x0E, 0x15, 0x04, 0x04, 0x04, 0x04}, // up arrow (24) - unused
-        {0x04, 0x04, 0x04, 0x04, 0x15, 0x0E, 0x04}, // down arrow (25) - unused
-    };
-    
-    int curX = x;
-    
-    SDL_SetRenderDrawColor(_renderer, 255, 255, 255, 255);
-    
-    for (char c : text) {
-        int patternIndex = -1;
-        
-        if (c >= '0' && c <= '9') {
-            patternIndex = c - '0';
-        } else if (c >= 'A' && c <= 'F') {
-            patternIndex = 10 + (c - 'A');
-        } else if (c >= 'a' && c <= 'f') {
-            patternIndex = 10 + (c - 'a');
-        } else if (c == 'R' || c == 'r') {
-            patternIndex = 16;
-        } else if (c == 'G' || c == 'g') {
-            patternIndex = 17;
-        } else if (c == 'B' || c == 'b') {
-            patternIndex = 11;  // Reuse 'B' pattern
-        } else if (c == ':') {
-            patternIndex = 18;
-        } else if (c == '(') {
-            patternIndex = 19;
-        } else if (c == ')') {
-            patternIndex = 20;
-        } else if (c == ',') {
-            patternIndex = 21;
-        } else if (c == ' ') {
-            curX += charWidth * scale;
-            continue;
-        } else if (c == '-') {
-            patternIndex = 23;
-        } else {
-            curX += (charWidth + spacing) * scale;
-            continue;
-        }
-        
-        const uint8_t* pattern = chars[patternIndex];
-        
-        for (int row = 0; row < charHeight; ++row) {
-            for (int col = 0; col < charWidth; ++col) {
-                if (pattern[row] & (0x10 >> col)) {
-                    SDL_Rect rect = {
-                        curX + col * scale,
-                        y + row * scale,
-                        scale,
-                        scale
-                    };
-                    SDL_RenderFillRect(_renderer, &rect);
-                }
-            }
-        }
-        
-        curX += (charWidth + spacing) * scale;
-    }
+    renderText(text, x, y, false, 1);
 }
 
 void SDLViewer::viewPalette(const std::string& palFilePath) {
@@ -685,18 +547,16 @@ void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
 
     for(int i = 0; i < numChars; ++i) {
         char c = characters[i];
-        // Get the pixel data for the character
-        auto pixels = font->getCharacterPixels(c);
-        if (pixels.empty()) continue;
+        Colonize::TextRenderOptions options;
+        options.textColor = {255, 255, 255, 255};
+        options.highlightColor = {192, 192, 192, 255};
+        options.shadowColor = {0, 0, 0, 255};
+        Colonize::RenderedText renderedGlyph = font->renderText(std::string(1, c), options);
+        if (renderedGlyph.width <= 0 || renderedGlyph.height <= 0 || renderedGlyph.pixels.empty()) continue;
 
         uint8_t charWidth = font->getCharWidth(c);
-        int pixelWidth = font->getCharPixelWidth(c);
-
-        SDL_Texture* texture = createTextureFromPixels(pixels, 
-            pixelWidth, 
-            font->getMaxHeight(), 
-            *_palette,
-            true);  // Make gray background transparent
+        SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedGlyph);
+        if (!texture) continue;
 
         int divider = windowWidth / (scaledWidth + 2);
         if (divider < 1) divider = 1;
@@ -718,8 +578,8 @@ void SDLViewer::renderFontGrid(const Colonize::MadsPack& pack) {
         SDL_Rect srcRect;
         srcRect.x = 0;
         srcRect.y = 0;
-        srcRect.w = charWidth;
-        srcRect.h = font->getMaxHeight();
+        srcRect.w = std::min<int>(charWidth, renderedGlyph.width);
+        srcRect.h = renderedGlyph.height;
 
         SDL_RenderCopy(_renderer, texture, &srcRect, &dstRect);
         SDL_DestroyTexture(texture);

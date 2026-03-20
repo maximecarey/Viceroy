@@ -82,7 +82,6 @@ private:
 
     SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, 
                                          const Colonize::Palette& palette, bool transparentGray = false);
-
     SDL_Window* _window;
     SDL_Renderer* _renderer;
     bool _running;
@@ -115,6 +114,7 @@ private:
     
     // Helper for text rendering
     void loadUIFont();
-    void renderText(const std::string& text, int x, int y, bool alignRight = false);
+    void renderText(const std::string& text, int x, int y, bool alignRight = false, int scale = 2,
+                    const Colonize::Font* font = nullptr);
     void renderPaletteText(const std::string& text, int x, int y);
 };
