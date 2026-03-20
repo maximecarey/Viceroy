@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Option to build specific components
 option(BUILD_VICEROY "Build the game executable" ON)
 option(BUILD_VIEWER "Build the asset viewer" ON)
+option(BUILD_TOOLS "Build debugging tools" ON)
 
 # Copy assets
 add_custom_target(copy_assets
@@ -30,6 +31,10 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
 # Add the library first as it's needed by other components
 add_subdirectory(src/colonize)
 
+if(BUILD_VICEROY OR BUILD_VIEWER)
+    add_subdirectory(src/sdlutil)
+endif()
+
 # Add other components based on options
 if(BUILD_VICEROY)
     add_subdirectory(src/viceroy)
@@ -37,6 +42,10 @@ endif()
 
 if(BUILD_VIEWER)
     add_subdirectory(src/viewer)
+endif()
+
+if(BUILD_TOOLS)
+    add_subdirectory(tools)
 endif()
 
 # Packaging configuration
