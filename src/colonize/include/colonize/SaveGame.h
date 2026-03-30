@@ -794,43 +794,4 @@ private:
     std::array<TradeRouteData, MAX_TRADE_ROUTES> tradeRoutes_{};
 };
 
-// ============================================================================
-// String Conversion Utilities
-// ============================================================================
-
-/**
- * Get the name of a difficulty level.
- */
-const char* getDifficultyName(Difficulty difficulty);
-
-/**
- * Get the name of a nation.
- */
-const char* getNationName(Nation nation);
-const char* getNationName(int nationIndex);
-
-/**
- * Get the name of an Indian nation.
- */
-const char* getIndianNationName(IndianNation nation);
-const char* getIndianNationName(int nationIndex);
-
-/**
- * Get the name of a unit type.
- */
-const char* getUnitTypeName(UnitType type);
-const char* getUnitTypeName(int typeIndex);
-
-/**
- * Get the name of a profession.
- */
-const char* getProfessionName(Profession profession);
-const char* getProfessionName(int professionIndex);
-
-/**
- * Get the name of a cargo type.
- */
-const char* getCargoName(CargoType cargo);
-const char* getCargoName(int cargoIndex);
-
 } // namespace Colonize

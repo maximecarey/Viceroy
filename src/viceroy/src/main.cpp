@@ -9,6 +9,7 @@
 #include "LabelManager.h"
 #include "TextCache.h"
 #include "AssetManager.h"
+#include "colonize/GameData.h"
 #include "Version.h"
 
 // Screen dimensions (2x original 320x200)
@@ -96,12 +97,19 @@ int main(int argc, char** argv) {
     // Create shared text cache for rendered text textures
     auto textCache = std::make_shared<Viceroy::TextCache>();
 
+    // Load structured game data once and share it with all screens
+    auto gameData = std::make_shared<Colonize::GameData>();
+    if (!gameData->load(assetsPath)) {
+        std::cerr << "Warning: Could not load structured game data from " << assetsPath << std::endl;
+    }
+
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;
     screenManager.setDialogManager(&dialogManager);
     screenManager.setDialogRenderer(&dialogRenderer);
     screenManager.setLabelManager(&labelManager);
     screenManager.setAssetManager(&assetManager);
+    screenManager.setGameData(gameData);
     screenManager.setFontManager(fontManager);
     screenManager.setTextCache(textCache);
     screenManager.setAssetsPath(assetsPath);

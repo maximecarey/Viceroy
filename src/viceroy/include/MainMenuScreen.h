@@ -39,12 +39,17 @@ public:
 private:
     // Create the main menu dialog with version placeholders
     void createMainDialog();
+
+    // Queue and consume menu actions triggered by dialog activation callbacks
+    void queueMainMenuSelection(int option);
+    ScreenResult consumePendingMainMenuAction();
     
     // Handle main menu option selection
     ScreenResult handleMainMenuSelection(int option);
 
     // Dialogs
     std::unique_ptr<Dialog> _mainDialog;
+    int _pendingSelection = -1;
 };
 
 } // namespace Viceroy

@@ -39,14 +39,14 @@ enum class SubScreenResult {
  */
 struct MapGenParams {
     enum class LandMass { Small, Medium, Large };
+    enum class LandForm { Archipelago, Normal, Continents };
     enum class Temperature { Cold, Temperate, Warm };
     enum class Climate { Arid, Normal, Wet };
-    enum class NativeDensity { Low, Medium, High };
     
     LandMass landMass = LandMass::Medium;
+    LandForm landForm = LandForm::Normal;
     Temperature temperature = Temperature::Temperate;
     Climate climate = Climate::Normal;
-    NativeDensity nativeDensity = NativeDensity::Medium;
 };
 
 /**
@@ -90,6 +90,24 @@ public:
 private:
     std::unique_ptr<Dialog> _dialog;
     Colonize::Difficulty _selectedDifficulty = Colonize::Difficulty::Discoverer;
+    
+    // Selection rectangle positions for each difficulty (in original 320x200 coords)
+    // These positions correspond to the difficulty options in DIFFICUL.PIK
+    static constexpr SDL_Rect difficultyRects[5] = {
+        {128, 7, 68, 91},   // Discoverer
+        {233, 7, 68, 91},   // Explorer
+        {24, 103, 68, 91},   // Conquistador
+        {128, 103, 68, 91},  // Governor
+        {233, 103, 68, 91}   // Viceroy
+    };
+
+    static constexpr SDL_Color rectangleColors[5] = {
+        {82, 178, 55, 255}, // Green for Discoverer
+        {58, 138, 220, 255}, // Blue for Explorer
+        {218, 186, 62, 255}, // Yellow for Conquistador
+        {238, 121, 48, 255}, // Orange for Governor
+        {220, 48, 34, 255}  // Red for Viceroy
+    };
 };
 
 /**
@@ -106,6 +124,22 @@ public:
 private:
     std::unique_ptr<Dialog> _dialog;
     Colonize::Nation _selectedNation = Colonize::Nation::English;
+    
+    // Selection rectangle positions for each nation (in original 320x200 coords)
+    // These positions correspond to the nation options in NATIONS.PIK
+    static constexpr SDL_Rect nationRects[4] = {
+        {112, 13, 88, 83 },   // England
+        {211, 13, 88, 83 },   // France
+        {112, 104, 88, 83 },  // Spain
+        {211, 104, 88, 83 }   // Netherlands
+    };
+    static constexpr SDL_Color nationRectsColors[4] = {
+        {227, 49, 34, 255},   // England - Red
+        {58, 138, 220, 255},   // France - Blue
+        {218, 186, 62, 255},  // Spain - Yellow
+        {238, 121, 48, 255}   // Netherlands - Orange
+    };
+    
 };
 
 /**
@@ -144,7 +178,13 @@ public:
     MapGenParams getResult() const { return _params; }
 
 private:
-    MapGenParams _params;
+    MapGenParams _params = {
+        MapGenParams::LandMass::Medium,
+        MapGenParams::LandForm::Normal,
+        MapGenParams::Temperature::Temperate,
+        MapGenParams::Climate::Normal
+    };
+    int _selectedOption = 0; // 0=LandMass, 1=LandForm, 2=Temperature, 3=Climate
     // TODO: Custom UI for sliders/options
 };
 

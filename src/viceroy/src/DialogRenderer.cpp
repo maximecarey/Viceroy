@@ -58,6 +58,103 @@ void DialogRenderer::setScreenSize(int width, int height) {
     clearCharCache();
 }
 
+DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog& dialog,
+                                                                   const Colonize::Font& font) const {
+    DialogLayout layout;
+
+    layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
+    int origWidth = layout.contentOrigWidth + 2 * PADDING;
+    int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
+
+    layout.dialogWidth = scaleX(origWidth);
+    layout.dialogHeight = scaleY(origHeight);
+
+    if (dialog.getX().has_value()) {
+        layout.dialogX = scaleX(dialog.getX().value());
+    } else {
+        layout.dialogX = (_screenWidth - layout.dialogWidth) / 2;
+    }
+
+    if (dialog.getY().has_value()) {
+        layout.dialogY = scaleY(dialog.getY().value());
+    } else {
+        layout.dialogY = (_screenHeight - layout.dialogHeight) / 2;
+    }
+
+    int scaledTextPadding = scaleX(TEXT_PADDING);
+    int scaledMenuPadding = scaleX(MENU_PADDING);
+
+    layout.contentX = layout.dialogX + scaledTextPadding;
+    layout.contentY = layout.dialogY + scaleY(TEXT_PADDING);
+    layout.contentWidth = scaleX(layout.contentOrigWidth);
+    layout.menuX = layout.dialogX + scaledMenuPadding;
+    layout.menuWidth = scaleX(layout.contentOrigWidth) + (scaledTextPadding - scaledMenuPadding) * 2;
+    layout.scaledFontHeight = scaleY(font.getMaxHeight());
+    layout.scaledLineSpacing = scaleY(LINE_SPACING);
+    layout.scaledOptionSpacing = scaleY(OPTION_SPACING);
+
+    return layout;
+}
+
+std::vector<DialogOption> DialogRenderer::getRenderableOptions(const Dialog& dialog) const {
+    auto options = dialog.getOptions();
+    for (auto& option : options) {
+        if (!option.text.empty() && option.text.find_first_not_of('_') == std::string::npos) {
+            option.isInputField = true;
+            option.inputText = dialog.getInputText();
+        }
+    }
+    return options;
+}
+
+std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
+                                                           const Colonize::Font& font,
+                                                           const DialogLayout& layout) const {
+    std::vector<SDL_Rect> optionRects;
+    optionRects.reserve(dialog.getOptions().size());
+
+    int contentY = layout.contentY;
+    const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+
+    for (const auto& line : dialog.getProcessedLines()) {
+        if (line.underscore) {
+            if (compactInputLabelLayout) {
+                continue;
+            }
+            contentY += layout.scaledFontHeight / 2;
+            continue;
+        }
+
+        if (line.newParagraph) {
+            contentY += layout.scaledFontHeight;
+        }
+
+        contentY += layout.scaledFontHeight + layout.scaledLineSpacing;
+    }
+
+    if (!dialog.getOptions().empty()) {
+        int textToMenuSpacing = compactInputLabelLayout ? COMPACT_INPUT_LABEL_SPACING
+                                                        : TEXT_TO_MENU_SPACING;
+        contentY -= layout.scaledLineSpacing;
+        contentY += scaleY(textToMenuSpacing);
+    }
+
+    for (const auto& option : getRenderableOptions(dialog)) {
+        int optionHeight = layout.scaledFontHeight;
+        if (option.isInputField) {
+            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
+            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
+        }
+
+        int top = option.isInputField ? contentY : (contentY - scaleY(MENU_HIGHLIGHT_PAD));
+        int height = option.isInputField ? optionHeight : (layout.scaledFontHeight + scaleY(MENU_HIGHLIGHT_PAD));
+        optionRects.push_back(SDL_Rect{layout.menuX, top, layout.menuWidth, height});
+        contentY += optionHeight + layout.scaledOptionSpacing;
+    }
+
+    return optionRects;
+}
+
 void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
     if (!_fontManager || !_fontManager->isReady()) {
         return;  // No fonts loaded
@@ -71,52 +168,14 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
     const Colonize::Font& font = useSmallFont 
                                   ? *tinyFont 
                                   : (normalFont ? *normalFont : *tinyFont);
-    
-    // Get dialog dimensions in original resolution units
-    // @width specifies the inner content width, so add padding for total box width
-    int contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
-    int origWidth = contentOrigWidth + 2 * PADDING;
-    
-    // Calculate dialog height in original resolution units
-    int origHeight = calculateDialogHeight(dialog, contentOrigWidth);
-    
-    // Scale to screen resolution
-    int dialogWidth = scaleX(origWidth);
-    int dialogHeight = scaleY(origHeight);
-    
-    // Calculate position (values from file are in original resolution)
-    int dialogX, dialogY;
-    
-    if (dialog.getX().has_value()) {
-        dialogX = scaleX(dialog.getX().value());
-    } else {
-        // Center horizontally
-        dialogX = (_screenWidth - dialogWidth) / 2;
-    }
-    
-    if (dialog.getY().has_value()) {
-        dialogY = scaleY(dialog.getY().value());
-    } else {
-        // Center vertically
-        dialogY = (_screenHeight - dialogHeight) / 2;
-    }
+    DialogLayout layout = calculateDialogLayout(dialog, font);
     
     // Render dialog background
     if(showFrame) {
-        renderDialogBox(dialogX, dialogY, dialogWidth, dialogHeight);
+        renderDialogBox(layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight);
     }
-    
-    // Render content (scale padding and spacing)
-    int scaledTextPadding = scaleX(TEXT_PADDING);
-    int scaledMenuPadding = scaleX(MENU_PADDING);
-    int contentX = dialogX + scaledTextPadding;
-    int contentY = dialogY + scaleY(TEXT_PADDING);
-    int contentWidth = scaleX(contentOrigWidth);
-    
-    // Scale font height for rendering
-    int scaledFontHeight = scaleY(font.getMaxHeight());
-    int scaledLineSpacing = scaleY(LINE_SPACING);
-    int scaledOptionSpacing = scaleY(OPTION_SPACING);
+
+    int contentY = layout.contentY;
     
     const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
 
@@ -127,16 +186,16 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
                 continue;
             }
             // Spacing line
-            contentY += scaledFontHeight / 2;
+            contentY += layout.scaledFontHeight / 2;
             continue;
         }
         
         if (line.newParagraph) {
-            contentY += scaledFontHeight;
+            contentY += layout.scaledFontHeight;
         }
         
-        renderFormattedLine(line, contentX, contentY, contentWidth, font);
-        contentY += scaledFontHeight + scaledLineSpacing;
+        renderFormattedLine(line, layout.contentX, contentY, layout.contentWidth, font);
+        contentY += layout.scaledFontHeight + layout.scaledLineSpacing;
     }
     
     // Add spacing before options (4 pixels from last text line baseline)
@@ -144,32 +203,53 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
         int textToMenuSpacing = compactInputLabelLayout ? COMPACT_INPUT_LABEL_SPACING
                                                         : TEXT_TO_MENU_SPACING;
         // Subtract line spacing that was added after last line, then add text-to-menu gap
-        contentY -= scaledLineSpacing;
+        contentY -= layout.scaledLineSpacing;
         contentY += scaleY(textToMenuSpacing);
     }
     
     // Render options (use menu padding - closer to border)
-    // Make a mutable copy so we can fill in input text for input field options
-    auto options = dialog.getOptions();
-    for (auto& opt : options) {
-        if (!opt.text.empty() && opt.text.find_first_not_of('_') == std::string::npos) {
-            opt.isInputField = true;
-            opt.inputText = dialog.getInputText();
-        }
-    }
-    int menuX = dialogX + scaledMenuPadding;
-    int menuWidth = scaleX(contentOrigWidth) + (scaledTextPadding - scaledMenuPadding) * 2;
+    auto options = getRenderableOptions(dialog);
     for (size_t i = 0; i < options.size(); ++i) {
         bool isSelected = (static_cast<int>(i) == dialog.getSelectedIndex());
-        renderOption(options[i], menuX, contentY, menuWidth,
+        renderOption(options[i], layout.menuX, contentY, layout.menuWidth,
                      isSelected, dialog.isCheckbox(), font);
-        int optionHeight = scaledFontHeight;
+        int optionHeight = layout.scaledFontHeight;
         if (options[i].isInputField) {
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
         }
-        contentY += optionHeight + scaledOptionSpacing;
+        contentY += optionHeight + layout.scaledOptionSpacing;
     }
+}
+
+std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog& dialog,
+                                                         int screenX,
+                                                         int screenY) const {
+    if (!_fontManager || !_fontManager->isReady()) {
+        return std::nullopt;
+    }
+
+    const Colonize::Font* normalFont = _fontManager->getNormalFont();
+    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
+    if (!normalFont && !tinyFont) {
+        return std::nullopt;
+    }
+
+    bool useSmallFont = dialog.useSmallFont() && tinyFont;
+    const Colonize::Font& font = useSmallFont
+                                  ? *tinyFont
+                                  : (normalFont ? *normalFont : *tinyFont);
+    DialogLayout layout = calculateDialogLayout(dialog, font);
+    auto optionRects = calculateOptionRects(dialog, font, layout);
+
+    for (size_t index = 0; index < optionRects.size(); ++index) {
+        SDL_Point point{screenX, screenY};
+        if (SDL_PointInRect(&point, &optionRects[index])) {
+            return static_cast<int>(index);
+        }
+    }
+
+    return std::nullopt;
 }
 
 void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
@@ -532,7 +612,7 @@ int DialogRenderer::calculateTextWidth(const std::string& text, const Colonize::
     return width;
 }
 
-int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) {
+int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const {
     if (!_fontManager || !_fontManager->isReady()) {
         // Estimate if no font loaded
         return 100;

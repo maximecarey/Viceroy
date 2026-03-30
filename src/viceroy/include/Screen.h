@@ -10,6 +10,10 @@
 #include "LabelManager.h"
 #include "TextCache.h"
 
+namespace Colonize {
+class GameData;
+}
+
 namespace Viceroy {
 
 class ScreenManager;  // Forward declaration
@@ -150,6 +154,12 @@ public:
      */
     AssetManager* getAssetManager() const { return _assetManager; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
+
+    /**
+     * Get the shared game data.
+     */
+    std::shared_ptr<Colonize::GameData> getGameData() const { return _gameData; }
+    void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
     
     /**
      * Get the screen manager.
@@ -248,6 +258,7 @@ protected:
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
+    std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
@@ -281,6 +292,7 @@ public:
     void setFontManager(std::shared_ptr<FontManager> manager) { _fontManager = manager; }
     void setTextCache(std::shared_ptr<TextCache> cache) { _textCache = cache; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
+    void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
     
     /**
@@ -333,6 +345,7 @@ private:
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
+    std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;

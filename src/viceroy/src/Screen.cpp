@@ -340,6 +340,7 @@ void ScreenManager::configureScreen(Screen* screen) {
     screen->setLabelManager(_labelManager);
     screen->setTextCache(_textCache);
     screen->setAssetManager(_assetManager);
+    screen->setGameData(_gameData);
     screen->setFontManager(_fontManager);
     screen->setAssetsPath(_assetsPath);
 }

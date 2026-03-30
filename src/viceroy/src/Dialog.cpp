@@ -75,6 +75,11 @@ std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) con
 }
 
 void Dialog::setSelectedIndex(int index) {
+    if (_options.empty()) {
+        _selectedIndex = -1;
+        return;
+    }
+
     if (index < 0) { // Wrap around to the end
         _selectedIndex = static_cast<int>(_options.size()) - 1 + index;
         return;
@@ -85,9 +90,7 @@ void Dialog::setSelectedIndex(int index) {
     }
     if (index >= 0 && index < static_cast<int>(_options.size())) {
         _selectedIndex = index;
-        std::cout << "Selected index set to " << _selectedIndex << std::endl;
     }
-
 }
 
 void Dialog::selectNext() {
@@ -138,6 +141,40 @@ bool Dialog::handleHotkey(char key) {
         }
     }
     return false;
+}
+
+bool Dialog::activateSelectedOption() {
+    return activateOption(_selectedIndex);
+}
+
+bool Dialog::activateOption(int index) {
+    if (index < 0 || index >= static_cast<int>(_options.size())) {
+        return false;
+    }
+
+    if (!_options[index].enabled) {
+        return false;
+    }
+
+    setSelectedIndex(index);
+
+    if (_isCheckbox) {
+        toggleCurrentCheckbox();
+    }
+
+    if (_optionActivatedCallback) {
+        _optionActivatedCallback(*this, _selectedIndex);
+    }
+
+    return true;
+}
+
+void Dialog::useSmallFont(bool value) {
+    this->_smallFont = value;
+}
+
+void Dialog::setOptionActivatedCallback(OptionActivatedCallback callback) {
+    _optionActivatedCallback = std::move(callback);
 }
 
 DialogResult Dialog::getResult() const {
@@ -233,7 +270,23 @@ std::unique_ptr<Dialog> DialogManager::createDialog(const std::string& name) con
         std::cerr << "Dialog entry '" << name << "' not found in text file." << std::endl;
         return nullptr;
     }
-    return std::make_unique<Dialog>(*entry);
+
+    auto dialog = std::make_unique<Dialog>(*entry);
+    auto callbackIt = _optionActivatedCallbacks.find(name);
+    if (callbackIt != _optionActivatedCallbacks.end()) {
+        dialog->setOptionActivatedCallback(callbackIt->second);
+    }
+
+    return dialog;
+}
+
+void DialogManager::registerOptionActivatedCallback(const std::string& name,
+                                                   OptionActivatedCallback callback) {
+    if (callback) {
+        _optionActivatedCallbacks[name] = std::move(callback);
+    } else {
+        _optionActivatedCallbacks.erase(name);
+    }
 }
 
 bool DialogManager::hasDialog(const std::string& name) const {

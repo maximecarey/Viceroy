@@ -36,9 +36,12 @@ add_executable(viceroy
     src/FontManager.cpp
     src/AssetManager.cpp
     src/LabelManager.cpp
+    src/RenderUtils.cpp
     src/TextCache.cpp
     src/Screen.cpp
     src/MainMenuScreen.cpp
+    src/LoadGameScreen.cpp
+    src/SaveGameLoader.cpp
     src/GameState.cpp
     src/NewGameScreen.cpp
     src/GameScreen.cpp

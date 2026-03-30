@@ -1,4 +1,5 @@
 #include "MainMenuScreen.h"
+#include "LoadGameScreen.h"
 #include "NewGameScreen.h"
 #include "Version.h"
 #include <iostream>
@@ -24,44 +25,89 @@ void MainMenuScreen::createMainDialog() {
     
     _mainDialog = _dialogManager->createDialog("BEGINMENU");
     if (_mainDialog) {
+        _mainDialog->setOptionActivatedCallback([this](Dialog&, int option) {
+            queueMainMenuSelection(option);
+        });
+
         // Set version placeholders
         _mainDialog->setPlaceholder("%STRING0", VERSION);
         _mainDialog->setPlaceholder("%STRING1", BUILD_DATE);
     }
 }
 
+void MainMenuScreen::queueMainMenuSelection(int option) {
+    _pendingSelection = option;
+}
+
+ScreenResult MainMenuScreen::consumePendingMainMenuAction() {
+    if (_pendingSelection < 0) {
+        return ScreenResult::Continue;
+    }
+
+    int option = _pendingSelection;
+    _pendingSelection = -1;
+    return handleMainMenuSelection(option);
+}
+
 ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
+    if (!_mainDialog) {
+        return ScreenResult::Continue;
+    }
+
+    if (!_dialogRenderer) {
+        return ScreenResult::Continue;
+    }
+
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(
+            *_mainDialog, event.button.x, event.button.y);
+        if (optionIndex.has_value()) {
+            _mainDialog->activateOption(*optionIndex);
+        } else {
+            _mainDialog->setSelectedIndex(-1); // Deselect if clicking outside options
+        }
+
+        return ScreenResult::Continue;
+    }
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) { 
+        auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(
+            *_mainDialog, event.button.x, event.button.y);
+        if (optionIndex.has_value() && _mainDialog->activateOption(*optionIndex)) {
+            return consumePendingMainMenuAction();
+        }
+
+        return ScreenResult::Continue;
+    }
+
     if (event.type != SDL_KEYDOWN) {
         return ScreenResult::Continue;
     }
     
     SDL_Keycode key = event.key.keysym.sym;
     
-    // Handle main dialog
-    if (_mainDialog) {
-        switch (key) {
-            case SDLK_UP:
-                _mainDialog->selectPrevious();
-                break;
-            case SDLK_DOWN:
-                _mainDialog->selectNext();
-                break;
-            case SDLK_RETURN:
-            case SDLK_KP_ENTER:
-                return handleMainMenuSelection(_mainDialog->getSelectedIndex());
-            case SDLK_ESCAPE:
-                // Exit the program directly
-                return ScreenResult::Exit;
-            default:
-                // Check for hotkey
-                if (key >= SDLK_a && key <= SDLK_z) {
-                    char c = static_cast<char>(key);
-                    if (_mainDialog->handleHotkey(c)) {
-                        return handleMainMenuSelection(_mainDialog->getSelectedIndex());
-                    }
+    switch (key) {
+        case SDLK_UP:
+            _mainDialog->selectPrevious();
+            break;
+        case SDLK_DOWN:
+            _mainDialog->selectNext();
+            break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+            if (_mainDialog->activateSelectedOption()) {
+                return consumePendingMainMenuAction();
+            }
+            break;
+        case SDLK_ESCAPE:
+            return ScreenResult::Exit;
+        default:
+            if (key >= SDLK_a && key <= SDLK_z) {
+                char c = static_cast<char>(key);
+                if (_mainDialog->handleHotkey(c) && _mainDialog->activateSelectedOption()) {
+                    return consumePendingMainMenuAction();
                 }
-                break;
-        }
+            }
+            break;
     }
     
     return ScreenResult::Continue;
@@ -84,8 +130,7 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
             break;
             
         case MainMenuOption::LoadGame:
-            std::cout << "Loading game..." << std::endl;
-            // TODO: Push load game screen
+            pushScreen(std::make_unique<LoadGameScreen>());
             break;
             
         case MainMenuOption::HallOfFame:

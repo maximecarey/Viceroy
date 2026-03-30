@@ -48,6 +48,13 @@ struct ResourceType {
     int bonusValue = 0;
 };
 
+/**
+ * Generic named entry for simple list-based sections.
+ */
+struct NamedEntry {
+    std::string name;
+};
+
 // ============================================================================
 // Nation/Country Data Structures
 // ============================================================================
@@ -244,6 +251,21 @@ struct DifficultyLevel {
     std::string name;
 };
 
+/**
+ * Text/UI colors defined in NAMES.TXT @COLORS.
+ */
+struct TextColors {
+    int basic = 0;
+    int highlight = 0;
+    int grey = 0;
+    int enhance = 0;
+    int shadow = 0;
+    int selected = 0;
+    int border0 = 0;
+    int border1 = 0;
+    int border2 = 0;
+};
+
 // ============================================================================
 // Scenario Data Structures
 // ============================================================================
@@ -292,13 +314,18 @@ public:
     const std::vector<TerrainType>& getUnforestedTerrain() const { return unforestedTerrain_; }
     const std::vector<TerrainType>& getForestedTerrain() const { return forestedTerrain_; }
     const std::vector<TerrainType>& getOtherTerrain() const { return otherTerrain_; }
+    const std::vector<std::string>& getOtherTerrainNames() const { return otherTerrainNames_; }
     const TerrainType* getTerrain(const std::string& name) const;
+
+    // Season data
+    const std::vector<std::string>& getSeasons() const { return seasons_; }
     
     // Resource data
     const std::vector<ResourceType>& getResources() const { return resources_; }
     
     // Country data
     const std::vector<Country>& getCountries() const { return countries_; }
+    const Country* getCountryByIndex(int index) const;
     const Country* getCountry(const std::string& name) const;
     const Country* getCountryByNationality(const std::string& nationality) const;
     
@@ -311,19 +338,24 @@ public:
     
     // Profession data
     const std::vector<Profession>& getProfessions() const { return professions_; }
+    const Profession* getProfessionByIndex(int index) const;
     const Profession* getProfession(const std::string& name) const;
     
     // Cargo data
     const std::vector<CargoType>& getCargos() const { return cargos_; }
+    const CargoType* getCargoByIndex(int index) const;
     const CargoType* getCargo(const std::string& name) const;
     
     // Unit data
     const std::vector<UnitType>& getUnits() const { return units_; }
+    const UnitType* getUnitByIndex(int index) const;
     const UnitType* getUnit(const std::string& name) const;
     const std::vector<UnitOrder>& getOrders() const { return orders_; }
+    const std::vector<NamedEntry>& getActions() const { return actions_; }
     
     // Tribe data
     const std::vector<TribeType>& getTribes() const { return tribes_; }
+    const TribeType* getTribeByIndex(int index) const;
     const std::vector<CivLevel>& getCivLevels() const { return civLevels_; }
     
     // Founding Father data
@@ -335,6 +367,15 @@ public:
     
     // Difficulty levels
     const std::vector<DifficultyLevel>& getDifficultyLevels() const { return difficultyLevels_; }
+    const DifficultyLevel* getDifficultyLevel(int index) const;
+
+    // Simple text categories
+    const std::vector<NamedEntry>& getValues() const { return values_; }
+    const std::vector<NamedEntry>& getAttitudes() const { return attitudes_; }
+    const std::vector<NamedEntry>& getAttitudinals() const { return attitudinals_; }
+
+    // UI colors
+    const std::optional<TextColors>& getTextColors() const { return textColors_; }
     
     // Scenarios
     const std::vector<Scenario>& getScenarios() const { return scenarios_; }
@@ -374,6 +415,7 @@ private:
     // Units
     std::vector<UnitType> units_;
     std::vector<UnitOrder> orders_;
+    std::vector<NamedEntry> actions_;
     
     // Tribes
     std::vector<TribeType> tribes_;
@@ -388,6 +430,10 @@ private:
     
     // Difficulty
     std::vector<DifficultyLevel> difficultyLevels_;
+    std::vector<NamedEntry> values_;
+    std::vector<NamedEntry> attitudes_;
+    std::vector<NamedEntry> attitudinals_;
+    std::optional<TextColors> textColors_;
     
     // Scenarios
     std::vector<Scenario> scenarios_;
@@ -418,6 +464,8 @@ private:
     void parseLevelsEntry(const TextEntry& entry);
     void parseFathersListEntry(const TextEntry& entry);
     void parseFoundingCategoryEntry(const TextEntry& entry);
+    void parseNamedEntry(const TextEntry& entry, std::vector<NamedEntry>& entries);
+    void parseColorsEntry(const TextEntry& entry);
 };
 
 } // namespace Colonize

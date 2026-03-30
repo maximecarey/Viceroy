@@ -101,6 +101,11 @@ public:
      * @param showFrame Whether to render the dialog frame (background and border). Set to false for just text and options.
      */
     void renderDialog(const Dialog& dialog, bool showFrame = true);
+
+    /**
+     * Return the option index at the given screen coordinate, if any.
+     */
+    std::optional<int> getOptionIndexAtPoint(const Dialog& dialog, int screenX, int screenY) const;
     
     /**
      * Set custom colors for rendering.
@@ -118,6 +123,22 @@ public:
     bool isReady() const { return _fontManager && _fontManager->isReady(); }
     
 private:
+    struct DialogLayout {
+        int dialogX = 0;
+        int dialogY = 0;
+        int dialogWidth = 0;
+        int dialogHeight = 0;
+        int contentOrigWidth = 0;
+        int contentX = 0;
+        int contentY = 0;
+        int contentWidth = 0;
+        int menuX = 0;
+        int menuWidth = 0;
+        int scaledFontHeight = 0;
+        int scaledLineSpacing = 0;
+        int scaledOptionSpacing = 0;
+    };
+
     // Text rendering
     void renderText(const std::string& text, int x, int y, 
                     const Colonize::Font& font, SDL_Color color,
@@ -142,7 +163,11 @@ private:
     
     // Calculate dimensions
     int calculateTextWidth(const std::string& text, const Colonize::Font& font);
-    int calculateDialogHeight(const Dialog& dialog, int width);
+    int calculateDialogHeight(const Dialog& dialog, int width) const;
+    DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
+    std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
+    std::vector<SDL_Rect> calculateOptionRects(const Dialog& dialog, const Colonize::Font& font,
+                                               const DialogLayout& layout) const;
 
     SDL_Renderer* _renderer;
     int _screenWidth;

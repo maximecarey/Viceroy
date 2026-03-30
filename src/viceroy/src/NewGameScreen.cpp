@@ -3,6 +3,7 @@
 #include "GameState.h"
 #include "AssetManager.h"
 #include "DialogRenderer.h"
+#include "RenderUtils.h"
 #include <iostream>
 #include <algorithm>
 #include <cctype>
@@ -23,6 +24,36 @@ void DifficultySubScreen::onEnter() {
 }
 
 SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event) {
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        for (int i = 0; i < 5; i++) {
+            const SDL_Rect& rect = {
+                static_cast<int>(difficultyRects[i].x * getDialogRenderer()->getScaleX()),
+                static_cast<int>(difficultyRects[i].y * getDialogRenderer()->getScaleY()),
+                static_cast<int>(difficultyRects[i].w * getDialogRenderer()->getScaleX()),
+                static_cast<int>(difficultyRects[i].h * getDialogRenderer()->getScaleY())
+            };
+            const SDL_Point clickPoint = { event.button.x, event.button.y };
+            if (SDL_PointInRect(&clickPoint, &rect)) {
+                _dialog->setSelectedIndex(i);
+                _selectedDifficulty = static_cast<Colonize::Difficulty>(i);
+                return SubScreenResult::Continue;
+            }
+        }
+    }
+
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        const SDL_Rect& clickHereRect = {
+            static_cast<int>(14 * getDialogRenderer()->getScaleX()),
+            static_cast<int>(81 * getDialogRenderer()->getScaleY()),
+            static_cast<int>(115 * getDialogRenderer()->getScaleX()), // Approximate width of "(Click Here)"
+            static_cast<int>(10 * getDialogRenderer()->getScaleY())   // Approximate height
+        };
+        const SDL_Point clickPoint = { event.button.x, event.button.y };
+        if (SDL_PointInRect(&clickPoint, &clickHereRect)) {
+            return SubScreenResult::Complete;
+        }
+    }
+
     if (event.type != SDL_KEYDOWN || !_dialog) {
         return SubScreenResult::Continue;
     }
@@ -82,25 +113,6 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
              textColor, Viceroy::FontType::Tiny, TextAlign::Left);
     
     int selectedIndex = _dialog->getSelectedIndex();
-    
-    // Selection rectangle positions for each difficulty (in original 320x200 coords)
-    // These positions correspond to the difficulty options in DIFFICUL.PIK
-    // TODO: Adjust these positions based on actual background layout
-    static const SDL_Rect difficultyRects[5] = {
-        {128, 7, 68, 91},   // Discoverer
-        {233, 7, 68, 91},   // Explorer
-        {24, 103, 68, 91},   // Conquistador
-        {128, 103, 68, 91},  // Governor
-        {233, 103, 68, 91}   // Viceroy
-    };
-
-    static const SDL_Color rectangleColors[5] = {
-        {82, 178, 55, 255}, // Green for Discoverer
-        {58, 138, 220, 255}, // Blue for Explorer
-        {218, 186, 62, 255}, // Yellow for Conquistador
-        {238, 121, 48, 255}, // Orange for Governor
-        {220, 48, 34, 255}  // Red for Viceroy
-    };
 
     const auto &options = _dialog->getOptions();
     
@@ -117,13 +129,7 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
             static_cast<int>(orig.h * scaleY)
         };
         
-        // Draw selection rectangle (golden/yellow border)
-        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-        SDL_RenderDrawRect(renderer, &scaled);
-        // Draw inner border for visibility
-        scaled.x += 1; scaled.y += 1; scaled.w -= 2; scaled.h -= 2;
-        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-        SDL_RenderDrawRect(renderer, &scaled);
+        drawStrokedRect(renderer, color, 1, orig.x, orig.y, orig.w, orig.h, scaleX, scaleY);
         drawText(renderer, difficultyName, 
             scaled.x + static_cast<int>(33 * scaleX), scaled.y + static_cast<int>(40 * scaleY),
             SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);        
@@ -151,6 +157,38 @@ void NationSubScreen::onEnter() {
 }
 
 SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        for (int i = 0; i < 4; i++) {
+            const SDL_Rect& rect = {
+                static_cast<int>(nationRects[i].x * getDialogRenderer()->getScaleX()),
+                static_cast<int>(nationRects[i].y * getDialogRenderer()->getScaleY()),
+                static_cast<int>(nationRects[i].w * getDialogRenderer()->getScaleX()),
+                static_cast<int>(nationRects[i].h * getDialogRenderer()->getScaleY())
+            };
+            const SDL_Point clickPoint = { event.button.x, event.button.y };
+            if (SDL_PointInRect(&clickPoint, &rect)) {
+                _dialog->setSelectedIndex(i);
+                _selectedNation = static_cast<Colonize::Nation>(i);
+                return SubScreenResult::Continue;
+            }
+        }
+        return SubScreenResult::Continue;
+    }
+
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        const SDL_Rect& clickHereRect = {
+            static_cast<int>(8 * getDialogRenderer()->getScaleX()),
+            static_cast<int>(181 * getDialogRenderer()->getScaleY()),
+            static_cast<int>(120 * getDialogRenderer()->getScaleX()), // Approximate width of "(Click Here)"
+            static_cast<int>(10 * getDialogRenderer()->getScaleY())   // Approximate height
+        };
+        const SDL_Point clickPoint = { event.button.x, event.button.y };
+        if (SDL_PointInRect(&clickPoint, &clickHereRect)) {
+            return SubScreenResult::Complete;
+        }
+    }
+
+
     if (event.type != SDL_KEYDOWN || !_dialog) {
         return SubScreenResult::Continue;
     }
@@ -196,22 +234,7 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
     
     int selectedIndex = _dialog->getSelectedIndex();
     
-    // Selection rectangle positions for each nation (in original 320x200 coords)
-    // These positions correspond to the nation options in NATIONS.PIK
-    // TODO: Adjust these positions based on actual background layout
-    static const SDL_Rect nationRects[4] = {
-        {112, 13, 88, 83 },   // England
-        {211, 13, 88, 83 },   // France
-        {112, 104, 88, 83 },  // Spain
-        {211, 104, 88, 83 }   // Netherlands
-    };
-    static const SDL_Color nationRectsColors[4] = {
-        {227, 49, 34, 255},   // England - Red
-        {58, 138, 220, 255},   // France - Blue
-        {218, 186, 62, 255},  // Spain - Yellow
-        {238, 121, 48, 255}   // Netherlands - Orange
-    };
-    
+
     const auto &options = _dialog->getOptions();
     if (selectedIndex >= 0 && selectedIndex < 4) {
         const SDL_Rect& orig = nationRects[selectedIndex];
@@ -223,12 +246,7 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
         };
         const SDL_Color& color = nationRectsColors[selectedIndex];
         
-        // Draw selection rectangle (golden/yellow border)
-        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-        SDL_RenderDrawRect(renderer, &scaled);
-        // Draw inner border for visibility
-        scaled.x += 1; scaled.y += 1; scaled.w -= 2; scaled.h -= 2;
-        SDL_RenderDrawRect(renderer, &scaled);
+        drawStrokedRect(renderer, color, 1, orig.x, orig.y, orig.w, orig.h, scaleX, scaleY);
 
         std::string nationName = options[selectedIndex].text + ":";
         const std::string &power = getLabelManager()->getLabel("MISC", 173 + selectedIndex);
@@ -263,8 +281,7 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
 
     drawText(renderer, europeanPower, 
              static_cast<int>(55 * scaleX), static_cast<int>(50 * scaleY),
-             textColor, Viceroy::FontType::Normal, TextAlign::Center);
-    
+             textColor, Viceroy::FontType::Normal, TextAlign::Center);    
 }
 
 // ============================================================================
@@ -350,6 +367,60 @@ void CustomizeSubScreen::onEnter() {
 }
 
 SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event) {
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        const SDL_Point clickPoint = { event.button.x, event.button.y };
+
+        int columnsX[4] = {10, 86, 161, 237}; // X positions for the 4 options
+        int rowsY[3] = {16, 75, 135}; // Y
+        for(int i = 0; i < 4; i++) {
+            for(int j = 0; j < 3; j++) {
+                SDL_Rect optionRect = {
+                    static_cast<int>(columnsX[i] * getDialogRenderer()->getScaleX()),
+                    static_cast<int>(rowsY[j] * getDialogRenderer()->getScaleY()),
+                    static_cast<int>(72 * getDialogRenderer()->getScaleX()), // Approximate width of each option
+                    static_cast<int>(48 * getDialogRenderer()->getScaleY())  // Approximate height of each option
+                };
+                if (SDL_PointInRect(&clickPoint, &optionRect)) {
+                    _selectedOption = i;
+                    switch (_selectedOption) {
+                        case 0: // LandMass
+                            _params.landMass = static_cast<MapGenParams::LandMass>(j);
+                            std::cout << "LandMass: " << static_cast<int>(_params.landMass) << std::endl;
+                            break;
+                        case 1: // LandForm
+                            _params.landForm = static_cast<MapGenParams::LandForm>(j);
+                            std::cout << "LandForm: " << static_cast<int>(_params.landForm) << std::endl;
+                            break;
+                        case 2: // Temperature
+                            _params.temperature = static_cast<MapGenParams::Temperature>(j);
+                            std::cout << "Temperature: " << static_cast<int>(_params.temperature) << std::endl;
+                            break;
+                        case 3: // Climate
+                            _params.climate = static_cast<MapGenParams::Climate>(j);
+                            std::cout << "Climate: " << static_cast<int>(_params.climate) << std::endl;
+                            break;
+                    }
+
+                    return SubScreenResult::Continue;
+                }
+            }
+        }
+        return SubScreenResult::Continue;
+    }
+
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        const SDL_Rect clickHereRect = {
+            static_cast<int>(100 * getDialogRenderer()->getScaleX()),
+            static_cast<int>(190 * getDialogRenderer()->getScaleY()),
+            static_cast<int>(120 * getDialogRenderer()->getScaleX()), // Approximate width of "(Click Here)"
+            static_cast<int>(10 * getDialogRenderer()->getScaleY())   // Approximate height
+        };
+        const SDL_Point clickPoint = { event.button.x, event.button.y };
+        if (SDL_PointInRect(&clickPoint, &clickHereRect)) {
+            return SubScreenResult::Complete;
+        }
+    }
+
     if (event.type != SDL_KEYDOWN) {
         return SubScreenResult::Continue;
     }
@@ -357,6 +428,50 @@ SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event)
     SDL_Keycode key = event.key.keysym.sym;
     
     switch (key) {
+        case SDLK_LEFT:
+            _selectedOption = (_selectedOption - 1 + 4) % 4;
+            std::cout << "Selected option: " << _selectedOption << std::endl;
+            break;
+        case SDLK_RIGHT:
+            _selectedOption = (_selectedOption + 1) % 4;
+            std::cout << "Selected option: " << _selectedOption << std::endl;
+            break;
+        case SDLK_UP:
+            switch (_selectedOption) {
+                case 0: // LandMass
+                    _params.landMass = static_cast<MapGenParams::LandMass>((static_cast<int>(_params.landMass) - 1 + 3) % 3);
+                    std::cout << "LandMass: " << static_cast<int>(_params.landMass) << std::endl;
+                    break;
+                case 1: // LandForm
+                    _params.landForm = static_cast<MapGenParams::LandForm>((static_cast<int>(_params.landForm) - 1 + 3) % 3);
+                    std::cout << "LandForm: " << static_cast<int>(_params.landForm) << std::endl;
+                    break;
+                case 2: // Temperature
+                    _params.temperature = static_cast<MapGenParams::Temperature>((static_cast<int>(_params.temperature) -1 + 3) % 3);
+                    std::cout << "Temperature: " << static_cast<int>(_params.temperature) << std::endl;
+                    break;
+                case 3: // Climate
+                    _params.climate = static_cast<MapGenParams::Climate>((static_cast<int>(_params.climate) -1 + 3) % 3);
+                    std::cout << "Climate: " << static_cast<int>(_params.climate) << std::endl;
+                    break;
+            }
+            break;
+        case SDLK_DOWN:
+            switch (_selectedOption) {
+                case 0: // LandMass
+                    _params.landMass = static_cast<MapGenParams::LandMass>((static_cast<int>(_params.landMass) + 1) % 3);
+                    break;
+                case 1: // LandForm
+                    _params.landForm = static_cast<MapGenParams::LandForm>((static_cast<int>(_params.landForm) + 1) % 3);
+                    break;
+                case 2: // Temperature
+                    _params.temperature = static_cast<MapGenParams::Temperature>((static_cast<int>(_params.temperature) + 1) % 3);
+                    break;
+                case 3: // Climate
+                    _params.climate = static_cast<MapGenParams::Climate>((static_cast<int>(_params.climate) + 1) % 3);
+                    break;
+            }
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             // Accept default params for now
@@ -374,6 +489,69 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
     // Background picture (CUSTOMIZ.PIK) contains all graphics
     // TODO: Draw selection rectangles for customization options
     // For now, just show the background - options will be added later
+
+    float scaleX, scaleY;
+    getScaleFactors(renderer, scaleX, scaleY);
+    
+    SDL_Color textColor = {101, 147, 66, 255};  // Dark green color
+    const std::string &customizeWorld = getLabelManager()->getLabel("MISC", 160);
+    drawText(renderer, customizeWorld, 
+            static_cast<int>(160 * scaleX), static_cast<int>(4 * scaleY),
+            textColor, Viceroy::FontType::Normal, TextAlign::Center);
+
+    const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
+    drawText(renderer, clickHere, 
+             static_cast<int>(160 * scaleX), static_cast<int>(190 * scaleY),
+             textColor, Viceroy::FontType::Tiny, TextAlign::Center);
+
+    int columnsX[4] = {10, 86, 161, 237}; // X positions for the 4 options
+    int rowsY[3] = {16, 75, 135}; // Y
+
+    for(int i = 0; i < 4; i++) {
+        int selectedValue = 0;
+        switch (i) {
+            case 0: // LandMass
+                selectedValue = static_cast<int>(_params.landMass);
+                break;
+            case 1: // LandForm
+                selectedValue = static_cast<int>(_params.landForm);
+                break;
+            case 2: // Temperature
+                selectedValue = static_cast<int>(_params.temperature);
+                break;
+            case 3: // Climate
+                selectedValue = static_cast<int>(_params.climate);
+                break;
+        }
+        for(int j = 0; j < 3; j++) {
+            if (j != selectedValue) continue; // Only draw rectangle around selected value for each option
+            SDL_Color color = (i == _selectedOption) ? SDL_Color{218, 186, 62, 255} : SDL_Color{82, 178, 55, 255};
+
+            SDL_Rect rect = {
+                static_cast<int>(columnsX[i] * scaleX),
+                static_cast<int>(rowsY[j] * scaleY),
+                static_cast<int>(72 * scaleX),
+                static_cast<int>(48 * scaleY)
+            };
+            drawStrokedRect(renderer, color, 1, columnsX[i], rowsY[j], 72, 48, scaleX, scaleY);
+
+            auto optionName = getLabelManager()->getLabel("MISC", 144 + i) + ":"; // Get label for each option name
+            auto optionValueName = getLabelManager()->getLabel("MISC", 148 + i * 3 + j); // Get label for each option value
+
+            drawText(renderer, optionName, 
+                rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(18 * scaleY),
+                SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);
+            drawText(renderer, optionName, 
+                rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(18 * scaleY),
+                color, Viceroy::FontType::Tiny, TextAlign::Center);
+            drawText(renderer, optionValueName, 
+                rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(26 * scaleY),
+                SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);
+            drawText(renderer, optionValueName, 
+                rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(26 * scaleY),
+                color, Viceroy::FontType::Tiny, TextAlign::Center);
+        }
+    }
 }
 
 // ============================================================================

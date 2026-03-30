@@ -38,6 +38,8 @@ struct DialogResult {
  */
 class Dialog {
 public:
+    using OptionActivatedCallback = std::function<void(Dialog&, int)>;
+
     /**
      * Create a dialog from a parsed text entry.
      * @param entry The parsed text entry from TextParser.
@@ -61,6 +63,7 @@ public:
     std::optional<int> getX() const { return _x; }
     std::optional<int> getY() const { return _y; }
     bool useSmallFont() const { return _smallFont; }
+    void useSmallFont(bool value);
     bool isCheckbox() const { return _isCheckbox; }
     
     // Selection state
@@ -74,6 +77,14 @@ public:
     
     // Check if a hotkey matches an option and select it
     bool handleHotkey(char key);
+
+    // Activate the currently selected option or a specific option
+    bool activateSelectedOption();
+    bool activateOption(int index);
+
+    // Option activation callback support
+    void setOptionActivatedCallback(OptionActivatedCallback callback);
+    const OptionActivatedCallback& getOptionActivatedCallback() const { return _optionActivatedCallback; }
     
     // Get the current result
     DialogResult getResult() const;
@@ -116,6 +127,9 @@ private:
     
     // Placeholder substitutions
     std::unordered_map<std::string, std::string> _placeholders;
+
+    // Runtime callback for option activation
+    OptionActivatedCallback _optionActivatedCallback;
 };
 
 /**
@@ -124,6 +138,8 @@ private:
 class DialogManager {
 public:
     DialogManager() = default;
+
+    using OptionActivatedCallback = Dialog::OptionActivatedCallback;
     
     /**
      * Load dialogs from a text file (typically GAME.TXT).
@@ -144,6 +160,13 @@ public:
      * @return A new Dialog instance, or nullptr if not found.
      */
     std::unique_ptr<Dialog> createDialog(const std::string& name) const;
+
+    /**
+     * Register a callback that is automatically attached to dialogs created by name.
+     * @param name The dialog entry name.
+     * @param callback The callback invoked when an option is activated.
+     */
+    void registerOptionActivatedCallback(const std::string& name, OptionActivatedCallback callback);
     
     /**
      * Check if a dialog exists.
@@ -159,6 +182,7 @@ public:
 
 private:
     Colonize::TextFile _textFile;
+    std::unordered_map<std::string, OptionActivatedCallback> _optionActivatedCallbacks;
 };
 
 } // namespace Viceroy

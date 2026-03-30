@@ -76,6 +76,32 @@ bool GameData::loadNames(const std::string& path) {
     if (file.getEntries().empty()) {
         return false;
     }
+
+    seasons_.clear();
+    unforestedTerrain_.clear();
+    forestedTerrain_.clear();
+    otherTerrain_.clear();
+    otherTerrainNames_.clear();
+    resources_.clear();
+    countries_.clear();
+    leaders_.clear();
+    buildings_.clear();
+    professions_.clear();
+    cargos_.clear();
+    units_.clear();
+    orders_.clear();
+    actions_.clear();
+    tribes_.clear();
+    civLevels_.clear();
+    foundingFathers_.clear();
+    fatherCategories_.clear();
+    europeanClasses_.clear();
+    difficultyLevels_.clear();
+    values_.clear();
+    attitudes_.clear();
+    attitudinals_.clear();
+    scenarios_.clear();
+    textColors_.reset();
     
     // Parse seasons
     if (auto* entry = file.getEntry("SEASONS")) {
@@ -167,6 +193,26 @@ bool GameData::loadNames(const std::string& path) {
     if (auto* entry = file.getEntry("ORDERS")) {
         parseOrderEntry(*entry);
     }
+
+    // Parse actions
+    if (auto* entry = file.getEntry("ACTIONS")) {
+        parseNamedEntry(*entry, actions_);
+    }
+
+    // Parse value quality descriptors
+    if (auto* entry = file.getEntry("VALUES")) {
+        parseNamedEntry(*entry, values_);
+    }
+
+    // Parse attitude names
+    if (auto* entry = file.getEntry("ATTITUDE")) {
+        parseNamedEntry(*entry, attitudes_);
+    }
+
+    // Parse attitudinal modifiers
+    if (auto* entry = file.getEntry("ATTITUDINAL")) {
+        parseNamedEntry(*entry, attitudinals_);
+    }
     
     // Parse civilization levels
     if (auto* entry = file.getEntry("LEVELS")) {
@@ -187,8 +233,55 @@ bool GameData::loadNames(const std::string& path) {
     if (auto* entry = file.getEntry("FATHERS")) {
         parseFathersListEntry(*entry);
     }
+
+    // Parse text/UI colors
+    if (auto* entry = file.getEntry("COLORS")) {
+        parseColorsEntry(*entry);
+    }
     
     return true;
+}
+
+const Country* GameData::getCountryByIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(countries_.size())) {
+        return nullptr;
+    }
+    return &countries_[index];
+}
+
+const Profession* GameData::getProfessionByIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(professions_.size())) {
+        return nullptr;
+    }
+    return &professions_[index];
+}
+
+const CargoType* GameData::getCargoByIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(cargos_.size())) {
+        return nullptr;
+    }
+    return &cargos_[index];
+}
+
+const UnitType* GameData::getUnitByIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(units_.size())) {
+        return nullptr;
+    }
+    return &units_[index];
+}
+
+const TribeType* GameData::getTribeByIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(tribes_.size())) {
+        return nullptr;
+    }
+    return &tribes_[index];
+}
+
+const DifficultyLevel* GameData::getDifficultyLevel(int index) const {
+    if (index < 0 || index >= static_cast<int>(difficultyLevels_.size())) {
+        return nullptr;
+    }
+    return &difficultyLevels_[index];
 }
 
 bool GameData::loadGameText(const std::string& path) {
@@ -544,6 +637,39 @@ void GameData::parseDifficultyEntry(const TextEntry& entry) {
             difficultyLevels_.push_back(diff);
         }
     }
+}
+
+void GameData::parseNamedEntry(const TextEntry& entry, std::vector<NamedEntry>& entries) {
+    for (const auto& line : entry.lines) {
+        std::string text = line.getPlainText();
+        if (!text.empty()) {
+            entries.push_back(NamedEntry{.name = std::move(text)});
+        }
+    }
+}
+
+void GameData::parseColorsEntry(const TextEntry& entry) {
+    const std::vector<std::vector<std::string>>* rows = &entry.tableRows;
+    if (rows->empty()) {
+        return;
+    }
+
+    const auto& row = rows->front();
+    if (row.size() < 9) {
+        return;
+    }
+
+    TextColors colors;
+    colors.basic = parseInt(row[0]);
+    colors.highlight = parseInt(row[1]);
+    colors.grey = parseInt(row[2]);
+    colors.enhance = parseInt(row[3]);
+    colors.shadow = parseInt(row[4]);
+    colors.selected = parseInt(row[5]);
+    colors.border0 = parseInt(row[6]);
+    colors.border1 = parseInt(row[7]);
+    colors.border2 = parseInt(row[8]);
+    textColors_ = colors;
 }
 
 void GameData::parseScenarioEntry(const TextEntry& entry) {
