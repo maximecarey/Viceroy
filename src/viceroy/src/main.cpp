@@ -2,7 +2,7 @@
 #include <string>
 #include <SDL2/SDL.h>
 #include "Screen.h"
-#include "MainMenuScreen.h"
+#include "screens/MainMenuScreen.h"
 #include "Dialog.h"
 #include "DialogRenderer.h"
 #include "FontManager.h"

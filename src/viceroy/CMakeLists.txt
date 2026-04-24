@@ -34,17 +34,19 @@ add_executable(viceroy
     src/Dialog.cpp
     src/DialogRenderer.cpp
     src/FontManager.cpp
+    src/GameMenu.cpp
     src/AssetManager.cpp
     src/LabelManager.cpp
     src/RenderUtils.cpp
     src/TextCache.cpp
     src/Screen.cpp
-    src/MainMenuScreen.cpp
-    src/LoadGameScreen.cpp
+    src/screens/MainMenuScreen.cpp
+    src/screens/LoadGameScreen.cpp
     src/SaveGameLoader.cpp
     src/GameState.cpp
-    src/NewGameScreen.cpp
-    src/GameScreen.cpp
+    src/screens/NewGameScreen.cpp
+    src/screens/GameScreen.cpp
+    src/screens/StubScreen.cpp
 )
 
 target_include_directories(viceroy PRIVATE

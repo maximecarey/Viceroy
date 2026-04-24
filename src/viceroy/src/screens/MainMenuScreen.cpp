@@ -1,6 +1,6 @@
-#include "MainMenuScreen.h"
-#include "LoadGameScreen.h"
-#include "NewGameScreen.h"
+#include "screens/MainMenuScreen.h"
+#include "screens/LoadGameScreen.h"
+#include "screens/NewGameScreen.h"
 #include "Version.h"
 #include <iostream>
 

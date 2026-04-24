@@ -70,6 +70,14 @@ struct UIProperties {
     bool hasOptions = false;
 };
 
+struct TextOption {
+    FormattedText text;
+    std::string rawText;
+    int indentLevel = 0;
+
+    std::string getPlainText() const { return text.getPlainText(); }
+};
+
 /**
  * Represents a single entry in a text file.
  * An entry starts with @NAME and contains text until the next @NAME or EOF.
@@ -79,7 +87,7 @@ struct TextEntry {
     std::string label;  // Label from @; comment before this entry
     UIProperties ui;
     std::vector<FormattedText> lines;
-    std::vector<std::string> options;  // Options listed after main text
+    std::vector<TextOption> options;  // Options listed after main text
     
     // For table-style entries (CSV data)
     bool isTable = false;
@@ -179,6 +187,7 @@ private:
         TextEntry* currentEntry = nullptr;
         bool inOptions = false;
         bool sawEmptyLine = false;  // Track if we've seen an empty line after content
+        bool terminated = false;
     };
     
     void parseLine(const std::string& line, ParseState& state, TextFile& file) const;

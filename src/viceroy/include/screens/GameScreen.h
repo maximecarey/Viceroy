@@ -1,8 +1,13 @@
 #pragma once
 
+#include "Dialog.h"
+#include "GameAction.h"
+#include "GameMenu.h"
 #include "Screen.h"
 #include "GameState.h"
+
 #include <memory>
+#include <optional>
 
 namespace Viceroy {
 
@@ -34,7 +39,19 @@ public:
     const GameState* getGameState() const { return _gameState.get(); }
 
 private:
+    bool isLocalTurn() const;
+    SDL_Point getFocusTile() const;
+    void openDialogByName(const std::string& dialogName);
+    void pushStubScreen(const std::string& title);
+    void dispatchAction(ActionId action);
+    void updateMenuItemState();
+
     std::unique_ptr<GameState> _gameState;
+    GameMenu _menu;
+    std::unique_ptr<Dialog> _activeDialog;
+    int _selectedTileX = 0;
+    int _selectedTileY = 0;
+    bool _showHiddenTerrain = false;
 };
 
 } // namespace Viceroy

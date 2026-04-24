@@ -1,6 +1,7 @@
 #include "Screen.h"
 #include "AssetManager.h"
 #include "RenderedTextTexture.h"
+#include "colonize/GameData.h"
 #include "colonize/Font.h"
 
 namespace Viceroy {
@@ -70,16 +71,25 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
                     
                     int screenW, screenH;
                     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+                    float scaleX = static_cast<float>(screenW) / 320.0f;
+                    float scaleY = static_cast<float>(screenH) / 200.0f;
+                    int scaledTileW = std::max(1, static_cast<int>(tileW * scaleX));
+                    int scaledTileH = std::max(1, static_cast<int>(tileH * scaleY));
                     
                     // Tile the sprite across the screen
                     SDL_Rect dst;
-                    dst.w = tileW;
-                    dst.h = tileH;
-                    for (int y = 0; y < screenH; y += tileH) {
-                        for (int x = 0; x < screenW; x += tileW) {
+                    SDL_Rect src;
+                    for (int y = 0; y < screenH; y += scaledTileH) {
+                        for (int x = 0; x < screenW; x += scaledTileW) {
                             dst.x = x;
                             dst.y = y;
-                            SDL_RenderCopy(renderer, tile, nullptr, &dst);
+                            dst.w = std::min(scaledTileW, screenW - x);
+                            dst.h = std::min(scaledTileH, screenH - y);
+                            src.x = 0;
+                            src.y = 0;
+                            src.w = std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW)));
+                            src.h = std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)));
+                            SDL_RenderCopy(renderer, tile, &src, &dst);
                         }
                     }
                 }
@@ -101,6 +111,14 @@ void Screen::pushScreen(std::unique_ptr<Screen> screen) {
     if (_screenManager) {
         _screenManager->pushScreen(std::move(screen));
     }
+}
+
+const Colonize::TextFile* Screen::getMenuText() const {
+    if (!_gameData) {
+        return nullptr;
+    }
+
+    return &_gameData->getMenu();
 }
 
 // ============================================================================

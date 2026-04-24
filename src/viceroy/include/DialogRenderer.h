@@ -142,7 +142,8 @@ private:
     // Text rendering
     void renderText(const std::string& text, int x, int y, 
                     const Colonize::Font& font, SDL_Color color,
-                    TextAlign align = TextAlign::Left);
+                    TextAlign align = TextAlign::Left,
+                    const SDL_Color* hotkeyColor = nullptr);
     SDL_Color getFontHighlightColor(SDL_Color color) const;
     SDL_Color getFontShadowColor(SDL_Color color) const;
     

@@ -30,10 +30,10 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
     // Parse options
     for (const auto& optText : entry.options) {
         DialogOption opt;
-        opt.text = extractHotkeyText(optText, opt.hotkey);
+        opt.text = extractHotkeyText(optText.text.getFormattedText(), opt.hotkey);
         
         // Check if this is an input field (contains underscores)
-        if (optText.find("______") != std::string::npos) {
+        if (optText.rawText.find("______") != std::string::npos) {
             _hasInputField = true;
         }
         
@@ -64,9 +64,12 @@ std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) con
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == '~' && i + 1 < text.size()) {
             hotkey = std::tolower(text[i + 1]);
-            result += text[i + 1];  // Keep the character but without ~
-            ++i;  // Skip the next character
-        } else {
+        }
+
+        result += text[i];
+
+        if (text[i] == '~' && i + 1 < text.size()) {
+            ++i;
             result += text[i];
         }
     }

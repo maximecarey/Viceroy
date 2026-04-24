@@ -2,7 +2,7 @@
 
 #include "Screen.h"
 #include "Dialog.h"
-#include "GameScreen.h"
+#include "screens/GameScreen.h"
 #include "colonize/SaveGame.h"
 #include <SDL2/SDL.h>
 #include <memory>

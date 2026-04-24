@@ -1,6 +1,6 @@
 #include "SaveGameLoader.h"
 
-#include "GameScreen.h"
+#include "screens/GameScreen.h"
 #include "GameState.h"
 #include "colonize/SaveGame.h"
 

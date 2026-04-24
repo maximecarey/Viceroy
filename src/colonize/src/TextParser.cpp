@@ -14,7 +14,12 @@ namespace Colonize {
 std::string FormattedText::getPlainText() const {
     std::string result;
     for (const auto& span : spans) {
-        result += span.text;
+        for (size_t i = 0; i < span.text.size(); ++i) {
+            if (span.text[i] == '~' && i + 1 < span.text.size()) {
+                continue;
+            }
+            result += span.text[i];
+        }
     }
     return result;
 }
@@ -144,6 +149,9 @@ TextFile TextParser::parse(const std::string& content) const {
             line.pop_back();
         }
         parseLine(line, state, file);
+        if (state.terminated) {
+            break;
+        }
     }
     
     return file;
@@ -195,6 +203,14 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
     // Entry or directive (starts with @)
     if (trimmedLine[0] == '@') {
         std::string directive = trimmedLine.substr(1);
+
+        if (directive == "END") {
+            state.currentEntry = nullptr;
+            state.inOptions = false;
+            state.sawEmptyLine = false;
+            state.terminated = true;
+            return;
+        }
         
         // Check if it's a directive (lowercase or has =)
         bool isDirective = false;
@@ -226,9 +242,26 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
     
     // Regular content line
     if (state.currentEntry) {
-        if (state.inOptions || state.sawEmptyLine) {
+        const bool looksLikeImplicitIndentedOption =
+            !state.inOptions &&
+            !state.sawEmptyLine &&
+            !state.currentEntry->lines.empty() &&
+            !line.empty() &&
+            (line[0] == ' ' || line[0] == '\t') &&
+            (state.currentEntry->lines.size() == 1 || !state.currentEntry->options.empty());
+
+        if (state.inOptions || state.sawEmptyLine || looksLikeImplicitIndentedOption) {
             // This is an option line (either explicit @options or implicit after empty line)
-            state.currentEntry->options.push_back(trimmedLine);
+            TextOption option;
+            option.rawText = trimmedLine;
+
+            const size_t firstContent = line.find_first_not_of(" \t");
+            if (firstContent != std::string::npos) {
+                option.indentLevel = static_cast<int>(firstContent / 2);
+            }
+
+            option.text = parseFormattedLine(line);
+            state.currentEntry->options.push_back(std::move(option));
         } else if (isTableRow(trimmedLine)) {
             // Table data
             state.currentEntry->isTable = true;
@@ -308,60 +341,37 @@ FormattedText TextParser::parseFormattedLine(const std::string& line) {
     
     content = content.substr(contentStart);
     
-    // Parse text spans (handling {} for emphasis and ~ for hotkeys)
+    // Parse text spans, preserving inline hotkey markers for render-time handling.
     std::string currentText;
     bool inEmphasis = false;
+
+    auto flushCurrentText = [&]() {
+        if (currentText.empty()) {
+            return;
+        }
+
+        TextSpan span;
+        span.text = currentText;
+        span.emphasized = inEmphasis;
+        result.spans.push_back(span);
+        currentText.clear();
+    };
     
     for (size_t i = 0; i < content.length(); ++i) {
         char c = content[i];
         
         if (c == '{') {
-            // Save current span if not empty
-            if (!currentText.empty()) {
-                TextSpan span;
-                span.text = currentText;
-                span.emphasized = false;
-                result.spans.push_back(span);
-                currentText.clear();
-            }
+            flushCurrentText();
             inEmphasis = true;
         } else if (c == '}') {
-            // Save emphasized span
-            if (!currentText.empty()) {
-                TextSpan span;
-                span.text = currentText;
-                span.emphasized = true;
-                result.spans.push_back(span);
-                currentText.clear();
-            }
+            flushCurrentText();
             inEmphasis = false;
-        } else if (c == '~' && i + 1 < content.length()) {
-            // Hotkey marker
-            currentText += content[i + 1];
-            // Record hotkey in last span (or create one)
-            if (result.spans.empty() || !currentText.empty()) {
-                TextSpan span;
-                span.text = currentText;
-                span.emphasized = inEmphasis;
-                span.hotkey = content[i + 1];
-                result.spans.push_back(span);
-                currentText.clear();
-            } else {
-                result.spans.back().hotkey = content[i + 1];
-            }
-            i++; // Skip the hotkey character
         } else {
             currentText += c;
         }
     }
     
-    // Save any remaining text
-    if (!currentText.empty()) {
-        TextSpan span;
-        span.text = currentText;
-        span.emphasized = inEmphasis;
-        result.spans.push_back(span);
-    }
+    flushCurrentText();
     
     return result;
 }

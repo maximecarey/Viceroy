@@ -12,6 +12,7 @@
 
 namespace Colonize {
 class GameData;
+class TextFile;
 }
 
 namespace Viceroy {
@@ -160,6 +161,7 @@ public:
      */
     std::shared_ptr<Colonize::GameData> getGameData() const { return _gameData; }
     void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
+    const Colonize::TextFile* getMenuText() const;
     
     /**
      * Get the screen manager.

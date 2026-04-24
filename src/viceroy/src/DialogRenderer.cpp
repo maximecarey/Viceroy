@@ -379,14 +379,14 @@ void DialogRenderer::renderFormattedLine(const Colonize::FormattedText& line,
     
     for (const auto& span : line.spans) {
         SDL_Color color = span.emphasized ? _colors.emphasis : _colors.text;
-        renderText(span.text, currentX, y, font, color);
+        renderText(span.text, currentX, y, font, color, TextAlign::Left, &_colors.hotkey);
         currentX += scaleX(calculateTextWidth(span.text, font));
     }
 }
 
 void DialogRenderer::renderText(const std::string& text, int x, int y,
                                  const Colonize::Font& font, SDL_Color color,
-                                 TextAlign align) {
+                                 TextAlign align, const SDL_Color* hotkeyColor) {
     if (text.empty()) return;
     
     // Calculate scaled text width for alignment
@@ -405,16 +405,26 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
     int currentX = startX;
     int fontHeight = font.getMaxHeight();
     int scaledFontHeight = scaleY(fontHeight);
+    bool highlightNext = false;
     
-    for (char c : text) {
+    for (size_t index = 0; index < text.size(); ++index) {
+        char c = text[index];
+
+        if (c == '~' && index + 1 < text.size()) {
+            highlightNext = true;
+            continue;
+        }
+
         if (c == ' ') {
             int spaceWidth = font.getCharWidth(' ');
             if (spaceWidth == 0) spaceWidth = 4;  // Default space width
             currentX += scaleX(spaceWidth);
+            highlightNext = false;
             continue;
         }
         
-        const CharacterTexture* charTex = getCharTextureInfo(c, font, color);
+        const SDL_Color drawColor = (highlightNext && hotkeyColor) ? *hotkeyColor : color;
+        const CharacterTexture* charTex = getCharTextureInfo(c, font, drawColor);
         if (charTex && charTex->texture) {
             int charWidth = charTex->charWidth;
             int scaledCharWidth = scaleX(charWidth);
@@ -427,6 +437,8 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
             // Advance by logical character width (not including shadow overlap)
             currentX += scaledCharWidth;
         }
+
+        highlightNext = false;
     }
 }
 
@@ -597,12 +609,16 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     
     // For now, render the whole text in one color
     // TODO: Highlight the hotkey character differently
-    renderText(displayText, textX, y, font, textColor);
+    renderText(displayText, textX, y, font, textColor, TextAlign::Left, &_colors.hotkey);
 }
 
 int DialogRenderer::calculateTextWidth(const std::string& text, const Colonize::Font& font) {
     int width = 0;
-    for (char c : text) {
+    for (size_t index = 0; index < text.size(); ++index) {
+        char c = text[index];
+        if (c == '~' && index + 1 < text.size()) {
+            continue;
+        }
         int charWidth = font.getCharWidth(c);
         if (charWidth == 0 && c == ' ') {
             charWidth = 4;  // Default space width

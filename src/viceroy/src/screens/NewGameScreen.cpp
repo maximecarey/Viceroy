@@ -1,5 +1,5 @@
-#include "NewGameScreen.h"
-#include "GameScreen.h"
+#include "screens/NewGameScreen.h"
+#include "screens/GameScreen.h"
 #include "GameState.h"
 #include "AssetManager.h"
 #include "DialogRenderer.h"
