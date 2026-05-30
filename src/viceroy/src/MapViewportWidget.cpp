@@ -46,6 +46,16 @@ void MapViewportWidget::initialize() {
     _scrollTileY = static_cast<float>(gameState().getViewportY());
     clampScroll();
 
+    // Seed edge-scroll with a safe in-viewport position until first mouse motion event.
+    int screenWidth = 320;
+    int screenHeight = 200;
+    if (SDL_Window* window = getFocusedWindow()) {
+        SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+    }
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
+    _mouseScreenX = viewportRect.x + (viewportRect.w / 2);
+    _mouseScreenY = viewportRect.y + (viewportRect.h / 2);
+
     const int visibleTilesX = std::max(1, kViewportWidth / getNativeTileSize());
     const int visibleTilesY = std::max(1, kViewportHeight / getNativeTileSize());
     _selectedTileX = std::clamp(static_cast<int>(std::floor(_scrollTileX)) + (visibleTilesX / 2), 0, Colonize::MAP_WIDTH - 1);
