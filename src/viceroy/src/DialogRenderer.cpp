@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include "RenderedTextTexture.h"
 #include <algorithm>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -13,6 +14,12 @@ constexpr int COMPACT_INPUT_LABEL_SPACING = 2;
 
 bool sameColor(SDL_Color lhs, SDL_Color rhs) {
     return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+}
+
+SDL_Color colorFromPaletteIndex(const std::shared_ptr<Colonize::Palette>& palette, uint8_t index) {
+    assert(palette && "DialogRenderer palette must be set before rendering");
+    const auto c = palette->getColor(index);
+    return SDL_Color{c.r, c.g, c.b, 255};
 }
 }
 
@@ -40,6 +47,12 @@ void DialogRenderer::clearCharCache() {
 
 void DialogRenderer::setFontManager(std::shared_ptr<FontManager> fontManager) {
     _fontManager = std::move(fontManager);
+    _colors.text = colorFromPaletteIndex(_palette, 68);
+    _colors.emphasis = colorFromPaletteIndex(_palette, 80);
+    _colors.hotkey = colorFromPaletteIndex(_palette, 80);
+    _colors.checkbox = _colors.text;
+    _colors.checkboxFill = _colors.emphasis;
+    _colors.fontShadow = colorFromPaletteIndex(_palette, 0);
     // Clear cache since fonts may have changed
     clearCharCache();
 }
@@ -332,10 +345,10 @@ void DialogRenderer::renderBorder(int x, int y, int width, int height, int thick
     // 3. Top and right: lighter brown (114, 75, 56)
     //    Left and bottom: darker brown (53, 33, 26)
     
-    SDL_Color black = {0, 0, 0, 0xFF};
-    SDL_Color brown = {84, 50, 42, 0xFF};
-    SDL_Color lightBrown = {114, 75, 56, 0xFF};  // Top and right inner
-    SDL_Color darkBrown = {53, 33, 26, 0xFF};    // Left and bottom inner
+    const SDL_Color black = colorFromPaletteIndex(_palette, 0);
+    const SDL_Color brown = _colors.border;
+    const SDL_Color lightBrown = _colors.borderHighlight;
+    const SDL_Color darkBrown = _colors.borderShadow;
     
     // Scale pixel sizes from native resolution
     int p1 = std::max(1, scaleX(1));  // 1 native pixel scaled

@@ -63,7 +63,11 @@ int main(int argc, char** argv) {
         std::cerr << "Warning: Could not load fonts from " << assetsPath << std::endl;
     }
     if (!fontManager->loadDefaultPalette()) {
-        std::cerr << "Warning: Could not load default palette from " << assetsPath << std::endl;
+        std::cerr << "Error: Could not load default palette from " << assetsPath << std::endl;
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
     }
 
     // Load structured game data once and share it with all screens.
@@ -91,6 +95,7 @@ int main(int argc, char** argv) {
 
     // Create dialog renderer
     Viceroy::DialogRenderer dialogRenderer(renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
+    dialogRenderer.setPalette(fontManager->getPalette());
     dialogRenderer.setFontManager(fontManager);
 
     // Create asset manager (textures are converted to true RGB at load time)
@@ -112,6 +117,7 @@ int main(int argc, char** argv) {
     screenManager.setAssetManager(&assetManager);
     screenManager.setGameData(gameData);
     screenManager.setFontManager(fontManager);
+    screenManager.setPalette(fontManager->getPalette());
     screenManager.setTextCache(textCache);
     screenManager.setAssetsPath(assetsPath);
 

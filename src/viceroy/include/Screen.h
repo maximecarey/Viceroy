@@ -9,6 +9,7 @@
 #include "FontManager.h"
 #include "LabelManager.h"
 #include "TextCache.h"
+#include "colonize/Palette.h"
 
 namespace Colonize {
 class GameData;
@@ -143,6 +144,12 @@ public:
      */
     std::shared_ptr<FontManager> getFontManager() const { return _fontManager; }
     void setFontManager(std::shared_ptr<FontManager> manager) { _fontManager = manager; }
+
+    /**
+     * Set/Get the globally shared palette.
+     */
+    void setPalette(std::shared_ptr<Colonize::Palette> palette) { _palette = std::move(palette); }
+    std::shared_ptr<Colonize::Palette> getPalette() const { return _palette; }
     
     /**
      * Get the assets path.
@@ -262,6 +269,7 @@ protected:
     AssetManager* _assetManager = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
+    std::shared_ptr<Colonize::Palette> _palette;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
     
@@ -292,6 +300,9 @@ public:
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
     void setLabelManager(LabelManager* manager) { _labelManager = manager; }
     void setFontManager(std::shared_ptr<FontManager> manager) { _fontManager = manager; }
+    void setPalette(std::shared_ptr<Colonize::Palette> palette) { _palette = std::move(palette); }
+    std::shared_ptr<Colonize::Palette> getPalette() const { return _palette; }
+    SDL_Color getColor(uint8_t index) const;
     void setTextCache(std::shared_ptr<TextCache> cache) { _textCache = cache; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
     void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
@@ -349,6 +360,7 @@ private:
     AssetManager* _assetManager = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
+    std::shared_ptr<Colonize::Palette> _palette;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
 };

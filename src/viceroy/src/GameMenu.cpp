@@ -12,12 +12,6 @@ namespace Viceroy {
 
 namespace {
 
-constexpr SDL_Color kMenuBorder = {0, 0, 0, 255};
-constexpr SDL_Color kMenuText = {90, 152, 52, 255};
-constexpr SDL_Color kMenuHotkey = {204, 148, 52, 255};
-constexpr SDL_Color kMenuSelected = {58, 33, 25, 255};
-constexpr SDL_Color kMenuDisabled = {90, 120, 70, 255};
-
 constexpr int kBarTextY = 2;
 constexpr int kLeftIndent = 13;
 constexpr int kSectionGap = 16;
@@ -359,31 +353,37 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
     const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY) + static_cast<int>(1 * scaleY);
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
-    fillScaledRect(renderer, 0, underlineY, screenW, lineThickness, kMenuBorder);
+    const SDL_Color menuBorder = screen.getScreenManager()->getColor(0);
+    const SDL_Color menuText = screen.getScreenManager()->getColor(68);
+    const SDL_Color menuHotkey = screen.getScreenManager()->getColor(80);
+    const SDL_Color menuSelected = SDL_Color{58, 33, 25, 255};
+    const SDL_Color menuDisabled = SDL_Color{90, 120, 70, 255};
+
+    fillScaledRect(renderer, 0, underlineY, screenW, lineThickness, menuBorder);
 
     for (size_t i = 0; i < _sections.size(); ++i) {
         const auto& section = _sections[i];
         const auto& layout = layouts[i];
 
         if (static_cast<int>(i) == _openSectionIndex) {
-            fillScaledRect(renderer, layout.rect.x, layout.rect.y, layout.rect.w, layout.rect.h, kMenuSelected);
+            fillScaledRect(renderer, layout.rect.x, layout.rect.y, layout.rect.w, layout.rect.h, menuSelected);
         }
 
-        drawMenuLabel(screen, renderer, section.formattedLabel, layout.labelX, layout.labelY, kMenuText, kMenuHotkey);
+        drawMenuLabel(screen, renderer, section.formattedLabel, layout.labelX, layout.labelY, menuText, menuHotkey);
 
         if (static_cast<int>(i) != _openSectionIndex) {
             continue;
         }
 
         fillTiledRect(screen, renderer, layout.dropdownRect);
-        drawScaledFrame(renderer, layout.dropdownRect, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), kMenuBorder);
+        drawScaledFrame(renderer, layout.dropdownRect, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), menuBorder);
 
         for (size_t itemIndex = 0; itemIndex < section.items.size(); ++itemIndex) {
             const auto& item = section.items[itemIndex];
             const auto& itemRect = layout.itemRects[itemIndex];
 
             if (static_cast<int>(itemIndex) == _selectedItemIndex || static_cast<int>(itemIndex) == _pressedItemIndex) {
-                fillScaledRect(renderer, itemRect.x, itemRect.y, itemRect.w, itemRect.h, kMenuSelected);
+                fillScaledRect(renderer, itemRect.x, itemRect.y, itemRect.w, itemRect.h, menuSelected);
             }
 
             drawMenuLabel(
@@ -392,8 +392,8 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
                 item.formattedLabel,
                 itemRect.x + entryPadX,
                 itemRect.y + entryPadY,
-                item.enabled ? kMenuText : kMenuDisabled,
-                kMenuHotkey);
+                item.enabled ? menuText : menuDisabled,
+                menuHotkey);
         }
     }
 }

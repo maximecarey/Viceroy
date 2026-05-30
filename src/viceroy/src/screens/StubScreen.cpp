@@ -26,8 +26,15 @@ ScreenResult StubScreen::handleEvent(const SDL_Event& event) {
 
 void StubScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-    drawText(renderer, _title, 320, 90, SDL_Color{204, 148, 52, 255}, FontType::Normal, TextAlign::Center);
-    drawText(renderer, "Press Enter or Escape to return", 320, 120, SDL_Color{84, 148, 52, 255}, FontType::Normal, TextAlign::Center);
+    const SDL_Color gold = getScreenManager()->getColor(80);
+    const SDL_Color green = getScreenManager()->getColor(68);
+
+    drawText(renderer, _title, 320, 90,
+             gold,
+             FontType::Normal, TextAlign::Center);
+    drawText(renderer, "Press Enter or Escape to return", 320, 120,
+             green,
+             FontType::Normal, TextAlign::Center);
 }
 
 } // namespace Viceroy

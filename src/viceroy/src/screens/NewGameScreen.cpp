@@ -147,7 +147,7 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
     getScaleFactors(renderer, scaleX, scaleY);
     
     // Draw title text
-    SDL_Color textColor = {101, 147, 66, 255};  // Dark green color
+    const SDL_Color textColor = getScreenManager()->getColor(68);
     const std::string &choose = getLabelManager()->getLabel("MISC", 162);
     drawText(renderer, choose, 
              static_cast<int>(42 * scaleX), static_cast<int>(16 * scaleY),
@@ -168,7 +168,7 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
     
     if (selectedIndex >= 0 && selectedIndex < 5) {
         const SDL_Rect& orig = difficultyRects[selectedIndex];
-        const SDL_Color& color = rectangleColors[selectedIndex];
+        const SDL_Color color = rectangleColors[selectedIndex];
         std::string difficultyName = options[selectedIndex].text + ":";
         std::transform(difficultyName.begin(), difficultyName.end(), difficultyName.begin(), ::toupper);
         const std::string& description = getLabelManager()->getLabel("MISC", 165 + selectedIndex);
@@ -182,13 +182,13 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
         drawStrokedRect(renderer, color, 1, orig.x, orig.y, orig.w, orig.h, scaleX, scaleY);
         drawText(renderer, difficultyName, 
             scaled.x + static_cast<int>(33 * scaleX), scaled.y + static_cast<int>(40 * scaleY),
-            SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);        
+            getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
         drawText(renderer, difficultyName, 
             scaled.x + static_cast<int>(32 * scaleX), scaled.y + static_cast<int>(40 * scaleY),
             color, Viceroy::FontType::Tiny, TextAlign::Center);
         drawText(renderer, description, 
             scaled.x + static_cast<int>(33 * scaleX), scaled.y + static_cast<int>(48 * scaleY),
-            SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);        
+            getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
         drawText(renderer, description, 
             scaled.x + static_cast<int>(32 * scaleX), scaled.y + static_cast<int>(48 * scaleY),
             color, Viceroy::FontType::Tiny, TextAlign::Center);
@@ -299,7 +299,7 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
             static_cast<int>(orig.w * scaleX),
             static_cast<int>(orig.h * scaleY)
         };
-        const SDL_Color& color = nationRectsColors[selectedIndex];
+        const SDL_Color color = nationRectsColors[selectedIndex];
         
         drawStrokedRect(renderer, color, 1, orig.x, orig.y, orig.w, orig.h, scaleX, scaleY);
 
@@ -307,20 +307,20 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
         const std::string &power = getLabelManager()->getLabel("MISC", 173 + selectedIndex);
         drawText(renderer, nationName, 
             static_cast<int>((orig.x + 45) * scaleX), static_cast<int>((orig.y+2) * scaleY),
-            SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);    
+            getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
         drawText(renderer, nationName, 
             static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y+2) * scaleY),
             color, Viceroy::FontType::Tiny, TextAlign::Center);
     
         drawText(renderer, power,
             static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y + 75) * scaleY),
-            SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);   
+            getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
         drawText(renderer, power,
             static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y + 75) * scaleY),
             color, Viceroy::FontType::Tiny, TextAlign::Center);         
     }
 
-    SDL_Color textColor = {101, 147, 66, 255};  // Dark green color
+    const SDL_Color textColor = getScreenManager()->getColor(68);
 
     const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
     drawText(renderer, clickHere, 
@@ -551,7 +551,7 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
     float scaleX, scaleY;
     getScaleFactors(renderer, scaleX, scaleY);
     
-    SDL_Color textColor = {101, 147, 66, 255};  // Dark green color
+    const SDL_Color textColor = getScreenManager()->getColor(68);
     const std::string &customizeWorld = getLabelManager()->getLabel("MISC", 160);
     drawText(renderer, customizeWorld, 
             static_cast<int>(160 * scaleX), static_cast<int>(4 * scaleY),
@@ -583,7 +583,9 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
         }
         for(int j = 0; j < 3; j++) {
             if (j != selectedValue) continue; // Only draw rectangle around selected value for each option
-            SDL_Color color = (i == _selectedOption) ? SDL_Color{218, 186, 62, 255} : SDL_Color{82, 178, 55, 255};
+            const SDL_Color color = (i == _selectedOption)
+                ? getScreenManager()->getColor(80)
+                : getScreenManager()->getColor(68);
 
             SDL_Rect rect = {
                 static_cast<int>(columnsX[i] * scaleX),
@@ -598,13 +600,13 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
 
             drawText(renderer, optionName, 
                 rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(18 * scaleY),
-                SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);
+                getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
             drawText(renderer, optionName, 
                 rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(18 * scaleY),
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
             drawText(renderer, optionValueName, 
                 rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(26 * scaleY),
-                SDL_Color{0, 0, 0, 255}, Viceroy::FontType::Tiny, TextAlign::Center);
+                getScreenManager()->getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
             drawText(renderer, optionValueName, 
                 rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(26 * scaleY),
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
@@ -679,12 +681,14 @@ void NewGameScreen::createSubScreenForPhase() {
     
     // Helper lambda to configure a SubScreen with all resources from parent
     auto configureSubScreen = [this](SetupSubScreen* subScreen) {
+        subScreen->setScreenManager(_screenManager);
         subScreen->setAssetManager(_assetManager);
         subScreen->setDialogManager(_dialogManager);
         subScreen->setDialogRenderer(_dialogRenderer);
         subScreen->setLabelManager(_labelManager);
         subScreen->setTextCache(_textCache);
         subScreen->setFontManager(_fontManager);
+        subScreen->setPalette(_palette);
         subScreen->setAssetsPath(_assetsPath);
     };
     

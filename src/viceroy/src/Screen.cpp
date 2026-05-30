@@ -3,6 +3,7 @@
 #include "RenderedTextTexture.h"
 #include "colonize/GameData.h"
 #include "colonize/Font.h"
+#include <cassert>
 
 namespace Viceroy {
 
@@ -44,7 +45,10 @@ void Screen::clearBackground() {
 
 void Screen::renderBackground(SDL_Renderer* renderer) {
     // Always clear to black first
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    assert(_palette && "Global palette must be set before rendering screens");
+    const auto c = _palette->getColor(0);
+    const SDL_Color black = SDL_Color{c.r, c.g, c.b, 255};
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
     
     switch (_backgroundType) {
@@ -163,8 +167,12 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
     
     Colonize::TextRenderOptions renderOptions;
     renderOptions.textColor = SDLUtil::toRGBA(color);
-    renderOptions.highlightColor = Colonize::RGBA{113, 79, 56, 255};
-    renderOptions.shadowColor = Colonize::RGBA{0, 0, 0, 255};
+    SDL_Color highlightColor = {113, 79, 56, 255};
+    assert(_palette && "Global palette must be set before rendering text");
+    const auto shadow = _palette->getColor(0);
+    const SDL_Color shadowColor = SDL_Color{shadow.r, shadow.g, shadow.b, 255};
+    renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
+    renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
 
     Colonize::RenderedText renderedText = font->renderText(text, renderOptions);
     int scaledTextWidth = static_cast<int>(renderedText.width * scaleX);
@@ -345,6 +353,12 @@ ScreenResult ScreenManager::update(float deltaTime) {
     }
 }
 
+SDL_Color ScreenManager::getColor(uint8_t index) const {
+    assert(_palette && "Global palette must be set before querying colors");
+    const auto c = _palette->getColor(index);
+    return SDL_Color{c.r, c.g, c.b, 255};
+}
+
 void ScreenManager::render(SDL_Renderer* renderer) {
     if (!_screens.empty()) {
         _screens.top()->render(renderer);
@@ -360,6 +374,7 @@ void ScreenManager::configureScreen(Screen* screen) {
     screen->setAssetManager(_assetManager);
     screen->setGameData(_gameData);
     screen->setFontManager(_fontManager);
+    screen->setPalette(_palette);
     screen->setAssetsPath(_assetsPath);
 }
 

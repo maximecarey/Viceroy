@@ -29,7 +29,9 @@ enum class TextAlign {
  */
 struct DialogColors {
     SDL_Color background = {0x00, 0x00, 0x00, 0x00};      // Transparent (no background)
-    SDL_Color border = {0x40, 0x30, 0x20, 0xFF};          // Dark brown
+    SDL_Color border = {84, 50, 42, 0xFF};                // Mid brown border ring
+    SDL_Color borderHighlight = {114, 75, 56, 0xFF};      // Inner bevel highlight
+    SDL_Color borderShadow = {53, 33, 26, 0xFF};          // Inner bevel shadow
     SDL_Color text = {84, 148, 52, 0xFF};                 // Palette[68] - Green
     SDL_Color textHighlight = {121, 73, 52, 0xFF};        // Light brown font highlight
     SDL_Color emphasis = {204, 148, 52, 0xFF};            // Palette[80] - Golden
@@ -76,6 +78,11 @@ public:
      * @param fontManager Shared pointer to the font manager.
      */
     void setFontManager(std::shared_ptr<FontManager> fontManager);
+
+    /**
+     * Set the global palette used by UI rendering.
+     */
+    void setPalette(std::shared_ptr<Colonize::Palette> palette) { _palette = std::move(palette); }
     
     /**
      * Set the asset manager for loading background textures.
@@ -181,6 +188,7 @@ private:
     
     // Font manager (shared)
     std::shared_ptr<FontManager> _fontManager;
+    std::shared_ptr<Colonize::Palette> _palette;
     
     // Asset manager for loading textures
     AssetManager* _assetManager = nullptr;
