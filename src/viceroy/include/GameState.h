@@ -61,6 +61,9 @@ public:
     
     uint16_t getTurn() const { return _header.turn; }
     void setTurn(uint16_t turn) { _header.turn = turn; }
+
+    uint16_t getMapWidth() const { return _header.mapSizeX; }
+    uint16_t getMapHeight() const { return _header.mapSizeY; }
     
     /**
      * Advance to the next turn/season.
@@ -92,8 +95,17 @@ public:
     
     const Colonize::PlayerData& getPlayer(int index) const { return _players[index]; }
     Colonize::PlayerData& getPlayer(int index) { return _players[index]; }
+
+    Colonize::PlayerControl getPlayerControl(int index) const;
+    void setPlayerControl(int index, Colonize::PlayerControl control);
     
     const std::array<Colonize::PlayerData, Colonize::NUM_NATIONS>& getPlayers() const { return _players; }
+
+    int8_t getFoundingFatherOwner(int fatherIndex) const;
+    void setFoundingFatherOwner(int fatherIndex, int8_t nationIndex);
+
+    uint16_t getCountdown(int index) const;
+    void setCountdown(int index, uint16_t value);
     
     // ========================================================================
     // Nations
@@ -108,6 +120,113 @@ public:
     void setGold(Colonize::Nation nation, uint32_t gold) { 
         _nations[static_cast<int>(nation)].gold = gold; 
     }
+
+    uint8_t getTaxRate(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].taxRate;
+    }
+    void setTaxRate(Colonize::Nation nation, uint8_t rate) {
+        _nations[static_cast<int>(nation)].taxRate = rate;
+    }
+
+    uint8_t getRecruit(Colonize::Nation nation, int slotIndex) const;
+    void setRecruit(Colonize::Nation nation, int slotIndex, uint8_t recruitProfession);
+
+    uint8_t getRecruitCount(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].recruitCount;
+    }
+    void setRecruitCount(Colonize::Nation nation, uint8_t count) {
+        _nations[static_cast<int>(nation)].recruitCount = count;
+    }
+
+    uint16_t getLibertyBellsTotal(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].libertyBellsTotal;
+    }
+    void setLibertyBellsTotal(Colonize::Nation nation, uint16_t value) {
+        _nations[static_cast<int>(nation)].libertyBellsTotal = value;
+    }
+
+    uint16_t getLibertyBellsLastTurn(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].libertyBellsLastTurn;
+    }
+    void setLibertyBellsLastTurn(Colonize::Nation nation, uint16_t value) {
+        _nations[static_cast<int>(nation)].libertyBellsLastTurn = value;
+    }
+
+    uint16_t getArtilleryCount(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].artilleryCount;
+    }
+    void setArtilleryCount(Colonize::Nation nation, uint16_t value) {
+        _nations[static_cast<int>(nation)].artilleryCount = value;
+    }
+
+    uint8_t getVillagesBurned(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].villagesBurned;
+    }
+    void setVillagesBurned(Colonize::Nation nation, uint8_t value) {
+        _nations[static_cast<int>(nation)].villagesBurned = value;
+    }
+
+    uint16_t getBoycottBitmap(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].boycottBitmap;
+    }
+    void setBoycottBitmap(Colonize::Nation nation, uint16_t bitmap) {
+        _nations[static_cast<int>(nation)].boycottBitmap = bitmap;
+    }
+
+    bool isCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo, bool boycotted);
+
+    int16_t getNextFoundingFather(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].nextFoundingFather;
+    }
+    void setNextFoundingFather(Colonize::Nation nation, int16_t fatherIndex) {
+        _nations[static_cast<int>(nation)].nextFoundingFather = fatherIndex;
+    }
+
+    uint16_t getFoundingFatherCount(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].foundingFatherCount;
+    }
+    void setFoundingFatherCount(Colonize::Nation nation, uint16_t count) {
+        _nations[static_cast<int>(nation)].foundingFatherCount = count;
+    }
+
+    uint16_t getCrosses(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].crosses;
+    }
+    void setCrosses(Colonize::Nation nation, uint16_t crosses) {
+        _nations[static_cast<int>(nation)].crosses = crosses;
+    }
+
+    const Colonize::TradeData& getTradeData(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].trade;
+    }
+    Colonize::TradeData& getTradeData(Colonize::Nation nation) {
+        return _nations[static_cast<int>(nation)].trade;
+    }
+
+    uint8_t getEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo, uint8_t value);
+
+    int16_t getTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo, int16_t value);
+
+    int32_t getTradeGold(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setTradeGold(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value);
+
+    int32_t getTradeTons(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setTradeTons(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value);
+
+    int32_t getTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo) const;
+    void setTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value);
+
+    uint8_t getIndianRelation(Colonize::Nation nation, int tribeIndex) const;
+    void setIndianRelation(Colonize::Nation nation, int tribeIndex, uint8_t relation);
+
+    int16_t getNationRelation(int nationIndex) const;
+    void setNationRelation(int nationIndex, int16_t relation);
+
+    uint16_t getExpeditionaryForce(int unitTypeIndex) const;
+    void setExpeditionaryForce(int unitTypeIndex, uint16_t count);
     
     // ========================================================================
     // Map
@@ -190,6 +309,40 @@ public:
     
     int getZoomLevel() const { return _stuff.zoomLevel; }
     void setZoomLevel(int level) { _stuff.zoomLevel = static_cast<uint8_t>(level); }
+
+    uint16_t getActiveUnitMapX() const { return _stuff.x; }
+    uint16_t getActiveUnitMapY() const { return _stuff.y; }
+    void setActiveUnitMapPosition(uint16_t x, uint16_t y) {
+        _stuff.x = x;
+        _stuff.y = y;
+    }
+
+    uint16_t getNewColonyDecreasingCounter() const { return _stuff.counterDecreasingOnNewColony; }
+    void setNewColonyDecreasingCounter(uint16_t value) { _stuff.counterDecreasingOnNewColony = value; }
+    uint16_t getNewColonyIncreasingCounter() const { return _stuff.counterIncreasingOnNewColony; }
+    void setNewColonyIncreasingCounter(uint16_t value) { _stuff.counterIncreasingOnNewColony = value; }
+
+    const Colonize::StuffData& getStuff() const { return _stuff; }
+    Colonize::StuffData& getStuff() { return _stuff; }
+
+    // ========================================================================
+    // Additional mirrored structures
+    // ========================================================================
+
+    const Colonize::OtherData& getOther() const { return _other; }
+    Colonize::OtherData& getOther() { return _other; }
+
+    const std::array<Colonize::IndianRelationsData, Colonize::NUM_INDIAN_NATIONS>& getIndianRelations() const {
+        return _indianRelations;
+    }
+    std::array<Colonize::IndianRelationsData, Colonize::NUM_INDIAN_NATIONS>& getIndianRelations() {
+        return _indianRelations;
+    }
+    const Colonize::IndianRelationsData* getIndianRelations(int tribeIndex) const;
+    Colonize::IndianRelationsData* getIndianRelations(int tribeIndex);
+
+    const Colonize::TailData& getTail() const { return _tail; }
+    Colonize::TailData& getTail() { return _tail; }
     
     // ========================================================================
     // Header Access (for advanced usage)
@@ -197,6 +350,64 @@ public:
     
     const Colonize::SaveGameHeader& getHeader() const { return _header; }
     Colonize::SaveGameHeader& getHeader() { return _header; }
+
+    const Colonize::GameOptions& getGameOptions() const { return _header.gameOptions; }
+    Colonize::GameOptions& getGameOptions() { return _header.gameOptions; }
+
+    bool isTutorialHintsEnabled() const { return _header.gameOptions.tutorialHints != 0; }
+    void setTutorialHintsEnabled(bool enabled) { _header.gameOptions.tutorialHints = enabled ? 1 : 0; }
+    bool isAutosaveEnabled() const { return _header.gameOptions.autosave != 0; }
+    void setAutosaveEnabled(bool enabled) { _header.gameOptions.autosave = enabled ? 1 : 0; }
+    bool isFastPieceSlideEnabled() const { return _header.gameOptions.fastPieceSlide != 0; }
+    void setFastPieceSlideEnabled(bool enabled) { _header.gameOptions.fastPieceSlide = enabled ? 1 : 0; }
+    bool isEndOfTurnEnabled() const { return _header.gameOptions.endOfTurn != 0; }
+    void setEndOfTurnEnabled(bool enabled) { _header.gameOptions.endOfTurn = enabled ? 1 : 0; }
+    bool isCombatAnalysisEnabled() const { return _header.gameOptions.combatAnalysis != 0; }
+    void setCombatAnalysisEnabled(bool enabled) { _header.gameOptions.combatAnalysis = enabled ? 1 : 0; }
+    bool isWaterColorCyclingEnabled() const { return _header.gameOptions.waterColorCycling != 0; }
+    void setWaterColorCyclingEnabled(bool enabled) { _header.gameOptions.waterColorCycling = enabled ? 1 : 0; }
+    bool isShowForeignMovesEnabled() const { return _header.gameOptions.showForeignMoves != 0; }
+    void setShowForeignMovesEnabled(bool enabled) { _header.gameOptions.showForeignMoves = enabled ? 1 : 0; }
+    bool isShowIndianMovesEnabled() const { return _header.gameOptions.showIndianMoves != 0; }
+    void setShowIndianMovesEnabled(bool enabled) { _header.gameOptions.showIndianMoves = enabled ? 1 : 0; }
+
+    const Colonize::ColonyReportOptions& getColonyReportOptions() const { return _header.colonyReportOptions; }
+    Colonize::ColonyReportOptions& getColonyReportOptions() { return _header.colonyReportOptions; }
+
+    bool isColonyLabelsOnBuildingsEnabled() const { return _header.colonyReportOptions.labelsOnBuildings != 0; }
+    void setColonyLabelsOnBuildingsEnabled(bool enabled) { _header.colonyReportOptions.labelsOnBuildings = enabled ? 1 : 0; }
+    bool isColonyLabelsOnCargoAndTerrainEnabled() const { return _header.colonyReportOptions.labelsOnCargoAndTerrain != 0; }
+    void setColonyLabelsOnCargoAndTerrainEnabled(bool enabled) { _header.colonyReportOptions.labelsOnCargoAndTerrain = enabled ? 1 : 0; }
+    bool isReportWhenColonistsTrainedEnabled() const { return _header.colonyReportOptions.reportWhenColonistsTrained != 0; }
+    void setReportWhenColonistsTrainedEnabled(bool enabled) { _header.colonyReportOptions.reportWhenColonistsTrained = enabled ? 1 : 0; }
+    bool isReportFoodShortagesEnabled() const { return _header.colonyReportOptions.reportFoodShortages != 0; }
+    void setReportFoodShortagesEnabled(bool enabled) { _header.colonyReportOptions.reportFoodShortages = enabled ? 1 : 0; }
+    bool isReportRawMaterialsShortagesEnabled() const { return _header.colonyReportOptions.reportRawMaterialsShortages != 0; }
+    void setReportRawMaterialsShortagesEnabled(bool enabled) { _header.colonyReportOptions.reportRawMaterialsShortages = enabled ? 1 : 0; }
+    bool isReportToolsNeededForProductionEnabled() const { return _header.colonyReportOptions.reportToolsNeededForProduction != 0; }
+    void setReportToolsNeededForProductionEnabled(bool enabled) { _header.colonyReportOptions.reportToolsNeededForProduction = enabled ? 1 : 0; }
+    bool isReportInefficientGovernmentEnabled() const { return _header.colonyReportOptions.reportInefficientGovernment != 0; }
+    void setReportInefficientGovernmentEnabled(bool enabled) { _header.colonyReportOptions.reportInefficientGovernment = enabled ? 1 : 0; }
+    bool isReportNewCargosAvailableEnabled() const { return _header.colonyReportOptions.reportNewCargosAvailable != 0; }
+    void setReportNewCargosAvailableEnabled(bool enabled) { _header.colonyReportOptions.reportNewCargosAvailable = enabled ? 1 : 0; }
+    bool isReportSonsOfLibertyMembershipEnabled() const { return _header.colonyReportOptions.reportSonsOfLibertyMembership != 0; }
+    void setReportSonsOfLibertyMembershipEnabled(bool enabled) { _header.colonyReportOptions.reportSonsOfLibertyMembership = enabled ? 1 : 0; }
+    bool isReportRebelMajoritiesEnabled() const { return _header.colonyReportOptions.reportRebelMajorities != 0; }
+    void setReportRebelMajoritiesEnabled(bool enabled) { _header.colonyReportOptions.reportRebelMajorities = enabled ? 1 : 0; }
+
+    bool isBackgroundMusicEnabled() const { return _header.tut2.backgroundMusic != 0; }
+    void setBackgroundMusicEnabled(bool enabled) { _header.tut2.backgroundMusic = enabled ? 1 : 0; }
+    bool isEventMusicEnabled() const { return _header.tut2.eventMusic != 0; }
+    void setEventMusicEnabled(bool enabled) { _header.tut2.eventMusic = enabled ? 1 : 0; }
+    bool isSoundEffectsEnabled() const { return _header.tut2.soundEffects != 0; }
+    void setSoundEffectsEnabled(bool enabled) { _header.tut2.soundEffects = enabled ? 1 : 0; }
+
+    const Colonize::EventFlags& getEventFlags() const { return _header.events; }
+    Colonize::EventFlags& getEventFlags() { return _header.events; }
+
+    bool isWoodcutEventShown(int eventIndex) const;
+    void setWoodcutEventShown(int eventIndex, bool shown);
+
 
 private:
     /**

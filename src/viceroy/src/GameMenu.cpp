@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <unordered_map>
 
 #include "AssetManager.h"
@@ -282,7 +283,7 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
     const int pediaX = static_cast<int>(kPediaX * scaleX);
     const int lineHeight = static_cast<int>(screen.getLineHeight(kMenuFont) * scaleY);
     const int barBottom = textY + lineHeight;
-    const int lineThickness = std::max(1, static_cast<int>(scaleY));
+    const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
     const int underlineY = barBottom + static_cast<int>(1 * scaleY);
     const int dropdownY = underlineY + lineThickness + static_cast<int>(1 * scaleY);
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
@@ -356,7 +357,7 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
     const int entryPadY = static_cast<int>(kDropEntryPadY * scaleY);
     const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY) + static_cast<int>(1 * scaleY);
-    const int lineThickness = std::max(1, static_cast<int>(scaleY));
+    const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
     fillScaledRect(renderer, 0, underlineY, screenW, lineThickness, kMenuBorder);
 
@@ -466,6 +467,12 @@ MenuEventResult GameMenu::handleEvent(Screen& screen, const SDL_Event& event) {
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         const int sectionIndex = findSectionAtPoint(screen, event.button.x, event.button.y);
+        if (sectionIndex == 0 && isOpen()) {
+            close();
+            result.consumed = true;
+            return result;
+        } 
+
         if (sectionIndex >= 0) {
             _pressedSectionIndex = sectionIndex;
             openSection(sectionIndex);

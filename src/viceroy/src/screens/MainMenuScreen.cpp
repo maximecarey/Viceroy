@@ -24,6 +24,24 @@ void MainMenuScreen::createMainDialog() {
     if (!_dialogManager) return;
     
     _mainDialog = _dialogManager->createDialog("BEGINMENU");
+    if (!_mainDialog) {
+        DialogSpec spec;
+        spec.name = "BEGINMENU";
+        spec.label = "Main Menu";
+        spec.x = 106;
+        spec.y = 28;
+        spec.width = 110;
+        spec.smallFont = false;
+        spec.options = {
+            {"~N New World", "", std::nullopt, false, true, false},
+            {"~A America", "", std::nullopt, false, true, false},
+            {"~C Customize", "", std::nullopt, false, true, false},
+            {"~L Load Game", "", std::nullopt, false, true, false},
+            {"~H Hall of Fame", "", std::nullopt, false, true, false},
+        };
+        _mainDialog = _dialogManager->createDialog(spec);
+    }
+
     if (_mainDialog) {
         _mainDialog->setOptionActivatedCallback([this](Dialog&, int option) {
             queueMainMenuSelection(option);

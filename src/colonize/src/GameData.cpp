@@ -755,4 +755,34 @@ std::string GameData::getSeasonName(int season) const {
     return "";
 }
 
+const TextEntry* GameData::getGameEntry(const std::string& name) const {
+    return gameText_.getEntry(name);
+}
+
+const TextEntry* GameData::getLabelEntry(const std::string& name) const {
+    return labels_.getEntry(name);
+}
+
+bool GameData::hasGameEntry(const std::string& name) const {
+    return gameText_.hasEntry(name);
+}
+
+bool GameData::hasLabelSection(const std::string& name) const {
+    return labels_.hasEntry(name);
+}
+
+std::vector<std::string> GameData::getLabelSectionLines(const std::string& name) const {
+    std::vector<std::string> lines;
+    const auto* entry = labels_.getEntry(name);
+    if (!entry) {
+        return lines;
+    }
+
+    lines.reserve(entry->lines.size());
+    for (const auto& line : entry->lines) {
+        lines.push_back(line.getPlainText());
+    }
+    return lines;
+}
+
 } // namespace Colonize

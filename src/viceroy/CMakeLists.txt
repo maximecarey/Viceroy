@@ -35,6 +35,7 @@ add_executable(viceroy
     src/DialogRenderer.cpp
     src/FontManager.cpp
     src/GameMenu.cpp
+    src/MapViewportWidget.cpp
     src/AssetManager.cpp
     src/LabelManager.cpp
     src/RenderUtils.cpp
@@ -46,6 +47,9 @@ add_executable(viceroy
     src/GameState.cpp
     src/screens/NewGameScreen.cpp
     src/screens/GameScreen.cpp
+    src/screens/GameScreenDialogs.cpp
+    src/screens/EuropeScreen.cpp
+    src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
 )
 

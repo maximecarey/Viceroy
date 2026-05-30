@@ -698,53 +698,53 @@ public:
     
     // Header access
     const SaveGameHeader& getHeader() const { return header_; }
-    SaveGameHeader& getHeader() { return header_; }
+    void setHeader(const SaveGameHeader& header) { header_ = header; }
     
     // Player access
     const std::array<PlayerData, NUM_NATIONS>& getPlayers() const { return players_; }
-    std::array<PlayerData, NUM_NATIONS>& getPlayers() { return players_; }
+    void setPlayers(const std::array<PlayerData, NUM_NATIONS>& players) { players_ = players; }
     const PlayerData& getPlayer(int index) const { return players_[index]; }
     PlayerData& getPlayer(int index) { return players_[index]; }
     
     // Other section
     const OtherData& getOther() const { return other_; }
-    OtherData& getOther() { return other_; }
+    void setOther(const OtherData& other) { other_ = other; }
     
     // Colony access
     const std::vector<ColonyData>& getColonies() const { return colonies_; }
-    std::vector<ColonyData>& getColonies() { return colonies_; }
+    void setColonies(const std::vector<ColonyData>& colonies) { colonies_ = colonies; }
     
     // Unit access
     const std::vector<UnitData>& getUnits() const { return units_; }
-    std::vector<UnitData>& getUnits() { return units_; }
+    void setUnits(const std::vector<UnitData>& units) { units_ = units; }
     
     // Nation access
     const std::array<NationData, NUM_NATIONS>& getNations() const { return nations_; }
-    std::array<NationData, NUM_NATIONS>& getNations() { return nations_; }
+    void setNations(const std::array<NationData, NUM_NATIONS>& nations) { nations_ = nations; }
     
     // Tribe access
     const std::vector<TribeData>& getTribes() const { return tribes_; }
-    std::vector<TribeData>& getTribes() { return tribes_; }
+    void setTribes(const std::vector<TribeData>& tribes) { tribes_ = tribes; }
     
     // Indian relations access
     const std::array<IndianRelationsData, NUM_INDIAN_NATIONS>& getIndianRelations() const { return indianRelations_; }
-    std::array<IndianRelationsData, NUM_INDIAN_NATIONS>& getIndianRelations() { return indianRelations_; }
+    void setIndianRelations(const std::array<IndianRelationsData, NUM_INDIAN_NATIONS>& indianRelations) { indianRelations_ = indianRelations; }
     
     // Stuff section access
     const StuffData& getStuff() const { return stuff_; }
-    StuffData& getStuff() { return stuff_; }
+    void setStuff(const StuffData& stuff) { stuff_ = stuff; }
     
     // Map access
     const MapData& getMap() const { return map_; }
-    MapData& getMap() { return map_; }
+    void setMap(const MapData& map) { map_ = map; }
     
     // Tail section access
     const TailData& getTail() const { return tail_; }
-    TailData& getTail() { return tail_; }
+    void setTail(const TailData& tail) { tail_ = tail; }
     
     // Trade routes access
     const std::array<TradeRouteData, MAX_TRADE_ROUTES>& getTradeRoutes() const { return tradeRoutes_; }
-    std::array<TradeRouteData, MAX_TRADE_ROUTES>& getTradeRoutes() { return tradeRoutes_; }
+    void setTradeRoutes(const std::array<TradeRouteData, MAX_TRADE_ROUTES>& tradeRoutes) { tradeRoutes_ = tradeRoutes; }
     
     // Convenience methods
     int getYear() const { return header_.year; }

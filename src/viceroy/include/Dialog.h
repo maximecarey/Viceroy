@@ -32,6 +32,36 @@ struct DialogResult {
     bool cancelled = false;
 };
 
+class Dialog;
+
+/**
+ * Runtime dialog specification for creating dialogs without a backing text entry.
+ */
+struct DialogSpec {
+    struct Option {
+        std::string text;
+        std::string inputText;
+        std::optional<char> hotkey;
+        bool checked = false;
+        bool enabled = true;
+        bool isInputField = false;
+    };
+
+    std::string name;
+    std::string label;
+    std::vector<std::string> lines;
+    std::vector<Option> options;
+    std::optional<int> width;
+    std::optional<int> x;
+    std::optional<int> y;
+    std::optional<int> defaultOption; // 1-indexed, matches text parser semantics
+    std::optional<std::string> defaultText;
+    bool smallFont = false;
+    bool checkbox = false;
+    std::unordered_map<std::string, std::string> placeholders;
+    std::function<void(Dialog&, int)> optionActivatedCallback;
+};
+
 /**
  * Runtime state for a dialog instance.
  * Wraps a TextEntry from the parsed GAME.TXT and adds runtime state.
@@ -45,6 +75,12 @@ public:
      * @param entry The parsed text entry from TextParser.
      */
     explicit Dialog(const Colonize::TextEntry& entry);
+
+    /**
+     * Create a dialog from an in-memory specification.
+     * @param spec Programmatic dialog specification.
+     */
+    explicit Dialog(const DialogSpec& spec);
     
     // Accessors
     const std::string& getName() const { return _name; }
@@ -103,6 +139,7 @@ public:
     
 private:
     void parseFromEntry(const Colonize::TextEntry& entry);
+    void parseFromSpec(const DialogSpec& spec);
     std::string extractHotkeyText(const std::string& text, char& hotkey) const;
     std::string applyPlaceholders(const std::string& text) const;
     
@@ -160,6 +197,12 @@ public:
      * @return A new Dialog instance, or nullptr if not found.
      */
     std::unique_ptr<Dialog> createDialog(const std::string& name) const;
+
+    /**
+     * Create a dialog instance from a programmatic specification.
+     * @param spec In-memory dialog specification.
+     */
+    std::unique_ptr<Dialog> createDialog(const DialogSpec& spec) const;
 
     /**
      * Register a callback that is automatically attached to dialogs created by name.

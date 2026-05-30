@@ -67,19 +67,19 @@ std::unique_ptr<GameState> GameState::loadFromSaveGame(const Colonize::SaveGame&
 Colonize::SaveGame GameState::toSaveGame() const {
     Colonize::SaveGame save;
     
-    save.getHeader() = _header;
-    save.getPlayers() = _players;
-    save.getOther() = _other;
-    save.getNations() = _nations;
-    save.getStuff() = _stuff;
-    save.getMap() = _map;
-    save.getTail() = _tail;
-    save.getTradeRoutes() = _tradeRoutes;
-    save.getIndianRelations() = _indianRelations;
+    save.setHeader(_header);
+    save.setPlayers(_players);
+    save.setOther(_other);
+    save.setNations(_nations);
+    save.setStuff(_stuff);
+    save.setMap(_map);
+    save.setTail(_tail);
+    save.setTradeRoutes(_tradeRoutes);
+    save.setIndianRelations(_indianRelations);
     
-    save.getUnits() = _units;
-    save.getColonies() = _colonies;
-    save.getTribes() = _tribes;
+    save.setUnits(_units);
+    save.setColonies(_colonies);
+    save.setTribes(_tribes);
     
     return save;
 }
@@ -110,6 +110,267 @@ int GameState::getHumanPlayerIndex() const {
 Colonize::Nation GameState::getHumanNation() const {
     int index = getHumanPlayerIndex();
     return index >= 0 ? static_cast<Colonize::Nation>(index) : Colonize::Nation::English;
+}
+
+Colonize::PlayerControl GameState::getPlayerControl(int index) const {
+    if (index < 0 || index >= Colonize::NUM_NATIONS) {
+        return Colonize::PlayerControl::Withdrawn;
+    }
+    return static_cast<Colonize::PlayerControl>(_players[index].control);
+}
+
+void GameState::setPlayerControl(int index, Colonize::PlayerControl control) {
+    if (index < 0 || index >= Colonize::NUM_NATIONS) {
+        return;
+    }
+    _players[index].control = static_cast<uint8_t>(control);
+}
+
+uint16_t GameState::getCountdown(int index) const {
+    if (index < 0 || index >= 16) {
+        return 0;
+    }
+    return _header.countdown[index];
+}
+
+void GameState::setCountdown(int index, uint16_t value) {
+    if (index < 0 || index >= 16) {
+        return;
+    }
+    _header.countdown[index] = value;
+}
+
+uint8_t GameState::getRecruit(Colonize::Nation nation, int slotIndex) const {
+    if (slotIndex < 0 || slotIndex >= 3) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].recruit[slotIndex];
+}
+
+void GameState::setRecruit(Colonize::Nation nation, int slotIndex, uint8_t recruitProfession) {
+    if (slotIndex < 0 || slotIndex >= 3) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].recruit[slotIndex] = recruitProfession;
+}
+
+uint8_t GameState::getEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].trade.euroPrice[cargoIndex];
+}
+
+void GameState::setEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo, uint8_t value) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].trade.euroPrice[cargoIndex] = value;
+}
+
+int16_t GameState::getTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].trade.nr[cargoIndex];
+}
+
+void GameState::setTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo, int16_t value) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].trade.nr[cargoIndex] = value;
+}
+
+int32_t GameState::getTradeGold(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].trade.gold[cargoIndex];
+}
+
+void GameState::setTradeGold(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].trade.gold[cargoIndex] = value;
+}
+
+int32_t GameState::getTradeTons(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].trade.tons[cargoIndex];
+}
+
+void GameState::setTradeTons(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].trade.tons[cargoIndex] = value;
+}
+
+int32_t GameState::getTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].trade.tons2[cargoIndex];
+}
+
+void GameState::setTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].trade.tons2[cargoIndex] = value;
+}
+
+bool GameState::isCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return false;
+    }
+    const auto mask = static_cast<uint16_t>(1u << cargoIndex);
+    return (getBoycottBitmap(nation) & mask) != 0;
+}
+
+void GameState::setCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo, bool boycotted) {
+    const auto cargoIndex = static_cast<uint8_t>(cargo);
+    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+        return;
+    }
+    const auto mask = static_cast<uint16_t>(1u << cargoIndex);
+    uint16_t bitmap = getBoycottBitmap(nation);
+    if (boycotted) {
+        bitmap = static_cast<uint16_t>(bitmap | mask);
+    } else {
+        bitmap = static_cast<uint16_t>(bitmap & ~mask);
+    }
+    setBoycottBitmap(nation, bitmap);
+}
+
+uint8_t GameState::getIndianRelation(Colonize::Nation nation, int tribeIndex) const {
+    if (tribeIndex < 0 || tribeIndex >= Colonize::NUM_INDIAN_NATIONS) {
+        return 0;
+    }
+    return _nations[static_cast<int>(nation)].indianRelation[tribeIndex];
+}
+
+void GameState::setIndianRelation(Colonize::Nation nation, int tribeIndex, uint8_t relation) {
+    if (tribeIndex < 0 || tribeIndex >= Colonize::NUM_INDIAN_NATIONS) {
+        return;
+    }
+    _nations[static_cast<int>(nation)].indianRelation[tribeIndex] = relation;
+}
+
+int16_t GameState::getNationRelation(int nationIndex) const {
+    if (nationIndex < 0 || nationIndex >= Colonize::NUM_NATIONS) {
+        return 0;
+    }
+    return _header.nationRelation[nationIndex];
+}
+
+void GameState::setNationRelation(int nationIndex, int16_t relation) {
+    if (nationIndex < 0 || nationIndex >= Colonize::NUM_NATIONS) {
+        return;
+    }
+    _header.nationRelation[nationIndex] = relation;
+}
+
+uint16_t GameState::getExpeditionaryForce(int unitTypeIndex) const {
+    if (unitTypeIndex < 0 || unitTypeIndex >= 4) {
+        return 0;
+    }
+    return _header.expeditionaryForce[unitTypeIndex];
+}
+
+void GameState::setExpeditionaryForce(int unitTypeIndex, uint16_t count) {
+    if (unitTypeIndex < 0 || unitTypeIndex >= 4) {
+        return;
+    }
+    _header.expeditionaryForce[unitTypeIndex] = count;
+}
+
+const Colonize::IndianRelationsData* GameState::getIndianRelations(int tribeIndex) const {
+    if (tribeIndex < 0 || tribeIndex >= Colonize::NUM_INDIAN_NATIONS) {
+        return nullptr;
+    }
+    return &_indianRelations[tribeIndex];
+}
+
+Colonize::IndianRelationsData* GameState::getIndianRelations(int tribeIndex) {
+    if (tribeIndex < 0 || tribeIndex >= Colonize::NUM_INDIAN_NATIONS) {
+        return nullptr;
+    }
+    return &_indianRelations[tribeIndex];
+}
+
+int8_t GameState::getFoundingFatherOwner(int fatherIndex) const {
+    if (fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
+        return -1;
+    }
+    return _header.foundingFather[fatherIndex];
+}
+
+void GameState::setFoundingFatherOwner(int fatherIndex, int8_t nationIndex) {
+    if (fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
+        return;
+    }
+    _header.foundingFather[fatherIndex] = nationIndex;
+}
+
+bool GameState::isWoodcutEventShown(int eventIndex) const {
+    switch (eventIndex) {
+        case 0: return _header.events.discoveryOfTheNewWorld != 0;
+        case 1: return _header.events.buildingAColony != 0;
+        case 2: return _header.events.meetingTheNatives != 0;
+        case 3: return _header.events.theAztecEmpire != 0;
+        case 4: return _header.events.theIncaNation != 0;
+        case 5: return _header.events.discoveryOfThePacificOcean != 0;
+        case 6: return _header.events.enteringIndianVillage != 0;
+        case 7: return _header.events.theFountainOfYouth != 0;
+        case 8: return _header.events.cargoFromTheNewWorld != 0;
+        case 9: return _header.events.meetingFellowEuropeans != 0;
+        case 10: return _header.events.colonyBurning != 0;
+        case 11: return _header.events.colonyDestroyed != 0;
+        case 12: return _header.events.indianRaid != 0;
+        case 13: return _header.events.woodcut14 != 0;
+        case 14: return _header.events.woodcut15 != 0;
+        case 15: return _header.events.woodcut16 != 0;
+        default: return false;
+    }
+}
+
+void GameState::setWoodcutEventShown(int eventIndex, bool shown) {
+    const auto value = static_cast<uint16_t>(shown ? 1 : 0);
+    switch (eventIndex) {
+        case 0: _header.events.discoveryOfTheNewWorld = value; break;
+        case 1: _header.events.buildingAColony = value; break;
+        case 2: _header.events.meetingTheNatives = value; break;
+        case 3: _header.events.theAztecEmpire = value; break;
+        case 4: _header.events.theIncaNation = value; break;
+        case 5: _header.events.discoveryOfThePacificOcean = value; break;
+        case 6: _header.events.enteringIndianVillage = value; break;
+        case 7: _header.events.theFountainOfYouth = value; break;
+        case 8: _header.events.cargoFromTheNewWorld = value; break;
+        case 9: _header.events.meetingFellowEuropeans = value; break;
+        case 10: _header.events.colonyBurning = value; break;
+        case 11: _header.events.colonyDestroyed = value; break;
+        case 12: _header.events.indianRaid = value; break;
+        case 13: _header.events.woodcut14 = value; break;
+        case 14: _header.events.woodcut15 = value; break;
+        case 15: _header.events.woodcut16 = value; break;
+        default: break;
+    }
 }
 
 Colonize::MapTile GameState::getTile(int layer, int x, int y) const {

@@ -78,7 +78,16 @@ void LoadGameScreen::createLoadDialog() {
 
     _dialog = getDialogManager()->createDialog("LOADGAME");
     if (!_dialog) {
-        return;
+        DialogSpec spec;
+        spec.name = "LOADGAME";
+        spec.x = 16;
+        spec.y = 10;
+        spec.width = 286;
+        spec.smallFont = true;
+        _dialog = getDialogManager()->createDialog(spec);
+        if (!_dialog) {
+            return;
+        }
     }
     _dialog->useSmallFont(true);
 

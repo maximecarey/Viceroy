@@ -66,18 +66,25 @@ int main(int argc, char** argv) {
         std::cerr << "Warning: Could not load default palette from " << assetsPath << std::endl;
     }
 
-    // Load dialogs from GAME.TXT
+    // Load structured game data once and share it with all screens.
+    // Dialogs and labels are now sourced from this parsed data.
+    auto gameData = std::make_shared<Colonize::GameData>();
+    if (!gameData->load(assetsPath)) {
+        std::cerr << "Warning: Could not load structured game data from " << assetsPath << std::endl;
+    }
+
     Viceroy::DialogManager dialogManager;
-    if (!dialogManager.loadFromFile(assetsPath + "GAME.TXT")) {
-        std::cerr << "Warning: Could not load GAME.TXT from " << assetsPath << std::endl;
+    dialogManager.loadFromTextFile(gameData->getGameText());
+    if (dialogManager.getDialogNames().empty()) {
+        std::cerr << "Warning: Could not initialize dialogs from parsed GAME.TXT data" << std::endl;
     } else {
         std::cout << "Loaded " << dialogManager.getDialogNames().size() << " dialogs from GAME.TXT" << std::endl;
     }
 
-    // Load labels from LABELS.TXT
     Viceroy::LabelManager labelManager;
-    if (!labelManager.loadFromFile(assetsPath + "LABELS.TXT")) {
-        std::cerr << "Warning: Could not load LABELS.TXT from " << assetsPath << std::endl;
+    labelManager.loadFromTextFile(gameData->getLabels());
+    if (labelManager.getSectionNames().empty()) {
+        std::cerr << "Warning: Could not initialize labels from parsed LABELS.TXT data" << std::endl;
     } else {
         std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
     }
@@ -96,12 +103,6 @@ int main(int argc, char** argv) {
 
     // Create shared text cache for rendered text textures
     auto textCache = std::make_shared<Viceroy::TextCache>();
-
-    // Load structured game data once and share it with all screens
-    auto gameData = std::make_shared<Colonize::GameData>();
-    if (!gameData->load(assetsPath)) {
-        std::cerr << "Warning: Could not load structured game data from " << assetsPath << std::endl;
-    }
 
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;

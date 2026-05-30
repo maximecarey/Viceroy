@@ -3,6 +3,7 @@
 #include "Dialog.h"
 #include "GameAction.h"
 #include "GameMenu.h"
+#include "MapViewportWidget.h"
 #include "Screen.h"
 #include "GameState.h"
 
@@ -17,6 +18,24 @@ namespace Viceroy {
  */
 class GameScreen : public Screen {
 public:
+    enum class ActionSource {
+        Menu,
+        Shortcut,
+    };
+
+    struct Action {
+        ActionId id = ActionId::None;
+        ActionSource source = ActionSource::Menu;
+
+        static Action fromMenu(ActionId actionId) {
+            return Action{actionId, ActionSource::Menu};
+        }
+
+        static Action fromShortcut(ActionId actionId) {
+            return Action{actionId, ActionSource::Shortcut};
+        }
+    };
+
     /**
      * Create a new game screen with the given game state.
      * @param gameState The game state (takes ownership).
@@ -39,19 +58,61 @@ public:
     const GameState* getGameState() const { return _gameState.get(); }
 
 private:
+    void openGameOptionsDialog();
+    void openColonyReportOptionsDialog();
+    void openSoundOptionsDialog();
+    void openPickMusicDialog();
+    void openSaveGameDialog();
+    void openLoadGameDialog();
+    void openDeclareDialog();
+    void openRetireDialog();
+    void openExitToDosDialog();
+    void openFindColonyDialog();
+    void openBuildColonyDialog();
+    void openSailToPortDialog();
+    void openTravelPlaceDialog();
+    void openTradeStartDialog();
+    void openTradeSelectDialog();
+    void openTradeDeleteDialog();
+    void openSureDisbandDialog();
+    void openRuntimeToolsDialog();
+    bool isPersistentOptionsDialog(const Dialog& dialog) const;
+    void loadPersistentDialogState(Dialog& dialog);
+    void savePersistentDialogState(const Dialog& dialog);
+    void closeActiveDialog();
+    void registerDialogCallbacks();
+    void unregisterDialogCallbacks();
+    void onGameOptionsDialogActivated(Dialog& dialog, int optionIndex);
+    void onColonyReportOptionsDialogActivated(Dialog& dialog, int optionIndex);
+    void onSoundOptionsDialogActivated(Dialog& dialog, int optionIndex);
+    void onPickMusicDialogActivated(Dialog& dialog, int optionIndex);
+    void onSaveGameDialogActivated(Dialog& dialog, int optionIndex);
+    void onLoadGameDialogActivated(Dialog& dialog, int optionIndex);
+    void onDeclareDialogActivated(Dialog& dialog, int optionIndex);
+    void onRetireDialogActivated(Dialog& dialog, int optionIndex);
+    void onExitToDosDialogActivated(Dialog& dialog, int optionIndex);
+    void onFindColonyDialogActivated(Dialog& dialog, int optionIndex);
+    void onBuildColonyDialogActivated(Dialog& dialog, int optionIndex);
+    void onSailToPortDialogActivated(Dialog& dialog, int optionIndex);
+    void onTravelPlaceDialogActivated(Dialog& dialog, int optionIndex);
+    void onTradeStartDialogActivated(Dialog& dialog, int optionIndex);
+    void onTradeSelectDialogActivated(Dialog& dialog, int optionIndex);
+    void onTradeDeleteDialogActivated(Dialog& dialog, int optionIndex);
+    void onSureDisbandDialogActivated(Dialog& dialog, int optionIndex);
+    GameState& gameState();
+    const GameState& gameState() const;
     bool isLocalTurn() const;
     SDL_Point getFocusTile() const;
     void openDialogByName(const std::string& dialogName);
     void pushStubScreen(const std::string& title);
-    void dispatchAction(ActionId action);
+    void dispatch(const Action& action);
+    void reduce(const Action& action);
     void updateMenuItemState();
 
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
-    int _selectedTileX = 0;
-    int _selectedTileY = 0;
-    bool _showHiddenTerrain = false;
+    MapViewportWidget _mapViewport;
 };
 
 } // namespace Viceroy

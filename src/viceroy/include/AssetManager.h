@@ -146,7 +146,8 @@ private:
         int width, int height,
         const Colonize::Palette& palette,
         uint8_t transparentIndex = 0,
-        bool useTransparency = false
+        bool useTransparency = false,
+        bool transparentGray = false
     );
     
     SDL_Renderer* _renderer = nullptr;

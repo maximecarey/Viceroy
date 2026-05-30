@@ -13,6 +13,10 @@ Dialog::Dialog(const Colonize::TextEntry& entry) {
     parseFromEntry(entry);
 }
 
+Dialog::Dialog(const DialogSpec& spec) {
+    parseFromSpec(spec);
+}
+
 void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
     _name = entry.name;
     _label = entry.label;
@@ -53,6 +57,65 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
     // Set default input text if provided
     if (entry.ui.defaultText.has_value()) {
         _inputText = entry.ui.defaultText.value();
+    }
+}
+
+void Dialog::parseFromSpec(const DialogSpec& spec) {
+    _name = spec.name;
+    _label = spec.label;
+    _width = spec.width;
+    _x = spec.x;
+    _y = spec.y;
+    _smallFont = spec.smallFont;
+    _isCheckbox = spec.checkbox;
+    _placeholders = spec.placeholders;
+
+    _lines.clear();
+    _options.clear();
+    _inputText.clear();
+    _hasInputField = false;
+
+    _lines.reserve(spec.lines.size());
+    for (const auto& line : spec.lines) {
+        _lines.push_back(Colonize::TextParser::parseFormattedLine(line));
+    }
+
+    _options.reserve(spec.options.size());
+    for (const auto& optSpec : spec.options) {
+        DialogOption opt;
+        char parsedHotkey = '\0';
+        opt.text = extractHotkeyText(optSpec.text, parsedHotkey);
+        opt.inputText = optSpec.inputText;
+        opt.checked = optSpec.checked;
+        opt.enabled = optSpec.enabled;
+        opt.isInputField = optSpec.isInputField;
+        opt.hotkey = optSpec.hotkey.has_value() ? static_cast<char>(std::tolower(*optSpec.hotkey)) : parsedHotkey;
+
+        if (opt.isInputField) {
+            _hasInputField = true;
+        }
+
+        _options.push_back(std::move(opt));
+    }
+
+    if (spec.defaultOption.has_value()) {
+        _selectedIndex = *spec.defaultOption - 1;
+        if (_selectedIndex < 0) _selectedIndex = 0;
+        if (_selectedIndex >= static_cast<int>(_options.size())) {
+            _selectedIndex = static_cast<int>(_options.size()) - 1;
+        }
+    } else if (_options.empty()) {
+        _selectedIndex = -1;
+    } else {
+        _selectedIndex = 0;
+    }
+
+    if (spec.defaultText.has_value()) {
+        _inputText = *spec.defaultText;
+    }
+
+    if (spec.optionActivatedCallback) {
+        _optionActivatedCallback = spec.optionActivatedCallback;
     }
 }
 
@@ -278,6 +341,24 @@ std::unique_ptr<Dialog> DialogManager::createDialog(const std::string& name) con
     auto callbackIt = _optionActivatedCallbacks.find(name);
     if (callbackIt != _optionActivatedCallbacks.end()) {
         dialog->setOptionActivatedCallback(callbackIt->second);
+    }
+
+    return dialog;
+}
+
+std::unique_ptr<Dialog> DialogManager::createDialog(const DialogSpec& spec) const {
+    auto dialog = std::make_unique<Dialog>(spec);
+
+    if (spec.optionActivatedCallback) {
+        dialog->setOptionActivatedCallback(spec.optionActivatedCallback);
+        return dialog;
+    }
+
+    if (!spec.name.empty()) {
+        auto callbackIt = _optionActivatedCallbacks.find(spec.name);
+        if (callbackIt != _optionActivatedCallbacks.end()) {
+            dialog->setOptionActivatedCallback(callbackIt->second);
+        }
     }
 
     return dialog;

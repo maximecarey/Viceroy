@@ -9,6 +9,26 @@ The save file format and the runtime state are intentionally aligned so that:
 - Saving writes `GameState` back to the binary format
 - All game logic operates on `GameState`
 
+## API Coverage Status
+
+`GameState` now exposes both:
+
+- Structural parity access for all mirrored save blocks (`Header`, `Players`, `Other`, `Nations`, `Units`, `Colonies`, `Tribes`, `IndianRelations`, `Stuff`, `Map`, `Tail`, `TradeRoutes`).
+- Convenience helpers for frequently used gameplay fields (tax, boycott flags per cargo, recruit slots, liberty bells, expeditionary force, founding father ownership, nation relations, countdown timers, and viewport/active-unit map position).
+
+This means consumers can choose between:
+
+- direct struct-level access (`getHeader()`, `getNation()`, `getStuff()`, etc.)
+- typed helper methods for common operations (`isCargoBoycotted`, `setCargoBoycotted`, `getRecruit`, `setNationRelation`, etc.)
+
+Additional helper groups now include:
+
+- Player control helpers (`getPlayerControl`, `setPlayerControl`)
+- Nation recruitment/progression helpers (`getRecruitCount`, `getVillagesBurned`, founding-father owner access)
+- Trade-array helpers for all cargo-indexed metrics (`getEuroPrice`, `getTradeCounterNr`, `getTradeGold`, `getTradeTons`, `getTradeTons2` and setters)
+- Game option toggles (`setAutosaveEnabled`, `setTutorialHintsEnabled`, move-visibility toggles)
+- Woodcut/event flag helpers (`isWoodcutEventShown`, `setWoodcutEventShown`)
+
 ---
 
 ## Constants

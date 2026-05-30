@@ -106,6 +106,11 @@ public:
      * Return the option index at the given screen coordinate, if any.
      */
     std::optional<int> getOptionIndexAtPoint(const Dialog& dialog, int screenX, int screenY) const;
+
+    /**
+     * Return whether the given screen coordinate lies within the dialog bounds.
+     */
+    bool isPointInDialog(const Dialog& dialog, int screenX, int screenY) const;
     
     /**
      * Set custom colors for rendering.

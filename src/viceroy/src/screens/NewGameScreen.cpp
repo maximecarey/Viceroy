@@ -4,11 +4,56 @@
 #include "AssetManager.h"
 #include "DialogRenderer.h"
 #include "RenderUtils.h"
+
+#include "colonize/Map.h"
+
 #include <iostream>
 #include <algorithm>
 #include <cctype>
 
 namespace Viceroy {
+
+namespace {
+
+DialogSpec makeDifficultyFallbackSpec() {
+    DialogSpec spec;
+    spec.name = "DIFFICULTY";
+    spec.options = {
+        {"~D Discoverer"},
+        {"~E Explorer"},
+        {"~C Conquistador"},
+        {"~G Governor"},
+        {"~V Viceroy"},
+    };
+    spec.defaultOption = 1;
+    return spec;
+}
+
+DialogSpec makeNationFallbackSpec() {
+    DialogSpec spec;
+    spec.name = "PICKNATION";
+    spec.options = {
+        {"~E English"},
+        {"~F French"},
+        {"~S Spanish"},
+        {"~D Dutch"},
+    };
+    spec.defaultOption = 1;
+    return spec;
+}
+
+DialogSpec makeLeaderNameFallbackSpec() {
+    DialogSpec spec;
+    spec.name = "LEADERNAME";
+    spec.label = "Leader Name";
+    spec.options = {
+        {"______", "", std::nullopt, false, true, true},
+    };
+    spec.defaultOption = 1;
+    return spec;
+}
+
+} // namespace
 
 // ============================================================================
 // DifficultySubScreen
@@ -17,7 +62,12 @@ namespace Viceroy {
 void DifficultySubScreen::onEnter() {
     if (getDialogManager()) {
         _dialog = getDialogManager()->createDialog("DIFFICULTY");
-        _dialog->setSelectedIndex(static_cast<int>(0));
+        if (!_dialog) {
+            _dialog = getDialogManager()->createDialog(makeDifficultyFallbackSpec());
+        }
+        if (_dialog) {
+            _dialog->setSelectedIndex(static_cast<int>(0));
+        }
     } else {
         std::cerr << "DialogManager not set for DifficultySubScreen." << std::endl;
     }
@@ -152,7 +202,12 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
 void NationSubScreen::onEnter() {
     if (getDialogManager()) {
         _dialog = getDialogManager()->createDialog("PICKNATION");
-        _dialog->setSelectedIndex(static_cast<int>(0));
+        if (!_dialog) {
+            _dialog = getDialogManager()->createDialog(makeNationFallbackSpec());
+        }
+        if (_dialog) {
+            _dialog->setSelectedIndex(static_cast<int>(0));
+        }
     }
 }
 
@@ -301,6 +356,9 @@ const char* LeaderNameSubScreen::getDefaultLeaderName(Colonize::Nation nation) {
 void LeaderNameSubScreen::onEnter() {
     if (getDialogManager()) {
         _dialog = getDialogManager()->createDialog("LEADERNAME");
+        if (!_dialog) {
+            _dialog = getDialogManager()->createDialog(makeLeaderNameFallbackSpec());
+        }
         if (_dialog) {
             // Pre-fill with default leader name for the selected nation
             _leaderName = getDefaultLeaderName(_nation);
@@ -711,8 +769,17 @@ void NewGameScreen::completeSetup() {
     
     // Create the game state
     auto gameState = GameState::createNewGame(_difficulty, _nation, _leaderName);
-    
-    // TODO: For America game type, load AMER2.MP instead of generating ocean map
+
+    if (_gameType == NewGameType::America) {
+        Colonize::Map americaMap;
+        const std::string mapPath = getAssetsPath() + "AMER2.MP";
+        if (!americaMap.load(mapPath)) {
+            std::cerr << "Failed to load America scenario map: " << mapPath << std::endl;
+        } else {
+            gameState->getMapData() = americaMap.toSaveGameMapData();
+            gameState->setViewport(34, 20);
+        }
+    }
     
     // Push the game screen - it takes ownership of the game state
     _pendingGameScreen = std::make_unique<GameScreen>(std::move(gameState));

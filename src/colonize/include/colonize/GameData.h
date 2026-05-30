@@ -385,6 +385,12 @@ public:
     const TextFile& getLabels() const { return labels_; }
     const TextFile& getMenu() const { return menu_; }
     const TextFile& getPedia() const { return pedia_; }
+
+    const TextEntry* getGameEntry(const std::string& name) const;
+    const TextEntry* getLabelEntry(const std::string& name) const;
+    bool hasGameEntry(const std::string& name) const;
+    bool hasLabelSection(const std::string& name) const;
+    std::vector<std::string> getLabelSectionLines(const std::string& name) const;
     
     // Utility functions
     std::string getSeasonName(int season) const;

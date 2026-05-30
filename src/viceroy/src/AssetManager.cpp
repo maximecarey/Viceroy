@@ -126,6 +126,7 @@ const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filena
         // Create textures for each sprite
         CachedSpriteSheet cached;
         cached.sprites.reserve(spriteSheet.getSpriteCount());
+        const bool transparentGray = filename == "PHYS0.SS";
         
         for (size_t i = 0; i < spriteSheet.getSpriteCount(); ++i) {
             const auto& sprite = spriteSheet.getSprite(i);
@@ -135,7 +136,7 @@ const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filena
             
             // Create true RGB texture with transparency (index 0 is transparent)
             SDL_Texture* texture = createTextureFromPixels(
-                pixels, width, height, *palette, 0, true
+                pixels, width, height, *palette, 0, true, transparentGray
             );
             
             CachedTexture spriteTexture;
@@ -182,7 +183,8 @@ SDL_Texture* AssetManager::createTextureFromPixels(
     int width, int height,
     const Colonize::Palette& palette,
     uint8_t transparentIndex,
-    bool useTransparency
+    bool useTransparency,
+    bool transparentGray
 ) {
     if (width <= 0 || height <= 0 || pixels.empty()) {
         return nullptr;
@@ -193,12 +195,15 @@ SDL_Texture* AssetManager::createTextureFromPixels(
     
     for (size_t i = 0; i < pixels.size() && i < rgbaPixels.size(); ++i) {
         uint8_t colorIndex = pixels[i];
+        auto [r, g, b] = palette.getColor(colorIndex);
         
-        if (useTransparency && colorIndex == transparentIndex) {
+        if (useTransparency && (
+                colorIndex == transparentIndex ||
+                (transparentGray && (colorIndex == 255 || (r == 129 && g == 129 && b == 129)))
+            )) {
             // Fully transparent
             rgbaPixels[i] = 0;
         } else {
-            auto [r, g, b] = palette.getColor(colorIndex);
             // SDL_PIXELFORMAT_RGBA8888: 0xRRGGBBAA
             rgbaPixels[i] = (r << 24) | (g << 16) | (b << 8) | 255u;
         }

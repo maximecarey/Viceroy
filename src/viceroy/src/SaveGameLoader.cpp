@@ -30,15 +30,20 @@ bool readSaveSlotSummary(const std::string& path, SaveSlotSummary& summary) {
         return false;
     }
 
+    auto gameState = GameState::loadFromSaveGame(save);
+    if (!gameState) {
+        return false;
+    }
+
     summary = SaveSlotSummary{};
     summary.filePath = path;
-    summary.year = save.getYear();
-    summary.autumn = save.isAutumn();
-    summary.difficultyIndex = static_cast<int>(save.getDifficulty());
-    summary.humanPlayer = save.findHumanPlayer();
+    summary.year = gameState->getYear();
+    summary.autumn = gameState->isAutumn();
+    summary.difficultyIndex = static_cast<int>(gameState->getDifficulty());
+    summary.humanPlayer = gameState->getHumanPlayerIndex();
 
     if (summary.humanPlayer >= 0) {
-        const auto& player = save.getPlayer(summary.humanPlayer);
+        const auto& player = gameState->getPlayer(summary.humanPlayer);
         summary.leaderName = trimCString(player.name);
     }
 

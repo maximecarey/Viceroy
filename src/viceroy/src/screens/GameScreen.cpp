@@ -1,25 +1,34 @@
 #include "screens/GameScreen.h"
 
+#include "screens/EuropeScreen.h"
+#include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
 
-#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <iostream>
 
 namespace Viceroy {
 
+namespace {
+
+constexpr SDL_Color kPanelTextColor{204, 148, 52, 255};
+constexpr SDL_Color kPanelValueColor{84, 148, 52, 255};
+
+} // namespace
+
 GameScreen::GameScreen(std::unique_ptr<GameState> gameState)
     : _gameState(std::move(gameState))
 {
+    assert(_gameState && "GameScreen requires a valid GameState");
 }
 
 void GameScreen::onEnter() {
     std::cout << "Entering game screen" << std::endl;
-    
-    if (_gameState) {
-        std::cout << "  Turn: " << _gameState->getTurn() << std::endl;
-        std::cout << "  Year: " << _gameState->getYear() << std::endl;
-        std::cout << "  Season: " << (_gameState->isAutumn() ? "Autumn" : "Spring") << std::endl;
-    }
+
+    std::cout << "  Turn: " << gameState().getTurn() << std::endl;
+    std::cout << "  Year: " << gameState().getYear() << std::endl;
+    std::cout << "  Season: " << (gameState().isAutumn() ? "Autumn" : "Spring") << std::endl;
     
     // Use wood tile background for now
     setBackgroundTiledSprite("WOODTILE.SS", 0);
@@ -28,23 +37,31 @@ void GameScreen::onEnter() {
         _menu.initialize(*menuText);
     }
 
-    if (_gameState) {
-        _selectedTileX = _gameState->getViewportX();
-        _selectedTileY = _gameState->getViewportY();
-    }
+    _mapViewport.bindGameState(gameState());
+    _mapViewport.setAssetsPath(getAssetsPath());
+    _mapViewport.initialize();
+    registerDialogCallbacks();
 
     updateMenuItemState();
 }
 
 void GameScreen::onExit() {
+    unregisterDialogCallbacks();
+    closeActiveDialog();
     std::cout << "Exiting game screen" << std::endl;
 }
 
 ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
+    if (event.type == SDL_MOUSEMOTION) {
+        _mapViewport.handleMouseMotion(event.motion.x, event.motion.y);
+    }
+
     if (_activeDialog && getDialogRenderer()) {
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
             auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(*_activeDialog, event.button.x, event.button.y);
-            _activeDialog->setSelectedIndex(optionIndex.has_value() ? *optionIndex : -1);
+            if (optionIndex.has_value()) {
+                _activeDialog->setSelectedIndex(*optionIndex);
+            }
             return ScreenResult::Continue;
         }
 
@@ -52,17 +69,28 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
             auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(*_activeDialog, event.button.x, event.button.y);
             if (optionIndex.has_value()) {
                 _activeDialog->activateOption(*optionIndex);
+                if (!isPersistentOptionsDialog(*_activeDialog)) {
+                    closeActiveDialog();
+                }
+            } else if (!getDialogRenderer()->isPointInDialog(*_activeDialog, event.button.x, event.button.y)) {
+                closeActiveDialog();
             }
-            _activeDialog.reset();
             return ScreenResult::Continue;
         }
 
         if (event.type == SDL_KEYDOWN) {
             switch (event.key.keysym.sym) {
                 case SDLK_ESCAPE:
+                    closeActiveDialog();
+                    return ScreenResult::Continue;
                 case SDLK_RETURN:
                 case SDLK_KP_ENTER:
-                    _activeDialog.reset();
+                case SDLK_SPACE:
+                    if (_activeDialog->isCheckbox()) {
+                        _activeDialog->activateSelectedOption();
+                        return ScreenResult::Continue;
+                    }
+                    closeActiveDialog();
                     return ScreenResult::Continue;
                 case SDLK_UP:
                     _activeDialog->selectPrevious();
@@ -71,6 +99,12 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                     _activeDialog->selectNext();
                     return ScreenResult::Continue;
                 default:
+                    if (_activeDialog->isCheckbox() &&
+                        event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
+                        char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
+                        _activeDialog->handleHotkey(key);
+                        return ScreenResult::Continue;
+                    }
                     break;
             }
         }
@@ -80,16 +114,23 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
     auto menuResult = _menu.handleEvent(*this, event);
     if (menuResult.action.has_value()) {
-        dispatchAction(*menuResult.action);
+        dispatch(Action::fromMenu(*menuResult.action));
         updateMenuItemState();
     }
     if (menuResult.consumed) {
         return ScreenResult::Continue;
     }
 
+    if (event.type == SDL_MOUSEWHEEL) {
+        if (event.wheel.y != 0) {
+            _mapViewport.handleMouseWheel(event.wheel.y);
+            updateMenuItemState();
+        }
+        return ScreenResult::Continue;
+    }
+
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT && isLocalTurn()) {
-        _selectedTileX = event.button.x;
-        _selectedTileY = event.button.y;
+        _mapViewport.handleMouseClick(event.button.x, event.button.y);
         return ScreenResult::Continue;
     }
 
@@ -100,8 +141,27 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     switch (event.key.keysym.sym) {
         case SDLK_ESCAPE:
             return ScreenResult::PopScreen;
+        case SDLK_LEFT:
+        case SDLK_a:
+            _mapViewport.nudgeScroll(-32, 0);
+            break;
+        case SDLK_RIGHT:
+        case SDLK_d:
+            _mapViewport.nudgeScroll(32, 0);
+            break;
+        case SDLK_UP:
+        case SDLK_w:
+            _mapViewport.nudgeScroll(0, -32);
+            break;
+        case SDLK_DOWN:
+        case SDLK_s:
+            _mapViewport.nudgeScroll(0, 32);
+            break;
         case SDLK_f:
-            dispatchAction(ActionId::FocusNextMovableUnit);
+            dispatch(Action::fromShortcut(ActionId::FocusNextMovableUnit));
+            break;
+        case SDLK_F1:
+            openRuntimeToolsDialog();
             break;
         default:
             break;
@@ -112,16 +172,48 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 }
 
 ScreenResult GameScreen::update(float deltaTime) {
-    // TODO: Game logic updates
+    if (_activeDialog || _menu.isOpen()) {
+        return ScreenResult::Continue;
+    }
+
+    _mapViewport.updateAutoScroll(deltaTime);
+
     return ScreenResult::Continue;
 }
 
 void GameScreen::render(SDL_Renderer* renderer) {
-    // Render background
     Screen::render(renderer);
 
-    drawText(renderer, "Game screen placeholder", 6, 20, SDL_Color{204, 148, 52, 255});
-    drawText(renderer, _showHiddenTerrain ? "Hidden terrain: on" : "Hidden terrain: off", 6, 34, SDL_Color{84, 148, 52, 255});
+    int screenWidth = 320;
+    int screenHeight = 200;
+    SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
+    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
+    const SDL_Rect viewportRect = _mapViewport.getViewportRect(screenWidth, screenHeight);
+
+    if (getAssetManager()) {
+        _mapViewport.render(renderer, *getAssetManager());
+    }
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_Rect dividerRect{
+        static_cast<int>(std::lround(240.0f * scaleX)),
+        viewportRect.y,
+        std::max(1, static_cast<int>(std::lround(scaleX))),
+        std::max(1, screenHeight - viewportRect.y)
+    };
+    SDL_RenderFillRect(renderer, &dividerRect);
+
+    drawText(renderer, "Turn", 247, 18, kPanelTextColor, FontType::Tiny);
+    drawText(renderer, std::to_string(gameState().getTurn()), 247, 28, kPanelValueColor, FontType::Tiny);
+    drawText(renderer, "Year", 247, 43, kPanelTextColor, FontType::Tiny);
+    drawText(renderer, std::to_string(gameState().getYear()), 247, 53, kPanelValueColor, FontType::Tiny);
+    drawText(renderer, gameState().isAutumn() ? "Autumn" : "Spring", 247, 63, kPanelValueColor, FontType::Tiny);
+    drawText(renderer, "Zoom", 247, 82, kPanelTextColor, FontType::Tiny);
+    drawText(renderer, std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 92, kPanelValueColor, FontType::Tiny);
+    const SDL_Point selectedTile = _mapViewport.getSelectedTile();
+    drawText(renderer, "Tile", 247, 111, kPanelTextColor, FontType::Tiny);
+    drawText(renderer, std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 121, kPanelValueColor, FontType::Tiny);
+    drawText(renderer, _mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 140, kPanelValueColor, FontType::Tiny);
 
     _menu.render(*this, renderer);
 
@@ -135,72 +227,59 @@ bool GameScreen::isLocalTurn() const {
 }
 
 SDL_Point GameScreen::getFocusTile() const {
-    return SDL_Point{_selectedTileX, _selectedTileY};
-}
-
-void GameScreen::openDialogByName(const std::string& dialogName) {
-    if (!getDialogManager()) {
-        return;
-    }
-
-    _activeDialog = getDialogManager()->createDialog(dialogName);
-    if (_activeDialog) {
-        _activeDialog->useSmallFont(false);
-    }
+    return _mapViewport.getSelectedTile();
 }
 
 void GameScreen::pushStubScreen(const std::string& title) {
     pushScreen(std::make_unique<StubScreen>(title));
 }
 
-void GameScreen::dispatchAction(ActionId action) {
-    switch (action) {
-        case ActionId::OpenGameOptionsDialog: openDialogByName("GAMEOPTIONS"); break;
-        case ActionId::OpenColonyReportOptionsDialog: openDialogByName("COLONYOPTIONS"); break;
-        case ActionId::OpenSoundOptionsDialog: openDialogByName("SOUNDOPTIONS"); break;
-        case ActionId::OpenPickMusicDialog: openDialogByName("PICKMUSIC"); break;
-        case ActionId::OpenSaveGameDialog: openDialogByName("SAVEGAME"); break;
-        case ActionId::OpenLoadGameDialog: openDialogByName("LOADGAME"); break;
-        case ActionId::DeclareIndependence: openDialogByName("DECLARE"); break;
-        case ActionId::OpenRetireDialog: openDialogByName("RETIRE"); break;
-        case ActionId::OpenExitToDosDialog: openDialogByName("DOS"); break;
-        case ActionId::OpenFindColonyDialog: openDialogByName("FINDCITY"); break;
-        case ActionId::OpenBuildColonyDialog: openDialogByName("COLONY"); break;
-        case ActionId::OpenSailToPortDialog: openDialogByName("SAILPORT"); break;
-        case ActionId::OpenTravelPlaceDialog: openDialogByName("TRAVELPLACE"); break;
-        case ActionId::OpenTradeStartDialog: openDialogByName("TRADESTART"); break;
-        case ActionId::OpenTradeSelectDialog: openDialogByName("TRADESELECT"); break;
-        case ActionId::OpenTradeDeleteDialog: openDialogByName("TRADEDELETE"); break;
-        case ActionId::OpenSureDisbandDialog: openDialogByName("SUREDISBAND"); break;
+void GameScreen::dispatch(const Action& action) {
+    reduce(action);
+}
+
+void GameScreen::reduce(const Action& action) {
+    switch (action.id) {
+        case ActionId::OpenGameOptionsDialog: openGameOptionsDialog(); break;
+        case ActionId::OpenColonyReportOptionsDialog: openColonyReportOptionsDialog(); break;
+        case ActionId::OpenSoundOptionsDialog: openSoundOptionsDialog(); break;
+        case ActionId::OpenPickMusicDialog: openPickMusicDialog(); break;
+        case ActionId::OpenSaveGameDialog: openSaveGameDialog(); break;
+        case ActionId::OpenLoadGameDialog: openLoadGameDialog(); break;
+        case ActionId::DeclareIndependence: openDeclareDialog(); break;
+        case ActionId::OpenRetireDialog: openRetireDialog(); break;
+        case ActionId::OpenExitToDosDialog: openExitToDosDialog(); break;
+        case ActionId::OpenFindColonyDialog: openFindColonyDialog(); break;
+        case ActionId::OpenBuildColonyDialog: openBuildColonyDialog(); break;
+        case ActionId::OpenSailToPortDialog: openSailToPortDialog(); break;
+        case ActionId::OpenTravelPlaceDialog: openTravelPlaceDialog(); break;
+        case ActionId::OpenTradeStartDialog: openTradeStartDialog(); break;
+        case ActionId::OpenTradeSelectDialog: openTradeSelectDialog(); break;
+        case ActionId::OpenTradeDeleteDialog: openTradeDeleteDialog(); break;
+        case ActionId::OpenSureDisbandDialog: openSureDisbandDialog(); break;
         case ActionId::ZoomIn:
-            if (_gameState) {
-                _gameState->setZoomLevel(std::min(_gameState->getZoomLevel() + 1, 3));
-            }
+            _mapViewport.changeZoomLevel(gameState().getZoomLevel() - 1, -1, -1);
             break;
         case ActionId::ZoomOut:
-            if (_gameState) {
-                _gameState->setZoomLevel(std::max(_gameState->getZoomLevel() - 1, 0));
-            }
+            _mapViewport.changeZoomLevel(gameState().getZoomLevel() + 1, -1, -1);
             break;
         case ActionId::SetZoom120x96:
-            if (_gameState) _gameState->setZoomLevel(3);
+            _mapViewport.changeZoomLevel(3, -1, -1);
             break;
         case ActionId::SetZoom60x48:
-            if (_gameState) _gameState->setZoomLevel(2);
+            _mapViewport.changeZoomLevel(2, -1, -1);
             break;
         case ActionId::SetZoom30x24:
-            if (_gameState) _gameState->setZoomLevel(1);
+            _mapViewport.changeZoomLevel(1, -1, -1);
             break;
         case ActionId::SetZoom15x12:
-            if (_gameState) _gameState->setZoomLevel(0);
+            _mapViewport.changeZoomLevel(0, -1, -1);
             break;
         case ActionId::ToggleHiddenTerrain:
-            _showHiddenTerrain = !_showHiddenTerrain;
+            _mapViewport.toggleHiddenTerrain();
             break;
         case ActionId::CenterView:
-            if (_gameState) {
-                _gameState->setViewport(_selectedTileX, _selectedTileY);
-            }
+            _mapViewport.centerOnSelectedTile();
             break;
         case ActionId::FocusNextMovableUnit:
             std::cout << "Focus next movable unit" << std::endl;
@@ -208,17 +287,39 @@ void GameScreen::dispatchAction(ActionId action) {
         case ActionId::ViewPieces:
             std::cout << "View pieces" << std::endl;
             break;
-        case ActionId::OpenEuropeScreen: pushStubScreen("Europe"); break;
-        case ActionId::OpenTerrainInfoScreen: pushStubScreen("Terrain Information"); break;
-        case ActionId::OpenReligiousAdviserScreen: pushStubScreen("Religious Adviser"); break;
-        case ActionId::OpenCongressScreen: pushStubScreen("Continental Congress"); break;
-        case ActionId::OpenLaborAdviserScreen: pushStubScreen("Labor Adviser"); break;
-        case ActionId::OpenEconomicAdviserScreen: pushStubScreen("Economic Adviser"); break;
-        case ActionId::OpenColonyAdviserScreen: pushStubScreen("Colony Adviser"); break;
-        case ActionId::OpenNavalAdviserScreen: pushStubScreen("Naval Adviser"); break;
-        case ActionId::OpenForeignAffairsScreen: pushStubScreen("Foreign Affairs Adviser"); break;
-        case ActionId::OpenIndianAdviserScreen: pushStubScreen("Indian Adviser"); break;
-        case ActionId::OpenScoreScreen: pushStubScreen("Colonization Score"); break;
+        case ActionId::OpenEuropeScreen:
+            pushScreen(std::make_unique<EuropeScreen>());
+            break;
+        case ActionId::OpenTerrainInfoScreen:
+            pushScreen(std::make_unique<TerrainInfoScreen>());
+            break;
+        case ActionId::OpenReligiousAdviserScreen:
+            pushScreen(std::make_unique<ReligiousAdviserScreen>());
+            break;
+        case ActionId::OpenCongressScreen:
+            pushScreen(std::make_unique<CongressScreen>());
+            break;
+        case ActionId::OpenLaborAdviserScreen:
+            pushScreen(std::make_unique<LaborAdviserScreen>());
+            break;
+        case ActionId::OpenEconomicAdviserScreen:
+            pushScreen(std::make_unique<EconomicAdviserScreen>());
+            break;
+        case ActionId::OpenColonyAdviserScreen:
+            pushScreen(std::make_unique<ColonyAdviserScreen>());
+            break;
+        case ActionId::OpenNavalAdviserScreen:
+            pushScreen(std::make_unique<NavalAdviserScreen>());
+            break;
+        case ActionId::OpenForeignAffairsScreen:
+            pushScreen(std::make_unique<ForeignAffairsScreen>());
+            break;
+        case ActionId::OpenIndianAdviserScreen:
+            pushScreen(std::make_unique<IndianAdviserScreen>());
+            break;
+        case ActionId::OpenScoreScreen:
+            pushScreen(std::make_unique<ScoreScreen>());
+            break;
         case ActionId::CheatCreateUnit: pushStubScreen("Create Unit"); break;
         case ActionId::CheatDebugInfoFlags: pushStubScreen("Debug Info Flags"); break;
         case ActionId::CheatSetHumanPlayer: pushStubScreen("Set Human Player"); break;
@@ -241,17 +342,56 @@ void GameScreen::dispatchAction(ActionId action) {
             std::cout << "Reveal map" << std::endl;
             break;
         case ActionId::EndTurn:
-            if (_gameState) {
-                _gameState->advanceTurn();
-            }
+            gameState().advanceTurn();
             break;
         default:
-            std::cout << "Action not yet implemented: " << static_cast<int>(action) << std::endl;
+            std::cout << "Action not yet implemented: " << static_cast<int>(action.id) << std::endl;
             break;
     }
 }
 
+GameState& GameScreen::gameState() {
+    assert(_gameState && "GameScreen requires a valid GameState");
+    return *_gameState;
+}
+
+const GameState& GameScreen::gameState() const {
+    assert(_gameState && "GameScreen requires a valid GameState");
+    return *_gameState;
+}
+
 void GameScreen::updateMenuItemState() {
+}
+
+void GameScreen::openRuntimeToolsDialog() {
+    if (!getDialogManager()) {
+        return;
+    }
+
+    DialogSpec spec;
+    spec.name = "RUNTIME_TOOLS";
+    spec.label = "Runtime Tools";
+    spec.x = 84;
+    spec.y = 56;
+    spec.width = 152;
+    spec.lines = {
+        "^Runtime Tools",
+        "Press an option or Esc to close.",
+    };
+    spec.options = {
+        {"~T Toggle Hidden Terrain"},
+        {"~C Close"},
+    };
+    spec.defaultOption = 1;
+    spec.smallFont = true;
+    spec.optionActivatedCallback = [this](Dialog&, int optionIndex) {
+        if (optionIndex == 0) {
+            _mapViewport.toggleHiddenTerrain();
+            updateMenuItemState();
+        }
+    };
+
+    _activeDialog = getDialogManager()->createDialog(spec);
 }
 
 } // namespace Viceroy

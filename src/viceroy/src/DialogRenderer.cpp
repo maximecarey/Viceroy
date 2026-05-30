@@ -252,6 +252,27 @@ std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog& dialog,
     return std::nullopt;
 }
 
+bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int screenY) const {
+    if (!_fontManager || !_fontManager->isReady()) {
+        return false;
+    }
+
+    const Colonize::Font* normalFont = _fontManager->getNormalFont();
+    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
+    if (!normalFont && !tinyFont) {
+        return false;
+    }
+
+    bool useSmallFont = dialog.useSmallFont() && tinyFont;
+    const Colonize::Font& font = useSmallFont
+                                  ? *tinyFont
+                                  : (normalFont ? *normalFont : *tinyFont);
+    DialogLayout layout = calculateDialogLayout(dialog, font);
+    SDL_Point point{screenX, screenY};
+    SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
+    return SDL_PointInRect(&point, &dialogRect);
+}
+
 void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
     // Try to use wood tile background if asset manager is available
     bool drewBackground = false;
