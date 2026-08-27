@@ -8,6 +8,7 @@
 #include "DialogRenderer.h"
 #include "FontManager.h"
 #include "LabelManager.h"
+#include "PaletteConstants.h"
 #include "TextCache.h"
 #include "colonize/Palette.h"
 

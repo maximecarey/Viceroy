@@ -10,11 +10,12 @@
 #include <fstream>
 #include <iostream>
 
+#include "PaletteConstants.h"
+#include "AssetManager.h"
+
 namespace Viceroy {
 
 namespace {
-
-constexpr SDL_Color kSelectionColor{255, 231, 148, 255};
 
 SDL_Window* getFocusedWindow() {
     if (SDL_Window* window = SDL_GetMouseFocus()) {
@@ -331,7 +332,12 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
             getScreenX(static_cast<float>(_selectedTileX + 1)) - getScreenX(static_cast<float>(_selectedTileX)),
             getScreenY(static_cast<float>(_selectedTileY + 1)) - getScreenY(static_cast<float>(_selectedTileY))
         };
-        SDL_SetRenderDrawColor(renderer, kSelectionColor.r, kSelectionColor.g, kSelectionColor.b, kSelectionColor.a);
+        SDL_Color selectionColor = {255, 255, 141, 255};
+        if (const auto pal = assetManager.getDefaultPalette()) {
+            const auto c = pal->getColor(PaletteIndex::GoldHighlight);
+            selectionColor = SDL_Color{c.r, c.g, c.b, 255};
+        }
+        SDL_SetRenderDrawColor(renderer, selectionColor.r, selectionColor.g, selectionColor.b, selectionColor.a);
         SDL_RenderDrawRect(renderer, &selectionRect);
     }
 

@@ -289,11 +289,11 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
     const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY) + static_cast<int>(1 * scaleY);
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
-    const SDL_Color menuBorder = screen.getColor(0);
-    const SDL_Color menuText = screen.getColor(68);
-    const SDL_Color menuHotkey = screen.getColor(80);
-    const SDL_Color menuSelected = SDL_Color{58, 33, 25, 255};
-    const SDL_Color menuDisabled = SDL_Color{90, 120, 70, 255};
+    const SDL_Color menuBorder = screen.getColor(PaletteIndex::Black);
+    const SDL_Color menuText = screen.getColor(PaletteIndex::TextGreen);
+    const SDL_Color menuHotkey = screen.getColor(PaletteIndex::GoldEmphasis);
+    const SDL_Color menuSelected = screen.getColor(PaletteIndex::BrownSelection);
+    const SDL_Color menuDisabled = screen.getColor(PaletteIndex::TextDisabled);
 
     SDL_Rect underlineRect{0, underlineY, screenW, lineThickness};
     screen.drawFilledRect(underlineRect, menuBorder, false);

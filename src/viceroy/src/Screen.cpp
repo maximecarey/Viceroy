@@ -45,9 +45,7 @@ void Screen::clearBackground() {
 
 void Screen::renderBackground(SDL_Renderer* renderer) {
     // Always clear to black first
-    assert(_palette && "Global palette must be set before rendering screens");
-    const auto c = _palette->getColor(0);
-    const SDL_Color black = SDL_Color{c.r, c.g, c.b, 255};
+    const SDL_Color black = getColor(PaletteIndex::Black);
     SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
     
@@ -211,10 +209,8 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
     
     Colonize::TextRenderOptions renderOptions;
     renderOptions.textColor = SDLUtil::toRGBA(color);
-    SDL_Color highlightColor = {113, 79, 56, 255};
-    assert(_palette && "Global palette must be set before rendering text");
-    const auto shadow = _palette->getColor(0);
-    const SDL_Color shadowColor = SDL_Color{shadow.r, shadow.g, shadow.b, 255};
+    const SDL_Color highlightColor = getColor(PaletteIndex::BrownHighlight);
+    const SDL_Color shadowColor = getColor(PaletteIndex::Black);
     renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
     renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
 

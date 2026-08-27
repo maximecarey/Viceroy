@@ -45,16 +45,34 @@ void DialogRenderer::clearCharCache() {
     _charCache.clear();
 }
 
-void DialogRenderer::setFontManager(std::shared_ptr<FontManager> fontManager) {
-    _fontManager = std::move(fontManager);
-    _colors.text = colorFromPaletteIndex(_palette, 68);
-    _colors.emphasis = colorFromPaletteIndex(_palette, 80);
-    _colors.hotkey = colorFromPaletteIndex(_palette, 80);
+void DialogRenderer::setPalette(std::shared_ptr<Colonize::Palette> palette) {
+    _palette = std::move(palette);
+    updateColorsFromPalette();
+}
+
+void DialogRenderer::updateColorsFromPalette() {
+    if (!_palette) return;
+    _colors.background = colorFromPaletteIndex(_palette, PaletteIndex::Black);
+    _colors.border = colorFromPaletteIndex(_palette, PaletteIndex::BrownBorder);
+    _colors.borderHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+    _colors.borderShadow = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
+    _colors.text = colorFromPaletteIndex(_palette, PaletteIndex::TextGreen);
+    _colors.textHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+    _colors.emphasis = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
+    _colors.emphasisHighlight = colorFromPaletteIndex(_palette, PaletteIndex::GoldHighlight);
+    _colors.hotkey = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
+    _colors.hotkeyHighlight = colorFromPaletteIndex(_palette, PaletteIndex::GoldHighlight);
+    _colors.fontShadow = colorFromPaletteIndex(_palette, PaletteIndex::Black);
+    _colors.selected = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
+    _colors.selectedText = colorFromPaletteIndex(_palette, PaletteIndex::White);
     _colors.checkbox = _colors.text;
     _colors.checkboxFill = _colors.emphasis;
-    _colors.fontShadow = colorFromPaletteIndex(_palette, 0);
-    // Clear cache since fonts may have changed
     clearCharCache();
+}
+
+void DialogRenderer::setFontManager(std::shared_ptr<FontManager> fontManager) {
+    _fontManager = std::move(fontManager);
+    updateColorsFromPalette();
 }
 
 void DialogRenderer::setAssetManager(AssetManager* assetManager) {

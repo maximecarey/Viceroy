@@ -1,12 +1,5 @@
 #include "screens/StaticBackgroundScreen.h"
 
-namespace {
-
-constexpr SDL_Color kTitleColor{204, 148, 52, 255};
-constexpr SDL_Color kHintColor{84, 148, 52, 255};
-
-} // namespace
-
 namespace Viceroy {
 
 StaticBackgroundScreen::StaticBackgroundScreen(std::string title, std::string backgroundAsset)
@@ -36,8 +29,8 @@ void StaticBackgroundScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
     int screenW = 320, screenH = 200;
     getScreenSize(screenW, screenH);
-    drawText(_title, screenW / 2, static_cast<int>(18 * getScaleY()), kTitleColor, FontType::Normal, TextAlign::Center);
-    drawText("Press Enter or Escape to return", screenW / 2, static_cast<int>(182 * getScaleY()), kHintColor, FontType::Tiny,
+    drawText(_title, screenW / 2, static_cast<int>(18 * getScaleY()), getColor(PaletteIndex::GoldEmphasis), FontType::Normal, TextAlign::Center);
+    drawText("Press Enter or Escape to return", screenW / 2, static_cast<int>(182 * getScaleY()), getColor(PaletteIndex::TextGreen), FontType::Tiny,
              TextAlign::Center);
 }
 

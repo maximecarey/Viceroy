@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include "Dialog.h"
 #include "FontManager.h"
+#include "PaletteConstants.h"
 #include "colonize/Font.h"
 #include "colonize/Palette.h"
 
@@ -25,24 +26,24 @@ enum class TextAlign {
 
 /**
  * Color scheme for dialog rendering.
- * Colors matched to VGA palette indices from VICEROY.PAL.
+ * Colors dynamically populated from active Palette using PaletteIndex constants.
  */
 struct DialogColors {
     SDL_Color background = {0x00, 0x00, 0x00, 0x00};      // Transparent (no background)
-    SDL_Color border = {84, 50, 42, 0xFF};                // Mid brown border ring
-    SDL_Color borderHighlight = {114, 75, 56, 0xFF};      // Inner bevel highlight
-    SDL_Color borderShadow = {53, 33, 26, 0xFF};          // Inner bevel shadow
-    SDL_Color text = {84, 148, 52, 0xFF};                 // Palette[68] - Green
-    SDL_Color textHighlight = {121, 73, 52, 0xFF};        // Light brown font highlight
-    SDL_Color emphasis = {204, 148, 52, 0xFF};            // Palette[80] - Golden
-    SDL_Color emphasisHighlight = {244, 204, 120, 0xFF};  // Lighter golden font highlight
-    SDL_Color hotkey = {204, 148, 52, 0xFF};              // Same as emphasis for hotkeys
-    SDL_Color hotkeyHighlight = {244, 204, 120, 0xFF};    // Hotkey highlight color
-    SDL_Color fontShadow = {0x00, 0x00, 0x00, 0xFF};      // Shared font shadow color
-    SDL_Color selected = {53, 33, 26, 0xFF};              // Dark brown (same as bevel)
-    SDL_Color selectedText = {0xFF, 0xFF, 0xFF, 0xFF};    // White text on selection
-    SDL_Color checkbox = {84, 148, 52, 0xFF};             // Same as text
-    SDL_Color checkboxFill = {204, 148, 52, 0xFF};        // Golden checkmark
+    SDL_Color border = {80, 44, 32, 0xFF};                // Mid brown border ring (Index 136)
+    SDL_Color borderHighlight = {121, 72, 52, 0xFF};      // Inner bevel highlight (Index 128)
+    SDL_Color borderShadow = {60, 32, 24, 0xFF};          // Inner bevel shadow (Index 138)
+    SDL_Color text = {85, 149, 52, 0xFF};                 // Green text (Index 68)
+    SDL_Color textHighlight = {121, 72, 52, 0xFF};        // Font highlight (Index 128)
+    SDL_Color emphasis = {206, 149, 52, 0xFF};            // Golden emphasis (Index 80)
+    SDL_Color emphasisHighlight = {255, 255, 141, 0xFF};  // Golden highlight (Index 145)
+    SDL_Color hotkey = {206, 149, 52, 0xFF};              // Golden hotkey (Index 80)
+    SDL_Color hotkeyHighlight = {255, 255, 141, 0xFF};    // Hotkey highlight (Index 145)
+    SDL_Color fontShadow = {0x00, 0x00, 0x00, 0xFF};      // Font shadow black (Index 0)
+    SDL_Color selected = {60, 32, 24, 0xFF};              // Dark brown selection bar (Index 138)
+    SDL_Color selectedText = {0xFF, 0xFF, 0xFF, 0xFF};    // White text on selection (Index 15)
+    SDL_Color checkbox = {85, 149, 52, 0xFF};             // Green checkbox (Index 68)
+    SDL_Color checkboxFill = {206, 149, 52, 0xFF};        // Golden checkmark (Index 80)
 };
 
 /**
@@ -82,7 +83,12 @@ public:
     /**
      * Set the global palette used by UI rendering.
      */
-    void setPalette(std::shared_ptr<Colonize::Palette> palette) { _palette = std::move(palette); }
+    void setPalette(std::shared_ptr<Colonize::Palette> palette);
+
+    /**
+     * Update all dialog colors from the active palette.
+     */
+    void updateColorsFromPalette();
     
     /**
      * Set the asset manager for loading background textures.

@@ -10,13 +10,6 @@
 
 namespace Viceroy {
 
-namespace {
-
-constexpr SDL_Color kPanelTextColor{204, 148, 52, 255};
-constexpr SDL_Color kPanelValueColor{84, 148, 52, 255};
-
-} // namespace
-
 GameScreen::GameScreen(std::unique_ptr<GameState> gameState)
     : _gameState(std::move(gameState))
 {
@@ -201,23 +194,26 @@ void GameScreen::render(SDL_Renderer* renderer) {
         std::max(1, static_cast<int>(std::lround(scaleX))),
         std::max(1, screenHeight - viewportRect.y)
     };
-    drawFilledRect(dividerRect, SDL_Color{0, 0, 0, 255}, false);
+    drawFilledRect(dividerRect, getColor(PaletteIndex::Black), false);
+
+    const SDL_Color headerColor = getColor(PaletteIndex::GoldEmphasis);
+    const SDL_Color valueColor = getColor(PaletteIndex::TextGreen);
 
     auto drawPanelText = [&](const std::string& text, int virtualX, int virtualY, SDL_Color color) {
         drawText(text, static_cast<int>(virtualX * scaleX), static_cast<int>(virtualY * scaleY), color, FontType::Tiny);
     };
 
-    drawPanelText("Turn", 247, 18, kPanelTextColor);
-    drawPanelText(std::to_string(gameState().getTurn()), 247, 28, kPanelValueColor);
-    drawPanelText("Year", 247, 43, kPanelTextColor);
-    drawPanelText(std::to_string(gameState().getYear()), 247, 53, kPanelValueColor);
-    drawPanelText(gameState().isAutumn() ? "Autumn" : "Spring", 247, 63, kPanelValueColor);
-    drawPanelText("Zoom", 247, 82, kPanelTextColor);
-    drawPanelText(std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 92, kPanelValueColor);
+    drawPanelText("Turn", 247, 18, headerColor);
+    drawPanelText(std::to_string(gameState().getTurn()), 247, 28, valueColor);
+    drawPanelText("Year", 247, 43, headerColor);
+    drawPanelText(std::to_string(gameState().getYear()), 247, 53, valueColor);
+    drawPanelText(gameState().isAutumn() ? "Autumn" : "Spring", 247, 63, valueColor);
+    drawPanelText("Zoom", 247, 82, headerColor);
+    drawPanelText(std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 92, valueColor);
     const SDL_Point selectedTile = _mapViewport.getSelectedTile();
-    drawPanelText("Tile", 247, 111, kPanelTextColor);
-    drawPanelText(std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 121, kPanelValueColor);
-    drawPanelText(_mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 140, kPanelValueColor);
+    drawPanelText("Tile", 247, 111, headerColor);
+    drawPanelText(std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 121, valueColor);
+    drawPanelText(_mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 140, valueColor);
 
     _menu.render(*this, renderer);
 
