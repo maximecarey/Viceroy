@@ -1,4 +1,5 @@
 #include "colonize/Font.h"
+#include "colonize/utils.h"
 #include <stdexcept>
 #include <cstring>
 #include <algorithm>
@@ -182,6 +183,9 @@ Font::Font(const MadsPack& madsPack) {
     }
 
     const auto& fontData = madsPack.getItem(0)._data;
+    if (fontData.size() < 386) {
+        throw std::runtime_error("Invalid font format: header too short");
+    }
     
     // Read max dimensions
     _maxHeight = fontData[0];
@@ -194,23 +198,23 @@ Font::Font(const MadsPack& madsPack) {
     _charWidths[0] = 0;
     std::memcpy(_charWidths.data() + 1, fontData.data() + 2, 127);
 
-    // Calculate start offset for character data
-    uint32_t startOffset = 2 + 128 + 256;
-    uint32_t fontDataSize = fontData.size() - startOffset;
+    constexpr uint32_t startOffset = 386;
+    uint32_t fontDataSize = (fontData.size() >= startOffset) 
+        ? static_cast<uint32_t>(fontData.size() - startOffset) : 0;
 
     // Read character offsets
-    // Offsets are also shifted: char N uses offset at file position 2+128+(N-1)*2
     // So _charOffsets[1] = file[2+128+0], _charOffsets[2] = file[2+128+2], etc.
     _charOffsets[0] = 0;
     for (size_t i = 1; i < 128; ++i) {
-        uint16_t val;
-        std::memcpy(&val, fontData.data() + (2 + 128 + (i - 1) * 2), 2);
-        _charOffsets[i] = val - startOffset;
+        uint16_t val = ReadLE<uint16_t>(fontData.data() + (2 + 128 + (i - 1) * 2));
+        _charOffsets[i] = (val >= startOffset) ? (val - startOffset) : 0;
     }
 
     // Store character data
     _charData.resize(fontDataSize);
-    std::memcpy(_charData.data(), fontData.data() + startOffset, fontDataSize);
+    if (fontDataSize > 0) {
+        std::memcpy(_charData.data(), fontData.data() + startOffset, fontDataSize);
+    }
 }
 
 int Font::calculateBpp(int charWidth) {
@@ -353,7 +357,7 @@ std::vector<uint8_t> Font::decodeCharacter(char c, size_t& dataOffset) const {
     for (int i = 0; i < _maxHeight; ++i) {
         // Each character stores exactly charBpp bytes per row (no padding)
         for (int j = 0; j < charBpp; ++j) {
-            uint8_t val = _charData[dataOffset++];
+            uint8_t val = (dataOffset < _charData.size()) ? _charData[dataOffset++] : 0;
             
             // Decode 4 pixels from each byte (2 bits each, MSB first)
             // Bits 7-6, then 5-4, then 3-2, then 1-0

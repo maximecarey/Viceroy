@@ -23,11 +23,6 @@ SDL_Window* getFocusedWindow() {
     return SDL_GetKeyboardFocus();
 }
 
-void drawFrame(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color color) {
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderDrawRect(renderer, &rect);
-}
-
 } // namespace
 
 GameState& MapViewportWidget::gameState() {
@@ -38,6 +33,59 @@ GameState& MapViewportWidget::gameState() {
 const GameState& MapViewportWidget::gameState() const {
     assert(_gameState && "MapViewportWidget must be bound to a GameState before use");
     return *_gameState;
+}
+
+MapViewportWidget::~MapViewportWidget() {
+    clearTextureCaches();
+}
+
+MapViewportWidget::MapViewportWidget(MapViewportWidget&& other) noexcept {
+    *this = std::move(other);
+}
+
+MapViewportWidget& MapViewportWidget::operator=(MapViewportWidget&& other) noexcept {
+    if (this != &other) {
+        clearTextureCaches();
+        _gameState = other._gameState;
+        _assetsPath = std::move(other._assetsPath);
+        _selectedTileX = other._selectedTileX;
+        _selectedTileY = other._selectedTileY;
+        _scrollTileX = other._scrollTileX;
+        _scrollTileY = other._scrollTileY;
+        _mouseScreenX = other._mouseScreenX;
+        _mouseScreenY = other._mouseScreenY;
+        _terrainSpriteData = std::move(other._terrainSpriteData);
+        _physSpriteData = std::move(other._physSpriteData);
+        _showHiddenTerrain = other._showHiddenTerrain;
+        _masterMapTexture = other._masterMapTexture;
+        _mapDirty = other._mapDirty;
+        _blendTextureCache = std::move(other._blendTextureCache);
+        _shorelineTextureCache = std::move(other._shorelineTextureCache);
+
+        other._masterMapTexture = nullptr;
+        other._gameState = nullptr;
+    }
+    return *this;
+}
+
+void MapViewportWidget::clearTextureCaches() {
+    if (_masterMapTexture) {
+        SDL_DestroyTexture(_masterMapTexture);
+        _masterMapTexture = nullptr;
+    }
+    for (auto& [key, texture] : _blendTextureCache) {
+        if (texture) {
+            SDL_DestroyTexture(texture);
+        }
+    }
+    _blendTextureCache.clear();
+    for (auto& [key, texture] : _shorelineTextureCache) {
+        if (texture) {
+            SDL_DestroyTexture(texture);
+        }
+    }
+    _shorelineTextureCache.clear();
+    _mapDirty = true;
 }
 
 void MapViewportWidget::initialize() {
@@ -128,81 +176,76 @@ void MapViewportWidget::updateAutoScroll(float deltaTime) {
     }
 }
 
-void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager) {
+void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager) {
     if (!ensureMapRenderAssetsLoaded(assetManager)) {
         return;
     }
 
-    const CachedSpriteSheet* terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
-    const CachedSpriteSheet* phys = assetManager.loadSpriteSheet("PHYS0.SS");
+    auto terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
+    auto phys = assetManager.loadSpriteSheet("PHYS0.SS");
     if (!terrain) {
         return;
     }
 
-    int screenWidth = 320;
-    int screenHeight = 200;
-    SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    const int nativeTileSize = getNativeTileSize();
-    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)));
-    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)));
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + (static_cast<float>(kViewportWidth) / nativeTileSize))) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + (static_cast<float>(kViewportHeight) / nativeTileSize))) + 1);
+    const int masterWidth = Colonize::MAP_WIDTH * 16;
+    const int masterHeight = Colonize::MAP_HEIGHT * 16;
+
+    if (!_masterMapTexture) {
+        _masterMapTexture = SDL_CreateTexture(
+            renderer,
+            SDL_PIXELFORMAT_RGBA8888,
+            SDL_TEXTUREACCESS_TARGET,
+            masterWidth,
+            masterHeight
+        );
+        if (!_masterMapTexture) {
+            return;
+        }
+        SDL_SetTextureBlendMode(_masterMapTexture, SDL_BLENDMODE_BLEND);
+    }
+
+    SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
+    if (SDL_SetRenderTarget(renderer, _masterMapTexture) != 0) {
+        return;
+    }
 
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderFillRect(renderer, &viewportRect);
-    SDL_RenderSetClipRect(renderer, &viewportRect);
+    SDL_RenderClear(renderer);
 
-    auto getScreenX = [&](float tileCoord) {
-        return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
-    };
-    auto getScreenY = [&](float tileCoord) {
-        return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
-    };
-
-    for (int tileY = startTileY; tileY < endTileY; ++tileY) {
-        for (int tileX = startTileX; tileX < endTileX; ++tileX) {
+    // 1. Render base terrain tiles
+    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
             const int terrainIndex = getTerrainTileIndex(getTerrainByte(tileX, tileY), tileY);
             SDL_Texture* texture = terrain->getSprite(static_cast<size_t>(terrainIndex));
             if (!texture) {
                 continue;
             }
-
-            SDL_Rect dstRect{
-                getScreenX(static_cast<float>(tileX)),
-                getScreenY(static_cast<float>(tileY)),
-                getScreenX(static_cast<float>(tileX + 1)) - getScreenX(static_cast<float>(tileX)),
-                getScreenY(static_cast<float>(tileY + 1)) - getScreenY(static_cast<float>(tileY))
-            };
+            SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
             SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }
     }
 
-    for (int tileY = startTileY; tileY < endTileY; ++tileY) {
-        for (int tileX = startTileX; tileX < endTileX; ++tileX) {
-            renderTerrainBlending(renderer, assetManager, tileX, tileY, viewportRect, scaleX, scaleY, nativeTileSize);
+    // 2. Render terrain blending
+    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+            renderTerrainBlendingToMaster(renderer, assetManager, tileX, tileY);
         }
     }
 
+    // 3. Render shorelines
     if (phys) {
-        for (int tileY = startTileY; tileY < endTileY; ++tileY) {
-            for (int tileX = startTileX; tileX < endTileX; ++tileX) {
-                renderShorelines(renderer, assetManager, tileX, tileY, viewportRect, scaleX, scaleY, nativeTileSize, *phys);
+        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+                renderShorelinesToMaster(renderer, assetManager, tileX, tileY, *phys);
             }
         }
     }
 
+    // 4. Render features and resources
     if (phys) {
-        for (int tileY = startTileY; tileY < endTileY; ++tileY) {
-            for (int tileX = startTileX; tileX < endTileX; ++tileX) {
-                SDL_Rect dstRect{
-                    getScreenX(static_cast<float>(tileX)),
-                    getScreenY(static_cast<float>(tileY)),
-                    getScreenX(static_cast<float>(tileX + 1)) - getScreenX(static_cast<float>(tileX)),
-                    getScreenY(static_cast<float>(tileY + 1)) - getScreenY(static_cast<float>(tileY))
-                };
+        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+                SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
 
                 for (int physIndex : getPhysSpriteIndices(tileX, tileY)) {
                     SDL_Texture* texture = phys->getSprite(static_cast<size_t>(physIndex));
@@ -222,15 +265,74 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
         }
     }
 
+    SDL_SetRenderTarget(renderer, prevTarget);
+    _mapDirty = false;
+}
+
+void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager) {
+    if (_mapDirty || !_masterMapTexture) {
+        buildMasterMapTexture(renderer, assetManager);
+    }
+
+    if (!_masterMapTexture) {
+        return;
+    }
+
+    int screenWidth = 320;
+    int screenHeight = 200;
+    SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
+    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
+    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
+    const int nativeTileSize = getNativeTileSize();
+
+    const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
+    const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
+
+    SDL_Rect srcRect{
+        static_cast<int>(std::floor(_scrollTileX * 16.0f)),
+        static_cast<int>(std::floor(_scrollTileY * 16.0f)),
+        static_cast<int>(std::ceil(visibleTilesW * 16.0f)),
+        static_cast<int>(std::ceil(visibleTilesH * 16.0f))
+    };
+
+    if (srcRect.x < 0) srcRect.x = 0;
+    if (srcRect.y < 0) srcRect.y = 0;
+    if (srcRect.x + srcRect.w > Colonize::MAP_WIDTH * 16) {
+        srcRect.w = (Colonize::MAP_WIDTH * 16) - srcRect.x;
+    }
+    if (srcRect.y + srcRect.h > Colonize::MAP_HEIGHT * 16) {
+        srcRect.h = (Colonize::MAP_HEIGHT * 16) - srcRect.y;
+    }
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderFillRect(renderer, &viewportRect);
+    SDL_RenderSetClipRect(renderer, &viewportRect);
+
+    SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
+
+    // Draw selection frame on top
+    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)));
+    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)));
+    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
+    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
+
     if (_selectedTileX >= startTileX && _selectedTileX < endTileX &&
         _selectedTileY >= startTileY && _selectedTileY < endTileY) {
+        auto getScreenX = [&](float tileCoord) {
+            return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
+        };
+        auto getScreenY = [&](float tileCoord) {
+            return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
+        };
         SDL_Rect selectionRect{
             getScreenX(static_cast<float>(_selectedTileX)),
             getScreenY(static_cast<float>(_selectedTileY)),
             getScreenX(static_cast<float>(_selectedTileX + 1)) - getScreenX(static_cast<float>(_selectedTileX)),
             getScreenY(static_cast<float>(_selectedTileY + 1)) - getScreenY(static_cast<float>(_selectedTileY))
         };
-        drawFrame(renderer, selectionRect, kSelectionColor);
+        SDL_SetRenderDrawColor(renderer, kSelectionColor.r, kSelectionColor.g, kSelectionColor.b, kSelectionColor.a);
+        SDL_RenderDrawRect(renderer, &selectionRect);
     }
 
     SDL_RenderSetClipRect(renderer, nullptr);
@@ -340,36 +442,18 @@ bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tile
 }
 
 bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) {
-    if (!assetManager.loadSpriteSheet("TERRAIN.SS")) {
+    auto terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
+    if (!terrain) {
         return false;
     }
-    if (!assetManager.loadSpriteSheet("PHYS0.SS")) {
+    auto phys = assetManager.loadSpriteSheet("PHYS0.SS");
+    if (!phys) {
         return false;
     }
 
-    auto loadRawSpriteSheet = [&](const char* filename, std::unique_ptr<Colonize::SpriteSheet>& target) -> bool {
-        if (target) {
-            return true;
-        }
-
-        std::ifstream stream(_assetsPath + filename, std::ios::binary);
-        if (!stream) {
-            std::cerr << "MapViewportWidget: could not open raw sprite sheet " << filename << std::endl;
-            return false;
-        }
-
-        try {
-            Colonize::MadsPack pack(stream);
-            target = std::make_unique<Colonize::SpriteSheet>(pack);
-            return true;
-        } catch (const std::exception& exception) {
-            std::cerr << "MapViewportWidget: failed to load raw sprite sheet " << filename << ": " << exception.what() << std::endl;
-            return false;
-        }
-    };
-
-    return loadRawSpriteSheet("TERRAIN.SS", _terrainSpriteData) &&
-           loadRawSpriteSheet("PHYS0.SS", _physSpriteData);
+    _terrainSpriteData = terrain->data;
+    _physSpriteData = phys->data;
+    return (_terrainSpriteData != nullptr && _physSpriteData != nullptr);
 }
 
 int MapViewportWidget::getBaseTerrainType(uint8_t terrainByte) const {
@@ -547,9 +631,8 @@ int MapViewportWidget::getResourceSpriteIndex(int tileX, int tileY) const {
     }
 }
 
-void MapViewportWidget::renderTerrainBlending(SDL_Renderer* renderer, AssetManager& assetManager,
-                                              int tileX, int tileY, const SDL_Rect& viewportRect,
-                                              float scaleX, float scaleY, int nativeTileSize) {
+void MapViewportWidget::renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                      int tileX, int tileY) {
     if (!_physSpriteData || !_terrainSpriteData) {
         return;
     }
@@ -570,19 +653,7 @@ void MapViewportWidget::renderTerrainBlending(SDL_Renderer* renderer, AssetManag
         return;
     }
 
-    auto getScreenX = [&](float tileCoord) {
-        return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
-    };
-    auto getScreenY = [&](float tileCoord) {
-        return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
-    };
-
-    SDL_Rect dstRect{
-        getScreenX(static_cast<float>(tileX)),
-        getScreenY(static_cast<float>(tileY)),
-        getScreenX(static_cast<float>(tileX + 1)) - getScreenX(static_cast<float>(tileX)),
-        getScreenY(static_cast<float>(tileY + 1)) - getScreenY(static_cast<float>(tileY))
-    };
+    SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
 
     static constexpr int dx[4] = {0, 1, 0, -1};
     static constexpr int dy[4] = {-1, 0, 1, 0};
@@ -603,50 +674,58 @@ void MapViewportWidget::renderTerrainBlending(SDL_Renderer* renderer, AssetManag
             continue;
         }
 
-        const auto& maskSprite = _physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
-        const auto& terrainSprite = _terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
-        const auto& maskPixels = maskSprite.getPixels();
-        const auto& terrainPixels = terrainSprite.getPixels();
-        const int width = maskSprite.getWidth();
-        const int height = maskSprite.getHeight();
+        const uint64_t key = (static_cast<uint64_t>(neighborTileIndex) << 32) |
+                             (static_cast<uint64_t>(maskSpriteIndex) << 16) |
+                             static_cast<uint64_t>(centerType);
 
-        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
-            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-        if (!surface) {
-            continue;
-        }
+        SDL_Texture* texture = nullptr;
+        auto it = _blendTextureCache.find(key);
+        if (it != _blendTextureCache.end()) {
+            texture = it->second;
+        } else {
+            const auto& maskSprite = _physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
+            const auto& terrainSprite = _terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
+            const auto& maskPixels = maskSprite.getPixels();
+            const auto& terrainPixels = terrainSprite.getPixels();
+            const int width = maskSprite.getWidth();
+            const int height = maskSprite.getHeight();
 
-        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-        const int pitch = surface->pitch;
-        for (int py = 0; py < height; ++py) {
-            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-            for (int px = 0; px < width; ++px) {
-                const size_t index = static_cast<size_t>(py * width + px);
-                if (index >= maskPixels.size() || index >= terrainPixels.size()) {
-                    break;
+            SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+            if (surface) {
+                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+                const int pitch = surface->pitch;
+                for (int py = 0; py < height; ++py) {
+                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+                    for (int px = 0; px < width; ++px) {
+                        const size_t index = static_cast<size_t>(py * width + px);
+                        if (index >= maskPixels.size() || index >= terrainPixels.size()) {
+                            break;
+                        }
+                        const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
+                        const auto color = terrainPalette->getColor(terrainPixels[index]);
+                        row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
+                    }
                 }
-                const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
-                const auto color = terrainPalette->getColor(terrainPixels[index]);
-                row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
+
+                texture = SDL_CreateTextureFromSurface(renderer, surface);
+                SDL_FreeSurface(surface);
+                if (texture) {
+                    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+                    _blendTextureCache[key] = texture;
+                }
             }
         }
 
-        SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-        SDL_FreeSurface(surface);
-        if (!texture) {
-            continue;
+        if (texture) {
+            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }
-
-        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        SDL_DestroyTexture(texture);
     }
 }
 
-void MapViewportWidget::renderShorelines(SDL_Renderer* renderer, AssetManager& assetManager,
-                                         int tileX, int tileY, const SDL_Rect& viewportRect,
-                                         float scaleX, float scaleY, int nativeTileSize,
-                                         const CachedSpriteSheet& physTextures) {
+void MapViewportWidget::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                 int tileX, int tileY,
+                                                 const CachedSpriteSheet& physTextures) {
     if (!_physSpriteData || !_terrainSpriteData) {
         return;
     }
@@ -711,19 +790,12 @@ void MapViewportWidget::renderShorelines(SDL_Renderer* renderer, AssetManager& a
         return;
     }
 
-    auto getScreenX = [&](float tileCoord) {
-        return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
-    };
-    auto getScreenY = [&](float tileCoord) {
-        return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
-    };
-
-    const int screenX = getScreenX(static_cast<float>(tileX));
-    const int screenY = getScreenY(static_cast<float>(tileY));
-    const int tileScreenWidth = getScreenX(static_cast<float>(tileX + 1)) - screenX;
-    const int tileScreenHeight = getScreenY(static_cast<float>(tileY + 1)) - screenY;
-    const int halfWidth = tileScreenWidth / 2;
-    const int halfHeight = tileScreenHeight / 2;
+    const int screenX = tileX * 16;
+    const int screenY = tileY * 16;
+    constexpr int tileScreenWidth = 16;
+    constexpr int tileScreenHeight = 16;
+    constexpr int halfWidth = 8;
+    constexpr int halfHeight = 8;
 
     int riverMouthSprite = -1;
     if (hasRiver || hasMajorRiver) {
@@ -748,71 +820,83 @@ void MapViewportWidget::renderShorelines(SDL_Renderer* renderer, AssetManager& a
             return false;
         }
 
-        const auto& coveSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
-        const auto& covePixels = coveSprite.getPixels();
-        const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
-        const auto& landPixels = landSprite.getPixels();
-        const int spriteWidth = coveSprite.getWidth();
-        const int spriteHeight = coveSprite.getHeight();
-
         const int landType = getBaseTerrainType(landTerrain);
         const int blendType = getBaseTerrainType(blendTerrain);
         bool needsBlend = (landType >= 0 && blendType >= 0 && landType != blendType);
-        const std::vector<uint8_t>* blendTerrainPixels = nullptr;
-        const std::vector<uint8_t>* blendMaskPixels = nullptr;
+        int blendTileIndex = -1;
+        int maskSpriteIndex = -1;
         if (needsBlend) {
-            const int blendTileIndex = getTerrainTileIndex(blendTerrain, blendTerrainY);
-            if (blendTileIndex >= 0 && blendTileIndex < static_cast<int>(_terrainSpriteData->getSpriteCount())) {
+            blendTileIndex = getTerrainTileIndex(blendTerrain, blendTerrainY);
+            maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + blendDirection;
+        }
+
+        const uint64_t key = (static_cast<uint64_t>(spriteIndex) << 32) |
+                             (static_cast<uint64_t>(landTileIndex) << 16) |
+                             (needsBlend ? (static_cast<uint64_t>(blendTileIndex) << 8 | blendDirection) : 0);
+
+        SDL_Texture* texture = nullptr;
+        auto it = _shorelineTextureCache.find(key);
+        if (it != _shorelineTextureCache.end()) {
+            texture = it->second;
+        } else {
+            const auto& coveSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
+            const auto& covePixels = coveSprite.getPixels();
+            const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
+            const auto& landPixels = landSprite.getPixels();
+            const int spriteWidth = coveSprite.getWidth();
+            const int spriteHeight = coveSprite.getHeight();
+
+            const std::vector<uint8_t>* blendTerrainPixels = nullptr;
+            const std::vector<uint8_t>* blendMaskPixels = nullptr;
+            if (needsBlend && blendTileIndex >= 0 && blendTileIndex < static_cast<int>(_terrainSpriteData->getSpriteCount()) &&
+                maskSpriteIndex >= 0 && maskSpriteIndex < static_cast<int>(_physSpriteData->getSpriteCount())) {
                 blendTerrainPixels = &_terrainSpriteData->getSprite(static_cast<size_t>(blendTileIndex)).getPixels();
-            }
-            const int maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + blendDirection;
-            if (maskSpriteIndex >= 0 && maskSpriteIndex < static_cast<int>(_physSpriteData->getSpriteCount())) {
                 blendMaskPixels = &_physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex)).getPixels();
-            }
-            if (!blendTerrainPixels || !blendMaskPixels) {
+            } else {
                 needsBlend = false;
             }
-        }
 
-        SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
-            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-        if (!surface) {
-            return false;
-        }
-
-        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-        const int pitch = surface->pitch;
-        for (int py = 0; py < spriteHeight; ++py) {
-            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-            for (int px = 0; px < spriteWidth; ++px) {
-                const size_t pixelIndex = static_cast<size_t>(py * spriteWidth + px);
-                const uint8_t paletteIndex = covePixels[pixelIndex];
-                if (paletteIndex == 255) {
-                    const int sampleX = std::min(px, landSprite.getWidth() - 1);
-                    const int sampleY = std::min(py, landSprite.getHeight() - 1);
-                    const size_t sampleIndex = static_cast<size_t>(sampleY * landSprite.getWidth() + sampleX);
-                    auto color = terrainPalette->getColor(landPixels[sampleIndex]);
-                    if (needsBlend && sampleIndex < blendTerrainPixels->size() && sampleIndex < blendMaskPixels->size() &&
-                        (*blendMaskPixels)[sampleIndex] == 0) {
-                        color = terrainPalette->getColor((*blendTerrainPixels)[sampleIndex]);
+            SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
+                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+            if (surface) {
+                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+                const int pitch = surface->pitch;
+                for (int py = 0; py < spriteHeight; ++py) {
+                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+                    for (int px = 0; px < spriteWidth; ++px) {
+                        const size_t pixelIndex = static_cast<size_t>(py * spriteWidth + px);
+                        const uint8_t paletteIndex = covePixels[pixelIndex];
+                        if (paletteIndex == 255) {
+                            const int sampleX = std::min(px, landSprite.getWidth() - 1);
+                            const int sampleY = std::min(py, landSprite.getHeight() - 1);
+                            const size_t sampleIndex = static_cast<size_t>(sampleY * landSprite.getWidth() + sampleX);
+                            auto color = terrainPalette->getColor(landPixels[sampleIndex]);
+                            if (needsBlend && sampleIndex < blendTerrainPixels->size() && sampleIndex < blendMaskPixels->size() &&
+                                (*blendMaskPixels)[sampleIndex] == 0) {
+                                color = terrainPalette->getColor((*blendTerrainPixels)[sampleIndex]);
+                            }
+                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+                        } else {
+                            const auto color = physPalette->getColor(paletteIndex);
+                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+                        }
                     }
-                    row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                } else {
-                    const auto color = physPalette->getColor(paletteIndex);
-                    row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+                }
+
+                texture = SDL_CreateTextureFromSurface(renderer, surface);
+                SDL_FreeSurface(surface);
+                if (texture) {
+                    _shorelineTextureCache[key] = texture;
                 }
             }
         }
 
-        SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-        SDL_FreeSurface(surface);
         if (!texture) {
             return false;
         }
 
         SDL_Rect dstRect{screenX, screenY, tileScreenWidth, tileScreenHeight};
         SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        SDL_DestroyTexture(texture);
         return true;
     };
 
@@ -853,60 +937,69 @@ void MapViewportWidget::renderShorelines(SDL_Renderer* renderer, AssetManager& a
             return;
         }
 
-        const auto& shorelineSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
-        const auto& shorelinePixels = shorelineSprite.getPixels();
-        const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
-        const auto& landPixels = landSprite.getPixels();
-        const int spriteWidth = shorelineSprite.getWidth();
-        const int spriteHeight = shorelineSprite.getHeight();
+        const uint64_t key = (static_cast<uint64_t>(spriteIndex) << 32) |
+                             (static_cast<uint64_t>(landTileIndex) << 16) |
+                             0x80000000ULL;
 
-        int landOffsetX = 0;
-        int landOffsetY = 0;
-        if (cornerX == 0 && cornerY == 0) {
-            landOffsetX = 8;
-            landOffsetY = 8;
-        } else if (cornerX != 0 && cornerY == 0) {
-            landOffsetY = 8;
-        } else if (cornerX == 0 && cornerY != 0) {
-            landOffsetX = 8;
-        }
+        SDL_Texture* texture = nullptr;
+        auto it = _shorelineTextureCache.find(key);
+        if (it != _shorelineTextureCache.end()) {
+            texture = it->second;
+        } else {
+            const auto& shorelineSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
+            const auto& shorelinePixels = shorelineSprite.getPixels();
+            const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
+            const auto& landPixels = landSprite.getPixels();
+            const int spriteWidth = shorelineSprite.getWidth();
+            const int spriteHeight = shorelineSprite.getHeight();
 
-        SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
-            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-        if (!surface) {
-            return;
-        }
+            int landOffsetX = 0;
+            int landOffsetY = 0;
+            if (cornerX == 0 && cornerY == 0) {
+                landOffsetX = 8;
+                landOffsetY = 8;
+            } else if (cornerX != 0 && cornerY == 0) {
+                landOffsetY = 8;
+            } else if (cornerX == 0 && cornerY != 0) {
+                landOffsetX = 8;
+            }
 
-        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-        const int pitch = surface->pitch;
-        for (int py = 0; py < spriteHeight; ++py) {
-            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-            for (int px = 0; px < spriteWidth; ++px) {
-                const uint8_t paletteIndex = shorelinePixels[py * spriteWidth + px];
-                if (paletteIndex == 0) {
-                    row[px] = 0;
-                } else if (paletteIndex == 255) {
-                    const int sampleX = std::min(landOffsetX + px, landSprite.getWidth() - 1);
-                    const int sampleY = std::min(landOffsetY + py, landSprite.getHeight() - 1);
-                    const auto color = terrainPalette->getColor(landPixels[sampleY * landSprite.getWidth() + sampleX]);
-                    row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                } else {
-                    const auto color = physPalette->getColor(paletteIndex);
-                    row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+            SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
+                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+            if (surface) {
+                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+                const int pitch = surface->pitch;
+                for (int py = 0; py < spriteHeight; ++py) {
+                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+                    for (int px = 0; px < spriteWidth; ++px) {
+                        const uint8_t paletteIndex = shorelinePixels[py * spriteWidth + px];
+                        if (paletteIndex == 0) {
+                            row[px] = 0;
+                        } else if (paletteIndex == 255) {
+                            const int sampleX = std::min(landOffsetX + px, landSprite.getWidth() - 1);
+                            const int sampleY = std::min(landOffsetY + py, landSprite.getHeight() - 1);
+                            const auto color = terrainPalette->getColor(landPixels[sampleY * landSprite.getWidth() + sampleX]);
+                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+                        } else {
+                            const auto color = physPalette->getColor(paletteIndex);
+                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
+                        }
+                    }
+                }
+
+                texture = SDL_CreateTextureFromSurface(renderer, surface);
+                SDL_FreeSurface(surface);
+                if (texture) {
+                    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+                    _shorelineTextureCache[key] = texture;
                 }
             }
         }
 
-        SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-        SDL_FreeSurface(surface);
-        if (!texture) {
-            return;
+        if (texture) {
+            SDL_Rect dstRect{screenX + cornerX, screenY + cornerY, cornerWidth, cornerHeight};
+            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }
-
-        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-        SDL_Rect dstRect{screenX + cornerX, screenY + cornerY, cornerWidth, cornerHeight};
-        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        SDL_DestroyTexture(texture);
     };
 
     {

@@ -1,13 +1,47 @@
 add_executable(font_inspector
     font_inspector.cpp
 )
-
 target_link_libraries(font_inspector
     PRIVATE
         colonize
 )
-
 target_include_directories(font_inspector
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+)
+
+add_executable(check_font
+    check_font.cpp
+)
+target_link_libraries(check_font
+    PRIVATE
+        colonize
+)
+target_include_directories(check_font
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+)
+
+add_executable(compare_sprites
+    compare_sprites.cpp
+)
+target_link_libraries(compare_sprites
+    PRIVATE
+        colonize
+)
+target_include_directories(compare_sprites
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+)
+
+add_executable(find_colors
+    find_colors.cpp
+)
+target_link_libraries(find_colors
+    PRIVATE
+        colonize
+)
+target_include_directories(find_colors
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/colonize/include
 )

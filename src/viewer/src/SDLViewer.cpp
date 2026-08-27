@@ -1,5 +1,6 @@
 #include "SDLViewer.h"
 #include "RenderedTextTexture.h"
+#include "TextureUtils.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 #include <stdexcept>
@@ -11,12 +12,30 @@
 #include <map>
 #include <algorithm>
 
-SDLViewer::SDLViewer() 
-   : _window(nullptr), _renderer(nullptr), _running(false), _currentFrame(0) {
+std::string SDLViewer::resolveAssetPath(const std::string& filename) const {
+    if (!_assetsPath.empty()) {
+        std::filesystem::path p = std::filesystem::path(_assetsPath) / filename;
+        if (std::filesystem::exists(p)) {
+            return p.string();
+        }
+    }
+    if (std::filesystem::exists(filename)) {
+        return filename;
+    }
+    std::filesystem::path assetsSubdir = std::filesystem::path("assets") / filename;
+    if (std::filesystem::exists(assetsSubdir)) {
+        return assetsSubdir.string();
+    }
+    return filename;
+}
+
+SDLViewer::SDLViewer(const std::string& assetsPath) 
+   : _assetsPath(assetsPath), _window(nullptr), _renderer(nullptr), _running(false), _currentFrame(0) {
    // Load the palette first
-   std::ifstream palFile(DEFAULT_PALETTE, std::ios::binary);
+   std::string palPath = resolveAssetPath(DEFAULT_PALETTE);
+   std::ifstream palFile(palPath, std::ios::binary);
    if (!palFile) {
-       throw std::runtime_error("Cannot open " + std::string(DEFAULT_PALETTE));
+       throw std::runtime_error("Cannot open " + palPath);
    }
    _palette = std::make_unique<Colonize::Palette>(palFile);
 
@@ -57,10 +76,21 @@ SDLViewer::~SDLViewer() {
        if (tex) SDL_DestroyTexture(tex);
    }
    _physTextures.clear();
-   
+    
+   clearTextCache();
+
    if (_renderer) SDL_DestroyRenderer(_renderer);
    if (_window) SDL_DestroyWindow(_window);
    SDL_Quit();
+}
+
+void SDLViewer::clearTextCache() {
+    for (auto& [key, entry] : _textCache) {
+        if (entry.texture) {
+            SDL_DestroyTexture(entry.texture);
+        }
+    }
+    _textCache.clear();
 }
 
 void SDLViewer::handleBasicEvent(const SDL_Event& event) {
@@ -74,9 +104,10 @@ void SDLViewer::loadUIFont() {
     if (_uiFont) return;  // Already loaded
     
     try {
-        std::ifstream fontFile("FONTTINY.FF", std::ios::binary);
+        std::string fontPath = resolveAssetPath("FONTTINY.FF");
+        std::ifstream fontFile(fontPath, std::ios::binary);
         if (!fontFile) {
-            std::cerr << "Warning: Could not load UI font FONTTINY.FF\n";
+            std::cerr << "Warning: Could not load UI font " << fontPath << "\n";
             return;
         }
         auto fontPack = std::make_unique<Colonize::MadsPack>(fontFile);
@@ -94,22 +125,35 @@ void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRigh
         return;
     }
 
-    Colonize::TextRenderOptions options;
-    options.textColor = {255, 255, 255, 255};
-    options.highlightColor = {200, 200, 200, 255};
-    options.shadowColor = {0, 0, 0, 255};
+    ViewerTextCacheKey key{text, activeFont, scale};
+    auto it = _textCache.find(key);
+    if (it == _textCache.end()) {
+        Colonize::TextRenderOptions options;
+        options.textColor = {255, 255, 255, 255};
+        options.highlightColor = {200, 200, 200, 255};
+        options.shadowColor = {0, 0, 0, 255};
 
-    Colonize::RenderedText renderedText = activeFont->renderText(text, options);
-    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
-    if (!texture) {
+        Colonize::RenderedText renderedText = activeFont->renderText(text, options);
+        SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
+        if (!texture) {
+            return;
+        }
+        ViewerCachedText cached;
+        cached.texture = texture;
+        cached.width = renderedText.width;
+        cached.height = renderedText.height;
+        it = _textCache.emplace(std::move(key), cached).first;
+    }
+
+    const auto& cached = it->second;
+    if (!cached.texture) {
         return;
     }
 
     int drawScale = std::max(scale, 1);
-    int drawX = alignRight ? x - renderedText.width * drawScale : x;
-    SDL_Rect dstRect = {drawX, y, renderedText.width * drawScale, renderedText.height * drawScale};
-    SDL_RenderCopy(_renderer, texture, nullptr, &dstRect);
-    SDL_DestroyTexture(texture);
+    int drawX = alignRight ? x - cached.width * drawScale : x;
+    SDL_Rect dstRect = {drawX, y, cached.width * drawScale, cached.height * drawScale};
+    SDL_RenderCopy(_renderer, cached.texture, nullptr, &dstRect);
 }
 
 void SDLViewer::renderPaletteText(const std::string& text, int x, int y) {
@@ -215,81 +259,12 @@ void SDLViewer::viewPalette(const std::string& palFilePath) {
 
 SDL_Texture* SDLViewer::createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, const Colonize::Palette& palette, bool transparentGray) 
 {
-    if (transparentGray) {
-        // Use 32-bit RGBA surface for transparency support
-        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
-            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);  // RGBA masks
-        
-        if (!surface) {
-            throw std::runtime_error("Failed to create surface: " + std::string(SDL_GetError()));
-        }
-        
-        // Must account for pitch (row stride) which may differ from width * 4
-        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-        int pitch = surface->pitch;
-        
-        for (int y = 0; y < height; ++y) {
-            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
-            for (int x = 0; x < width; ++x) {
-                size_t srcIdx = y * width + x;
-                if (srcIdx >= pixels.size()) break;
-                
-                const auto& color = palette.getColor(pixels[srcIdx]);
-                // Make gray (206, 206, 206) transparent
-                if (color.r == 206 && color.g == 206 && color.b == 206) {
-                    row[x] = 0;  // Fully transparent
-                } else {
-                    row[x] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
-                }
-            }
-        }
-        
-        SDL_Texture* texture = SDL_CreateTextureFromSurface(_renderer, surface);
-        SDL_FreeSurface(surface);
-        
-        if (!texture) {
-            throw std::runtime_error("Failed to create texture: " + std::string(SDL_GetError()));
-        }
-        
-        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-        return texture;
-    }
-    
-    // Original indexed color path
-    SDL_Surface* surface = SDL_CreateRGBSurface(0, 
-        width, 
-        height, 
-        8,  // 8 bits per pixel for indexed color
-        0, 0, 0, 0);
-
-    if (!surface) {
-        throw std::runtime_error("Failed to create surface: " + std::string(SDL_GetError()));
-    }
-
-    // Set up the palette
-    SDL_Color sdlPalette[256];
-    
-    for (size_t i = 0; i < palette.size(); ++i) {
-        const auto& color = palette.getColor(i);
-        sdlPalette[i] = {color.r, color.g, color.b, 255};
-    }
-    SDL_SetPaletteColors(surface->format->palette, sdlPalette, 0, 256);
-
-    // Copy the pixel data row by row, accounting for pitch
-    uint8_t* surfacePixels = static_cast<uint8_t*>(surface->pixels);
-    int pitch = surface->pitch;
-    for (int y = 0; y < height; ++y) {
-        std::memcpy(surfacePixels + y * pitch, pixels.data() + y * width, width);
-    }
-
-    // Create texture from surface
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(_renderer, surface);
-    SDL_FreeSurface(surface);
-
+    SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(
+        _renderer, pixels, width, height, palette, 0, transparentGray, transparentGray
+    );
     if (!texture) {
         throw std::runtime_error("Failed to create texture: " + std::string(SDL_GetError()));
     }
-
     return texture;
 }
 
@@ -805,9 +780,10 @@ void SDLViewer::loadSpriteSheets(const Colonize::Animation& animation, const std
 // ============================================================================
 
 void SDLViewer::loadTerrainSprites() {
-    std::ifstream file(TERRAIN_SPRITES, std::ios::binary);
+    std::string terrainPath = resolveAssetPath(TERRAIN_SPRITES);
+    std::ifstream file(terrainPath, std::ios::binary);
     if (!file) {
-        throw std::runtime_error("Cannot open " + std::string(TERRAIN_SPRITES));
+        throw std::runtime_error("Cannot open " + terrainPath);
     }
     
     auto madsPack = std::make_unique<Colonize::MadsPack>(file);
@@ -826,13 +802,14 @@ void SDLViewer::loadTerrainSprites() {
         _terrainTextures.push_back(tex);
     }
     
-    std::cout << "Loaded " << _terrainTextures.size() << " terrain tiles from " << TERRAIN_SPRITES << "\n";
+    std::cout << "Loaded " << _terrainTextures.size() << " terrain tiles from " << terrainPath << "\n";
 }
 
 void SDLViewer::loadPhysSprites() {
-    std::ifstream file(PHYS_SPRITES, std::ios::binary);
+    std::string physPath = resolveAssetPath(PHYS_SPRITES);
+    std::ifstream file(physPath, std::ios::binary);
     if (!file) {
-        std::cerr << "Warning: Cannot open " << PHYS_SPRITES << " - terrain features will not be rendered\n";
+        std::cerr << "Warning: Cannot open " << physPath << " - terrain features will not be rendered\n";
         return;
     }
     
@@ -846,53 +823,13 @@ void SDLViewer::loadPhysSprites() {
     _physTextures.clear();
     for (size_t i = 0; i < _physSprites->getSpriteCount(); ++i) {
         const auto& sprite = _physSprites->getSprite(i);
-        
-        // Create RGBA texture with index 0 as transparent
-        int width = sprite.getWidth();
-        int height = sprite.getHeight();
-        const auto& pixels = sprite.getPixels();
-        
-        SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
-            0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);  // RGBA masks
-        
-        if (!surface) {
-            _physTextures.push_back(nullptr);
-            continue;
-        }
-        
-        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-        int pitch = surface->pitch;
-        
-        for (int y = 0; y < height; ++y) {
-            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
-            for (int x = 0; x < width; ++x) {
-                size_t srcIdx = y * width + x;
-                if (srcIdx >= pixels.size()) break;
-                
-                uint8_t paletteIdx = pixels[srcIdx];
-                const auto& color = palette.getColor(paletteIdx);
-                
-                // Treat index 0, index 255, or gray (129,129,129) as transparent
-                // PHYS0.SS uses palette index 255 (RGB 129,129,129) for transparency
-                if (paletteIdx == 0 || paletteIdx == 255 || 
-                    (color.r == 129 && color.g == 129 && color.b == 129)) {
-                    row[x] = 0;  // Fully transparent
-                } else {
-                    row[x] = color.r | (color.g << 8) | (color.b << 16) | (0xFF << 24);
-                }
-            }
-        }
-        
-        SDL_Texture* tex = SDL_CreateTextureFromSurface(_renderer, surface);
-        SDL_FreeSurface(surface);
-        
-        if (tex) {
-            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-        }
+        SDL_Texture* tex = SDLUtil::createTextureFromIndexedPixels(
+            _renderer, sprite.getPixels(), sprite.getWidth(), sprite.getHeight(), palette, 0, true, true
+        );
         _physTextures.push_back(tex);
     }
     
-    std::cout << "Loaded " << _physTextures.size() << " phys tiles from " << PHYS_SPRITES;
+    std::cout << "Loaded " << _physTextures.size() << " physical feature tiles from " << physPath << "\n";
     if (_physSprites->hasPalette()) {
         std::cout << " (using embedded palette)";
     }
@@ -2225,7 +2162,8 @@ void SDLViewer::viewMap(const std::string& mapFilePath) {
     
     // Check if this is a .SAV file or .MP file
     std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
     
     if (ext == ".SAV") {
         // Load as save game
@@ -2278,7 +2216,8 @@ void SDLViewer::exportMap(const std::string& mapFilePath, const std::string& out
     
     // Check if this is a .SAV file or .MP file
     std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
     
     if (ext == ".SAV") {
         _saveGame = std::make_unique<Colonize::SaveGame>();

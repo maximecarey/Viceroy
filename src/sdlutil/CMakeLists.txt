@@ -8,6 +8,7 @@ find_package(SDL2 REQUIRED)
 
 add_library(sdlutil STATIC
     src/RenderedTextTexture.cpp
+    src/TextureUtils.cpp
 )
 
 add_library(sdlutil::sdlutil ALIAS sdlutil)

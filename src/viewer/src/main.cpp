@@ -7,7 +7,7 @@ using namespace Colonize;
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         std::cout << "Colonization Asset Viewer\n";
-        std::cout << "Usage: " << argv[0] << " <filename> [--export <output.bmp>]\n";
+        std::cout << "Usage: " << argv[0] << " <filename> [--export <output.bmp>] [--assets <dir>]\n";
         std::cout << "Supported formats:\n";
         std::cout << "  .PIK - Pictures\n";
         std::cout << "  .SS  - Sprite sheets\n";
@@ -17,6 +17,7 @@ int main(int argc, char* argv[]) {
         std::cout << "  .SAV - Save game files\n";
         std::cout << "\nOptions:\n";
         std::cout << "  --export <output.bmp>  Export map/save to BMP file (no GUI)\n";
+        std::cout << "  --assets <dir>         Directory containing game assets (VICEROY.PAL, etc.)\n";
         return 1;
     }
 
@@ -26,20 +27,22 @@ int main(int argc, char* argv[]) {
             throw std::runtime_error("File not found: " + filepath.string());
         }
 
-        // Check for --export option
         std::string exportPath;
+        std::string assetsDir;
         for (int i = 2; i < argc; ++i) {
-            if (std::string(argv[i]) == "--export" && i + 1 < argc) {
-                exportPath = argv[i + 1];
-                break;
+            std::string arg = argv[i];
+            if (arg == "--export" && i + 1 < argc) {
+                exportPath = argv[++i];
+            } else if (arg == "--assets" && i + 1 < argc) {
+                assetsDir = argv[++i];
             }
         }
 
         AssetViewer viewer;
         if (!exportPath.empty()) {
-            viewer.exportAsset(filepath, exportPath);
+            viewer.exportAsset(filepath, exportPath, assetsDir);
         } else {
-            viewer.viewAsset(filepath);
+            viewer.viewAsset(filepath, assetsDir);
         }
 
     } catch (const std::exception& e) {

@@ -125,11 +125,13 @@ Startup sequence:
 4. Load `Colonize::GameData` from the assets directory.
 5. Create `DialogManager` and initialize it from `GameData::getGameText()`.
 6. Create `LabelManager` and initialize it from `GameData::getLabels()`.
-7. Create `DialogRenderer` and attach `FontManager`.
+7. Create `DialogRenderer`, inject the global palette, and attach `FontManager`.
 8. Create `AssetManager`, initialize it with renderer/assets path, then pass in the default palette.
 9. Create `TextCache`.
-10. Create `ScreenManager` and inject all shared services.
+10. Create `ScreenManager`, inject all shared services, and inject the global palette.
 11. Push `MainMenuScreen` and enter the main SDL event/update/render loop.
+
+Note: palette initialization is now treated as mandatory for startup. If the default palette cannot be loaded, `viceroy` exits with an error instead of continuing in a degraded color mode.
 
 ## Viceroy Runtime Structure
 
@@ -139,17 +141,18 @@ The main shared runtime services are:
 
 | Service | Responsibility |
 |---------|----------------|
-| `FontManager` | Load and cache fonts and the shared palette |
+| `FontManager` | Load and cache fonts |
 | `DialogManager` | Build runtime dialogs from GameData-backed entries or in-memory dialog specs |
 | `DialogRenderer` | Render dialog state to SDL |
 | `LabelManager` | Build section lookups from GameData-backed label entries |
 | `AssetManager` | Load/cached converted picture and sprite textures |
 | `TextCache` | Cache rendered text textures by font/color/scale |
+| `ScreenManager` | Own shared runtime palette and expose palette-index color lookup to screens |
 | `GameData` | Structured gameplay/reference data from text assets |
 
 ### Screen Stack
 
-`ScreenManager` owns a stack of `Screen` objects. Each screen gets raw-pointer access to shared managers and shared-pointer access to stateful caches/data where appropriate.
+`ScreenManager` owns a stack of `Screen` objects. Each screen gets injected shared services and the shared runtime palette. For UI code, palette-index color access goes through `ScreenManager::getColor(index)` which returns `SDL_Color`.
 
 The main control loop is:
 

@@ -10,10 +10,27 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Compiler warnings
+if(MSVC)
+    add_compile_options(/W4)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Sanitizer options
+option(ENABLE_SANITIZERS "Enable Address and Undefined Behavior sanitizers" OFF)
+if(ENABLE_SANITIZERS)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
+endif()
+
 # Option to build specific components
 option(BUILD_VICEROY "Build the game executable" ON)
 option(BUILD_VIEWER "Build the asset viewer" ON)
 option(BUILD_TOOLS "Build debugging tools" ON)
+option(BUILD_TESTS "Build test suite" ON)
 
 # Copy assets
 add_custom_target(copy_assets
@@ -46,6 +63,11 @@ endif()
 
 if(BUILD_TOOLS)
     add_subdirectory(tools)
+endif()
+
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
 
 # Packaging configuration

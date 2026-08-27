@@ -4,6 +4,8 @@
 
 The runtime `GameState` class represents the complete state of a running Colonization game. It mirrors the save file structure from `SaveGame.h` but is designed for runtime manipulation during gameplay.
 
+UI note: palette/color ownership is now a separate runtime concern handled by `ScreenManager` (global palette access via palette index to `SDL_Color`) and is intentionally orthogonal to `GameState`.
+
 The save file format and the runtime state are intentionally aligned so that:
 - Loading a save file populates `GameState` directly
 - Saving writes `GameState` back to the binary format

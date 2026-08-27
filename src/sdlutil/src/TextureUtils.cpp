@@ -1,0 +1,107 @@
+#include "TextureUtils.h"
+#include <algorithm>
+
+namespace SDLUtil {
+
+SDL_Surface* createSurfaceFromIndexedPixels(
+    const std::vector<uint8_t>& pixels,
+    int width,
+    int height,
+    const Colonize::Palette& palette,
+    uint8_t transparentIndex,
+    bool useTransparency,
+    bool transparentGray
+) {
+    if (width <= 0 || height <= 0 || pixels.empty()) {
+        return nullptr;
+    }
+
+    SDL_Surface* surface = SDL_CreateRGBSurface(
+        0, width, height, 32,
+        0x000000FF,
+        0x0000FF00,
+        0x00FF0000,
+        0xFF000000
+    );
+
+    if (!surface) {
+        return nullptr;
+    }
+
+    uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+    const int pitch = surface->pitch;
+
+    for (int y = 0; y < height; ++y) {
+        uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + y * pitch);
+        for (int x = 0; x < width; ++x) {
+            size_t idx = static_cast<size_t>(y * width + x);
+            if (idx >= pixels.size()) {
+                break;
+            }
+
+            uint8_t colorIndex = pixels[idx];
+            bool isTransparent = false;
+
+            if (useTransparency && colorIndex == transparentIndex) {
+                isTransparent = true;
+            }
+            if (transparentGray) {
+                if (colorIndex == 255) {
+                    isTransparent = true;
+                } else {
+                    const auto color = palette.getColor(colorIndex);
+                    if (color.r == 206 && color.g == 206 && color.b == 206) {
+                        isTransparent = true;
+                    }
+                }
+            }
+
+            if (isTransparent) {
+                row[x] = 0;
+            } else {
+                auto color = palette.getColor(colorIndex);
+                row[x] = static_cast<uint32_t>(color.r) |
+                        (static_cast<uint32_t>(color.g) << 8) |
+                        (static_cast<uint32_t>(color.b) << 16) |
+                        (0xFFu << 24);
+            }
+        }
+    }
+
+    return surface;
+}
+
+SDL_Texture* createTextureFromIndexedPixels(
+    SDL_Renderer* renderer,
+    const std::vector<uint8_t>& pixels,
+    int width,
+    int height,
+    const Colonize::Palette& palette,
+    uint8_t transparentIndex,
+    bool useTransparency,
+    bool transparentGray
+) {
+    if (!renderer) {
+        return nullptr;
+    }
+
+    SDL_Surface* surface = createSurfaceFromIndexedPixels(
+        pixels, width, height, palette, transparentIndex, useTransparency, transparentGray
+    );
+
+    if (!surface) {
+        return nullptr;
+    }
+
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_FreeSurface(surface);
+
+    if (texture && (useTransparency || transparentGray)) {
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    }
+
+    return texture;
+}
+
+} // namespace SDLUtil
+

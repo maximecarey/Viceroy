@@ -39,7 +39,8 @@ enum class ScreenResult {
     Continue,       // Keep running this screen
     Exit,           // Exit the application
     PopScreen,      // Return to previous screen
-    PushScreen      // Push a new screen (set via ScreenManager)
+    PushScreen,     // Push a new screen (set via ScreenManager)
+    ReplaceScreen   // Replace current screen (set via ScreenManager)
 };
 
 /**
@@ -176,13 +177,54 @@ public:
     ScreenManager* getScreenManager() const { return _screenManager; }
     
     /**
+     * Get / Set the active SDL renderer for drawing operations.
+     */
+    SDL_Renderer* getRenderer() const { return _renderer; }
+    void setRenderer(SDL_Renderer* renderer) { _renderer = renderer; }
+
+    /**
      * Push a new screen onto the stack.
      * Convenience method that delegates to ScreenManager.
      */
     void pushScreen(std::unique_ptr<Screen> screen);
     
+    /**
+     * Replace the current screen with a new one.
+     * Convenience method that delegates to ScreenManager.
+     */
+    void replaceScreen(std::unique_ptr<Screen> screen);
+    
     // ========================================================================
-    // Text Rendering Utilities
+    // Scaling & Coordinate Utilities (320x200 Virtual Resolution)
+    // ========================================================================
+
+    /**
+     * Get scale factor for X dimension (window width / 320.0f).
+     */
+    float getScaleX() const;
+
+    /**
+     * Get scale factor for Y dimension (window height / 200.0f).
+     */
+    float getScaleY() const;
+
+    /**
+     * Scale a rectangle from 320x200 space to screen space.
+     */
+    SDL_Rect scaleRect(const SDL_Rect& rect) const;
+
+    /**
+     * Scale a point from 320x200 space to screen space.
+     */
+    SDL_Point scalePoint(int x, int y) const;
+
+    /**
+     * Look up a color by palette index.
+     */
+    SDL_Color getColor(uint8_t index) const;
+
+    // ========================================================================
+    // Drawing & Text Rendering Utilities
     // ========================================================================
     
     /**
@@ -195,34 +237,65 @@ public:
     };
     
     /**
-     * Draw text at a position.
-     * @param renderer The SDL renderer.
+     * Draw text using the screen's bound renderer.
      * @param text The text to draw.
-     * @param x X position in screen coordinates.
-     * @param y Y position in screen coordinates.
+     * @param x X position in 320x200 coordinates.
+     * @param y Y position in 320x200 coordinates.
      * @param color Text color.
      * @param fontType Font type to use.
      * @param align Text alignment.
      * @return Height of the rendered text line.
      */
+    int drawText(const std::string& text, int x, int y,
+                 SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
+
+    /**
+     * Draw text at a position with explicit renderer (compatibility).
+     */
     int drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
                  SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
     
     /**
-     * Draw a menu option with selection highlight.
-     * @param renderer The SDL renderer.
-     * @param text The option text.
-     * @param x X position.
-     * @param y Y position.
-     * @param width Width of the highlight area.
-     * @param selected Whether this option is selected.
-     * @param textColor Color for the text.
-     * @param highlightColor Color for the selection highlight.
-     * @param fontType Font type to use.
-     * @return Height of the rendered option.
+     * Draw a menu option with selection highlight using the bound renderer.
+     */
+    int drawOption(const std::string& text, int x, int y, int width,
+                   bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType = FontType::Normal);
+
+    /**
+     * Draw a menu option with selection highlight with explicit renderer (compatibility).
      */
     int drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
                    bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType = FontType::Normal);
+
+    /**
+     * Draw a solid filled rectangle.
+     * @param rect Rectangle coordinates (in virtual 320x200 space if scaled is true, else screen pixel space).
+     * @param color Fill color.
+     * @param scaled If true, rect is scaled by getScaleX/getScaleY.
+     */
+    void drawFilledRect(const SDL_Rect& rect, SDL_Color color, bool scaled = true);
+
+    /**
+     * Draw an outline / stroked rectangle.
+     * @param rect Rectangle coordinates (in virtual 320x200 space if scaled is true, else screen pixel space).
+     * @param color Outline color.
+     * @param thickness Border thickness in virtual pixels.
+     * @param scaled If true, rect is scaled by getScaleX/getScaleY.
+     */
+    void drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness = 1, bool scaled = true);
+
+    /**
+     * Tile a sprite from a sprite sheet across a target rectangle.
+     * @param rect Target rectangle (in virtual 320x200 coordinates).
+     * @param spriteSheetFile The sprite sheet filename (e.g. "WOODTILE.SS").
+     * @param spriteIndex The index of the sprite to tile.
+     */
+    void fillTiledRect(const SDL_Rect& rect, const std::string& spriteSheetFile = "WOODTILE.SS", size_t spriteIndex = 0);
+
+    /**
+     * Tile a texture across a target rectangle in screen pixel coordinates.
+     */
+    void fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile = nullptr);
     
     /**
      * Measure text width in screen coordinates.
@@ -241,18 +314,14 @@ public:
     
     /**
      * Get current screen dimensions.
-     * @param renderer The SDL renderer.
-     * @param outWidth Output width.
-     * @param outHeight Output height.
      */
+    void getScreenSize(int& outWidth, int& outHeight) const;
     void getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight);
     
     /**
      * Get scale factors from original 320x200 resolution.
-     * @param renderer The SDL renderer.
-     * @param outScaleX Output X scale factor.
-     * @param outScaleY Output Y scale factor.
      */
+    void getScaleFactors(float& outScaleX, float& outScaleY) const;
     void getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY);
 
 protected:
@@ -263,6 +332,7 @@ protected:
     void renderBackground(SDL_Renderer* renderer);
     
     ScreenManager* _screenManager = nullptr;
+    SDL_Renderer* _renderer = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
@@ -277,8 +347,8 @@ protected:
     BackgroundType _backgroundType = BackgroundType::None;
     std::string _backgroundFilename;
     size_t _backgroundSpriteIndex = 0;
-    const CachedTexture* _backgroundTexture = nullptr;
-    const CachedSpriteSheet* _backgroundSpriteSheet = nullptr;
+    std::shared_ptr<const CachedTexture> _backgroundTexture;
+    std::shared_ptr<const CachedSpriteSheet> _backgroundSpriteSheet;
 };
 
 /**
@@ -296,6 +366,8 @@ public:
     /**
      * Set shared resources that all screens will use.
      */
+    void setRenderer(SDL_Renderer* renderer) { _renderer = renderer; }
+    SDL_Renderer* getRenderer() const { return _renderer; }
     void setDialogManager(DialogManager* manager) { _dialogManager = manager; }
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
     void setLabelManager(LabelManager* manager) { _labelManager = manager; }
@@ -331,10 +403,15 @@ public:
     Screen* getCurrentScreen();
     
     /**
-     * Check if there are any screens.
+     * Check if there are any screens (active or pending).
      */
-    bool hasScreens() const { return !_screens.empty(); }
+    bool hasScreens() const { return !_screens.empty() || _pendingTransition != PendingTransition::None; }
     
+    /**
+     * Apply pending transitions immediately.
+     */
+    void applyPendingTransitions();
+
     /**
      * Handle an event - delegates to current screen.
      */
@@ -351,9 +428,20 @@ public:
     void render(SDL_Renderer* renderer);
 
 private:
+    enum class PendingTransition {
+        None,
+        Push,
+        Pop,
+        Replace
+    };
+
     void configureScreen(Screen* screen);
     
     std::stack<std::unique_ptr<Screen>> _screens;
+    PendingTransition _pendingTransition = PendingTransition::None;
+    std::unique_ptr<Screen> _pendingScreen;
+
+    SDL_Renderer* _renderer = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;

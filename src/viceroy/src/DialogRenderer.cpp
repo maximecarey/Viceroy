@@ -62,6 +62,9 @@ void DialogRenderer::setAssetManager(AssetManager* assetManager) {
 }
 
 void DialogRenderer::setScreenSize(int width, int height) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
     _screenWidth = width;
     _screenHeight = height;
     // Recalculate scale factors
@@ -71,8 +74,20 @@ void DialogRenderer::setScreenSize(int width, int height) {
     clearCharCache();
 }
 
+void DialogRenderer::updateScreenDimensions() const {
+    if (_renderer) {
+        int w = _screenWidth;
+        int h = _screenHeight;
+        SDL_GetRendererOutputSize(_renderer, &w, &h);
+        if (w > 0 && h > 0 && (w != _screenWidth || h != _screenHeight)) {
+            const_cast<DialogRenderer*>(this)->setScreenSize(w, h);
+        }
+    }
+}
+
 DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog& dialog,
                                                                    const Colonize::Font& font) const {
+    updateScreenDimensions();
     DialogLayout layout;
 
     layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
@@ -127,7 +142,7 @@ std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
     optionRects.reserve(dialog.getOptions().size());
 
     int contentY = layout.contentY;
-    const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+    const bool compactInputLabelLayout = dialog.isCompactInputLayout();
 
     for (const auto& line : dialog.getProcessedLines()) {
         if (line.underscore) {
@@ -190,7 +205,7 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
 
     int contentY = layout.contentY;
     
-    const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+    const bool compactInputLabelLayout = dialog.isCompactInputLayout();
 
     // Render text lines (with placeholder substitution applied)
     for (const auto& line : dialog.getProcessedLines()) {
@@ -291,7 +306,7 @@ void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
     bool drewBackground = false;
     
     if (_assetManager) {
-        const CachedSpriteSheet* woodTile = _assetManager->loadSpriteSheet("WOODTILE.SS");
+        auto woodTile = _assetManager->loadSpriteSheet("WOODTILE.SS");
         if (woodTile && woodTile->getSpriteCount() > 0) {
             SDL_Texture* tileTexture = woodTile->getSprite(0);
             if (tileTexture) {

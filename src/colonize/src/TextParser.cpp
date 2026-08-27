@@ -457,7 +457,7 @@ bool TextParser::isTableRow(const std::string& line) {
         // Check if it's a number (possibly with sign)
         size_t start = 0;
         if (part[0] == '-' || part[0] == '+') start = 1;
-        if (start < part.length() && std::isdigit(part[start])) {
+        if (start < part.length() && std::isdigit(static_cast<unsigned char>(part[start]))) {
             return true;
         }
     }
@@ -528,7 +528,6 @@ std::string formatText(
 
 std::string stripFormatting(const std::string& text) {
     std::string result;
-    bool skip = false;
     
     for (size_t i = 0; i < text.length(); ++i) {
         char c = text[i];

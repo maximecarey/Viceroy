@@ -1,19 +1,20 @@
 #include "TextCache.h"
-#include <cstdio>
 
 namespace Viceroy {
 
-std::string TextCache::makeKey(const std::string& text, SDL_Color color,
-                               FontType fontType, float scaleX, float scaleY) {
-    // Build a unique key from all parameters that affect rendering.
-    // Scale is quantized to 2 decimal places to avoid float precision issues.
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "|%d|%02x%02x%02x%02x|%d|%d",
-                  static_cast<int>(fontType),
-                  color.r, color.g, color.b, color.a,
-                  static_cast<int>(scaleX * 100),
-                  static_cast<int>(scaleY * 100));
-    return text + buf;
+TextCacheKey TextCache::makeKey(const std::string& text, SDL_Color color,
+                                FontType fontType, float scaleX, float scaleY) {
+    uint32_t rgba = (static_cast<uint32_t>(color.r) << 24) |
+                    (static_cast<uint32_t>(color.g) << 16) |
+                    (static_cast<uint32_t>(color.b) << 8)  |
+                    static_cast<uint32_t>(color.a);
+    return TextCacheKey{
+        text,
+        rgba,
+        fontType,
+        static_cast<int16_t>(scaleX * 100.0f),
+        static_cast<int16_t>(scaleY * 100.0f)
+    };
 }
 
 const CachedTextEntry* TextCache::find(const std::string& text, SDL_Color color,
@@ -28,7 +29,7 @@ const CachedTextEntry* TextCache::find(const std::string& text, SDL_Color color,
 void TextCache::store(const std::string& text, SDL_Color color,
                       FontType fontType, float scaleX, float scaleY,
                       CachedTextEntry entry) {
-    std::string key = makeKey(text, color, fontType, scaleX, scaleY);
+    TextCacheKey key = makeKey(text, color, fontType, scaleX, scaleY);
     _cache[std::move(key)] = std::move(entry);
 }
 

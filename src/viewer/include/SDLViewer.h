@@ -20,8 +20,11 @@ static constexpr int TILE_SIZE = 16;
 
 class SDLViewer {
 public:
-    SDLViewer();
+    explicit SDLViewer(const std::string& assetsPath = "");
     ~SDLViewer();
+
+    void setAssetsPath(const std::string& assetsPath) { _assetsPath = assetsPath; }
+    std::string resolveAssetPath(const std::string& filename) const;
 
     void viewSprites(const Colonize::MadsPack& pack);
     void viewFont(const Colonize::MadsPack& pack);
@@ -82,6 +85,7 @@ private:
 
     SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, 
                                          const Colonize::Palette& palette, bool transparentGray = false);
+    std::string _assetsPath;
     SDL_Window* _window;
     SDL_Renderer* _renderer;
     bool _running;
@@ -117,4 +121,32 @@ private:
     void renderText(const std::string& text, int x, int y, bool alignRight = false, int scale = 2,
                     const Colonize::Font* font = nullptr);
     void renderPaletteText(const std::string& text, int x, int y);
+    void clearTextCache();
+
+    struct ViewerTextCacheKey {
+        std::string text;
+        const Colonize::Font* font = nullptr;
+        int scale = 1;
+
+        bool operator==(const ViewerTextCacheKey& other) const {
+            return font == other.font && scale == other.scale && text == other.text;
+        }
+    };
+
+    struct ViewerTextCacheKeyHash {
+        size_t operator()(const ViewerTextCacheKey& k) const noexcept {
+            size_t h1 = std::hash<std::string>{}(k.text);
+            size_t h2 = std::hash<const void*>{}(k.font);
+            size_t h3 = std::hash<int>{}(k.scale);
+            return h1 ^ (h2 << 1) ^ (h3 << 2);
+        }
+    };
+
+    struct ViewerCachedText {
+        SDL_Texture* texture = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+
+    std::unordered_map<ViewerTextCacheKey, ViewerCachedText, ViewerTextCacheKeyHash> _textCache;
 };

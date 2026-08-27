@@ -58,6 +58,10 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
     if (entry.ui.defaultText.has_value()) {
         _inputText = entry.ui.defaultText.value();
     }
+
+    if (_name == "LEADERNAME") {
+        _compactInputLayout = true;
+    }
 }
 
 void Dialog::parseFromSpec(const DialogSpec& spec) {
@@ -68,6 +72,7 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _y = spec.y;
     _smallFont = spec.smallFont;
     _isCheckbox = spec.checkbox;
+    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME");
     _placeholders = spec.placeholders;
 
     _lines.clear();
@@ -89,7 +94,9 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         opt.checked = optSpec.checked;
         opt.enabled = optSpec.enabled;
         opt.isInputField = optSpec.isInputField;
-        opt.hotkey = optSpec.hotkey.has_value() ? static_cast<char>(std::tolower(*optSpec.hotkey)) : parsedHotkey;
+        opt.hotkey = optSpec.hotkey.has_value() 
+            ? static_cast<char>(std::tolower(static_cast<unsigned char>(*optSpec.hotkey))) 
+            : parsedHotkey;
 
         if (opt.isInputField) {
             _hasInputField = true;
@@ -126,7 +133,7 @@ std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) con
     
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == '~' && i + 1 < text.size()) {
-            hotkey = std::tolower(text[i + 1]);
+            hotkey = static_cast<char>(std::tolower(static_cast<unsigned char>(text[i + 1])));
         }
 
         result += text[i];
@@ -141,40 +148,37 @@ std::string Dialog::extractHotkeyText(const std::string& text, char& hotkey) con
 }
 
 void Dialog::setSelectedIndex(int index) {
-    if (_options.empty()) {
+    if (_options.empty() || index < 0 || index >= static_cast<int>(_options.size())) {
         _selectedIndex = -1;
         return;
     }
-
-    if (index < 0) { // Wrap around to the end
-        _selectedIndex = static_cast<int>(_options.size()) - 1 + index;
-        return;
-    }
-    if (index > _options.size() - 1) { // Wrap around to the beginning
-        _selectedIndex = index - static_cast<int>(_options.size());
-        return;
-    }
-    if (index >= 0 && index < static_cast<int>(_options.size())) {
-        _selectedIndex = index;
-    }
+    _selectedIndex = index;
 }
 
 void Dialog::selectNext() {
     if (_options.empty()) {
-        std::cerr << "No options available to select." << std::endl;
         return;
     }
     
-    setSelectedIndex(_selectedIndex + 1);
+    int size = static_cast<int>(_options.size());
+    if (_selectedIndex < 0) {
+        setSelectedIndex(0);
+    } else {
+        setSelectedIndex((_selectedIndex + 1) % size);
+    }
 }
 
 void Dialog::selectPrevious() {
     if (_options.empty()) {
-        std::cerr << "No options available to select." << std::endl;
         return;
     }
     
-    setSelectedIndex(_selectedIndex - 1);
+    int size = static_cast<int>(_options.size());
+    if (_selectedIndex < 0) {
+        setSelectedIndex(size - 1);
+    } else {
+        setSelectedIndex((_selectedIndex - 1 + size) % size);
+    }
 }
 
 void Dialog::setOptions(const std::vector<DialogOption>& options) {
@@ -195,7 +199,7 @@ void Dialog::toggleCurrentCheckbox() {
 }
 
 bool Dialog::handleHotkey(char key) {
-    char lowerKey = std::tolower(key);
+    char lowerKey = static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
     
     for (size_t i = 0; i < _options.size(); ++i) {
         if (_options[i].enabled && _options[i].hotkey == lowerKey) {

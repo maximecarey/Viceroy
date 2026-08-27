@@ -24,19 +24,6 @@ constexpr int kDropOuterPadY = 1;
 
 constexpr FontType kMenuFont = FontType::Tiny;
 
-void fillScaledRect(SDL_Renderer* renderer, int x, int y, int w, int h, SDL_Color color) {
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    SDL_Rect rect{x, y, w, h};
-    SDL_RenderFillRect(renderer, &rect);
-}
-
-void drawScaledFrame(SDL_Renderer* renderer, const SDL_Rect& rect, int thickness, SDL_Color color) {
-    fillScaledRect(renderer, rect.x, rect.y, rect.w, thickness, color);
-    fillScaledRect(renderer, rect.x, rect.y + rect.h - thickness, rect.w, thickness, color);
-    fillScaledRect(renderer, rect.x, rect.y, thickness, rect.h, color);
-    fillScaledRect(renderer, rect.x + rect.w - thickness, rect.y, thickness, rect.h, color);
-}
-
 Colonize::FormattedText sanitizeFormattedText(const Colonize::FormattedText& input) {
     Colonize::FormattedText output = input;
     for (auto& span : output.spans) {
@@ -58,16 +45,12 @@ std::vector<char> extractHotkeys(const Colonize::FormattedText& text) {
 }
 
 void drawMenuLabel(Screen& screen,
-                   SDL_Renderer* renderer,
                    const Colonize::FormattedText& formatted,
                    int x,
                    int y,
                    SDL_Color textColor,
                    SDL_Color hotkeyColor) {
-    float scaleX = 2.0f;
-    if (auto* dialogRenderer = screen.getDialogRenderer()) {
-        scaleX = dialogRenderer->getScaleX();
-    }
+    const float scaleX = screen.getScaleX();
 
     int cursorX = x;
     for (const auto& span : formatted.spans) {
@@ -75,66 +58,27 @@ void drawMenuLabel(Screen& screen,
             continue;
         }
 
-        bool highlightNext = false;
+        std::string currentSegment;
+        auto flushSegment = [&](SDL_Color color) {
+            if (!currentSegment.empty()) {
+                screen.drawText(currentSegment, cursorX, y, color, kMenuFont);
+                cursorX += static_cast<int>(screen.measureText(currentSegment, kMenuFont) * scaleX);
+                currentSegment.clear();
+            }
+        };
+
         for (size_t index = 0; index < span.text.size(); ++index) {
             char c = span.text[index];
             if (c == '~' && index + 1 < span.text.size()) {
-                highlightNext = true;
-                continue;
+                flushSegment(textColor);
+                index++;
+                currentSegment.push_back(span.text[index]);
+                flushSegment(hotkeyColor);
+            } else {
+                currentSegment.push_back(c);
             }
-
-            const std::string glyph(1, c);
-            const SDL_Color color = highlightNext ? hotkeyColor : textColor;
-            screen.drawText(renderer, glyph, cursorX, y, color, kMenuFont);
-            cursorX += static_cast<int>(screen.measureText(glyph, kMenuFont) * scaleX);
-            highlightNext = false;
         }
-    }
-}
-
-void fillTiledRect(Screen& screen, SDL_Renderer* renderer, const SDL_Rect& rect) {
-    if (!screen.getAssetManager()) {
-        return;
-    }
-
-    const CachedSpriteSheet* woodTile = screen.getAssetManager()->loadSpriteSheet("WOODTILE.SS");
-    if (!woodTile) {
-        return;
-    }
-
-    SDL_Texture* tile = woodTile->getSprite(0);
-    if (!tile) {
-        return;
-    }
-
-    int tileW = 0;
-    int tileH = 0;
-    SDL_QueryTexture(tile, nullptr, nullptr, &tileW, &tileH);
-    if (tileW <= 0 || tileH <= 0) {
-        return;
-    }
-
-    float scaleX = 2.0f;
-    float scaleY = 2.0f;
-    if (auto* dialogRenderer = screen.getDialogRenderer()) {
-        scaleX = dialogRenderer->getScaleX();
-        scaleY = dialogRenderer->getScaleY();
-    }
-
-    const int scaledTileW = std::max(1, static_cast<int>(tileW * scaleX));
-    const int scaledTileH = std::max(1, static_cast<int>(tileH * scaleY));
-
-    for (int y = rect.y; y < rect.y + rect.h; y += scaledTileH) {
-        for (int x = rect.x; x < rect.x + rect.w; x += scaledTileW) {
-            SDL_Rect dst{x, y, std::min(scaledTileW, rect.x + rect.w - x), std::min(scaledTileH, rect.y + rect.h - y)};
-            SDL_Rect src{
-                0,
-                0,
-                std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW))),
-                std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)))
-            };
-            SDL_RenderCopy(renderer, tile, &src, &dst);
-        }
+        flushSegment(textColor);
     }
 }
 
@@ -264,12 +208,8 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
     std::vector<SectionLayout> layouts;
     layouts.reserve(_sections.size());
 
-    float scaleX = 2.0f;
-    float scaleY = 2.0f;
-    if (auto* dialogRenderer = screen.getDialogRenderer()) {
-        scaleX = dialogRenderer->getScaleX();
-        scaleY = dialogRenderer->getScaleY();
-    }
+    const float scaleX = screen.getScaleX();
+    const float scaleY = screen.getScaleY();
 
     const int textY = static_cast<int>(kBarTextY * scaleY);
     const int leftIndent = static_cast<int>(kLeftIndent * scaleX);
@@ -341,54 +281,55 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
     screen.getScreenSize(renderer, screenW, screenH);
     auto layouts = calculateLayouts(screen);
 
-    float scaleX = 2.0f;
-    float scaleY = 2.0f;
-    if (auto* dialogRenderer = screen.getDialogRenderer()) {
-        scaleX = dialogRenderer->getScaleX();
-        scaleY = dialogRenderer->getScaleY();
-    }
+    const float scaleX = screen.getScaleX();
+    const float scaleY = screen.getScaleY();
 
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
     const int entryPadY = static_cast<int>(kDropEntryPadY * scaleY);
     const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY) + static_cast<int>(1 * scaleY);
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
-    const SDL_Color menuBorder = screen.getScreenManager()->getColor(0);
-    const SDL_Color menuText = screen.getScreenManager()->getColor(68);
-    const SDL_Color menuHotkey = screen.getScreenManager()->getColor(80);
+    const SDL_Color menuBorder = screen.getColor(0);
+    const SDL_Color menuText = screen.getColor(68);
+    const SDL_Color menuHotkey = screen.getColor(80);
     const SDL_Color menuSelected = SDL_Color{58, 33, 25, 255};
     const SDL_Color menuDisabled = SDL_Color{90, 120, 70, 255};
 
-    fillScaledRect(renderer, 0, underlineY, screenW, lineThickness, menuBorder);
+    SDL_Rect underlineRect{0, underlineY, screenW, lineThickness};
+    screen.drawFilledRect(underlineRect, menuBorder, false);
 
     for (size_t i = 0; i < _sections.size(); ++i) {
         const auto& section = _sections[i];
         const auto& layout = layouts[i];
 
         if (static_cast<int>(i) == _openSectionIndex) {
-            fillScaledRect(renderer, layout.rect.x, layout.rect.y, layout.rect.w, layout.rect.h, menuSelected);
+            screen.drawFilledRect(layout.rect, menuSelected, false);
         }
 
-        drawMenuLabel(screen, renderer, section.formattedLabel, layout.labelX, layout.labelY, menuText, menuHotkey);
+        drawMenuLabel(screen, section.formattedLabel, layout.labelX, layout.labelY, menuText, menuHotkey);
 
         if (static_cast<int>(i) != _openSectionIndex) {
             continue;
         }
 
-        fillTiledRect(screen, renderer, layout.dropdownRect);
-        drawScaledFrame(renderer, layout.dropdownRect, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), menuBorder);
+        if (screen.getAssetManager()) {
+            auto woodTile = screen.getAssetManager()->loadSpriteSheet("WOODTILE.SS");
+            if (woodTile) {
+                screen.fillTiledTexture(woodTile->getSprite(0), layout.dropdownRect);
+            }
+        }
+        screen.drawStrokedRect(layout.dropdownRect, menuBorder, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), false);
 
         for (size_t itemIndex = 0; itemIndex < section.items.size(); ++itemIndex) {
             const auto& item = section.items[itemIndex];
             const auto& itemRect = layout.itemRects[itemIndex];
 
             if (static_cast<int>(itemIndex) == _selectedItemIndex || static_cast<int>(itemIndex) == _pressedItemIndex) {
-                fillScaledRect(renderer, itemRect.x, itemRect.y, itemRect.w, itemRect.h, menuSelected);
+                screen.drawFilledRect(itemRect, menuSelected, false);
             }
 
             drawMenuLabel(
                 screen,
-                renderer,
                 item.formattedLabel,
                 itemRect.x + entryPadX,
                 itemRect.y + entryPadY,

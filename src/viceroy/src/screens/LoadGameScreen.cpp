@@ -144,11 +144,8 @@ ScreenResult LoadGameScreen::loadSelectedSlot(int option) {
         return ScreenResult::Continue;
     }
 
-    if (auto* screenManager = getScreenManager()) {
-        screenManager->replaceScreen(std::move(gameScreen));
-    }
-
-    return ScreenResult::Continue;
+    replaceScreen(std::move(gameScreen));
+    return ScreenResult::ReplaceScreen;
 }
 
 ScreenResult LoadGameScreen::handleEvent(const SDL_Event& event) {

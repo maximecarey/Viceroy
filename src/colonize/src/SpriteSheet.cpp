@@ -1,10 +1,9 @@
 #include "colonize/SpriteSheet.h"
 #include "colonize/RleDecoder.h"
+#include "colonize/utils.h"
 #include <stdexcept>
-#include <cstring>  // Added for memcpy
 
 namespace Colonize {
-
 
 SpriteSheet::SpriteSheet(const MadsPack& madsPack) {
     if (madsPack.getCount() < 4) {
@@ -17,23 +16,18 @@ SpriteSheet::SpriteSheet(const MadsPack& madsPack) {
         throw std::runtime_error("Invalid animation header size");
     }
 
-    // Convert to int8_t to properly handle negative values
-    int16_t spriteCount = static_cast<int8_t>(animHeader[38]);
-    if (spriteCount < 0) {
-        spriteCount += 256;
-    }
+    uint8_t spriteCount = animHeader[38];
     
     // Parse sprite information
-    parseHeader(madsPack.getItem(1)._data, static_cast<size_t>(spriteCount));
+    auto spriteInfos = parseHeader(madsPack.getItem(1)._data, static_cast<size_t>(spriteCount));
 
-    if (_spriteInfos.size() != spriteCount) {
+    if (spriteInfos.size() != static_cast<size_t>(spriteCount)) {
         throw std::runtime_error("Sprite count mismatch");
     }
 
     // Create palette if present and non-empty
     const auto& paletteData = madsPack.getItem(2)._data;
     if (!paletteData.empty()) {
-        // Directly construct the Palette in the optional
         _palette = Palette(paletteData);
     }
 
@@ -41,7 +35,7 @@ SpriteSheet::SpriteSheet(const MadsPack& madsPack) {
     const auto& spriteData = madsPack.getItem(3)._data;
     _sprites.reserve(spriteCount);
 
-    for (const auto& info : _spriteInfos) {
+    for (const auto& info : spriteInfos) {
         auto pixels = RleDecoder::decode(
             spriteData, 
             info.startOffset, 
@@ -61,35 +55,37 @@ const Palette& SpriteSheet::getPalette() const {
     return *_palette;
 }
 
-void SpriteSheet::parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount) {
-    if (headerData.empty()) {
-        throw std::runtime_error("Empty sprite sheet header");
+std::vector<SpriteSheet::SpriteInfo> SpriteSheet::parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount) {
+    if (headerData.size() < spriteCount * 16) {
+        throw std::runtime_error("Sprite sheet header too small for expected sprite count");
     }
 
     const uint8_t* data = headerData.data();
     size_t offset = 0;
 
-    _spriteInfos.reserve(spriteCount);
+    std::vector<SpriteInfo> spriteInfos;
+    spriteInfos.reserve(spriteCount);
 
     for (size_t i = 0; i < spriteCount; ++i) {
         SpriteInfo info;
         
-        // Read sprite info (using memcpy to handle alignment)
-        std::memcpy(&info.startOffset, data + offset, 4);
+        info.startOffset = ReadLE<uint32_t>(data + offset);
         offset += 4;
-        std::memcpy(&info.length, data + offset, 4);
+        info.length = ReadLE<uint32_t>(data + offset);
         offset += 4;
-        std::memcpy(&info.widthPadded, data + offset, 2);
+        info.widthPadded = ReadLE<uint16_t>(data + offset);
         offset += 2;
-        std::memcpy(&info.heightPadded, data + offset, 2);
+        info.heightPadded = ReadLE<uint16_t>(data + offset);
         offset += 2;
-        std::memcpy(&info.width, data + offset, 2);
+        info.width = ReadLE<uint16_t>(data + offset);
         offset += 2;
-        std::memcpy(&info.height, data + offset, 2);
+        info.height = ReadLE<uint16_t>(data + offset);
         offset += 2;
 
-        _spriteInfos.push_back(info);
+        spriteInfos.push_back(info);
     }
+
+    return spriteInfos;
 }
 
 const Sprite& SpriteSheet::getSprite(size_t index) const {

@@ -12,6 +12,10 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
     // Initialize output buffer - will be filled with transparency (255) as needed
     std::vector<uint8_t> output(width * height, CMD_LINE_END);
     
+    if (offset >= input.size() || length > input.size() - offset) {
+        return output;
+    }
+
     size_t inPos = offset;
     const size_t endPos = offset + length;
     bool spriteEnd = false;
@@ -53,6 +57,9 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
                         newLine = true;
                         break;
                     }
+                    if (inPos >= endPos) {
+                        break;
+                    }
                     int v = input[inPos++];
                     // Write 'cmd' pixels of value 'v' (0xFD becomes 0xFF)
                     while (cmd-- > 0) {
@@ -78,7 +85,13 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
                     }
                     // 0xFE (254) = RLE run
                     if (cmd == CMD_RUN) {
+                        if (inPos >= endPos) {
+                            break;
+                        }
                         int count = input[inPos++];
+                        if (inPos >= endPos) {
+                            break;
+                        }
                         int v = input[inPos++];
                         while (count-- > 0) {
                             if (x < width) {

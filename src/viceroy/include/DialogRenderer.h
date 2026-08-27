@@ -181,6 +181,7 @@ private:
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
     std::vector<SDL_Rect> calculateOptionRects(const Dialog& dialog, const Colonize::Font& font,
                                                const DialogLayout& layout) const;
+    void updateScreenDimensions() const;
 
     SDL_Renderer* _renderer;
     int _screenWidth;

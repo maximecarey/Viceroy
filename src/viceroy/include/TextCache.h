@@ -42,6 +42,32 @@ struct CachedTextEntry {
     }
 };
 
+struct TextCacheKey {
+    std::string text;
+    uint32_t colorRGBA = 0;
+    FontType fontType = FontType::Normal;
+    int16_t scaleX100 = 0;
+    int16_t scaleY100 = 0;
+
+    bool operator==(const TextCacheKey& other) const {
+        return colorRGBA == other.colorRGBA &&
+               fontType == other.fontType &&
+               scaleX100 == other.scaleX100 &&
+               scaleY100 == other.scaleY100 &&
+               text == other.text;
+    }
+};
+
+struct TextCacheKeyHash {
+    size_t operator()(const TextCacheKey& k) const noexcept {
+        size_t h1 = std::hash<std::string>{}(k.text);
+        size_t h2 = std::hash<uint32_t>{}(k.colorRGBA);
+        size_t h3 = std::hash<int>{}(static_cast<int>(k.fontType));
+        size_t h4 = (static_cast<size_t>(k.scaleX100) << 16) | static_cast<uint16_t>(k.scaleY100);
+        return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
+    }
+};
+
 /**
  * Global text rendering cache.
  * 
@@ -89,10 +115,10 @@ private:
     /**
      * Build a cache key from the text parameters.
      */
-    static std::string makeKey(const std::string& text, SDL_Color color,
-                               FontType fontType, float scaleX, float scaleY);
+    static TextCacheKey makeKey(const std::string& text, SDL_Color color,
+                                FontType fontType, float scaleX, float scaleY);
     
-    std::unordered_map<std::string, CachedTextEntry> _cache;
+    std::unordered_map<TextCacheKey, CachedTextEntry, TextCacheKeyHash> _cache;
 };
 
 } // namespace Viceroy

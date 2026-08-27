@@ -49,20 +49,28 @@ Impact:
 - Transparency rules, palette fallback behavior, and future rendering fixes can diverge between the two frontends.
 - The project already has a good parser boundary in `colonize`; the duplicated conversion layer weakens the frontend boundary.
 
-### 3. Palette ownership is split across multiple frontend services
+### 3. Palette ownership moved toward a single runtime source of truth (partially resolved)
 
-`FontManager` owns a shared palette used for text rendering, while `AssetManager` stores a separate shared palette pointer as a fallback for assets without embedded palettes. `main.cpp` manually wires one into the other.
+`ScreenManager` now owns/injects the shared runtime palette for UI surfaces and exposes direct `SDL_Color` lookup by palette index (`getColor(index)`). Screen-level UI code (menu/screens/dialog-related flows) now consumes palette colors through this central path instead of ad hoc RGB literals.
+
+Current remaining split:
+
+- `ScreenManager` provides global UI palette access (`getColor(index)`) for runtime screens.
+- `AssetManager` still keeps a palette pointer for assets that do not embed one.
+- `FontManager` still performs palette file loading during startup, then the loaded palette is injected into both runtime consumers.
 
 Evidence:
 
 - `src/viceroy/src/main.cpp`
-- `src/viceroy/include/FontManager.h`
+- `src/viceroy/include/Screen.h`
+- `src/viceroy/src/Screen.cpp`
 - `src/viceroy/include/AssetManager.h`
 
 Impact:
 
-- Palette state is coherent only because the composition root keeps it coherent.
-- Any future runtime palette changes would need careful synchronization across managers.
+- Primary UI color usage is now centralized and explicit.
+- Startup now fails fast when default palette loading fails, preventing partial/undefined color behavior.
+- Remaining architectural seam is loader-vs-runtime ownership (FontManager loading + ScreenManager runtime access).
 
 ### 4. Text-driven content is now GameData-first, with adapter-layer duplication risk still present
 

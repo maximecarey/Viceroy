@@ -80,7 +80,7 @@ ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(
             *_mainDialog, event.button.x, event.button.y);
         if (optionIndex.has_value()) {
-            _mainDialog->activateOption(*optionIndex);
+            _mainDialog->setSelectedIndex(*optionIndex);
         } else {
             _mainDialog->setSelectedIndex(-1); // Deselect if clicking outside options
         }

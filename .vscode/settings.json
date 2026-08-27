@@ -1,0 +1,10 @@
+{
+    "C_Cpp.default.compilerPath": "/usr/bin/clang++",
+    "files.associations": {
+        "cstring": "cpp"
+    },
+    "chat.tools.terminal.autoApprove": {
+        "./viceroy": true,
+        "make": true
+    }
+}

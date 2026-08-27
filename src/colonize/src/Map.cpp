@@ -238,7 +238,7 @@ std::string Map::generatePreview() const {
             } else {
                 c = landChars[terrain.tileType & 0x07];
                 if (terrain.hasForest()) {
-                    c = std::toupper(c);  // Capitalize for forested
+                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));  // Capitalize for forested
                 }
                 if (terrain.hasMountain && !terrain.hasMajorRiver) {
                     c = '^';

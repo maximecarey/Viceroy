@@ -1,5 +1,4 @@
-#ifndef __MADS_PACK__
-#define __MADS_PACK__
+#pragma once
 
 #include <cstdint>
 #include <iostream>
@@ -14,19 +13,17 @@ enum CompressionType : uint8_t {
 };
   
 struct MadsPackEntry {
-    public:
-    CompressionType _type;
-    uint8_t _priority;
-    uint32_t _size;
-    uint32_t _compressedSize;
+    CompressionType _type = COMPRESS_NONE;
+    uint8_t _priority = 0;
+    uint32_t _size = 0;
+    uint32_t _compressedSize = 0;
     std::vector<uint8_t> _data;
 };
 
 class MadsPack {
  private:
-     MadsPackEntry *_items;
-     uint16_t _count;
-     int _dataOffset;
+     std::vector<MadsPackEntry> _items;
+     int _dataOffset = 0;
  
      void initialize(std::istream &stream);
  public:
@@ -34,17 +31,24 @@ class MadsPack {
      MadsPack(std::istream &stream);
      MadsPack(const char* filename);
  
-     int getCount() const { return _count; }
-     MadsPackEntry &getItem(int index) const {
-         assert(index < _count);
-         return _items[index]; }
-     MadsPackEntry &operator[](int index) const {
-         assert(index < _count);
+     int getCount() const { return static_cast<int>(_items.size()); }
+     const MadsPackEntry &getItem(int index) const {
+         assert(index >= 0 && static_cast<size_t>(index) < _items.size());
+         return _items[index];
+     }
+     MadsPackEntry &getItem(int index) {
+         assert(index >= 0 && static_cast<size_t>(index) < _items.size());
+         return _items[index];
+     }
+     const MadsPackEntry &operator[](int index) const {
+         assert(index >= 0 && static_cast<size_t>(index) < _items.size());
+         return _items[index];
+     }
+     MadsPackEntry &operator[](int index) {
+         assert(index >= 0 && static_cast<size_t>(index) < _items.size());
          return _items[index];
      }
      int getDataOffset() const { return _dataOffset; }
 };
 
 }
-
-#endif

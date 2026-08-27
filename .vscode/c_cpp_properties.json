@@ -1,15 +1,21 @@
-{
-    "configurations": [
         {
-            "name": "Mac",
-            "includePath": [
-                "${default}",
-                "${workspaceFolder}/src/colonize/include"
+            "configurations": [
+                {
+                    "name": "Mac",
+                    "includePath": [
+                        "${workspaceFolder}/**",
+                        "/usr/local/include",
+                        "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1" // Example path for Clang C++ headers
+                    ],
+                    "defines": [],
+                    "macFrameworkPath": [
+                        "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks"
+                    ],
+                    "compilerPath": "/usr/bin/clang", // Or your preferred compiler path
+                    "cStandard": "c17",
+                    "cppStandard": "c++17",
+                    "intelliSenseMode": "macos-clang-x64"
+                }
             ],
-            "defines": [],
-            "cStandard": "c17",
-            "cppStandard": "c++17"
+            "version": 4
         }
-    ],
-    "version": 4
-}

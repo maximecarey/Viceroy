@@ -1,4 +1,5 @@
 #include "AssetManager.h"
+#include "TextureUtils.h"
 #include <fstream>
 #include <iostream>
 
@@ -26,11 +27,11 @@ std::string AssetManager::getFullPath(const std::string& filename) const {
     return _assetsPath + filename;
 }
 
-const CachedTexture* AssetManager::loadPicture(const std::string& filename) {
+std::shared_ptr<const CachedTexture> AssetManager::loadPicture(const std::string& filename) {
     // Check if already loaded
     auto it = _pictures.find(filename);
     if (it != _pictures.end()) {
-        return &it->second;
+        return it->second;
     }
     
     if (!_renderer) {
@@ -67,19 +68,19 @@ const CachedTexture* AssetManager::loadPicture(const std::string& filename) {
         }
         
         // Create true RGB texture (converted from indexed at load time)
-        SDL_Texture* texture = createTextureFromPixels(pixels, width, height, *palette);
+        SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(_renderer, pixels, width, height, *palette);
         if (!texture) {
             return nullptr;
         }
         
         // Cache it
-        CachedTexture cached;
-        cached.texture = texture;
-        cached.width = width;
-        cached.height = height;
+        auto cached = std::make_shared<CachedTexture>();
+        cached->texture = texture;
+        cached->width = width;
+        cached->height = height;
         
-        auto result = _pictures.emplace(filename, std::move(cached));
-        return &result.first->second;
+        _pictures[filename] = cached;
+        return cached;
         
     } catch (const std::exception& e) {
         std::cerr << "AssetManager: Error loading " << filename << ": " << e.what() << std::endl;
@@ -87,11 +88,11 @@ const CachedTexture* AssetManager::loadPicture(const std::string& filename) {
     }
 }
 
-const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filename) {
+std::shared_ptr<const CachedSpriteSheet> AssetManager::loadSpriteSheet(const std::string& filename) {
     // Check if already loaded
     auto it = _spriteSheets.find(filename);
     if (it != _spriteSheets.end()) {
-        return &it->second;
+        return it->second;
     }
     
     if (!_renderer) {
@@ -108,12 +109,12 @@ const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filena
     
     try {
         Colonize::MadsPack pack(file);
-        Colonize::SpriteSheet spriteSheet(pack);
+        auto spriteSheetData = std::make_shared<Colonize::SpriteSheet>(pack);
         
         // Get palette (prefer embedded, fall back to default)
         const Colonize::Palette* palette = nullptr;
-        if (spriteSheet.hasPalette()) {
-            palette = &spriteSheet.getPalette();
+        if (spriteSheetData->hasPalette()) {
+            palette = &spriteSheetData->getPalette();
         } else if (_defaultPalette) {
             palette = _defaultPalette.get();
         }
@@ -124,30 +125,30 @@ const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filena
         }
         
         // Create textures for each sprite
-        CachedSpriteSheet cached;
-        cached.sprites.reserve(spriteSheet.getSpriteCount());
-        const bool transparentGray = filename == "PHYS0.SS";
-        
-        for (size_t i = 0; i < spriteSheet.getSpriteCount(); ++i) {
-            const auto& sprite = spriteSheet.getSprite(i);
+        auto cached = std::make_shared<CachedSpriteSheet>();
+        cached->data = spriteSheetData;
+        cached->sprites.reserve(spriteSheetData->getSpriteCount());
+        const bool transparentGray = (filename != "TERRAIN.SS" && filename != "WOODTILE.SS" && filename != "WOODFRAM.SS");
+        for (size_t i = 0; i < spriteSheetData->getSpriteCount(); ++i) {
+            const auto& sprite = spriteSheetData->getSprite(i);
             int width = sprite.getWidth();
             int height = sprite.getHeight();
             const auto& pixels = sprite.getPixels();
             
             // Create true RGB texture with transparency (index 0 is transparent)
-            SDL_Texture* texture = createTextureFromPixels(
-                pixels, width, height, *palette, 0, true, transparentGray
+            SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(
+                _renderer, pixels, width, height, *palette, 0, true, transparentGray
             );
             
             CachedTexture spriteTexture;
             spriteTexture.texture = texture;
             spriteTexture.width = width;
             spriteTexture.height = height;
-            cached.sprites.push_back(std::move(spriteTexture));
+            cached->sprites.push_back(std::move(spriteTexture));
         }
         
-        auto result = _spriteSheets.emplace(filename, std::move(cached));
-        return &result.first->second;
+        _spriteSheets[filename] = cached;
+        return cached;
         
     } catch (const std::exception& e) {
         std::cerr << "AssetManager: Error loading " << filename << ": " << e.what() << std::endl;
@@ -155,14 +156,14 @@ const CachedSpriteSheet* AssetManager::loadSpriteSheet(const std::string& filena
     }
 }
 
-const CachedTexture* AssetManager::getPicture(const std::string& filename) const {
+std::shared_ptr<const CachedTexture> AssetManager::getPicture(const std::string& filename) const {
     auto it = _pictures.find(filename);
-    return it != _pictures.end() ? &it->second : nullptr;
+    return it != _pictures.end() ? it->second : nullptr;
 }
 
-const CachedSpriteSheet* AssetManager::getSpriteSheet(const std::string& filename) const {
+std::shared_ptr<const CachedSpriteSheet> AssetManager::getSpriteSheet(const std::string& filename) const {
     auto it = _spriteSheets.find(filename);
-    return it != _spriteSheets.end() ? &it->second : nullptr;
+    return it != _spriteSheets.end() ? it->second : nullptr;
 }
 
 void AssetManager::unloadPicture(const std::string& filename) {
@@ -176,56 +177,6 @@ void AssetManager::unloadSpriteSheet(const std::string& filename) {
 void AssetManager::clearCache() {
     _pictures.clear();
     _spriteSheets.clear();
-}
-
-SDL_Texture* AssetManager::createTextureFromPixels(
-    const std::vector<uint8_t>& pixels,
-    int width, int height,
-    const Colonize::Palette& palette,
-    uint8_t transparentIndex,
-    bool useTransparency,
-    bool transparentGray
-) {
-    if (width <= 0 || height <= 0 || pixels.empty()) {
-        return nullptr;
-    }
-    
-    // Create RGBA pixel data
-    std::vector<uint32_t> rgbaPixels(width * height);
-    
-    for (size_t i = 0; i < pixels.size() && i < rgbaPixels.size(); ++i) {
-        uint8_t colorIndex = pixels[i];
-        auto [r, g, b] = palette.getColor(colorIndex);
-        
-        if (useTransparency && (
-                colorIndex == transparentIndex ||
-                (transparentGray && (colorIndex == 255 || (r == 129 && g == 129 && b == 129)))
-            )) {
-            // Fully transparent
-            rgbaPixels[i] = 0;
-        } else {
-            // SDL_PIXELFORMAT_RGBA8888: 0xRRGGBBAA
-            rgbaPixels[i] = (r << 24) | (g << 16) | (b << 8) | 255u;
-        }
-    }
-    
-    // Create SDL texture
-    SDL_Texture* texture = SDL_CreateTexture(
-        _renderer,
-        SDL_PIXELFORMAT_RGBA8888,
-        SDL_TEXTUREACCESS_STATIC,
-        width, height
-    );
-    
-    if (texture) {
-        SDL_UpdateTexture(texture, nullptr, rgbaPixels.data(), width * sizeof(uint32_t));
-        
-        if (useTransparency) {
-            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-        }
-    }
-    
-    return texture;
 }
 
 } // namespace Viceroy

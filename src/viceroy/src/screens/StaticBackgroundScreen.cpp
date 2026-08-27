@@ -34,8 +34,10 @@ ScreenResult StaticBackgroundScreen::handleEvent(const SDL_Event& event) {
 
 void StaticBackgroundScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-    drawText(renderer, _title, 320, 18, kTitleColor, FontType::Normal, TextAlign::Center);
-    drawText(renderer, "Press Enter or Escape to return", 320, 182, kHintColor, FontType::Tiny,
+    int screenW = 320, screenH = 200;
+    getScreenSize(screenW, screenH);
+    drawText(_title, screenW / 2, static_cast<int>(18 * getScaleY()), kTitleColor, FontType::Normal, TextAlign::Center);
+    drawText("Press Enter or Escape to return", screenW / 2, static_cast<int>(182 * getScaleY()), kHintColor, FontType::Tiny,
              TextAlign::Center);
 }
 

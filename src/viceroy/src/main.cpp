@@ -48,7 +48,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (renderer == nullptr) {
+        // Fallback without VSYNC if driver fails
+        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    }
     if (renderer == nullptr) {
         std::cerr << "Error during renderer creation: " << SDL_GetError() << std::endl;
         SDL_DestroyWindow(window);
@@ -111,6 +115,7 @@ int main(int argc, char** argv) {
 
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(renderer);
     screenManager.setDialogManager(&dialogManager);
     screenManager.setDialogRenderer(&dialogRenderer);
     screenManager.setLabelManager(&labelManager);
@@ -123,6 +128,7 @@ int main(int argc, char** argv) {
 
     // Start with main menu screen
     screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>());
+    screenManager.applyPendingTransitions();
 
     // Main loop
     bool running = true;
@@ -167,7 +173,7 @@ int main(int argc, char** argv) {
             SDL_RenderPresent(renderer);
         }
         
-        SDL_Delay(16);  // ~60 FPS cap
+        //SDL_Delay(16);  // ~60 FPS cap
     }
 
     SDL_DestroyRenderer(renderer);

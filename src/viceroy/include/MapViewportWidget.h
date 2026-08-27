@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 namespace Viceroy {
 
@@ -20,7 +21,16 @@ public:
     static constexpr int kViewportWidth = 240;
     static constexpr int kViewportHeight = 191;
 
-    void bindGameState(GameState& gameState) { _gameState = &gameState; }
+    MapViewportWidget() = default;
+    ~MapViewportWidget();
+
+    // Non-copyable, movable
+    MapViewportWidget(const MapViewportWidget&) = delete;
+    MapViewportWidget& operator=(const MapViewportWidget&) = delete;
+    MapViewportWidget(MapViewportWidget&&) noexcept;
+    MapViewportWidget& operator=(MapViewportWidget&&) noexcept;
+
+    void bindGameState(GameState& gameState) { _gameState = &gameState; markMapDirty(); }
     void setAssetsPath(std::string assetsPath) { _assetsPath = std::move(assetsPath); }
 
     void initialize();
@@ -34,7 +44,8 @@ public:
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
     void centerOnTile(int tileX, int tileY);
     void centerOnSelectedTile();
-    void toggleHiddenTerrain() { _showHiddenTerrain = !_showHiddenTerrain; }
+    void toggleHiddenTerrain() { _showHiddenTerrain = !_showHiddenTerrain; markMapDirty(); }
+    void markMapDirty() { _mapDirty = true; }
 
     bool isShowingHiddenTerrain() const { return _showHiddenTerrain; }
     SDL_Point getSelectedTile() const { return SDL_Point{_selectedTileX, _selectedTileY}; }
@@ -55,13 +66,11 @@ private:
     bool hasFeatureAt(int tileX, int tileY, uint8_t featureMask) const;
     std::vector<int> getPhysSpriteIndices(int tileX, int tileY) const;
     int getResourceSpriteIndex(int tileX, int tileY) const;
-    void renderTerrainBlending(SDL_Renderer* renderer, AssetManager& assetManager,
-                               int tileX, int tileY, const SDL_Rect& viewportRect,
-                               float scaleX, float scaleY, int nativeTileSize);
-    void renderShorelines(SDL_Renderer* renderer, AssetManager& assetManager,
-                          int tileX, int tileY, const SDL_Rect& viewportRect,
-                          float scaleX, float scaleY, int nativeTileSize,
-                          const CachedSpriteSheet& physTextures);
+
+    void clearTextureCaches();
+    void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
+    void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY);
+    void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, const CachedSpriteSheet& physTextures);
 
     GameState* _gameState = nullptr;
     std::string _assetsPath;
@@ -71,9 +80,14 @@ private:
     float _scrollTileY = 0.0f;
     int _mouseScreenX = 0;
     int _mouseScreenY = 0;
-    std::unique_ptr<Colonize::SpriteSheet> _terrainSpriteData;
-    std::unique_ptr<Colonize::SpriteSheet> _physSpriteData;
+    std::shared_ptr<const Colonize::SpriteSheet> _terrainSpriteData;
+    std::shared_ptr<const Colonize::SpriteSheet> _physSpriteData;
     bool _showHiddenTerrain = false;
+
+    SDL_Texture* _masterMapTexture = nullptr;
+    bool _mapDirty = true;
+    std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;
+    std::unordered_map<uint64_t, SDL_Texture*> _shorelineTextureCache;
 };
 
 } // namespace Viceroy

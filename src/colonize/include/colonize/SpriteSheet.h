@@ -23,9 +23,6 @@ public:
     const Palette& getPalette() const;
 
 private:
-    void loadSprites(const MadsPack& madsPack);
-    void parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount);
-
     struct SpriteInfo {
         uint32_t startOffset;
         uint32_t length;
@@ -35,9 +32,10 @@ private:
         uint16_t height;
     };
 
+    static std::vector<SpriteInfo> parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount);
+
     std::vector<Sprite> _sprites;
     std::optional<Palette> _palette;
-    std::vector<SpriteInfo> _spriteInfos;
 };
 
 } // namespace Colonize

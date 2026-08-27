@@ -58,6 +58,7 @@ struct DialogSpec {
     std::optional<std::string> defaultText;
     bool smallFont = false;
     bool checkbox = false;
+    bool compactInputLayout = false;
     std::unordered_map<std::string, std::string> placeholders;
     std::function<void(Dialog&, int)> optionActivatedCallback;
 };
@@ -101,6 +102,8 @@ public:
     bool useSmallFont() const { return _smallFont; }
     void useSmallFont(bool value);
     bool isCheckbox() const { return _isCheckbox; }
+    bool isCompactInputLayout() const { return _compactInputLayout; }
+    void setCompactInputLayout(bool value) { _compactInputLayout = value; }
     
     // Selection state
     int getSelectedIndex() const { return _selectedIndex; }
@@ -156,6 +159,7 @@ private:
     std::optional<int> _y;
     bool _smallFont = false;
     bool _isCheckbox = false;
+    bool _compactInputLayout = false;
     
     // Runtime state
     int _selectedIndex = 0;

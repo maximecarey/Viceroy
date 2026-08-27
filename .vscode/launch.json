@@ -1,0 +1,47 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug viceroy",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/bin/viceroy",
+            "args": ["./assets/"],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "lldb"
+        },
+        {
+            "name": "Profile viceroy (Time Profiler)",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "mkdir -p ${workspaceFolder}/profiles && xcrun xctrace record --template 'Time Profiler' --output ${workspaceFolder}/profiles/viceroy-time.trace --launch -- ${workspaceFolder}/build-prof/bin/viceroy ./assets/"
+        },
+        {
+            "name": "Profile viceroy (Allocations)",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "mkdir -p ${workspaceFolder}/profiles && xcrun xctrace record --template 'Allocations' --output ${workspaceFolder}/profiles/viceroy-alloc.trace --launch -- ${workspaceFolder}/build-prof/bin/viceroy ./assets/"
+        },
+        {
+            "name": "Profile viceroy (sample fallback)",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "mkdir -p ${workspaceFolder}/profiles && ${workspaceFolder}/build-prof/bin/viceroy ./assets/ & pid=$!; echo \"Sampling PID $pid for 15s...\"; sample $pid 15 -file ${workspaceFolder}/profiles/viceroy-sample.txt; kill $pid"
+        },
+        {
+            "name": "Debug viewer",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/bin/viewer",
+            "args": ["./assets/CURSOR.SS"],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "lldb"
+        }
+    ]
+}

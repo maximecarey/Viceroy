@@ -12,5 +12,6 @@ _deps
 assets
 !assets/.gitkeep
 build
+build-prof
 lib
 .DS_Store

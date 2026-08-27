@@ -5,7 +5,8 @@
 
 Colonize::AssetType AssetViewer::detectAssetType(const std::string& extension, const std::string& filename) {
     std::string ext = extension;
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
     
     if (ext == ".PIK") return Colonize::AssetType::PICTURE;
     if (ext == ".SS")  return Colonize::AssetType::SPRITE;
@@ -18,7 +19,8 @@ Colonize::AssetType AssetViewer::detectAssetType(const std::string& extension, c
     // Check if this is an animation TXT file
     if (ext == ".TXT") {
         std::string fname = filename;
-        std::transform(fname.begin(), fname.end(), fname.begin(), ::toupper);
+        std::transform(fname.begin(), fname.end(), fname.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
         if (fname == "OPENING.TXT" || fname == "CLOSING.TXT" || fname == "WOODCUT.TXT") {
             return Colonize::AssetType::ANIMATION;
         }
@@ -27,9 +29,10 @@ Colonize::AssetType AssetViewer::detectAssetType(const std::string& extension, c
     throw std::runtime_error("Unsupported Colonization asset type: " + extension);
 }
 
-void AssetViewer::viewAsset(const std::filesystem::path& filepath) {
+void AssetViewer::viewAsset(const std::filesystem::path& filepath, const std::string& assetsDir) {
     Colonize::AssetType type = detectAssetType(filepath.extension().string(), filepath.filename().string());
-    SDLViewer viewer;
+    std::string resolvedAssets = assetsDir.empty() ? filepath.parent_path().string() : assetsDir;
+    SDLViewer viewer(resolvedAssets);
 
     if (type == Colonize::AssetType::ANIMATION) {
         // Animation files are TXT files, handle them differently
@@ -65,13 +68,14 @@ void AssetViewer::viewAsset(const std::filesystem::path& filepath) {
     }
 }
 
-void AssetViewer::exportAsset(const std::filesystem::path& filepath, const std::string& outputPath) {
+void AssetViewer::exportAsset(const std::filesystem::path& filepath, const std::string& outputPath, const std::string& assetsDir) {
     Colonize::AssetType type = detectAssetType(filepath.extension().string(), filepath.filename().string());
     
     if (type != Colonize::AssetType::MAP && type != Colonize::AssetType::SAVEGAME) {
         throw std::runtime_error("Export is only supported for .MP and .SAV files");
     }
     
-    SDLViewer viewer;
+    std::string resolvedAssets = assetsDir.empty() ? filepath.parent_path().string() : assetsDir;
+    SDLViewer viewer(resolvedAssets);
     viewer.exportMap(filepath.string(), outputPath);
 }

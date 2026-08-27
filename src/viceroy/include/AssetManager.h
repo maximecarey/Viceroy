@@ -50,12 +50,14 @@ struct CachedTexture {
  */
 struct CachedSpriteSheet {
     std::vector<CachedTexture> sprites;
+    std::shared_ptr<Colonize::SpriteSheet> data;
     
     SDL_Texture* getSprite(size_t index) const {
         return index < sprites.size() ? sprites[index].texture : nullptr;
     }
     
     size_t getSpriteCount() const { return sprites.size(); }
+    const Colonize::SpriteSheet* getSpriteData() const { return data.get(); }
 };
 
 /**
@@ -94,30 +96,30 @@ public:
     /**
      * Load a picture file (.PIK) as a texture.
      * @param filename The picture filename (e.g., "OPENMENU.PIK").
-     * @return Pointer to the cached texture, or nullptr if loading failed.
+     * @return Shared pointer to the cached texture, or nullptr if loading failed.
      */
-    const CachedTexture* loadPicture(const std::string& filename);
+    std::shared_ptr<const CachedTexture> loadPicture(const std::string& filename);
     
     /**
      * Load a sprite sheet file (.SS).
      * @param filename The sprite sheet filename (e.g., "CURSOR.SS").
-     * @return Pointer to the cached sprite sheet, or nullptr if loading failed.
+     * @return Shared pointer to the cached sprite sheet, or nullptr if loading failed.
      */
-    const CachedSpriteSheet* loadSpriteSheet(const std::string& filename);
+    std::shared_ptr<const CachedSpriteSheet> loadSpriteSheet(const std::string& filename);
     
     /**
      * Get a previously loaded picture texture.
      * @param filename The picture filename.
-     * @return Pointer to the cached texture, or nullptr if not loaded.
+     * @return Shared pointer to the cached texture, or nullptr if not loaded.
      */
-    const CachedTexture* getPicture(const std::string& filename) const;
+    std::shared_ptr<const CachedTexture> getPicture(const std::string& filename) const;
     
     /**
      * Get a previously loaded sprite sheet.
      * @param filename The sprite sheet filename.
-     * @return Pointer to the cached sprite sheet, or nullptr if not loaded.
+     * @return Shared pointer to the cached sprite sheet, or nullptr if not loaded.
      */
-    const CachedSpriteSheet* getSpriteSheet(const std::string& filename) const;
+    std::shared_ptr<const CachedSpriteSheet> getSpriteSheet(const std::string& filename) const;
     
     /**
      * Unload a specific picture from cache.
@@ -140,23 +142,13 @@ public:
     std::string getFullPath(const std::string& filename) const;
 
 private:
-    // Create SDL texture from indexed pixels and palette
-    SDL_Texture* createTextureFromPixels(
-        const std::vector<uint8_t>& pixels,
-        int width, int height,
-        const Colonize::Palette& palette,
-        uint8_t transparentIndex = 0,
-        bool useTransparency = false,
-        bool transparentGray = false
-    );
-    
     SDL_Renderer* _renderer = nullptr;
     std::string _assetsPath;
     std::shared_ptr<Colonize::Palette> _defaultPalette;
     
     // Cached assets
-    std::unordered_map<std::string, CachedTexture> _pictures;
-    std::unordered_map<std::string, CachedSpriteSheet> _spriteSheets;
+    std::unordered_map<std::string, std::shared_ptr<CachedTexture>> _pictures;
+    std::unordered_map<std::string, std::shared_ptr<CachedSpriteSheet>> _spriteSheets;
 };
 
 } // namespace Viceroy

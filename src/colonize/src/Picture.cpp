@@ -1,6 +1,6 @@
 #include "colonize/Picture.h"
+#include "colonize/utils.h"
 #include <stdexcept>
-#include <cstring>
 
 namespace Colonize {
 
@@ -16,8 +16,8 @@ Picture::Picture(const MadsPack& madsPack) {
     }
 
     // Read dimensions
-    std::memcpy(&_height, headerData.data(), 2);
-    std::memcpy(&_width, headerData.data() + 2, 2);
+    _height = ReadLE<uint16_t>(headerData.data());
+    _width = ReadLE<uint16_t>(headerData.data() + 2);
 
     // Get pixel data (second chunk)
     _pixels = madsPack.getItem(1)._data;

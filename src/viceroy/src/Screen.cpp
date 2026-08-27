@@ -70,32 +70,11 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
             if (_backgroundSpriteSheet) {
                 SDL_Texture* tile = _backgroundSpriteSheet->getSprite(_backgroundSpriteIndex);
                 if (tile) {
-                    int tileW, tileH;
-                    SDL_QueryTexture(tile, nullptr, nullptr, &tileW, &tileH);
-                    
-                    int screenW, screenH;
+                    int screenW = 320, screenH = 200;
                     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
-                    float scaleX = static_cast<float>(screenW) / 320.0f;
-                    float scaleY = static_cast<float>(screenH) / 200.0f;
-                    int scaledTileW = std::max(1, static_cast<int>(tileW * scaleX));
-                    int scaledTileH = std::max(1, static_cast<int>(tileH * scaleY));
-                    
-                    // Tile the sprite across the screen
-                    SDL_Rect dst;
-                    SDL_Rect src;
-                    for (int y = 0; y < screenH; y += scaledTileH) {
-                        for (int x = 0; x < screenW; x += scaledTileW) {
-                            dst.x = x;
-                            dst.y = y;
-                            dst.w = std::min(scaledTileW, screenW - x);
-                            dst.h = std::min(scaledTileH, screenH - y);
-                            src.x = 0;
-                            src.y = 0;
-                            src.w = std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW)));
-                            src.h = std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)));
-                            SDL_RenderCopy(renderer, tile, &src, &dst);
-                        }
-                    }
+                    SDL_Rect screenRect = {0, 0, screenW, screenH};
+                    _renderer = renderer;
+                    fillTiledTexture(tile, screenRect);
                 }
             }
             break;
@@ -108,12 +87,19 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
 }
 
 void Screen::render(SDL_Renderer* renderer) {
+    _renderer = renderer;
     renderBackground(renderer);
 }
 
 void Screen::pushScreen(std::unique_ptr<Screen> screen) {
     if (_screenManager) {
         _screenManager->pushScreen(std::move(screen));
+    }
+}
+
+void Screen::replaceScreen(std::unique_ptr<Screen> screen) {
+    if (_screenManager) {
+        _screenManager->replaceScreen(std::move(screen));
     }
 }
 
@@ -125,13 +111,71 @@ const Colonize::TextFile* Screen::getMenuText() const {
     return &_gameData->getMenu();
 }
 
+float Screen::getScaleX() const {
+    if (_renderer) {
+        int screenW = 320, screenH = 200;
+        SDL_GetRendererOutputSize(_renderer, &screenW, &screenH);
+        return static_cast<float>(screenW) / 320.0f;
+    }
+    return 1.0f;
+}
+
+float Screen::getScaleY() const {
+    if (_renderer) {
+        int screenW = 320, screenH = 200;
+        SDL_GetRendererOutputSize(_renderer, &screenW, &screenH);
+        return static_cast<float>(screenH) / 200.0f;
+    }
+    return 1.0f;
+}
+
+SDL_Rect Screen::scaleRect(const SDL_Rect& rect) const {
+    const float sx = getScaleX();
+    const float sy = getScaleY();
+    return SDL_Rect{
+        static_cast<int>(rect.x * sx),
+        static_cast<int>(rect.y * sy),
+        std::max(1, static_cast<int>(rect.w * sx)),
+        std::max(1, static_cast<int>(rect.h * sy))
+    };
+}
+
+SDL_Point Screen::scalePoint(int x, int y) const {
+    return SDL_Point{
+        static_cast<int>(x * getScaleX()),
+        static_cast<int>(y * getScaleY())
+    };
+}
+
+SDL_Color Screen::getColor(uint8_t index) const {
+    if (_screenManager) {
+        return _screenManager->getColor(index);
+    }
+    if (_palette) {
+        const auto c = _palette->getColor(index);
+        return SDL_Color{c.r, c.g, c.b, 255};
+    }
+    return SDL_Color{0, 0, 0, 255};
+}
+
 // ============================================================================
-// Text Rendering Utilities
+// Text & Geometry Rendering Utilities
 // ============================================================================
+
+int Screen::drawText(const std::string& text, int x, int y,
+                     SDL_Color color, FontType fontType, TextAlign align) {
+    return drawText(_renderer, text, x, y, color, fontType, align);
+}
 
 int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
                      SDL_Color color, FontType fontType, TextAlign align) {
-    if (!_fontManager || !_fontManager->isReady() || text.empty()) {
+    if (renderer) {
+        _renderer = renderer;
+    }
+    if (!renderer && _renderer) {
+        renderer = _renderer;
+    }
+    if (!renderer || !_fontManager || !_fontManager->isReady() || text.empty()) {
         return 0;
     }
     
@@ -201,8 +245,7 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
     SDL_Rect dstRect = {startX, y, scaledTextWidth, scaledTextHeight};
     SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
     
-    // Store in cache (cache takes ownership of a new texture copy;
-    // we rendered once and will reuse on subsequent frames)
+    // Store in cache (cache takes ownership of a new texture copy)
     if (_textCache) {
         CachedTextEntry entry;
         entry.texture = texture;  // Transfer ownership to cache
@@ -216,25 +259,116 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
     return scaledTextHeight;
 }
 
+int Screen::drawOption(const std::string& text, int x, int y, int width,
+                       bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
+    return drawOption(_renderer, text, x, y, width, selected, textColor, highlightColor, fontType);
+}
+
 int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
                        bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
+    if (renderer) {
+        _renderer = renderer;
+    }
+    if (!renderer && _renderer) {
+        renderer = _renderer;
+    }
+    if (!renderer) return 0;
+
     int lineHeight = getLineHeight(fontType);
+    float scaleX = getScaleX();
+    float scaleY = getScaleY();
     
     if (selected) {
         SDL_SetRenderDrawColor(renderer, highlightColor.r, highlightColor.g, 
                                highlightColor.b, highlightColor.a);
-        SDL_Rect highlightRect = {x, y, width, lineHeight};
+        SDL_Rect highlightRect = {
+            static_cast<int>(x * scaleX),
+            static_cast<int>(y * scaleY),
+            static_cast<int>(width * scaleX),
+            std::max(1, static_cast<int>(lineHeight * scaleY))
+        };
         SDL_RenderFillRect(renderer, &highlightRect);
     }
     
-    // Small indent for text
-    int screenW, screenH;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
-    int indent = static_cast<int>(5 * (static_cast<float>(screenW) / 320.0f));
-    
+    int indent = 5;
     drawText(renderer, text, x + indent, y, textColor, fontType, TextAlign::Left);
     
     return lineHeight;
+}
+
+void Screen::drawFilledRect(const SDL_Rect& rect, SDL_Color color, bool scaled) {
+    if (!_renderer) return;
+    SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
+    SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRect(_renderer, &targetRect);
+}
+
+void Screen::drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness, bool scaled) {
+    if (!_renderer || thickness <= 0) return;
+    SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
+    int scaledThick = scaled ? std::max(1, static_cast<int>(thickness * std::min(getScaleX(), getScaleY()))) : thickness;
+
+    SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
+    
+    SDL_Rect topRect = {targetRect.x, targetRect.y, targetRect.w, scaledThick};
+    SDL_RenderFillRect(_renderer, &topRect);
+
+    SDL_Rect bottomRect = {targetRect.x, targetRect.y + targetRect.h - scaledThick, targetRect.w, scaledThick};
+    SDL_RenderFillRect(_renderer, &bottomRect);
+
+    if (targetRect.h > scaledThick * 2) {
+        SDL_Rect leftRect = {targetRect.x, targetRect.y + scaledThick, scaledThick, targetRect.h - scaledThick * 2};
+        SDL_RenderFillRect(_renderer, &leftRect);
+
+        SDL_Rect rightRect = {targetRect.x + targetRect.w - scaledThick, targetRect.y + scaledThick, scaledThick, targetRect.h - scaledThick * 2};
+        SDL_RenderFillRect(_renderer, &rightRect);
+    }
+}
+
+void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
+    if (!_renderer || !texture || rect.w <= 0 || rect.h <= 0) return;
+
+    int tileW = 0, tileH = 0;
+    if (srcTile) {
+        tileW = srcTile->w;
+        tileH = srcTile->h;
+    } else {
+        SDL_QueryTexture(texture, nullptr, nullptr, &tileW, &tileH);
+    }
+    if (tileW <= 0 || tileH <= 0) return;
+
+    float sx = getScaleX();
+    float sy = getScaleY();
+    int scaledTileW = std::max(1, static_cast<int>(tileW * sx));
+    int scaledTileH = std::max(1, static_cast<int>(tileH * sy));
+
+    for (int ty = rect.y; ty < rect.y + rect.h; ty += scaledTileH) {
+        for (int tx = rect.x; tx < rect.x + rect.w; tx += scaledTileW) {
+            SDL_Rect dst = {
+                tx, ty,
+                std::min(scaledTileW, rect.x + rect.w - tx),
+                std::min(scaledTileH, rect.y + rect.h - ty)
+            };
+            SDL_Rect src = {
+                srcTile ? srcTile->x : 0,
+                srcTile ? srcTile->y : 0,
+                std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW))),
+                std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)))
+            };
+            SDL_RenderCopy(_renderer, texture, &src, &dst);
+        }
+    }
+}
+
+void Screen::fillTiledRect(const SDL_Rect& rect, const std::string& spriteSheetFile, size_t spriteIndex) {
+    if (!_assetManager) return;
+    auto spriteSheet = _assetManager->loadSpriteSheet(spriteSheetFile);
+    if (!spriteSheet) return;
+    SDL_Texture* tile = spriteSheet->getSprite(spriteIndex);
+    if (!tile) return;
+
+    SDL_Rect screenRect = scaleRect(rect);
+    fillTiledTexture(tile, screenRect);
 }
 
 int Screen::measureText(const std::string& text, FontType fontType) {
@@ -258,15 +392,35 @@ int Screen::getLineHeight(FontType fontType) {
     return font->getMaxHeight();
 }
 
+void Screen::getScreenSize(int& outWidth, int& outHeight) const {
+    if (_renderer) {
+        SDL_GetRendererOutputSize(_renderer, &outWidth, &outHeight);
+    } else {
+        outWidth = 320;
+        outHeight = 200;
+    }
+}
+
 void Screen::getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) {
-    SDL_GetRendererOutputSize(renderer, &outWidth, &outHeight);
+    if (renderer) {
+        _renderer = renderer;
+        SDL_GetRendererOutputSize(renderer, &outWidth, &outHeight);
+    } else {
+        getScreenSize(outWidth, outHeight);
+    }
+}
+
+void Screen::getScaleFactors(float& outScaleX, float& outScaleY) const {
+    outScaleX = getScaleX();
+    outScaleY = getScaleY();
 }
 
 void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) {
-    int screenW, screenH;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
-    outScaleX = static_cast<float>(screenW) / 320.0f;
-    outScaleY = static_cast<float>(screenH) / 200.0f;
+    if (renderer) {
+        _renderer = renderer;
+    }
+    outScaleX = getScaleX();
+    outScaleY = getScaleY();
 }
 
 // ============================================================================
@@ -274,43 +428,74 @@ void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& ou
 // ============================================================================
 
 void ScreenManager::pushScreen(std::unique_ptr<Screen> screen) {
-    // Pause current screen if any
-    if (!_screens.empty()) {
-        _screens.top()->onPause();
+    if (!screen) {
+        return;
     }
-    
-    // Configure and activate new screen
-    configureScreen(screen.get());
-    screen->onEnter();
-    _screens.push(std::move(screen));
+    _pendingTransition = PendingTransition::Push;
+    _pendingScreen = std::move(screen);
 }
 
 bool ScreenManager::popScreen() {
     if (_screens.empty()) {
         return false;
     }
-    
-    // Exit current screen
-    _screens.top()->onExit();
-    _screens.pop();
-    
-    // Resume previous screen if any
-    if (!_screens.empty()) {
-        _screens.top()->onResume();
-    }
-    
+    _pendingTransition = PendingTransition::Pop;
+    _pendingScreen = nullptr;
     return true;
 }
 
 void ScreenManager::replaceScreen(std::unique_ptr<Screen> screen) {
-    if (!_screens.empty()) {
-        _screens.top()->onExit();
-        _screens.pop();
+    if (!screen) {
+        return;
     }
-    
-    configureScreen(screen.get());
-    screen->onEnter();
-    _screens.push(std::move(screen));
+    _pendingTransition = PendingTransition::Replace;
+    _pendingScreen = std::move(screen);
+}
+
+void ScreenManager::applyPendingTransitions() {
+    while (_pendingTransition != PendingTransition::None) {
+        const auto transition = _pendingTransition;
+        auto screen = std::move(_pendingScreen);
+        _pendingTransition = PendingTransition::None;
+
+        switch (transition) {
+            case PendingTransition::Push:
+                if (screen) {
+                    if (!_screens.empty()) {
+                        _screens.top()->onPause();
+                    }
+                    configureScreen(screen.get());
+                    screen->onEnter();
+                    _screens.push(std::move(screen));
+                }
+                break;
+
+            case PendingTransition::Pop:
+                if (!_screens.empty()) {
+                    _screens.top()->onExit();
+                    _screens.pop();
+                    if (!_screens.empty()) {
+                        _screens.top()->onResume();
+                    }
+                }
+                break;
+
+            case PendingTransition::Replace:
+                if (screen) {
+                    if (!_screens.empty()) {
+                        _screens.top()->onExit();
+                        _screens.pop();
+                    }
+                    configureScreen(screen.get());
+                    screen->onEnter();
+                    _screens.push(std::move(screen));
+                }
+                break;
+
+            case PendingTransition::None:
+                break;
+        }
+    }
 }
 
 Screen* ScreenManager::getCurrentScreen() {
@@ -324,15 +509,15 @@ ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
     
     ScreenResult result = _screens.top()->handleEvent(event);
     
-    switch (result) {
-        case ScreenResult::PopScreen:
-            popScreen();
-            return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
-        case ScreenResult::Exit:
-            return ScreenResult::Exit;
-        default:
-            return ScreenResult::Continue;
+    if (result == ScreenResult::PopScreen) {
+        popScreen();
+    } else if (result == ScreenResult::Exit) {
+        return ScreenResult::Exit;
     }
+
+    applyPendingTransitions();
+    
+    return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
 }
 
 ScreenResult ScreenManager::update(float deltaTime) {
@@ -342,15 +527,15 @@ ScreenResult ScreenManager::update(float deltaTime) {
     
     ScreenResult result = _screens.top()->update(deltaTime);
     
-    switch (result) {
-        case ScreenResult::PopScreen:
-            popScreen();
-            return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
-        case ScreenResult::Exit:
-            return ScreenResult::Exit;
-        default:
-            return ScreenResult::Continue;
+    if (result == ScreenResult::PopScreen) {
+        popScreen();
+    } else if (result == ScreenResult::Exit) {
+        return ScreenResult::Exit;
     }
+
+    applyPendingTransitions();
+    
+    return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
 }
 
 SDL_Color ScreenManager::getColor(uint8_t index) const {
@@ -360,13 +545,16 @@ SDL_Color ScreenManager::getColor(uint8_t index) const {
 }
 
 void ScreenManager::render(SDL_Renderer* renderer) {
+    _renderer = renderer;
     if (!_screens.empty()) {
+        _screens.top()->setRenderer(renderer);
         _screens.top()->render(renderer);
     }
 }
 
 void ScreenManager::configureScreen(Screen* screen) {
     screen->setScreenManager(this);
+    screen->setRenderer(_renderer);
     screen->setDialogManager(_dialogManager);
     screen->setDialogRenderer(_dialogRenderer);
     screen->setLabelManager(_labelManager);

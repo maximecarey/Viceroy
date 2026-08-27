@@ -25,24 +25,41 @@ MadsPack::MadsPack(std::istream& stream) {
 }
 
 MadsPack::MadsPack(const char* filename) {
-    std::ifstream file(filename);
+    std::ifstream file(filename, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error(std::string("Cannot open file: ") + filename);
+    }
     this->initialize(file);
 }
 
 void MadsPack::initialize(std::istream& stream) {
+    if (!stream) {
+        throw std::runtime_error("Invalid input stream for MadsPack");
+    }
+
     if(!MadsPack::isCompressed(stream)) {
         throw std::runtime_error("Attempted to decompress a resource that was not MadsPacked");
     }
 
     stream.seekg(14, std::ios_base::beg);
 
-    _count = ReadLE<uint16_t>(stream);
-    _items = new MadsPackEntry[_count];
+    uint16_t count = ReadLE<uint16_t>(stream);
+    _items.resize(count);
 
-    std::vector<uint8_t> headerData(0xA0);
-    stream.read(reinterpret_cast<char*>(headerData.data()), 0xA0);
+    if (count == 0) {
+        return;
+    }
 
-    for(int i = 0; i < _count; i++) {
+    constexpr size_t headerTableBytes = 160;
+    std::vector<uint8_t> headerData(headerTableBytes);
+    stream.read(reinterpret_cast<char*>(headerData.data()), headerTableBytes);
+    if (stream.gcount() != static_cast<std::streamsize>(headerTableBytes)) {
+        throw std::runtime_error("Incomplete MadsPack header data");
+    }
+
+    stream.seekg(176, std::ios_base::beg);
+
+    for(size_t i = 0; i < count; i++) {
         // Calculate offset into header data
         size_t headerOffset = i * 10;
         
@@ -53,7 +70,12 @@ void MadsPack::initialize(std::istream& stream) {
 
         // Read compressed data
         std::vector<uint8_t> sourceData(_items[i]._compressedSize);
-        stream.read(reinterpret_cast<char*>(sourceData.data()), _items[i]._compressedSize);
+        if (_items[i]._compressedSize > 0) {
+            stream.read(reinterpret_cast<char*>(sourceData.data()), _items[i]._compressedSize);
+            if (stream.gcount() != static_cast<std::streamsize>(_items[i]._compressedSize)) {
+                throw std::runtime_error("Incomplete MadsPack item data");
+            }
+        }
 
         switch (_items[i]._type) {
             case COMPRESS_FAB: {

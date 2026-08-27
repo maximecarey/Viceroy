@@ -26,13 +26,15 @@ ScreenResult StubScreen::handleEvent(const SDL_Event& event) {
 
 void StubScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-    const SDL_Color gold = getScreenManager()->getColor(80);
-    const SDL_Color green = getScreenManager()->getColor(68);
+    int screenW = 320, screenH = 200;
+    getScreenSize(screenW, screenH);
+    const SDL_Color gold = getColor(80);
+    const SDL_Color green = getColor(68);
 
-    drawText(renderer, _title, 320, 90,
+    drawText(_title, screenW / 2, static_cast<int>(90 * getScaleY()),
              gold,
              FontType::Normal, TextAlign::Center);
-    drawText(renderer, "Press Enter or Escape to return", 320, 120,
+    drawText("Press Enter or Escape to return", screenW / 2, static_cast<int>(120 * getScaleY()),
              green,
              FontType::Normal, TextAlign::Center);
 }
