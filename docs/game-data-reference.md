@@ -132,28 +132,37 @@ Forest terrain provides lumber and fur yields, with defensive bonuses:
 
 ---
 
-## Special Resources
+## Special Resources & Lost City Rumors
 
-> Source: `NAMES.TXT` — `@RESOURCE`
+> Source: `NAMES.TXT` — `@RESOURCE`, `PHYS0.SS`
 
-Special resource squares provide bonus yields:
+In DOS Colonization, natural resources and Lost City Rumors are not stored as static byte arrays in the save file. Instead, they are generated deterministically across an $8 \times 8$ tile block grid based on seeds stored in the save file's `TailData[0x6C]`:
 
-| Index | Resource | Value | Bonus Effect |
-|-------|----------|-------|--------------|
-| 0 | Depleted Mine | 6 | Reduced ore/silver yield |
-| 1 | Oasis | 3 | +2 Food in desert |
-| 2 | Wheat | 4 | +2 Food |
-| 3 | Prime Cotton | 6 | +3 Cotton |
-| 4 | Prime Tobacco | 6 | +3 Tobacco |
-| 5 | Prime Sugar | 7 | +3 Sugar |
-| 6 | Minerals | 4 | +2 Ore |
-| 7 | Fishery | 5 | +3 Fish |
-| 8 | Beaver | 6 | +3 Furs |
-| 9 | Game | 6 | +2 Furs, +2 Food |
-| 10 | Prime Timber | 6 | +4 Lumber |
-| 11 | Prime Timber | 6 | +4 Lumber (duplicate) |
-| 12 | Silver Deposit | 12 | +3 Silver |
-| 13 | Ore Deposit | 6 | +3 Ore |
+$$\text{prime\_offset} = \text{TailData}[0x6C] \ \& \ 0x0F$$
+$$\text{lcr\_offset} = (\text{TailData}[0x6C] \gg 4) \ \& \ 0x0F$$
+
+### Resource Placement Grid Algorithm
+For any tile $(x, y)$ on the map:
+$$\text{blockIndex} = \lfloor x / 8 \rfloor + \lfloor y / 8 \rfloor \times \lceil \text{MAP\_WIDTH} / 8 \rceil$$
+
+1. **Lost City Rumors**: Unforested land tiles where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64} \rightarrow$ Sprite 103 (`LostCityRumour`).
+2. **Prime Resources**: Tiles where $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$.
+
+### Terrain to Resource & Sprite Mapping
+
+| Terrain | Unforested Resource | Forested Resource | Unforested Sprite | Forested Sprite |
+|---------|---------------------|-------------------|-------------------|-----------------|
+| **Tundra** | Game (+2 Fur, +2 Food) | Beaver (+3 Fur) | 98 (Deer) | 97 (Fur) |
+| **Desert** | Oasis (+2 Food) | Oasis (+2 Food) | 90 (Oasis) | 90 (Oasis) |
+| **Plains** | Wheat (+2 Food) | Beaver (+3 Fur) | 102 (Wheat) | 97 (Fur) |
+| **Prairie** | Prime Cotton (+3 Cotton) | Game (+2 Fur, +2 Food) | 92 (Cotton) | 98 (Deer) |
+| **Grassland** | Prime Tobacco (+3 Tobacco) | Prime Timber (+4 Lumber) | 93 (Tobacco) | 99 (Pine) |
+| **Savannah** | Prime Sugar (+3 Sugar) | Game (+2 Fur, +2 Food) | 94 (Sugar) | 98 (Deer) |
+| **Marsh** | Minerals (+2 Ore) | Minerals (+2 Ore) | 95 (Iron Ore) | 95 (Iron Ore) |
+| **Swamp** | Minerals (+2 Ore) | Minerals (+2 Ore) | 95 (Iron Ore) | 95 (Iron Ore) |
+| **Hills** | Ore Deposit (+3 Ore) | Ore Deposit (+3 Ore) | 95 (Iron Ore) | 95 (Iron Ore) |
+| **Mountains**| Silver Deposit (+3 Silver) | Silver Deposit (+3 Silver) | 101 (Big Silver) | 101 (Big Silver) |
+| **Ocean** | Fishery (+3 Food/Fish) | — | 96 (Fishery) | — |
 
 ---
 

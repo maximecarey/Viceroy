@@ -185,7 +185,7 @@ void GameScreen::render(SDL_Renderer* renderer) {
     const SDL_Rect viewportRect = _mapViewport.getViewportRect(screenWidth, screenHeight);
 
     if (getAssetManager()) {
-        _mapViewport.render(renderer, *getAssetManager());
+        _mapViewport.render(renderer, *getAssetManager(), getFontManager().get());
     }
 
     SDL_Rect dividerRect{

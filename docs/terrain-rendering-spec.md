@@ -316,16 +316,12 @@ For each quadrant, check cardinal and diagonal neighbors:
 | landE only          | 114    | Extend from east         |
 | landSE only         | 118    | Diagonal corner (CornerNW)|
 
-### Shoreline Masking
-
+### Shoreline Masking & Pixel Sampling
 Shoreline sprites use palette index 255 (gray: RGB 129,129,129) as a mask:
-- **Gray pixels** → Sample from adjacent land terrain texture
-- **Index 0** → Transparent
-- **Other colors** → Render as-is (water colors)
-
-### Cove Tiles (16x16)
-
-Special 16x16 tiles for L-shaped land patterns (land on two adjacent cardinals + diagonal):
+- **Gray pixels (Index 255)** → Sample from adjacent land terrain texture using the matching sub-tile origin:
+  - **NW Quadrant** `(cornerX=0, cornerY=0)`:
+    - From North (`landN`): `sampleOffsetX = 0, sampleOffsetY = 8` (bottom-left of North land tile)
+    - From West (`landW`): `sampleOffsetX = 8, sampleOffsetY = 0` (top-right of West land tile)
 
 | Pattern                    | Sprite | Description          |
 |----------------------------|--------|----------------------|
@@ -384,13 +380,9 @@ if (isRiverMouth) {
 
 ---
 
-## Resources
+## Resources & Map Entities
+### Resource Sprite Indices (`PHYS0.SS`)
 
-Resources are stored in save game Layer 2 (not in .MP map files).
-
-### Resource Sprite Indices
-
-| Index | Resource     |
 |-------|--------------|
 | 89    | Small Silver |
 | 90    | Oasis        |
@@ -405,27 +397,34 @@ Resources are stored in save game Layer 2 (not in .MP map files).
 | 99    | Pine         |
 | 101   | Big Silver   |
 | 102   | Wheat        |
+| 103   | Lost City Rumour |
 
-### Resource Data Format
+### Dynamic Resource Calculation
+Resources and Lost City Rumors are placed dynamically based on $8 \times 8$ grid blocks using seeds in `TailData[0x6C]`:
+- `prime_offset = TailData[0x6C] & 0x0F`
+- `lcr_offset = (TailData[0x6C] >> 4) & 0x0F`
+- **Lost City Rumours**: Unforested land tiles where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64} \rightarrow$ Sprite 103 (`LostCityRumour`).
+- **Prime Resources**: Tiles where $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$.
 
-Save game Layer 2 stores resource values per tile. Value mapping:
-
-```cpp
-int resourceSprite = PhysBase::Resource + (resourceValue - 1);
-// Value 1 → Sprite 89 (Small Silver)
-// Value 2 → Sprite 90 (Oasis)
-// etc.
-```
-
-Resources with value 0 have no resource marker.
-
----
-
-## Transparency
-
-### Palette Index 0
-
-Palette index 0 is transparent for all terrain feature sprites.
+### Native Villages & European Colonies (`ICONS.SS`)
+- **European Colonies**:
+  - Base Colony Defense Sprite (21x16):
+    - Level 0 (None): Sprite 3
+    - Level 1 (Stockade): Sprite 1
+    - Level 2 (Fort): Sprite 0
+    - Level 3 (Fortress): Sprite 2
+  - Nation Flag Overlay (6x5 at offset +5, +0 on flagpole):
+    - English (0): Sprite 118
+    - French (1): Sprite 119
+    - Spanish (2): Sprite 120
+    - Dutch (3): Sprite 121
+  - Colony population badge and centered name label beneath tile.
+- **Indian Villages (21x16 at offset -2, +0)**:
+  - Inca / Aztec: Sprite 11 (Pyramid / City)
+  - Iroquois: Sprite 12 (Longhouse)
+  - Arawak / Cherokee: Sprite 13 (Village)
+  - Apache / Sioux / Tupi: Sprite 10 (Teepee / Camp)
+  - Missionary Cross: Sprite 5 (13x16, rendered if `mission >= 0`)
 
 ### Gray Mask (Index 255)
 

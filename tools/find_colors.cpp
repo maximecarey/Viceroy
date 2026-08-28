@@ -1,24 +1,24 @@
-#include <iostream>
-#include <fstream>
-#include <vector>
-#include <map>
 #include "colonize/MadsPack.h"
 #include "colonize/SpriteSheet.h"
-#include "colonize/Palette.h"
+#include <iostream>
+#include <fstream>
+#include <set>
 
 int main() {
-    std::ifstream palFile("assets/VICEROY.PAL", std::ios::binary);
-    if (!palFile) {
-        std::cerr << "Could not open palette\n";
-        return 1;
-    }
-    Colonize::Palette palette(palFile);
-    
-    std::cout << "--- VICEROY.PAL (256 Colors) ---\n";
-    for (size_t i = 0; i < palette.size(); i++) {
-        auto c = palette.getColor(static_cast<uint8_t>(i));
-        std::cout << "[" << i << "] RGB=(" << (int)c.r << "," << (int)c.g << "," << (int)c.b << ")\t";
-        if ((i + 1) % 4 == 0) std::cout << "\n";
+    std::ifstream file("assets/PHYS0.SS", std::ios::binary);
+    if (!file) return 1;
+    Colonize::MadsPack pack(file);
+    Colonize::SpriteSheet sheet(pack);
+
+    for (int i = 149; i <= 149; ++i) {
+        const auto& s = sheet.getSprite(i);
+        std::cout << "\n=== Sprite " << i << " non-255 colors ===\n";
+        std::set<uint8_t> colors;
+        for (uint8_t p : s.getPixels()) {
+            if (p != 255) colors.insert(p);
+        }
+        for (uint8_t c : colors) std::cout << (int)c << " ";
+        std::cout << "\n";
     }
     return 0;
 }

@@ -519,9 +519,9 @@ The map consists of 4 layers of tile data.
 | Layer | Purpose |
 |-------|---------|
 | 0 | Base terrain + forest + water + physical features |
-| 1 | Improvements (roads, plowed fields) |
-| 2 | Discovery/visibility per nation (fog of war) |
-| 3 | Overlays (lost city rumors, special resources) |
+| 1 | Improvements (roads `0x10`, plowed fields `0x20`, colony worked radius) |
+| 2 | Fog of War / Exploration bitmask per nation (Bit 0: English, Bit 1: French, Bit 2: Spanish, Bit 3: Dutch, Bits 4–7: Indian tribes) |
+| 3 | Indian territorial region / ownership zone ID |
 
 #### MapTile Union (Layer 0)
 
@@ -578,6 +578,17 @@ The map consists of 4 layers of tile data.
 | 0x40 | River |
 | 0x80 | Mountain |
 | 0xC0 | Major River |
+
+#### Tail Data & Dynamic Map Generation (`TailData`)
+
+Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using seeds stored in `TailData[0x6C]`:
+- `prime_offset = TailData[0x6C] & 0x0F`
+- `lcr_offset = (TailData[0x6C] >> 4) & 0x0F`
+
+Placement formula per $8 \times 8$ tile block:
+$$\text{blockIndex} = \lfloor x / 8 \rfloor + \lfloor y / 8 \rfloor \times \lceil \text{MAP\_WIDTH} / 8 \rceil$$
+- **Lost City Rumor**: Unforested land where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64}$
+- **Prime Resource**: $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$
 
 ---
 

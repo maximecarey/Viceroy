@@ -135,11 +135,10 @@ std::shared_ptr<const CachedSpriteSheet> AssetManager::loadSpriteSheet(const std
             int height = sprite.getHeight();
             const auto& pixels = sprite.getPixels();
             
-            // Create true RGB texture with transparency (index 0 is transparent)
+            // Create RGB texture with transparent gray/255 mask (index 0 is opaque black)
             SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(
-                _renderer, pixels, width, height, *palette, 0, true, transparentGray
+                _renderer, pixels, width, height, *palette, 0, false, transparentGray
             );
-            
             CachedTexture spriteTexture;
             spriteTexture.texture = texture;
             spriteTexture.width = width;

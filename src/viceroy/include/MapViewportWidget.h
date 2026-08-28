@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 namespace Viceroy {
+class FontManager;
 
 class MapViewportWidget {
 public:
@@ -39,7 +40,7 @@ public:
     void handleMouseClick(int screenX, int screenY);
     void nudgeScroll(int nativePixelsX, int nativePixelsY);
     void updateAutoScroll(float deltaTime);
-    void render(SDL_Renderer* renderer, AssetManager& assetManager);
+    void render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager = nullptr);
 
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
     void centerOnTile(int tileX, int tileY);
@@ -59,18 +60,29 @@ private:
     void syncViewportState();
     bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;
     bool ensureMapRenderAssetsLoaded(AssetManager& assetManager);
-    int getBaseTerrainType(uint8_t terrainByte) const;
-    uint8_t getTerrainAt(int tileX, int tileY) const;
+    int getBaseTerrainType(uint8_t terrainByte, int tileY = -1) const;
+    int getAssignedLandTileIndex(uint8_t terrainByte, int tileY = -1) const;
+    int getNeighborBlendTerrainType(int fromTileX, int fromTileY, int neighborTileX, int neighborTileY, int centerType) const;
     uint8_t getTerrainByte(int tileX, int tileY) const;
+    uint8_t getLayer1Byte(int tileX, int tileY) const;
     int getTerrainTileIndex(uint8_t terrainByte, int tileY) const;
     bool hasFeatureAt(int tileX, int tileY, uint8_t featureMask) const;
+    bool isRoadAt(int tileX, int tileY) const;
+    bool isRoadOrColonyAt(int tileX, int tileY) const;
+    std::vector<int> getRoadSpriteIndices(int tileX, int tileY) const;
+    int getImprovementSpriteIndex(int tileX, int tileY) const;
     std::vector<int> getPhysSpriteIndices(int tileX, int tileY) const;
     int getResourceSpriteIndex(int tileX, int tileY) const;
+    int getIndianVillageSpriteIndex(uint8_t nation) const;
+    int getColonySpriteIndex(uint8_t stockadeLevel) const;
 
     void clearTextureCaches();
     void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
     void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY);
     void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, const CachedSpriteSheet& physTextures);
+    void renderIndianVillagesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
+    void renderColoniesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
+    void renderColonyLabels(SDL_Renderer* renderer, FontManager* fontManager, const SDL_Rect& viewportRect, float scaleX, float scaleY);
 
     GameState* _gameState = nullptr;
     std::string _assetsPath;
@@ -82,6 +94,7 @@ private:
     int _mouseScreenY = 0;
     std::shared_ptr<const Colonize::SpriteSheet> _terrainSpriteData;
     std::shared_ptr<const Colonize::SpriteSheet> _physSpriteData;
+    std::shared_ptr<const Colonize::SpriteSheet> _iconsSpriteData;
     bool _showHiddenTerrain = false;
 
     SDL_Texture* _masterMapTexture = nullptr;
