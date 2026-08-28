@@ -65,8 +65,14 @@ void GameScreen::openSaveGameDialog() {
 }
 
 void GameScreen::openLoadGameDialog() {
-    openDialogByName(kLoadGameDialog);
+    if (!getDialogManager()) {
+        return;
+    }
+
+    _saveSlots = enumerateSaveSlots(getAssetsPath(), getGameData().get(), getLabelManager());
+    _activeDialog = createLoadGameDialog(*getDialogManager(), _saveSlots);
 }
+
 
 void GameScreen::openDeclareDialog() {
     openDialogByName(kDeclareDialog);
@@ -221,9 +227,22 @@ void GameScreen::savePersistentDialogState(const Dialog& dialog) {
 void GameScreen::closeActiveDialog() {
     if (_activeDialog) {
         savePersistentDialogState(*_activeDialog);
+
+        if (_pendingLoadedGameState) {
+            _gameState = std::move(_pendingLoadedGameState);
+            _pendingLoadedGameState.reset();
+
+            _mapViewport.bindGameState(*_gameState);
+            _mapViewport.clearTextureCaches();
+            _mapViewport.initialize();
+            updateMenuItemState();
+        }
+
         _activeDialog.reset();
     }
+    _pendingLoadedGameState.reset();
 }
+
 
 void GameScreen::registerDialogCallbacks() {
     if (!getDialogManager()) {
@@ -309,7 +328,38 @@ void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {
 
 void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0 || optionIndex >= static_cast<int>(_saveSlots.size())) {
+        closeActiveDialog();
+        return;
+    }
+
+    const auto& slot = _saveSlots[optionIndex];
+    auto loadResult = loadSaveGameFromFile(slot.filePath);
+
+    if (loadResult.status == LoadSaveGameStatus::Success) {
+        _pendingLoadedGameState = std::move(loadResult.gameState);
+    } else {
+        _pendingLoadedGameState.reset();
+    }
+
+    if (getDialogManager()) {
+        const std::string filename = slot.filename.empty()
+            ? (std::string("COLONY") + (slot.slotNumber < 10 ? "0" : "") + std::to_string(slot.slotNumber) + ".SAV")
+            : slot.filename;
+
+        _activeDialog = createLoadConfirmationDialog(
+            *getDialogManager(),
+            loadResult.status,
+            filename
+        );
+    } else {
+        if (_pendingLoadedGameState) {
+            closeActiveDialog();
+        }
+    }
 }
+
 
 void GameScreen::onDeclareDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);

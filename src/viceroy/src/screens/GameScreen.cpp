@@ -59,10 +59,16 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         }
 
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+            if (_activeDialog->getOptions().empty()) {
+                closeActiveDialog();
+                return ScreenResult::Continue;
+            }
+
             auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(*_activeDialog, event.button.x, event.button.y);
             if (optionIndex.has_value()) {
+                Dialog* currentDialogPtr = _activeDialog.get();
                 _activeDialog->activateOption(*optionIndex);
-                if (!isPersistentOptionsDialog(*_activeDialog)) {
+                if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
                     closeActiveDialog();
                 }
             } else if (!getDialogRenderer()->isPointInDialog(*_activeDialog, event.button.x, event.button.y)) {
@@ -82,6 +88,15 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                     if (_activeDialog->isCheckbox()) {
                         _activeDialog->activateSelectedOption();
                         return ScreenResult::Continue;
+                    }
+                    if (!_activeDialog->getOptions().empty()) {
+                        Dialog* currentDialogPtr = _activeDialog.get();
+                        if (_activeDialog->activateSelectedOption()) {
+                            if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
+                                closeActiveDialog();
+                            }
+                            return ScreenResult::Continue;
+                        }
                     }
                     closeActiveDialog();
                     return ScreenResult::Continue;

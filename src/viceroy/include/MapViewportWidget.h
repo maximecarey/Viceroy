@@ -51,6 +51,7 @@ public:
     bool isShowingHiddenTerrain() const { return _showHiddenTerrain; }
     SDL_Point getSelectedTile() const { return SDL_Point{_selectedTileX, _selectedTileY}; }
     SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
+    void clearTextureCaches();
 
 private:
     GameState& gameState();
@@ -76,7 +77,6 @@ private:
     int getIndianVillageSpriteIndex(uint8_t nation) const;
     int getColonySpriteIndex(uint8_t stockadeLevel) const;
 
-    void clearTextureCaches();
     void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
     void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY);
     void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, const CachedSpriteSheet& physTextures);

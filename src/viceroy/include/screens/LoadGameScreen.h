@@ -2,6 +2,7 @@
 
 #include "Screen.h"
 #include "Dialog.h"
+#include "SaveGameLoader.h"
 #include <SDL2/SDL.h>
 #include <memory>
 #include <string>
@@ -21,17 +22,6 @@ public:
     void render(SDL_Renderer* renderer) override;
 
 private:
-    struct SaveSlotInfo {
-        int slotNumber = 0;
-        std::string displayName;
-        std::string leaderName;
-        std::string nationName;
-        std::string difficultyName;
-        std::string filePath;
-        int year = 0;
-        bool autumn = false;
-    };
-
     void refreshSaveSlots();
     void createLoadDialog();
     void queueSelection(int option);

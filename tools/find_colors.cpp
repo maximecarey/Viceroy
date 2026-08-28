@@ -1,24 +1,29 @@
-#include "colonize/MadsPack.h"
-#include "colonize/SpriteSheet.h"
 #include <iostream>
-#include <fstream>
-#include <set>
 
 int main() {
-    std::ifstream file("assets/PHYS0.SS", std::ios::binary);
-    if (!file) return 1;
-    Colonize::MadsPack pack(file);
-    Colonize::SpriteSheet sheet(pack);
+    // 7x10 cross definition: 0=transparent, 1=black outline, 2=nation color
+    const int cross[10][7] = {
+        {0, 0, 1, 1, 1, 0, 0},
+        {0, 0, 1, 2, 1, 0, 0},
+        {0, 0, 1, 2, 1, 0, 0},
+        {1, 1, 1, 2, 1, 1, 1},
+        {1, 2, 2, 2, 2, 2, 1},
+        {1, 1, 1, 2, 1, 1, 1},
+        {0, 0, 1, 2, 1, 0, 0},
+        {0, 0, 1, 2, 1, 0, 0},
+        {0, 0, 1, 2, 1, 0, 0},
+        {0, 0, 1, 1, 1, 0, 0},
+    };
 
-    for (int i = 149; i <= 149; ++i) {
-        const auto& s = sheet.getSprite(i);
-        std::cout << "\n=== Sprite " << i << " non-255 colors ===\n";
-        std::set<uint8_t> colors;
-        for (uint8_t p : s.getPixels()) {
-            if (p != 255) colors.insert(p);
+    std::cout << "=== Cross Pattern (7x10) ===\n";
+    for (int y = 0; y < 10; ++y) {
+        for (int x = 0; x < 7; ++x) {
+            if (cross[y][x] == 0) std::cout << " ";
+            else if (cross[y][x] == 1) std::cout << "#";
+            else std::cout << "+";
         }
-        for (uint8_t c : colors) std::cout << (int)c << " ";
-        std::cout << "\n";
+        std::cout << "|\n";
     }
     return 0;
 }
+

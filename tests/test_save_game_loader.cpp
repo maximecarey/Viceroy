@@ -1,0 +1,182 @@
+#include <iostream>
+#include <cassert>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "SaveGameLoader.h"
+#include "GameState.h"
+#include "Dialog.h"
+#include "colonize/TextParser.h"
+
+extern int gTestsRun;
+extern int gTestsPassed;
+
+#define TEST(name) \
+    void name(); \
+    struct name##_runner { \
+        name##_runner() { \
+            gTestsRun++; \
+            try { \
+                name(); \
+                gTestsPassed++; \
+                std::cout << "[PASS] " << #name << "\n"; \
+            } catch (const std::exception& e) { \
+                std::cerr << "[FAIL] " << #name << ": " << e.what() << "\n"; \
+            } catch (...) { \
+                std::cerr << "[FAIL] " << #name << ": unknown exception\n"; \
+            } \
+        } \
+    }; \
+    void name()
+
+namespace {
+
+std::string getTestAssetsPath() {
+    const std::vector<std::string> candidates = {
+        "assets/",
+        "../assets/",
+        "../../assets/",
+        "build/assets/"
+    };
+    for (const auto& candidate : candidates) {
+        std::ifstream test(candidate + "COLONY00.SAV");
+        if (test.is_open()) {
+            return candidate;
+        }
+    }
+    return "assets/";
+}
+
+} // namespace
+
+TEST(test_load_save_game_valid_file) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(result.gameState != nullptr);
+    assert(result.filename == "COLONY00.SAV");
+    assert(result.gameState->getYear() >= 1492);
+}
+
+TEST(test_load_save_game_nonexistent_file) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "NON_EXISTENT_FILE_XYZ.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Error);
+    assert(result.gameState == nullptr);
+}
+
+
+TEST(test_load_save_game_invalid_format) {
+    const std::string dummyPath = "temp_invalid.sav";
+    {
+        std::ofstream out(dummyPath, std::ios::binary);
+        out << "NOT_VALID_COLONIZE_SAVE_DATA_1234567890";
+    }
+
+    auto result = Viceroy::loadSaveGameFromFile(dummyPath);
+    std::remove(dummyPath.c_str());
+
+    assert(result.status == Viceroy::LoadSaveGameStatus::InvalidFormat);
+    assert(result.gameState == nullptr);
+}
+
+TEST(test_create_load_confirmation_dialog_placeholders) {
+    Viceroy::DialogManager dialogManager;
+    std::string assetsDir = getTestAssetsPath();
+    
+    // Load GAME.TXT if available, otherwise test fallback
+    Colonize::TextParser parser;
+    auto textFile = parser.parseFile(assetsDir + "GAME.TXT");
+    if (!textFile.getEntries().empty()) {
+        dialogManager.loadFromTextFile(textFile);
+    }
+
+    // 1. Success -> LOADGOOD
+    auto dialogGood = Viceroy::createLoadConfirmationDialog(
+        dialogManager,
+        Viceroy::LoadSaveGameStatus::Success,
+        "COLONY00.SAV"
+    );
+    assert(dialogGood != nullptr);
+    assert(dialogGood->getName() == "LOADGOOD");
+    auto processedLinesGood = dialogGood->getProcessedLines();
+    assert(!processedLinesGood.empty());
+    bool foundGoodFilename = false;
+    for (const auto& line : processedLinesGood) {
+        for (const auto& span : line.spans) {
+            if (span.text.find("COLONY00.SAV") != std::string::npos) {
+                foundGoodFilename = true;
+            }
+        }
+    }
+    assert(foundGoodFilename && "Filename placeholder %STRING0 must be replaced in LOADGOOD");
+
+    // 2. InvalidFormat -> LOADNOT
+    auto dialogNot = Viceroy::createLoadConfirmationDialog(
+        dialogManager,
+        Viceroy::LoadSaveGameStatus::InvalidFormat,
+        "COLONY01.SAV"
+    );
+    assert(dialogNot != nullptr);
+    assert(dialogNot->getName() == "LOADNOT");
+    auto processedLinesNot = dialogNot->getProcessedLines();
+    assert(!processedLinesNot.empty());
+    bool foundNotFilename = false;
+    for (const auto& line : processedLinesNot) {
+        for (const auto& span : line.spans) {
+            if (span.text.find("COLONY01.SAV") != std::string::npos) {
+                foundNotFilename = true;
+            }
+        }
+    }
+    assert(foundNotFilename && "Filename placeholder %STRING0 must be replaced in LOADNOT");
+
+    // 3. Error -> LOADERROR
+    auto dialogError = Viceroy::createLoadConfirmationDialog(
+        dialogManager,
+        Viceroy::LoadSaveGameStatus::Error,
+        "COLONY02.SAV"
+    );
+    assert(dialogError != nullptr);
+    assert(dialogError->getName() == "LOADERROR");
+    auto processedLinesError = dialogError->getProcessedLines();
+    assert(!processedLinesError.empty());
+    bool foundErrorFilename = false;
+    for (const auto& line : processedLinesError) {
+        for (const auto& span : line.spans) {
+            if (span.text.find("COLONY02.SAV") != std::string::npos) {
+                foundErrorFilename = true;
+            }
+        }
+    }
+    assert(foundErrorFilename && "Filename placeholder %STRING0 must be replaced in LOADERROR");
+}
+
+TEST(test_enumerate_save_slots_and_create_load_dialog) {
+    std::string assetsDir = getTestAssetsPath();
+    auto slots = Viceroy::enumerateSaveSlots(assetsDir, nullptr, nullptr);
+    assert(!slots.empty());
+
+    Viceroy::DialogManager dialogManager;
+    Colonize::TextParser parser;
+    auto textFile = parser.parseFile(assetsDir + "GAME.TXT");
+    if (!textFile.getEntries().empty()) {
+        dialogManager.loadFromTextFile(textFile);
+    }
+
+    auto dialog = Viceroy::createLoadGameDialog(dialogManager, slots);
+    assert(dialog != nullptr);
+    assert(dialog->getName() == "LOADGAME");
+    assert(dialog->getOptions().size() == slots.size());
+}
+
+
+void run_save_game_loader_tests() {
+    test_load_save_game_valid_file_runner r1;
+    test_load_save_game_nonexistent_file_runner r2;
+    test_load_save_game_invalid_format_runner r3;
+    test_create_load_confirmation_dialog_placeholders_runner r4;
+    test_enumerate_save_slots_and_create_load_dialog_runner r5;
+}
+

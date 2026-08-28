@@ -6,11 +6,14 @@
 #include "MapViewportWidget.h"
 #include "Screen.h"
 #include "GameState.h"
+#include "SaveGameLoader.h"
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace Viceroy {
+
 
 /**
  * Main game screen - displays the game world and handles gameplay.
@@ -113,6 +116,8 @@ private:
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
     MapViewportWidget _mapViewport;
+    std::vector<SaveSlotInfo> _saveSlots;
+    std::unique_ptr<GameState> _pendingLoadedGameState;
 };
 
 } // namespace Viceroy

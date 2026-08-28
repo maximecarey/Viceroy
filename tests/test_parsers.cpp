@@ -156,6 +156,8 @@ TEST(test_endian_utils) {
     assert(Colonize::ReadLE<uint32_t>(buffer32) == 0x12345678);
 }
 
+void run_save_game_loader_tests();
+
 int main() {
     test_madspack_empty_stream_throws_runner r1;
     test_madspack_synthetic_parsing_runner r2;
@@ -164,7 +166,11 @@ int main() {
     test_rle_decoder_bounds_safety_runner r5;
     test_endian_utils_runner r6;
 
+    run_save_game_loader_tests();
+
     std::cout << "\nTest Summary: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";
     return (gTestsPassed == gTestsRun) ? 0 : 1;
 }
+
+
 

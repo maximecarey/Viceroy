@@ -29,8 +29,7 @@ configure_file(
 # Find dependencies
 find_package(SDL2 REQUIRED)
 
-add_executable(viceroy 
-    src/main.cpp
+add_library(viceroy_lib STATIC
     src/Dialog.cpp
     src/DialogRenderer.cpp
     src/FontManager.cpp
@@ -44,6 +43,7 @@ add_executable(viceroy
     src/screens/MainMenuScreen.cpp
     src/screens/LoadGameScreen.cpp
     src/SaveGameLoader.cpp
+    src/SaveSlotEnumerator.cpp
     src/GameState.cpp
     src/screens/NewGameScreen.cpp
     src/screens/GameScreen.cpp
@@ -53,15 +53,24 @@ add_executable(viceroy
     src/screens/StubScreen.cpp
 )
 
-target_include_directories(viceroy PRIVATE
+target_include_directories(viceroy_lib PUBLIC
     ${SDL2_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )
 
-target_link_libraries(viceroy PRIVATE
+target_link_libraries(viceroy_lib PUBLIC
     SDL2::SDL2
     sdlutil::sdlutil
+    colonize
+)
+
+add_executable(viceroy 
+    src/main.cpp
+)
+
+target_link_libraries(viceroy PRIVATE
+    viceroy_lib
 )
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
