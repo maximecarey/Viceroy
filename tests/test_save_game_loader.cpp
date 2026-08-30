@@ -7,6 +7,7 @@
 #include "SaveGameLoader.h"
 #include "GameState.h"
 #include "Dialog.h"
+#include "Screen.h"
 #include "colonize/TextParser.h"
 
 extern int gTestsRun;
@@ -172,11 +173,49 @@ TEST(test_enumerate_save_slots_and_create_load_dialog) {
 }
 
 
+class DummyTestScreen : public Viceroy::Screen {
+public:
+    explicit DummyTestScreen(std::string name) : name(std::move(name)) {}
+    std::string name;
+    bool entered = false;
+    bool exited = false;
+    void onEnter() override { entered = true; }
+    void onExit() override { exited = true; }
+    Viceroy::ScreenResult handleEvent(const SDL_Event&) override { return Viceroy::ScreenResult::Continue; }
+};
+
+
+TEST(test_screen_manager_set_root_screen) {
+    Viceroy::ScreenManager manager;
+    manager.pushScreen(std::make_unique<DummyTestScreen>("ScreenA"));
+    manager.applyPendingTransitions();
+    assert(manager.getCurrentScreen() != nullptr);
+
+    manager.pushScreen(std::make_unique<DummyTestScreen>("ScreenB"));
+    manager.applyPendingTransitions();
+    assert(manager.getCurrentScreen() != nullptr);
+
+    auto screenC = std::make_unique<DummyTestScreen>("ScreenC");
+    auto* screenCPtr = screenC.get();
+    manager.setRootScreen(std::move(screenC));
+    manager.applyPendingTransitions();
+
+    assert(manager.getCurrentScreen() == screenCPtr);
+    assert(screenCPtr->entered);
+
+    // Popping root screen should leave stack empty (no ScreenA or ScreenB beneath)
+    assert(manager.popScreen() == true);
+    manager.applyPendingTransitions();
+    assert(manager.getCurrentScreen() == nullptr);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
     test_load_save_game_invalid_format_runner r3;
     test_create_load_confirmation_dialog_placeholders_runner r4;
     test_enumerate_save_slots_and_create_load_dialog_runner r5;
+    test_screen_manager_set_root_screen_runner r6;
 }
+
 

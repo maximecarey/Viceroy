@@ -763,10 +763,11 @@ ScreenResult NewGameScreen::handleEvent(const SDL_Event& event) {
         case SubScreenResult::Complete:
             advancePhase();
             if (_phase == Phase::Done && _pendingGameScreen) {
-                // Replace this screen with the game screen
-                replaceScreen(std::move(_pendingGameScreen));
-                return ScreenResult::ReplaceScreen;
+                // Replace root screen with the game screen
+                setRootScreen(std::move(_pendingGameScreen));
+                return ScreenResult::SetRootScreen;
             }
+
             break;
         case SubScreenResult::Cancel:
             return ScreenResult::PopScreen;

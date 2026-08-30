@@ -148,7 +148,10 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
     switch (event.key.keysym.sym) {
         case SDLK_ESCAPE:
-            return ScreenResult::PopScreen;
+            openExitToDosDialog();
+            break;
+
+
         case SDLK_LEFT:
         case SDLK_a:
             _mapViewport.nudgeScroll(-32, 0);

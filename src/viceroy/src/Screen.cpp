@@ -101,6 +101,13 @@ void Screen::replaceScreen(std::unique_ptr<Screen> screen) {
     }
 }
 
+void Screen::setRootScreen(std::unique_ptr<Screen> screen) {
+    if (_screenManager) {
+        _screenManager->setRootScreen(std::move(screen));
+    }
+}
+
+
 const Colonize::TextFile* Screen::getMenuText() const {
     if (!_gameData) {
         return nullptr;
@@ -448,6 +455,14 @@ void ScreenManager::replaceScreen(std::unique_ptr<Screen> screen) {
     _pendingScreen = std::move(screen);
 }
 
+void ScreenManager::setRootScreen(std::unique_ptr<Screen> screen) {
+    if (!screen) {
+        return;
+    }
+    _pendingTransition = PendingTransition::SetRoot;
+    _pendingScreen = std::move(screen);
+}
+
 void ScreenManager::applyPendingTransitions() {
     while (_pendingTransition != PendingTransition::None) {
         const auto transition = _pendingTransition;
@@ -488,11 +503,24 @@ void ScreenManager::applyPendingTransitions() {
                 }
                 break;
 
+            case PendingTransition::SetRoot:
+                if (screen) {
+                    while (!_screens.empty()) {
+                        _screens.top()->onExit();
+                        _screens.pop();
+                    }
+                    configureScreen(screen.get());
+                    screen->onEnter();
+                    _screens.push(std::move(screen));
+                }
+                break;
+
             case PendingTransition::None:
                 break;
         }
     }
 }
+
 
 Screen* ScreenManager::getCurrentScreen() {
     return _screens.empty() ? nullptr : _screens.top().get();
