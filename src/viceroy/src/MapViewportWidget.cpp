@@ -59,6 +59,7 @@ MapViewportWidget& MapViewportWidget::operator=(MapViewportWidget&& other) noexc
         _terrainSpriteData = std::move(other._terrainSpriteData);
         _physSpriteData = std::move(other._physSpriteData);
         _showHiddenTerrain = other._showHiddenTerrain;
+        _selectionBlinkBaseTime = other._selectionBlinkBaseTime;
         _masterMapTexture = other._masterMapTexture;
         _mapDirty = other._mapDirty;
         _blendTextureCache = std::move(other._blendTextureCache);
@@ -106,6 +107,7 @@ void MapViewportWidget::initialize() {
 
     _selectedTileX = std::clamp(targetTileX, 0, Colonize::MAP_WIDTH - 1);
     _selectedTileY = std::clamp(targetTileY, 0, Colonize::MAP_HEIGHT - 1);
+    resetSelectionBlink();
 
     centerOnTile(_selectedTileX, _selectedTileY);
 
@@ -118,6 +120,18 @@ void MapViewportWidget::initialize() {
     const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
     _mouseScreenX = viewportRect.x + (viewportRect.w / 2);
     _mouseScreenY = viewportRect.y + (viewportRect.h / 2);
+}
+
+void MapViewportWidget::resetSelectionBlink() {
+    _selectionBlinkBaseTime = SDL_GetTicks();
+}
+
+bool MapViewportWidget::isSelectionBlinkVisible(uint32_t currentTicks) const {
+    return ((currentTicks - _selectionBlinkBaseTime) % 1000) < 500;
+}
+
+bool MapViewportWidget::isSelectionBlinkVisible() const {
+    return isSelectionBlinkVisible(SDL_GetTicks());
 }
 
 void MapViewportWidget::handleMouseMotion(int screenX, int screenY) {
@@ -138,7 +152,17 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
         _selectedTileX = tileX;
         _selectedTileY = tileY;
+        resetSelectionBlink();
         syncViewportState();
+    }
+}
+
+void MapViewportWidget::handleRightClick(int screenX, int screenY) {
+    int tileX = 0;
+    int tileY = 0;
+    if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
+        handleMouseClick(screenX, screenY);
+        centerOnSelectedTile();
     }
 }
 
@@ -597,7 +621,8 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
     const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
 
-    if (_selectedTileX >= startTileX && _selectedTileX < endTileX &&
+    if (isSelectionBlinkVisible() &&
+        _selectedTileX >= startTileX && _selectedTileX < endTileX &&
         _selectedTileY >= startTileY && _selectedTileY < endTileY) {
         auto getScreenX = [&](float tileCoord) {
             return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));

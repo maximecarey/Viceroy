@@ -12,7 +12,7 @@ namespace Viceroy {
 
 namespace {
 
-constexpr int kBarTextY = 2;
+constexpr int kBarTextY = 1;
 constexpr int kLeftIndent = 13;
 constexpr int kSectionGap = 16;
 constexpr int kPediaX = 255;
@@ -218,7 +218,7 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
     const int lineHeight = static_cast<int>(screen.getLineHeight(kMenuFont) * scaleY);
     const int barBottom = textY + lineHeight;
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
-    const int underlineY = barBottom + static_cast<int>(1 * scaleY);
+    const int underlineY = barBottom;
     const int dropdownY = underlineY + lineThickness + static_cast<int>(1 * scaleY);
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
     const int entryPadY = static_cast<int>(kDropEntryPadY * scaleY);
@@ -236,9 +236,9 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
         layout.labelY = textY;
         layout.rect = {
             layout.labelX,
-            textY - static_cast<int>(1 * scaleY),
+            textY,
             labelWidth,
-            lineHeight + static_cast<int>(2 * scaleY)
+            lineHeight
         };
 
         if (static_cast<int>(i) == _openSectionIndex) {
@@ -286,7 +286,7 @@ void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
 
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
     const int entryPadY = static_cast<int>(kDropEntryPadY * scaleY);
-    const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY) + static_cast<int>(1 * scaleY);
+    const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY);
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
     const SDL_Color menuBorder = screen.getColor(PaletteIndex::Black);

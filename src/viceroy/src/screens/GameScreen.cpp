@@ -137,9 +137,15 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         return ScreenResult::Continue;
     }
 
-    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT && isLocalTurn()) {
-        _mapViewport.handleMouseClick(event.button.x, event.button.y);
-        return ScreenResult::Continue;
+    if (event.type == SDL_MOUSEBUTTONDOWN && isLocalTurn()) {
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            _mapViewport.handleMouseClick(event.button.x, event.button.y);
+            return ScreenResult::Continue;
+        }
+        if (event.button.button == SDL_BUTTON_RIGHT) {
+            _mapViewport.handleRightClick(event.button.x, event.button.y);
+            return ScreenResult::Continue;
+        }
     }
 
     if (event.type != SDL_KEYDOWN) {
@@ -149,10 +155,6 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     switch (event.key.keysym.sym) {
         case SDLK_ESCAPE:
             openExitToDosDialog();
-            break;
-
-
-        case SDLK_LEFT:
         case SDLK_a:
             _mapViewport.nudgeScroll(-32, 0);
             break;

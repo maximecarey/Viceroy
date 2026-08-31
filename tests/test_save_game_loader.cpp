@@ -8,6 +8,7 @@
 #include "GameState.h"
 #include "Dialog.h"
 #include "Screen.h"
+#include "MapViewportWidget.h"
 #include "colonize/TextParser.h"
 
 extern int gTestsRun;
@@ -209,6 +210,57 @@ TEST(test_screen_manager_set_root_screen) {
     assert(manager.getCurrentScreen() == nullptr);
 }
 
+TEST(test_map_viewport_right_click_select_and_center) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // 1. Right click in the viewport (pixel 120, 100)
+    viewport.handleRightClick(120, 100);
+    SDL_Point selected = viewport.getSelectedTile();
+    int vpX = result.gameState->getViewportX();
+    int vpY = result.gameState->getViewportY();
+    assert(selected.x == vpX);
+    assert(selected.y == vpY);
+
+    // 2. Right click near top-left edge
+    viewport.handleRightClick(2, 10);
+    SDL_Point edgeSelected = viewport.getSelectedTile();
+    assert(edgeSelected.x >= 0 && edgeSelected.x < Colonize::MAP_WIDTH);
+    assert(edgeSelected.y >= 0 && edgeSelected.y < Colonize::MAP_HEIGHT);
+    assert(result.gameState->getViewportX() >= 0);
+    assert(result.gameState->getViewportY() >= 0);
+
+    // 3. Right click outside viewport (e.g. right side bar at x=280, y=100)
+    SDL_Point beforeClick = viewport.getSelectedTile();
+    viewport.handleRightClick(280, 100);
+    SDL_Point afterClick = viewport.getSelectedTile();
+    assert(beforeClick.x == afterClick.x);
+    assert(beforeClick.y == afterClick.y);
+}
+
+TEST(test_map_viewport_selection_blink) {
+    Viceroy::MapViewportWidget viewport;
+    viewport.resetSelectionBlink();
+
+    // 1-second cycle: [0, 500ms) visible, [500ms, 1000ms) hidden
+    assert(viewport.isSelectionBlinkVisible(0) == true);
+    assert(viewport.isSelectionBlinkVisible(250) == true);
+    assert(viewport.isSelectionBlinkVisible(499) == true);
+    assert(viewport.isSelectionBlinkVisible(500) == false);
+    assert(viewport.isSelectionBlinkVisible(750) == false);
+    assert(viewport.isSelectionBlinkVisible(999) == false);
+    assert(viewport.isSelectionBlinkVisible(1000) == true);
+    assert(viewport.isSelectionBlinkVisible(1499) == true);
+    assert(viewport.isSelectionBlinkVisible(1500) == false);
+    assert(viewport.isSelectionBlinkVisible(1999) == false);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -216,6 +268,8 @@ void run_save_game_loader_tests() {
     test_create_load_confirmation_dialog_placeholders_runner r4;
     test_enumerate_save_slots_and_create_load_dialog_runner r5;
     test_screen_manager_set_root_screen_runner r6;
+    test_map_viewport_right_click_select_and_center_runner r7;
+    test_map_viewport_selection_blink_runner r8;
 }
 
 

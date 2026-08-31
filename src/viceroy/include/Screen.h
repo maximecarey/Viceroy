@@ -42,8 +42,10 @@ enum class ScreenResult {
     PopScreen,      // Return to previous screen
     PushScreen,     // Push a new screen (set via ScreenManager)
     ReplaceScreen,  // Replace current screen (set via ScreenManager)
+    SetRootScreen   // Replace entire screen stack with a new root screen
+};
 
-
+/**
  * Base class for all game screens/states.
  * Each screen represents a distinct UI state (main menu, game, colony view, etc.)
  */
@@ -195,6 +197,12 @@ public:
     void replaceScreen(std::unique_ptr<Screen> screen);
     
     /**
+     * Replace the entire screen stack with a new root screen.
+     * Convenience method that delegates to ScreenManager.
+     */
+    void setRootScreen(std::unique_ptr<Screen> screen);
+    
+    // ========================================================================
     // Scaling & Coordinate Utilities (320x200 Virtual Resolution)
     // ========================================================================
 
@@ -400,6 +408,11 @@ public:
     /**
      * Replace the entire screen stack with a new root screen.
      */
+    void setRootScreen(std::unique_ptr<Screen> screen);
+
+    /**
+     * Get the current active screen.
+     */
     Screen* getCurrentScreen();
     
     /**
@@ -434,6 +447,7 @@ private:
         Pop,
         Replace,
         SetRoot
+    };
 
     void configureScreen(Screen* screen);
     std::stack<std::unique_ptr<Screen>> _screens;

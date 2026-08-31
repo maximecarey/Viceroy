@@ -18,9 +18,9 @@ class FontManager;
 class MapViewportWidget {
 public:
     static constexpr int kViewportX = 0;
-    static constexpr int kViewportY = 9;
+    static constexpr int kViewportY = 7;
     static constexpr int kViewportWidth = 240;
-    static constexpr int kViewportHeight = 191;
+    static constexpr int kViewportHeight = 193;
 
     MapViewportWidget() = default;
     ~MapViewportWidget();
@@ -38,6 +38,7 @@ public:
     void handleMouseMotion(int screenX, int screenY);
     void handleMouseWheel(int wheelDelta);
     void handleMouseClick(int screenX, int screenY);
+    void handleRightClick(int screenX, int screenY);
     void nudgeScroll(int nativePixelsX, int nativePixelsY);
     void updateAutoScroll(float deltaTime);
     void render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager = nullptr);
