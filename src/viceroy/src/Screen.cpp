@@ -434,16 +434,14 @@ void ScreenManager::pushScreen(std::unique_ptr<Screen> screen) {
     if (!screen) {
         return;
     }
-    _pendingTransition = PendingTransition::Push;
-    _pendingScreen = std::move(screen);
+    _pendingTransitions.push_back({PendingTransition::Push, std::move(screen)});
 }
 
 bool ScreenManager::popScreen() {
-    if (_screens.empty()) {
+    if (_screens.empty() && _pendingTransitions.empty()) {
         return false;
     }
-    _pendingTransition = PendingTransition::Pop;
-    _pendingScreen = nullptr;
+    _pendingTransitions.push_back({PendingTransition::Pop, nullptr});
     return true;
 }
 
@@ -451,72 +449,71 @@ void ScreenManager::replaceScreen(std::unique_ptr<Screen> screen) {
     if (!screen) {
         return;
     }
-    _pendingTransition = PendingTransition::Replace;
-    _pendingScreen = std::move(screen);
+    _pendingTransitions.push_back({PendingTransition::Replace, std::move(screen)});
 }
 
 void ScreenManager::setRootScreen(std::unique_ptr<Screen> screen) {
     if (!screen) {
         return;
     }
-    _pendingTransition = PendingTransition::SetRoot;
-    _pendingScreen = std::move(screen);
+    _pendingTransitions.push_back({PendingTransition::SetRoot, std::move(screen)});
 }
 
 void ScreenManager::applyPendingTransitions() {
-    while (_pendingTransition != PendingTransition::None) {
-        const auto transition = _pendingTransition;
-        auto screen = std::move(_pendingScreen);
-        _pendingTransition = PendingTransition::None;
+    while (!_pendingTransitions.empty()) {
+        auto transitions = std::move(_pendingTransitions);
+        _pendingTransitions.clear();
 
-        switch (transition) {
-            case PendingTransition::Push:
-                if (screen) {
-                    if (!_screens.empty()) {
-                        _screens.top()->onPause();
+        for (auto& item : transitions) {
+            switch (item.type) {
+                case PendingTransition::Push:
+                    if (item.screen) {
+                        if (!_screens.empty()) {
+                            _screens.top()->onPause();
+                        }
+                        configureScreen(item.screen.get());
+                        item.screen->onEnter();
+                        _screens.push(std::move(item.screen));
                     }
-                    configureScreen(screen.get());
-                    screen->onEnter();
-                    _screens.push(std::move(screen));
-                }
-                break;
+                    break;
 
-            case PendingTransition::Pop:
-                if (!_screens.empty()) {
-                    _screens.top()->onExit();
-                    _screens.pop();
-                    if (!_screens.empty()) {
-                        _screens.top()->onResume();
-                    }
-                }
-                break;
-
-            case PendingTransition::Replace:
-                if (screen) {
+                case PendingTransition::Pop:
                     if (!_screens.empty()) {
                         _screens.top()->onExit();
                         _screens.pop();
+                        if (!_screens.empty()) {
+                            _screens.top()->onResume();
+                        }
                     }
-                    configureScreen(screen.get());
-                    screen->onEnter();
-                    _screens.push(std::move(screen));
-                }
-                break;
+                    break;
 
-            case PendingTransition::SetRoot:
-                if (screen) {
-                    while (!_screens.empty()) {
-                        _screens.top()->onExit();
-                        _screens.pop();
+                case PendingTransition::Replace:
+                    if (item.screen) {
+                        if (!_screens.empty()) {
+                            _screens.top()->onExit();
+                            _screens.pop();
+                        }
+                        configureScreen(item.screen.get());
+                        item.screen->onEnter();
+                        _screens.push(std::move(item.screen));
                     }
-                    configureScreen(screen.get());
-                    screen->onEnter();
-                    _screens.push(std::move(screen));
-                }
-                break;
+                    break;
 
-            case PendingTransition::None:
-                break;
+                case PendingTransition::SetRoot:
+                    if (item.screen) {
+                        while (!_screens.empty()) {
+                            _screens.top()->onExit();
+                            _screens.pop();
+                        }
+                        configureScreen(item.screen.get());
+                        item.screen->onEnter();
+                        _screens.push(std::move(item.screen));
+                    }
+                    break;
+
+                case PendingTransition::None:
+                    break;
+            }
         }
     }
 }

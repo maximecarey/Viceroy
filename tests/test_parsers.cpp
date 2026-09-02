@@ -156,6 +156,71 @@ TEST(test_endian_utils) {
     assert(Colonize::ReadLE<uint32_t>(buffer32) == 0x12345678);
 }
 
+#include "colonize/Animation.h"
+
+TEST(test_animation_parsing_opening) {
+    const std::string text = 
+        "@CREDITS\n"
+        "25, 50, 0, 1\n"
+        "120, 135, 0, 2\n"
+        "@OPENING\n"
+        "0, 78, 1, 640\n"
+        "1, 40, 0, 640\n"
+        "2, 200, 2, 320\n";
+    
+    Colonize::TextParser parser;
+    Colonize::TextFile tf = parser.parse(text);
+    
+    Colonize::Animation anim;
+    bool ok = anim.loadFromTextFile(tf);
+    assert(ok);
+    assert(anim.getType() == Colonize::AnimationType::Opening);
+    assert(anim.getCredits().size() == 2);
+    assert(anim.getCredits()[0].startFrame == 25);
+    assert(anim.getCredits()[0].endFrame == 50);
+    assert(anim.getSequences().size() == 3);
+    assert(anim.getSequences()[0].series == 0);
+    assert(anim.getSequences()[0].frame == 78);
+}
+
+TEST(test_animation_parsing_closing) {
+    const std::string text = 
+        "@CLOSING\n"
+        "0, 0, -1, 0, 100\n"
+        "1, 0, -1, 0, 100\n"
+        "6, 0, -1, 0, 80\n";
+    
+    Colonize::TextParser parser;
+    Colonize::TextFile tf = parser.parse(text);
+    
+    Colonize::Animation anim;
+    bool ok = anim.loadFromTextFile(tf);
+    assert(ok);
+    assert(anim.getType() == Colonize::AnimationType::Closing);
+    assert(anim.getSequences().size() == 3);
+    assert(anim.getSequences()[2].series == 6);
+    assert(anim.getSequences()[2].delay == 80);
+}
+
+TEST(test_animation_parsing_woodcut) {
+    const std::string text = 
+        "@WOODCUT\n"
+        "A NEW WORLD\n"
+        "DISCOVERY OF THE NEW WORLD\n"
+        "BUILDING A COLONY\n";
+    
+    Colonize::TextParser parser;
+    Colonize::TextFile tf = parser.parse(text);
+    
+    Colonize::Animation anim;
+    bool ok = anim.loadFromTextFile(tf);
+    assert(ok);
+    assert(anim.getType() == Colonize::AnimationType::Woodcut);
+    assert(anim.getWoodcuts().size() == 3);
+    assert(anim.getWoodcuts()[0] == "A NEW WORLD");
+    assert(anim.getWoodcuts()[2] == "BUILDING A COLONY");
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -165,6 +230,9 @@ int main() {
     test_picture_parsing_runner r4;
     test_rle_decoder_bounds_safety_runner r5;
     test_endian_utils_runner r6;
+    test_animation_parsing_opening_runner r7;
+    test_animation_parsing_closing_runner r8;
+    test_animation_parsing_woodcut_runner r9;
 
     run_save_game_loader_tests();
 

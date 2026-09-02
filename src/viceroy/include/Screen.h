@@ -418,7 +418,7 @@ public:
     /**
      * Check if there are any screens (active or pending).
      */
-    bool hasScreens() const { return !_screens.empty() || _pendingTransition != PendingTransition::None; }
+    bool hasScreens() const { return !_screens.empty() || !_pendingTransitions.empty(); }
     
     /**
      * Apply pending transitions immediately.
@@ -449,10 +449,14 @@ private:
         SetRoot
     };
 
+    struct TransitionAction {
+        PendingTransition type;
+        std::unique_ptr<Screen> screen;
+    };
+
     void configureScreen(Screen* screen);
     std::stack<std::unique_ptr<Screen>> _screens;
-    PendingTransition _pendingTransition = PendingTransition::None;
-    std::unique_ptr<Screen> _pendingScreen;
+    std::vector<TransitionAction> _pendingTransitions;
 
     SDL_Renderer* _renderer = nullptr;
     DialogManager* _dialogManager = nullptr;

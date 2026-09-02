@@ -54,6 +54,10 @@ public:
     SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
     void clearTextureCaches();
 
+    void resetSelectionBlink();
+    bool isSelectionBlinkVisible() const;
+    bool isSelectionBlinkVisible(uint32_t currentTicks) const;
+
 private:
     GameState& gameState();
     const GameState& gameState() const;
@@ -97,6 +101,7 @@ private:
     std::shared_ptr<const Colonize::SpriteSheet> _physSpriteData;
     std::shared_ptr<const Colonize::SpriteSheet> _iconsSpriteData;
     bool _showHiddenTerrain = false;
+    uint32_t _selectionBlinkBaseTime = 0;
 
     SDL_Texture* _masterMapTexture = nullptr;
     bool _mapDirty = true;

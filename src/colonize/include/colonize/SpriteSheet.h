@@ -26,10 +26,8 @@ private:
     struct SpriteInfo {
         uint32_t startOffset;
         uint32_t length;
-        uint16_t widthPadded;
-        uint16_t heightPadded;
-        uint16_t width;
-        uint16_t height;
+        int16_t anchorX;
+        int16_t anchorY;
     };
 
     static std::vector<SpriteInfo> parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount);

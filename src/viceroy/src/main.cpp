@@ -3,6 +3,7 @@
 #include <SDL2/SDL.h>
 #include "Screen.h"
 #include "screens/MainMenuScreen.h"
+#include "screens/OpeningCinematicScreen.h"
 #include "Dialog.h"
 #include "DialogRenderer.h"
 #include "FontManager.h"
@@ -126,8 +127,9 @@ int main(int argc, char** argv) {
     screenManager.setTextCache(textCache);
     screenManager.setAssetsPath(assetsPath);
 
-    // Start with main menu screen
+    // Push MainMenuScreen as the root screen underneath, and OpeningCinematicScreen on top
     screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>());
+    screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
     screenManager.applyPendingTransitions();
 
     // Main loop

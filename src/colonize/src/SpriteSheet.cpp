@@ -44,7 +44,7 @@ SpriteSheet::SpriteSheet(const MadsPack& madsPack) {
             info.width
         );
         
-        _sprites.emplace_back(std::move(pixels), info.width, info.height);
+        _sprites.emplace_back(std::move(pixels), info.width, info.height, info.anchorX, info.anchorY);
     }
 }
 
@@ -73,9 +73,9 @@ std::vector<SpriteSheet::SpriteInfo> SpriteSheet::parseHeader(const std::vector<
         offset += 4;
         info.length = ReadLE<uint32_t>(data + offset);
         offset += 4;
-        info.widthPadded = ReadLE<uint16_t>(data + offset);
+        info.anchorX = ReadLE<int16_t>(data + offset);
         offset += 2;
-        info.heightPadded = ReadLE<uint16_t>(data + offset);
+        info.anchorY = ReadLE<int16_t>(data + offset);
         offset += 2;
         info.width = ReadLE<uint16_t>(data + offset);
         offset += 2;

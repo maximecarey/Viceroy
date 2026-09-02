@@ -692,23 +692,13 @@ void SDLViewer::viewAnimation(const std::string& txtFilePath) {
 }
 
 std::string SDLViewer::getSpriteSheetPath(int seriesNum, const std::string& baseName) {
-    // Animation sprite sheet naming patterns:
-    // OPENING: OPEN* files (OPENFISH.SS, OPENGUY.SS, OPENMON1.SS, etc.)
-    // CLOSING: CLOS-* files (CLOS-BEL.SS, CLOS-FWK.SS, etc.)
+    if (baseName == "OPENING" || baseName.find("OPEN") != std::string::npos) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "CC-%02d.SS", seriesNum);
+        return std::string(buf);
+    }
     
     std::map<std::string, std::map<int, std::string>> seriesMap = {
-        {"OPENING", {
-            {0, "OPENWND1.SS"},
-            {1, "OPENSUN.SS"},
-            {2, "OPENMON1.SS"},
-            {3, "OPENMON2.SS"},
-            {4, "OPENMON3.SS"},
-            {5, "OPENMON3.SS"},
-            {6, "OPENFISH.SS"},
-            {7, "OPENGUY.SS"},
-            {8, "OPENLOGO.SS"},
-            {9, "OPENBONK.SS"}
-        }},
         {"CLOSING", {
             {0, "CLOS-HAT.SS"},
             {1, "CLOS-LDY.SS"},

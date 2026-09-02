@@ -68,7 +68,10 @@ std::shared_ptr<const CachedTexture> AssetManager::loadPicture(const std::string
         }
         
         // Create true RGB texture (converted from indexed at load time)
-        SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(_renderer, pixels, width, height, *palette);
+        bool useTrans = (filename == "OPENBORD.PIK");
+        SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(
+            _renderer, pixels, width, height, *palette, 0, useTrans
+        );
         if (!texture) {
             return nullptr;
         }

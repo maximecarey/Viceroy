@@ -51,6 +51,12 @@ add_library(viceroy_lib STATIC
     src/screens/EuropeScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
+    src/AnimationCompositor.cpp
+    src/screens/WoodcutScreen.cpp
+    src/screens/OpeningCinematicScreen.cpp
+    src/screens/ClosingCelebrationScreen.cpp
+    src/screens/DeclarationSignatureScreen.cpp
+    src/screens/KingAudienceScreen.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC
