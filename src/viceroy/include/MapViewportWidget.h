@@ -52,6 +52,11 @@ public:
     bool isShowingHiddenTerrain() const { return _showHiddenTerrain; }
     SDL_Point getSelectedTile() const { return SDL_Point{_selectedTileX, _selectedTileY}; }
     SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
+    float getScrollTileX() const { return _scrollTileX; }
+    float getScrollTileY() const { return _scrollTileY; }
+    float getVisibleTilesW() const { return static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize()); }
+    float getVisibleTilesH() const { return static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize()); }
+    int getNativeTileSize() const;
     void clearTextureCaches();
 
     void resetSelectionBlink();
@@ -62,7 +67,6 @@ public:
 private:
     GameState& gameState();
     const GameState& gameState() const;
-    int getNativeTileSize() const;
     void clampScroll();
     void syncViewportState();
     bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;

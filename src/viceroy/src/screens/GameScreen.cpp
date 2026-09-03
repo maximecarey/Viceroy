@@ -33,21 +33,20 @@ void GameScreen::onEnter() {
     _mapViewport.bindGameState(gameState());
     _mapViewport.setAssetsPath(getAssetsPath());
     _mapViewport.initialize();
+    _miniMap.bindGameState(gameState());
     registerDialogCallbacks();
 
     updateMenuItemState();
 }
 
 void GameScreen::onExit() {
+    _miniMap.cancelDrag();
     unregisterDialogCallbacks();
     closeActiveDialog();
     std::cout << "Exiting game screen" << std::endl;
 }
 
 ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
-    if (event.type == SDL_MOUSEMOTION) {
-        _mapViewport.handleMouseMotion(event.motion.x, event.motion.y);
-    }
 
     if (_activeDialog && getDialogRenderer()) {
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
@@ -126,6 +125,15 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         updateMenuItemState();
     }
     if (menuResult.consumed) {
+        return ScreenResult::Continue;
+    }
+
+    if (isLocalTurn() && _miniMap.handleEvent(event, getScaleX(), getScaleY(), _mapViewport)) {
+        return ScreenResult::Continue;
+    }
+
+    if (event.type == SDL_MOUSEMOTION) {
+        _mapViewport.handleMouseMotion(event.motion.x, event.motion.y);
         return ScreenResult::Continue;
     }
 
@@ -216,6 +224,9 @@ void GameScreen::render(SDL_Renderer* renderer) {
     };
     drawFilledRect(dividerRect, getColor(PaletteIndex::Black), false);
 
+    // Render Mini-Map widget on the right sidebar (virtual 251,8 to 308,48)
+    _miniMap.render(renderer, scaleX, scaleY, _mapViewport);
+
     const SDL_Color headerColor = getColor(PaletteIndex::GoldEmphasis);
     const SDL_Color valueColor = getColor(PaletteIndex::TextGreen);
 
@@ -223,17 +234,17 @@ void GameScreen::render(SDL_Renderer* renderer) {
         drawText(text, static_cast<int>(virtualX * scaleX), static_cast<int>(virtualY * scaleY), color, FontType::Tiny);
     };
 
-    drawPanelText("Turn", 247, 18, headerColor);
-    drawPanelText(std::to_string(gameState().getTurn()), 247, 28, valueColor);
-    drawPanelText("Year", 247, 43, headerColor);
-    drawPanelText(std::to_string(gameState().getYear()), 247, 53, valueColor);
-    drawPanelText(gameState().isAutumn() ? "Autumn" : "Spring", 247, 63, valueColor);
-    drawPanelText("Zoom", 247, 82, headerColor);
-    drawPanelText(std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 92, valueColor);
+    drawPanelText("Turn", 247, 54, headerColor);
+    drawPanelText(std::to_string(gameState().getTurn()), 247, 64, valueColor);
+    drawPanelText("Year", 247, 78, headerColor);
+    drawPanelText(std::to_string(gameState().getYear()), 247, 88, valueColor);
+    drawPanelText(gameState().isAutumn() ? "Autumn" : "Spring", 247, 98, valueColor);
+    drawPanelText("Zoom", 247, 116, headerColor);
+    drawPanelText(std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 126, valueColor);
     const SDL_Point selectedTile = _mapViewport.getSelectedTile();
-    drawPanelText("Tile", 247, 111, headerColor);
-    drawPanelText(std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 121, valueColor);
-    drawPanelText(_mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 140, valueColor);
+    drawPanelText("Tile", 247, 144, headerColor);
+    drawPanelText(std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 154, valueColor);
+    drawPanelText(_mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 172, valueColor);
 
     _menu.render(*this, renderer);
 

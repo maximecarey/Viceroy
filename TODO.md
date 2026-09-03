@@ -189,4 +189,51 @@ This document tracks identified bugs, memory safety issues, performance bottlene
     - Allows players to drop in an `OPL3.sf2`, `SC-55.sf2`, or `GUS.sf2` to override MIDI instrument timbres.
     - Future enhancement: hook up to an in-game Audio Settings configuration menu.
 
+---
+
+## Priority 7: Gameplay Rules, Engine Limits & Viewport Enhancements
+
+- [ ] **Enforce the 300 Units Limit**
+  - **Files:** `src/viceroy/include/GameState.h`, `src/viceroy/src/GameState.cpp`, `src/colonize/include/colonize/SaveGame.h`, gameplay action handlers / screens
+  - **Issue:** The classic DOS format and engine enforce a hard cap of 300 units (`Colonize::MAX_UNITS`). While `GameState::addUnit` guards vector growth and returns `-1`, game logic does not yet handle this limit gracefully during gameplay (recruiting colonists in European ports, purchasing units, splitting colonists from colonies, Fountain of Youth immigrants, or AI unit production). Exceeding or approaching the limit can cause silent failures or corrupted save files.
+  - **Action:**
+    - Add user-facing validation and dialog warnings when attempting to recruit or spawn units at the 300-unit cap.
+    - Add a helper `bool GameState::canAddUnit() const` and remaining unit capacity queries.
+    - Consider an engine option/flag to toggle between strict classic enforcement (300 units) and an extended modern limit.
+
+- [ ] **Enforce the 100 Colony Limit**
+  - **Files:** `src/viceroy/include/GameState.h`, `src/viceroy/src/GameState.cpp`, `src/colonize/include/colonize/SaveGame.h`, colony founding actions / screens
+  - **Issue:** The save format and original engine limit players and AI to a total of 100 colonies (`Colonize::MAX_COLONIES`). `GameState::addColony` returns `-1` if `_colonies.size() >= 100`, but gameplay commands (e.g. Pioneer building a colony with 'B' or via menu) do not currently check this condition prior to executing the action, risking silent failures or lost units.
+  - **Action:**
+    - Prevent colony creation when 100 colonies already exist, and display the appropriate in-game dialog/warning.
+    - Add a helper `bool GameState::canAddColony() const`.
+    - Provide a configuration option for classic 100-colony limit vs. expanded limits.
+
+- [ ] **UI Scaling & Display Resolution Options**
+  - **Files:** `src/viceroy/src/main.cpp`, `src/viceroy/src/ScreenManager.cpp`, `src/viceroy/src/DialogRenderer.cpp`, `src/viceroy/src/GameMenu.cpp`
+  - **Issue:** Viceroy currently creates a fixed 640x400 window (2x native 320x200) with `SDL_WINDOW_RESIZABLE`, but does not implement integer scaling or logical coordinate management (`SDL_RenderSetLogicalSize` or letterbox scaling). On modern high-resolution / 4K displays or when resized, UI dialogs, fonts, and menus can look disproportionate, misaligned, or blurry.
+  - **Action:**
+    - Implement selectable UI scaling modes: Integer scaling (1x, 2x, 3x, 4x, etc.), aspect-correct letterboxing (maintaining 16:10 / 4:3 aspect ratio in fullscreen), and adaptive scaling.
+    - Add configuration options (CLI arguments, config file, or in-game display settings menu) for window scale factor and fullscreen mode.
+    - Ensure mouse hit-testing, menu dropdowns, and dialog positioning transform accurately across all display scales.
+
+- [ ] **Modern Scrolling (Window Edge Scrolling) - Disable by Default & Make Configurable**
+  - **Files:** `src/viceroy/src/MapViewportWidget.cpp:176-211`, `src/viceroy/include/MapViewportWidget.h`
+  - **Issue:** Window edge scrolling is currently implemented in `MapViewportWidget::updateAutoScroll` and runs unconditionally whenever the mouse cursor nears the window boundary. In classic Colonization, viewport scrolling was manual (cursor keys, numpad, or clicking/centering), and always-on edge scrolling can cause jarring unintended camera panning when navigating menus or moving the mouse across multiple monitors.
+  - **Action:**
+    - Introduce an option/flag `bool _enableEdgeScrolling = false` (or game option toggle), **disabled by default** to preserve authentic classic controls.
+    - Expose `setEdgeScrollingEnabled(bool)` in `MapViewportWidget` and wire it to user configuration / game options.
+    - Allow players to enable modern edge scrolling as an opt-in comfort feature with configurable edge margin and scroll speed.
+
+- [ ] **Full-Width Mini-Map Style Option**
+  - **Files:** `src/viceroy/include/MiniMapWidget.h`, `src/viceroy/src/MiniMapWidget.cpp`, `src/viceroy/src/screens/GameScreen.cpp`
+  - **Feature:** Add a configuration option to switch between the classic centered mini-map (58px wide with brown border, 11px side margins) and a modern full-width lateral mini-map that spans the entire 80px width of the sidebar (between the vertical black divider at $X = 240$ and the window's right edge at $X = 319$).
+  - **Action:**
+    - Provide a toggle in display/interface options for mini-map style (`Classic` vs `Full-Width Lateral`).
+    - Adapt the mini-map viewport to render 78-80 columns wide or scale the world map to fit the full lateral band.
+
+- [x] **Mini-Map Click-and-Drag Viewport Navigation**
+  - **Files:** `src/viceroy/include/MiniMapWidget.h`, `src/viceroy/src/MiniMapWidget.cpp`, `src/viceroy/src/screens/GameScreen.cpp`
+  - **Status:** Implemented and verified.
+  - **Feature:** Players can click and drag across the mini-map to smoothly pan the viewport camera across the world map.
 

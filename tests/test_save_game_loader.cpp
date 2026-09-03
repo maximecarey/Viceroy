@@ -9,6 +9,7 @@
 #include "Dialog.h"
 #include "Screen.h"
 #include "MapViewportWidget.h"
+#include "MiniMapWidget.h"
 #include "colonize/TextParser.h"
 
 extern int gTestsRun;
@@ -262,6 +263,113 @@ TEST(test_map_viewport_selection_blink) {
     assert(viewport.isSelectionBlinkVisible(base + 1999) == false);
 }
 
+TEST(test_mini_map_geometry_and_bounds) {
+    assert(Viceroy::MiniMapWidget::kVirtualX == 251);
+    assert(Viceroy::MiniMapWidget::kVirtualY == 8);
+    assert(Viceroy::MiniMapWidget::kVirtualWidth == 58);
+    assert(Viceroy::MiniMapWidget::kVirtualHeight == 41);
+
+    assert(Viceroy::MiniMapWidget::kInteriorX == 252);
+    assert(Viceroy::MiniMapWidget::kInteriorY == 9);
+    assert(Viceroy::MiniMapWidget::kInteriorWidth == 56);
+    assert(Viceroy::MiniMapWidget::kInteriorHeight == 39);
+}
+
+TEST(test_mini_map_click_and_scroll) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    Viceroy::MiniMapWidget miniMap;
+    miniMap.bindGameState(*result.gameState);
+
+    // Initial click outside mini-map interior (e.g. at virtual x=100, y=100)
+    SDL_Event outsideEvent{};
+    outsideEvent.type = SDL_MOUSEBUTTONDOWN;
+    outsideEvent.button.button = SDL_BUTTON_LEFT;
+    outsideEvent.button.x = 100;
+    outsideEvent.button.y = 100;
+    assert(miniMap.handleEvent(outsideEvent, 1.0f, 1.0f, viewport) == false);
+
+    // Click inside mini-map interior (e.g. x=280, y=25)
+    SDL_Event clickEvent{};
+    clickEvent.type = SDL_MOUSEBUTTONDOWN;
+    clickEvent.button.button = SDL_BUTTON_LEFT;
+    clickEvent.button.x = 280;
+    clickEvent.button.y = 25;
+    assert(miniMap.handleEvent(clickEvent, 1.0f, 1.0f, viewport) == true);
+
+    // Main viewport should now be centered on the clicked tile
+    int expectedTileX = miniMap.getMiniScrollX() + (280 - Viceroy::MiniMapWidget::kInteriorX);
+    int expectedTileY = miniMap.getMiniScrollY() + (25 - Viceroy::MiniMapWidget::kInteriorY);
+    // Viewport camera center should match expected target
+    float vpCenterX = viewport.getScrollTileX() + viewport.getVisibleTilesW() / 2.0f;
+    float vpCenterY = viewport.getScrollTileY() + viewport.getVisibleTilesH() / 2.0f;
+    assert(std::abs(vpCenterX - static_cast<float>(expectedTileX)) <= 1.0f);
+    assert(std::abs(vpCenterY - static_cast<float>(expectedTileY)) <= 1.0f);
+    assert(miniMap.isDragging() == true);
+
+    // Dragging motion: move mouse to x=290, y=30
+    SDL_Event dragEvent{};
+    dragEvent.type = SDL_MOUSEMOTION;
+    dragEvent.motion.x = 290;
+    dragEvent.motion.y = 30;
+    assert(miniMap.handleEvent(dragEvent, 1.0f, 1.0f, viewport) == true);
+
+    int expectedDragX = miniMap.getMiniScrollX() + (290 - Viceroy::MiniMapWidget::kInteriorX);
+    int expectedDragY = miniMap.getMiniScrollY() + (30 - Viceroy::MiniMapWidget::kInteriorY);
+    float vpDragCenterX = viewport.getScrollTileX() + viewport.getVisibleTilesW() / 2.0f;
+    float vpDragCenterY = viewport.getScrollTileY() + viewport.getVisibleTilesH() / 2.0f;
+    assert(std::abs(vpDragCenterX - static_cast<float>(expectedDragX)) <= 1.0f);
+    assert(std::abs(vpDragCenterY - static_cast<float>(expectedDragY)) <= 1.0f);
+
+    // Release mouse button: drag ends
+    SDL_Event upEvent{};
+    upEvent.type = SDL_MOUSEBUTTONUP;
+    upEvent.button.button = SDL_BUTTON_LEFT;
+    assert(miniMap.handleEvent(upEvent, 1.0f, 1.0f, viewport) == true);
+    assert(miniMap.isDragging() == false);
+
+    // Further motion after release should NOT be consumed by mini-map
+    assert(miniMap.handleEvent(dragEvent, 1.0f, 1.0f, viewport) == false);
+}
+
+TEST(test_mini_map_zoom_viewport_indicator) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // At zoom 0 (16px native tile): 240 / 16 = 15 tiles wide, 193 / 16 = ~12.06 tiles high
+    result.gameState->setZoomLevel(0);
+    assert(std::abs(viewport.getVisibleTilesW() - 15.0f) < 0.01f);
+    assert(std::abs(viewport.getVisibleTilesH() - (193.0f / 16.0f)) < 0.01f);
+
+    // At zoom 1 (8px native tile): 240 / 8 = 30 tiles wide, 193 / 8 = ~24.125 tiles high
+    result.gameState->setZoomLevel(1);
+    assert(std::abs(viewport.getVisibleTilesW() - 30.0f) < 0.01f);
+    assert(std::abs(viewport.getVisibleTilesH() - (193.0f / 8.0f)) < 0.01f);
+
+    // At zoom 2 (4px native tile): 240 / 4 = 60 tiles wide, 193 / 4 = ~48.25 tiles high
+    result.gameState->setZoomLevel(2);
+    assert(std::abs(viewport.getVisibleTilesW() - 60.0f) < 0.01f);
+    assert(std::abs(viewport.getVisibleTilesH() - (193.0f / 4.0f)) < 0.01f);
+
+    // At zoom 3 (2px native tile): 240 / 2 = 120 tiles wide, 193 / 2 = ~96.5 tiles high
+    result.gameState->setZoomLevel(3);
+    assert(std::abs(viewport.getVisibleTilesW() - 120.0f) < 0.01f);
+    assert(std::abs(viewport.getVisibleTilesH() - (193.0f / 2.0f)) < 0.01f);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -271,6 +379,9 @@ void run_save_game_loader_tests() {
     test_screen_manager_set_root_screen_runner r6;
     test_map_viewport_right_click_select_and_center_runner r7;
     test_map_viewport_selection_blink_runner r8;
+    test_mini_map_geometry_and_bounds_runner r9;
+    test_mini_map_click_and_scroll_runner r10;
+    test_mini_map_zoom_viewport_indicator_runner r11;
 }
 
 

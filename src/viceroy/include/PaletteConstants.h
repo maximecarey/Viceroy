@@ -18,5 +18,9 @@ constexpr uint8_t BrownBorder = 136;     // RGB(80, 44, 32) - Dialog mid-brown b
 constexpr uint8_t BrownSelection = 138;  // RGB(60, 32, 24) - Dialog & menu selection bar, inner bevel shadow
 constexpr uint8_t TransparentMask = 255; // RGB(206, 206, 206) - Upper layer sprite transparency mask
 
+// Mini-Map Widget Palette Indices
+constexpr uint8_t MiniMapBorder = 6;        // RGB(170, 85, 0) #aa5500 - Classic Brown Mini-Map border
+constexpr uint8_t MiniMapViewport = 15;     // RGB(255, 255, 255) #ffffff - Viewport rectangle indicator
+
 } // namespace PaletteIndex
 } // namespace Viceroy

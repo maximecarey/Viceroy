@@ -4,6 +4,7 @@
 #include "GameAction.h"
 #include "GameMenu.h"
 #include "MapViewportWidget.h"
+#include "MiniMapWidget.h"
 #include "Screen.h"
 #include "GameState.h"
 #include "SaveGameLoader.h"
@@ -116,6 +117,7 @@ private:
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
     MapViewportWidget _mapViewport;
+    MiniMapWidget _miniMap;
     std::vector<SaveSlotInfo> _saveSlots;
     std::unique_ptr<GameState> _pendingLoadedGameState;
 };

@@ -43,6 +43,7 @@ add_library(viceroy_lib STATIC
     src/FontManager.cpp
     src/GameMenu.cpp
     src/MapViewportWidget.cpp
+    src/MiniMapWidget.cpp
     src/AssetManager.cpp
     src/SoundManager.cpp
     src/LabelManager.cpp
