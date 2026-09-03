@@ -10,6 +10,7 @@
 #include "LabelManager.h"
 #include "TextCache.h"
 #include "AssetManager.h"
+#include "SoundManager.h"
 #include "colonize/GameData.h"
 #include "Version.h"
 
@@ -32,7 +33,7 @@ int main(int argc, char** argv) {
 
     std::cout << "Viceroy " << Viceroy::VERSION << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) < 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {
         std::cerr << "Error during SDL2 Initialization: " << SDL_GetError() << std::endl;
         return 1;
     }
@@ -114,6 +115,12 @@ int main(int argc, char** argv) {
     // Create shared text cache for rendered text textures
     auto textCache = std::make_shared<Viceroy::TextCache>();
 
+    // Create and initialize sound manager (COLDIG.BIN sound effects and music)
+    Viceroy::SoundManager soundManager;
+    if (!soundManager.initialize(assetsPath)) {
+        std::cerr << "Warning: Could not initialize sound manager from " << assetsPath << std::endl;
+    }
+
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;
     screenManager.setRenderer(renderer);
@@ -121,6 +128,7 @@ int main(int argc, char** argv) {
     screenManager.setDialogRenderer(&dialogRenderer);
     screenManager.setLabelManager(&labelManager);
     screenManager.setAssetManager(&assetManager);
+    screenManager.setSoundManager(&soundManager);
     screenManager.setGameData(gameData);
     screenManager.setFontManager(fontManager);
     screenManager.setPalette(fontManager->getPalette());

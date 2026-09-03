@@ -16,13 +16,15 @@ add_executable(viewer
 target_include_directories(viewer 
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/src/viceroy/include
         ${SDL2_INCLUDE_DIRS}
 )
 
 target_link_libraries(viewer 
     PRIVATE
-    sdlutil::sdlutil
+        sdlutil::sdlutil
         SDL2::SDL2
+        viceroy_lib
 )
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -12,6 +12,8 @@
 #include <colonize/Map.h>
 #include <colonize/PhysSprites.h>
 #include <colonize/SaveGame.h>
+#include <colonize/Coldig.h>
+#include <colonize/SoundId.h>
 
 static constexpr const char* DEFAULT_PALETTE = "VICEROY.PAL";
 static constexpr const char* TERRAIN_SPRITES = "TERRAIN.SS";
@@ -32,6 +34,7 @@ public:
     void viewPicture(const Colonize::MadsPack& pack);
     void viewMap(const std::string& mapFilePath);
     void viewPalette(const std::string& palFilePath);
+    void viewAudio(const std::string& binFilePath);
     
     // Export map to BMP file without running event loop
     void exportMap(const std::string& mapFilePath, const std::string& outputPath);

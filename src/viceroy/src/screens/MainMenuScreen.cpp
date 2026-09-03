@@ -132,6 +132,7 @@ ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
 }
 
 ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
+    playSound(Colonize::SoundId::SmallCannonClose);
     auto menuOption = static_cast<MainMenuOption>(option);
     
     switch (menuOption) {

@@ -38,6 +38,7 @@ public:
     OpeningCinematicScreen(std::function<void()> onFinished = nullptr);
     
     void onEnter() override;
+    void onExit() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;

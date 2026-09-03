@@ -10,6 +10,7 @@
 #include "LabelManager.h"
 #include "PaletteConstants.h"
 #include "TextCache.h"
+#include "SoundManager.h"
 #include "colonize/Palette.h"
 
 namespace Colonize {
@@ -172,6 +173,19 @@ public:
     std::shared_ptr<Colonize::GameData> getGameData() const { return _gameData; }
     void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
     const Colonize::TextFile* getMenuText() const;
+
+    /**
+     * Get / Set the sound manager.
+     */
+    SoundManager* getSoundManager() const { return _soundManager; }
+    void setSoundManager(SoundManager* manager) { _soundManager = manager; }
+
+    /**
+     * Convenience methods for playing audio through SoundManager.
+     */
+    void playSound(Colonize::SoundId id, float volume = 1.0f);
+    void playMusic(MusicTrack track, bool loop = true);
+    void stopMusic();
     
     /**
      * Get the screen manager.
@@ -345,6 +359,7 @@ protected:
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
+    SoundManager* _soundManager = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<Colonize::Palette> _palette;
@@ -385,6 +400,8 @@ public:
     SDL_Color getColor(uint8_t index) const;
     void setTextCache(std::shared_ptr<TextCache> cache) { _textCache = cache; }
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
+    void setSoundManager(SoundManager* manager) { _soundManager = manager; }
+    SoundManager* getSoundManager() const { return _soundManager; }
     void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
     
@@ -463,6 +480,7 @@ private:
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
+    SoundManager* _soundManager = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<Colonize::Palette> _palette;

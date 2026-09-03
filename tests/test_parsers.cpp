@@ -3,13 +3,21 @@
 #include <sstream>
 #include <vector>
 #include <stdexcept>
+#include <filesystem>
+#include <cstring>
 #include "colonize/MadsPack.h"
 #include "colonize/RleDecoder.h"
 #include "colonize/Palette.h"
 #include "colonize/Font.h"
 #include "colonize/Picture.h"
 #include "colonize/SpriteSheet.h"
+#include "colonize/Coldig.h"
+#include "colonize/SoundId.h"
+#include "colonize/Gsound.h"
+#include "colonize/MusicId.h"
 #include "colonize/utils.h"
+#include "SoundManager.h"
+#include "Screen.h"
 
 int gTestsRun = 0;
 int gTestsPassed = 0;
@@ -221,6 +229,193 @@ TEST(test_animation_parsing_woodcut) {
     assert(anim.getWoodcuts()[2] == "BUILDING A COLONY");
 }
 
+TEST(test_coldig_table_structure) {
+    const auto& table = Colonize::Coldig::getIndexTable();
+    assert(table.size() == 35);
+    assert(table.size() == Colonize::SOUND_COUNT);
+
+    uint32_t expectedOffset = 0;
+    for (size_t i = 0; i < table.size(); ++i) {
+        assert(table[i].offset == expectedOffset);
+        assert(table[i].length > 0);
+        assert(static_cast<size_t>(table[i].id) == i);
+        
+        // Check sample rate rules
+        if (i < 5) {
+            assert(table[i].sampleRate == 19050);
+        } else {
+            assert(table[i].sampleRate == 11025);
+        }
+
+        // Check string conversions
+        const char* name = Colonize::getSoundName(table[i].id);
+        assert(name != nullptr && std::string(name) != "Unknown");
+        const char* desc = Colonize::getSoundDescription(table[i].id);
+        assert(desc != nullptr && std::string(desc) != "Unknown Sound Effect");
+
+        expectedOffset += table[i].length;
+    }
+
+    // Exact total bytes of COLDIG.BIN
+    assert(expectedOffset == 993755);
+}
+
+TEST(test_coldig_file_loading) {
+    // Try to load actual COLDIG.BIN asset if present
+    Colonize::Coldig coldig;
+    std::string path = "assets/COLDIG.BIN";
+    if (std::filesystem::exists(path)) {
+        bool ok = coldig.load(path);
+        assert(ok);
+        assert(coldig.isLoaded());
+        assert(coldig.soundCount() == 35);
+
+        // Check first sound (War Drum Loudest)
+        const auto& sfx0 = coldig.getSound(0);
+        assert(sfx0.id == Colonize::SoundId::WarDrumLoudest);
+        assert(sfx0.offset == 0);
+        assert(sfx0.length == 4960);
+        assert(sfx0.sampleRate == 19050);
+        assert(sfx0.pcmData.size() == 4960);
+
+        // Check Small Cannon Close
+        const auto& cannon = coldig.getSound(Colonize::SoundId::SmallCannonClose);
+        assert(cannon.id == Colonize::SoundId::SmallCannonClose);
+        assert(cannon.length == 5894);
+        assert(cannon.sampleRate == 11025);
+
+        // Check out of range
+        bool threw = false;
+        try {
+            coldig.getSound(35);
+        } catch (const std::out_of_range&) {
+            threw = true;
+        }
+        assert(threw);
+
+        // Check WAV header generation
+        auto wavHeader = Colonize::Coldig::createWavHeader(1000, 11025);
+        assert(wavHeader.size() == 44);
+        assert(std::memcmp(&wavHeader[0], "RIFF", 4) == 0);
+        assert(std::memcmp(&wavHeader[8], "WAVE", 4) == 0);
+    }
+}
+
+TEST(test_sound_manager_lifecycle_and_playback) {
+    Viceroy::SoundManager soundManager;
+    bool inited = soundManager.initialize("assets/");
+    assert(inited);
+    assert(soundManager.isInitialized());
+
+    // Check volume and mute APIs
+    soundManager.setMasterVolume(0.6f);
+    assert(std::abs(soundManager.getMasterVolume() - 0.6f) < 0.001f);
+
+    soundManager.setSfxVolume(0.75f);
+    assert(std::abs(soundManager.getSfxVolume() - 0.75f) < 0.001f);
+
+    soundManager.setMusicVolume(0.5f);
+    assert(std::abs(soundManager.getMusicVolume() - 0.5f) < 0.001f);
+
+    soundManager.setSfxMuted(true);
+    assert(soundManager.isSfxMuted());
+    soundManager.setSfxMuted(false);
+    assert(!soundManager.isSfxMuted());
+
+    soundManager.setMusicMuted(true);
+    assert(soundManager.isMusicMuted());
+    soundManager.setMusicMuted(false);
+    assert(!soundManager.isMusicMuted());
+
+    // Check sound triggering & stopping
+    if (soundManager.getColdig().isLoaded()) {
+        soundManager.playSound(Colonize::SoundId::GoodsBoycottTeaParty);
+        assert(soundManager.isSoundPlaying(Colonize::SoundId::GoodsBoycottTeaParty));
+
+        soundManager.stopSound(Colonize::SoundId::GoodsBoycottTeaParty);
+        assert(!soundManager.isSoundPlaying(Colonize::SoundId::GoodsBoycottTeaParty));
+
+        soundManager.playSound(Colonize::SoundId::WarDrumLoudest);
+        soundManager.playSound(Colonize::SoundId::SmallCannonClose);
+        soundManager.stopAllSounds();
+        assert(!soundManager.isSoundPlaying(Colonize::SoundId::WarDrumLoudest));
+        assert(!soundManager.isSoundPlaying(Colonize::SoundId::SmallCannonClose));
+    }
+
+    // Check music state machine
+    soundManager.playMusic(Viceroy::MusicTrack::OpeningVoyage);
+    assert(soundManager.isMusicPlaying());
+    assert(!soundManager.isMusicPaused());
+    assert(soundManager.getCurrentMusicTrack() == Viceroy::MusicTrack::OpeningVoyage);
+
+    soundManager.pauseMusic();
+    assert(soundManager.isMusicPaused());
+
+    soundManager.resumeMusic();
+    assert(!soundManager.isMusicPaused());
+
+    soundManager.stopMusic();
+    assert(!soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Viceroy::MusicTrack::None);
+
+    // Check ScreenManager integration
+    Viceroy::ScreenManager screenManager;
+    screenManager.setSoundManager(&soundManager);
+    assert(screenManager.getSoundManager() == &soundManager);
+}
+
+TEST(test_gsound_parser_and_midi_generation) {
+    // 1. Verify MusicId metadata functions
+    assert(Colonize::getMusicName(Colonize::MusicId::BirdSong) == "Bird Song");
+    assert(Colonize::getMusicName(Colonize::MusicId::OpeningVoyage) == "Opening Voyage");
+    assert(Colonize::getMusicCategory(Colonize::MusicId::BirdSong) == Colonize::MusicCategory::General);
+    assert(Colonize::getMusicCategory(Colonize::MusicId::LoveForever) == Colonize::MusicCategory::Independence);
+    assert(Colonize::getMusicCategory(Colonize::MusicId::OpeningVoyage) == Colonize::MusicCategory::Cutscene);
+    assert(Colonize::getMusicCategory(Colonize::MusicId::EnglishAnthem) == Colonize::MusicCategory::Anthem);
+    assert(!Colonize::getMusicDescription(Colonize::MusicId::BirdSong).empty());
+
+    // 2. Load GSOUND.COL and verify track count
+    if (std::filesystem::exists("assets/GSOUND.COL")) {
+        Colonize::Gsound gsound("assets/GSOUND.COL");
+        assert(gsound.isLoaded());
+        assert(gsound.getTrackCount() >= 35);
+
+        // Check track querying
+        assert(gsound.hasTrack(Colonize::MusicId::BirdSong));
+        assert(gsound.hasTrack(Colonize::MusicId::OpeningVoyage));
+        assert(gsound.hasTrack(Colonize::MusicId::KingAudience));
+
+        // 3. Generate SMF Format 1 MIDI for Bird Song
+        auto birdMidi = gsound.createStandardMidi(Colonize::MusicId::BirdSong);
+        assert(birdMidi.size() > 500);
+        // Verify SMF header "MThd"
+        assert(std::memcmp(&birdMidi[0], "MThd", 4) == 0);
+        // Header length must be 6
+        assert(birdMidi[4] == 0 && birdMidi[5] == 0 && birdMidi[6] == 0 && birdMidi[7] == 6);
+        // Format 1
+        assert(birdMidi[8] == 0 && birdMidi[9] == 1);
+        // Number of tracks >= 1
+        uint16_t numTracks = (static_cast<uint16_t>(birdMidi[10]) << 8) | birdMidi[11];
+        assert(numTracks == 5);
+        // Division = 72
+        uint16_t division = (static_cast<uint16_t>(birdMidi[12]) << 8) | birdMidi[13];
+        assert(division == 72);
+
+        // 4. Generate SMF Format 1 MIDI for Opening Voyage
+        auto voyageMidi = gsound.createStandardMidi(Colonize::MusicId::OpeningVoyage);
+        assert(voyageMidi.size() > 500);
+        assert(std::memcmp(&voyageMidi[0], "MThd", 4) == 0);
+
+        // 5. Test exportMidi
+        std::string testPath = "build/test_bird_song.mid";
+        bool exported = gsound.exportMidi(Colonize::MusicId::BirdSong, testPath);
+        assert(exported);
+        assert(std::filesystem::exists(testPath));
+        assert(std::filesystem::file_size(testPath) == birdMidi.size());
+        std::filesystem::remove(testPath);
+    }
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -233,6 +428,10 @@ int main() {
     test_animation_parsing_opening_runner r7;
     test_animation_parsing_closing_runner r8;
     test_animation_parsing_woodcut_runner r9;
+    test_coldig_table_structure_runner r10;
+    test_coldig_file_loading_runner r11;
+    test_sound_manager_lifecycle_and_playback_runner r12;
+    test_gsound_parser_and_midi_generation_runner r13;
 
     run_save_game_loader_tests();
 

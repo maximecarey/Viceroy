@@ -247,18 +247,19 @@ TEST(test_map_viewport_right_click_select_and_center) {
 TEST(test_map_viewport_selection_blink) {
     Viceroy::MapViewportWidget viewport;
     viewport.resetSelectionBlink();
+    uint32_t base = viewport.getSelectionBlinkBaseTime();
 
     // 1-second cycle: [0, 500ms) visible, [500ms, 1000ms) hidden
-    assert(viewport.isSelectionBlinkVisible(0) == true);
-    assert(viewport.isSelectionBlinkVisible(250) == true);
-    assert(viewport.isSelectionBlinkVisible(499) == true);
-    assert(viewport.isSelectionBlinkVisible(500) == false);
-    assert(viewport.isSelectionBlinkVisible(750) == false);
-    assert(viewport.isSelectionBlinkVisible(999) == false);
-    assert(viewport.isSelectionBlinkVisible(1000) == true);
-    assert(viewport.isSelectionBlinkVisible(1499) == true);
-    assert(viewport.isSelectionBlinkVisible(1500) == false);
-    assert(viewport.isSelectionBlinkVisible(1999) == false);
+    assert(viewport.isSelectionBlinkVisible(base + 0) == true);
+    assert(viewport.isSelectionBlinkVisible(base + 250) == true);
+    assert(viewport.isSelectionBlinkVisible(base + 499) == true);
+    assert(viewport.isSelectionBlinkVisible(base + 500) == false);
+    assert(viewport.isSelectionBlinkVisible(base + 750) == false);
+    assert(viewport.isSelectionBlinkVisible(base + 999) == false);
+    assert(viewport.isSelectionBlinkVisible(base + 1000) == true);
+    assert(viewport.isSelectionBlinkVisible(base + 1499) == true);
+    assert(viewport.isSelectionBlinkVisible(base + 1500) == false);
+    assert(viewport.isSelectionBlinkVisible(base + 1999) == false);
 }
 
 void run_save_game_loader_tests() {

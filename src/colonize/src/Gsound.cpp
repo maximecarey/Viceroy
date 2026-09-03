@@ -1,0 +1,327 @@
+#include "colonize/Gsound.h"
+#include <fstream>
+#include <stdexcept>
+#include <cstring>
+#include <algorithm>
+#include <filesystem>
+
+namespace Colonize {
+
+static constexpr size_t DS_BASE_OFFSET = 0x3420;
+static constexpr uint16_t TICKS_PER_QUARTER = 72;
+
+static void writeVlq(std::vector<uint8_t>& out, uint32_t value) {
+    uint8_t buffer[4];
+    int count = 0;
+    buffer[count++] = value & 0x7f;
+    value >>= 7;
+    while (value > 0) {
+        buffer[count++] = (value & 0x7f) | 0x80;
+        value >>= 7;
+    }
+    for (int i = count - 1; i >= 0; --i) {
+        out.push_back(buffer[i]);
+    }
+}
+
+Gsound::Gsound(const std::string& filepath) {
+    if (!load(filepath)) {
+        throw std::runtime_error("Failed to load GSOUND file: " + filepath);
+    }
+}
+
+Gsound::Gsound(std::istream& stream) {
+    if (!load(stream)) {
+        throw std::runtime_error("Failed to load GSOUND from stream");
+    }
+}
+
+bool Gsound::load(const std::string& filepath) {
+    std::ifstream file(filepath, std::ios::binary);
+    if (!file.is_open()) {
+        return false;
+    }
+    return load(file);
+}
+
+bool Gsound::load(std::istream& stream) {
+    _data.clear();
+    _tracks.clear();
+
+    stream.seekg(0, std::ios::end);
+    std::streamsize fileSize = stream.tellg();
+    stream.seekg(0, std::ios::beg);
+
+    if (fileSize <= static_cast<std::streamsize>(DS_BASE_OFFSET)) {
+        return false;
+    }
+
+    _data.resize(static_cast<size_t>(fileSize));
+    if (!stream.read(reinterpret_cast<char*>(_data.data()), fileSize)) {
+        _data.clear();
+        return false;
+    }
+
+    initializeTrackList();
+    return !_tracks.empty();
+}
+
+void Gsound::initializeTrackList() {
+    _tracks.clear();
+
+    auto addTrack = [this](MusicId id, std::vector<uint16_t> voices) {
+        MusicTrackInfo info;
+        info.id = id;
+        info.name = std::string(getMusicName(id));
+        info.category = getMusicCategory(id);
+        info.voiceOffsets = std::move(voices);
+        _tracks.push_back(std::move(info));
+    };
+
+    // 25 In-game soundtrack tunes
+    addTrack(MusicId::BirdSong,                 {0x3c64, 0x3cfc, 0x3e89, 0x3ea7, 0x3ec5});
+    addTrack(MusicId::SmokyTune,                {0x512e, 0x532d, 0x53b1, 0x5467});
+    addTrack(MusicId::Cornwall,                 {0x46d8, 0x4864, 0x4871, 0x499c});
+    addTrack(MusicId::ShadyGrove,               {0x5612, 0x56b6, 0x571e, 0x572b, 0x5807, 0x5909});
+    addTrack(MusicId::FiddlersDance,            {0x4c90, 0x4c9e, 0x4f11, 0x4f81, 0x50ce});
+    addTrack(MusicId::JineTheCavalry,           {0x3f3e});
+    addTrack(MusicId::JoeClark,                 {0x2310, 0x234c, 0x242a, 0x2a47, 0x2ae8, 0x2b82});
+    addTrack(MusicId::LittleFiddle,             {0x3860, 0x380c, 0x3b66, 0x3b5d});
+    addTrack(MusicId::BonnyMorn,                {0x707c, 0x719e, 0x729a, 0x74d1, 0x755f, 0x75ef});
+    addTrack(MusicId::Hornpipe,                 {0x61f4, 0x6451, 0x651c});
+    addTrack(MusicId::HoleInTheWall,            {0x5dae, 0x5dd9, 0x5dff, 0x5e4f, 0x5e87});
+    addTrack(MusicId::Nightingale,              {0x5f64, 0x6060, 0x6179});
+
+    addTrack(MusicId::LoveForever,              {0x1638, 0x169e, 0x16a9, 0x16b8, 0x1848, 0x16c7});
+    addTrack(MusicId::YorkFusiliers,            {0x1b8a, 0x1c3e, 0x1c49, 0x1c58, 0x1c67});
+    addTrack(MusicId::WashingtonArtilleryMarch, {0x0f44, 0x10c5, 0x10d0, 0x10df, 0x12c4, 0x10ee});
+    addTrack(MusicId::RoadToBoston,             {0x1638, 0x169e, 0x16a9, 0x16b8, 0x1848, 0x16c7});
+    addTrack(MusicId::IndependenceWay,          {0x12e4, 0x1384, 0x138f, 0x1421, 0x14e7, 0x142e});
+
+    addTrack(MusicId::TheReveille,              {0x0f44, 0x10c5, 0x10d0, 0x10df, 0x12c4, 0x10ee});
+    addTrack(MusicId::SuccessfulCampaign,       {0x0b14, 0x0bfd, 0x0c08, 0x0c17, 0x0c26});
+    addTrack(MusicId::MorellisLesson,           {0x07cc, 0x08b3, 0x08be, 0x08cd, 0x08dc});
+    addTrack(MusicId::ToArms,                   {0x03ee, 0x0401, 0x042f, 0x043a, 0x0459});
+
+    addTrack(MusicId::IndianVictory,            {0x0100, 0x0175, 0x0180, 0x018f, 0x019e});
+    addTrack(MusicId::Natives,                  {0x4aa1, 0x4a98, 0x4b8d, 0x4c1d, 0x4c73});
+    addTrack(MusicId::Tenochtitlan,             {0x5cf5, 0x5cec, 0x5d85, 0x5d8c, 0x5d90});
+    addTrack(MusicId::PizarroAtCuzco,           {0x4104, 0x4271, 0x433e, 0x4419, 0x4496, 0x4537, 0x4603});
+
+    // Cinematic & Cutscene Themes
+    addTrack(MusicId::OpeningVoyage,            {0x7a48, 0x7a6e, 0x7a88, 0x7aa0, 0x7ac7});
+    addTrack(MusicId::WoodcutFanfare,           {0x7836});
+    addTrack(MusicId::VictoryCelebration,       {0x7eb6, 0x7e32, 0x7f3c, 0x7e54, 0x7e7a});
+    addTrack(MusicId::KingAudience,             {0x7fac, 0x7fca, 0x7fea, 0x7ffa, 0x7ec2});
+    addTrack(MusicId::DeclarationSignature,     {0x7e32, 0x7f3c, 0x7e54, 0x7e7a, 0x7fac});
+    addTrack(MusicId::TeaPartyBoycott,          {0x7f3c, 0x7f4f, 0x7f62, 0x7f80, 0x7e94});
+    addTrack(MusicId::ContinentalCongress,      {0x7f62, 0x7f80, 0x7e94, 0x7eaa, 0x7eb6});
+    addTrack(MusicId::DefeatLoss,               {0x7f80, 0x7e94, 0x7eaa, 0x7eb6, 0x7e32});
+
+    // National Anthems
+    addTrack(MusicId::EnglishAnthem,            {0x7fea, 0x7ffa, 0x7ec2});
+    addTrack(MusicId::FrenchAnthem,             {0x7fac, 0x7fca, 0x7fea, 0x7ffa, 0x7ec2});
+    addTrack(MusicId::SpanishAnthem,            {0x7e54, 0x7e7a, 0x7fac, 0x7fca, 0x7fea});
+    addTrack(MusicId::DutchAnthem,              {0x7ed4, 0x7f0c, 0x7f1a, 0x7f24, 0x7f30});
+}
+
+bool Gsound::hasTrack(MusicId id) const {
+    return getTrackInfo(id) != nullptr;
+}
+
+const MusicTrackInfo* Gsound::getTrackInfo(MusicId id) const {
+    for (const auto& track : _tracks) {
+        if (track.id == id) {
+            return &track;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<uint8_t> Gsound::decodeVoiceTrack(uint16_t seqOffset, uint8_t channel) const {
+    struct TimedMidiEvent {
+        uint32_t tick;
+        std::vector<uint8_t> bytes;
+    };
+
+    std::vector<TimedMidiEvent> events;
+    std::vector<size_t> callStack;
+
+    size_t curPos = DS_BASE_OFFSET + seqOffset;
+    uint32_t currentTick = 0;
+    uint8_t currentVelocity = 64;
+    static constexpr uint32_t MAX_TICKS = 30000;
+
+    while (curPos < _data.size() && currentTick < MAX_TICKS) {
+        uint8_t b = _data[curPos];
+
+        if (b < 0x80) { // Note or Rest
+            if (curPos + 1 >= _data.size()) break;
+            uint8_t pitch = b;
+            uint8_t duration = _data[curPos + 1];
+            curPos += 2;
+
+            if (pitch > 0) {
+                // Note On
+                events.push_back({currentTick, {static_cast<uint8_t>(0x90 | (channel & 0x0f)), pitch, currentVelocity}});
+                // Note Off
+                events.push_back({currentTick + duration, {static_cast<uint8_t>(0x80 | (channel & 0x0f)), pitch, 0}});
+            }
+            currentTick += duration;
+        } else if (b == 0xf4) { // Set Velocity
+            if (curPos + 1 >= _data.size()) break;
+            currentVelocity = std::min<uint8_t>(127, _data[curPos + 1]);
+            curPos += 2;
+        } else if (b == 0xf8) { // Program Change
+            if (curPos + 1 >= _data.size()) break;
+            uint8_t prog = _data[curPos + 1];
+            events.push_back({currentTick, {static_cast<uint8_t>(0xc0 | (channel & 0x0f)), prog}});
+            curPos += 2;
+        } else if (b == 0xf0) { // Pan (Controller 10)
+            if (curPos + 1 >= _data.size()) break;
+            uint8_t pan = _data[curPos + 1];
+            events.push_back({currentTick, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 10, pan}});
+            curPos += 2;
+        } else if (b == 0xf1) { // Set Tempo
+            if (curPos + 1 >= _data.size()) break;
+            uint8_t bpm = _data[curPos + 1];
+            if (bpm > 0) {
+                uint32_t uspqn = 60000000 / bpm;
+                events.push_back({currentTick, {
+                    0xff, 0x51, 0x03,
+                    static_cast<uint8_t>((uspqn >> 16) & 0xff),
+                    static_cast<uint8_t>((uspqn >> 8) & 0xff),
+                    static_cast<uint8_t>(uspqn & 0xff)
+                }});
+            }
+            curPos += 2;
+        } else if (b == 0xfa) { // Call Subroutine
+            if (curPos + 2 >= _data.size()) break;
+            uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
+            callStack.push_back(curPos + 3);
+            curPos = DS_BASE_OFFSET + targetOffset;
+        } else if (b == 0xf9) { // Return from Subroutine
+            if (!callStack.empty()) {
+                curPos = callStack.back();
+                callStack.pop_back();
+                break;
+            }
+        } else if (b == 0xfd) { // End of Track
+            break;
+        } else if (b == 0xfb) { // Jump/Loop (Stop to prevent infinite length in MIDI files)
+            break;
+        } else if (b == 0xfe || b == 0xff) {
+            curPos += 4;
+        } else {
+            curPos += 2;
+        }
+    }
+
+    std::sort(events.begin(), events.end(), [](const TimedMidiEvent& a, const TimedMidiEvent& b) {
+        return a.tick < b.tick;
+    });
+
+    std::vector<uint8_t> trackData;
+    uint32_t lastTick = 0;
+    for (const auto& ev : events) {
+        uint32_t delta = ev.tick - lastTick;
+        writeVlq(trackData, delta);
+        trackData.insert(trackData.end(), ev.bytes.begin(), ev.bytes.end());
+        lastTick = ev.tick;
+    }
+
+    // End of Track meta-event
+    writeVlq(trackData, 0);
+    trackData.push_back(0xff);
+    trackData.push_back(0x2f);
+    trackData.push_back(0x00);
+
+    return trackData;
+}
+
+std::vector<uint8_t> Gsound::createStandardMidi(MusicId id) const {
+    const auto* info = getTrackInfo(id);
+    if (!info || info->voiceOffsets.empty()) {
+        return {};
+    }
+
+    std::vector<std::vector<uint8_t>> voiceTracks;
+    for (size_t i = 0; i < info->voiceOffsets.size(); ++i) {
+        voiceTracks.push_back(decodeVoiceTrack(info->voiceOffsets[i], static_cast<uint8_t>(i)));
+    }
+
+    std::vector<uint8_t> midiFile;
+
+    // 1. MThd Header Chunk
+    midiFile.push_back('M');
+    midiFile.push_back('T');
+    midiFile.push_back('h');
+    midiFile.push_back('d');
+
+    // Header length: 6 bytes (Big Endian)
+    midiFile.push_back(0x00);
+    midiFile.push_back(0x00);
+    midiFile.push_back(0x00);
+    midiFile.push_back(0x06);
+
+    // Format 1 (multi-track synchronous)
+    midiFile.push_back(0x00);
+    midiFile.push_back(0x01);
+
+    // Number of tracks (Big Endian)
+    uint16_t numTracks = static_cast<uint16_t>(voiceTracks.size());
+    midiFile.push_back(static_cast<uint8_t>((numTracks >> 8) & 0xff));
+    midiFile.push_back(static_cast<uint8_t>(numTracks & 0xff));
+
+    // Division (Ticks per quarter note = 72)
+    midiFile.push_back(static_cast<uint8_t>((TICKS_PER_QUARTER >> 8) & 0xff));
+    midiFile.push_back(static_cast<uint8_t>(TICKS_PER_QUARTER & 0xff));
+
+    // 2. MTrk Track Chunks
+    for (const auto& trackData : voiceTracks) {
+        midiFile.push_back('M');
+        midiFile.push_back('T');
+        midiFile.push_back('r');
+        midiFile.push_back('k');
+
+        uint32_t len = static_cast<uint32_t>(trackData.size());
+        midiFile.push_back(static_cast<uint8_t>((len >> 24) & 0xff));
+        midiFile.push_back(static_cast<uint8_t>((len >> 16) & 0xff));
+        midiFile.push_back(static_cast<uint8_t>((len >> 8) & 0xff));
+        midiFile.push_back(static_cast<uint8_t>(len & 0xff));
+
+        midiFile.insert(midiFile.end(), trackData.begin(), trackData.end());
+    }
+
+    return midiFile;
+}
+
+bool Gsound::exportMidi(MusicId id, const std::string& outputPath) const {
+    auto midi = createStandardMidi(id);
+    if (midi.empty()) {
+        return false;
+    }
+
+    std::ofstream out(outputPath, std::ios::binary);
+    if (!out) {
+        return false;
+    }
+
+    out.write(reinterpret_cast<const char*>(midi.data()), midi.size());
+    return out.good();
+}
+
+bool Gsound::exportAllMidi(const std::string& outputDir) const {
+    std::filesystem::create_directories(outputDir);
+    for (const auto& track : _tracks) {
+        std::string filename = outputDir + "/" + std::string(getMusicName(track.id)) + ".mid";
+        // Replace spaces with underscores
+        std::replace(filename.begin() + outputDir.length() + 1, filename.end(), ' ', '_');
+        if (!exportMidi(track.id, filename)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace Colonize

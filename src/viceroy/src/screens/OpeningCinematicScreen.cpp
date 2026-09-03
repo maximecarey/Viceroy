@@ -129,7 +129,14 @@ void OpeningCinematicScreen::onEnter() {
     }
     
     // AUDIO TRIGGER: Start opening theme music track
-    // Example: Audio::SoundManager::playMusicTrack(MusicTrack::OpeningTheme);
+    playMusic(MusicTrack::OpeningVoyage);
+}
+
+void OpeningCinematicScreen::onExit() {
+    stopMusic();
+    if (_soundManager) {
+        _soundManager->stopAllSounds();
+    }
 }
 
 ScreenResult OpeningCinematicScreen::handleEvent(const SDL_Event& event) {
@@ -139,8 +146,7 @@ ScreenResult OpeningCinematicScreen::handleEvent(const SDL_Event& event) {
             return ScreenResult::Continue;
         }
         
-        // AUDIO TRIGGER: Stop opening music / stinger on skip
-        // Audio::SoundManager::stopMusic();
+        stopMusic();
         
         _isFinished = true;
         if (_onFinished) {
@@ -229,9 +235,11 @@ void OpeningCinematicScreen::updateTimeline(int frame) {
                 track.reset();
                 
                 // AUDIO TRIGGER: Play specific sound effect for keyframe event
-                // If Monster (series 2, 4, 5): Audio::SoundManager::playSFX(SFXId::SeaMonsterRoar);
-                // If Bonk (series 9): Audio::SoundManager::playSFX(SFXId::ShipBonkLand);
-                // If Title Logo (series 8): Audio::SoundManager::playSFX(SFXId::TitleFanfare);
+                if (ev.series == 9) { // Ship Bonk
+                    playSound(Colonize::SoundId::ShipDamaged);
+                } else if (ev.series == 7) { // Columbus landing
+                    playSound(Colonize::SoundId::ColonyFounded);
+                }
                 
                 _compositor.addTrack(track);
             }

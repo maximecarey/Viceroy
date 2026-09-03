@@ -55,6 +55,7 @@ public:
     void clearTextureCaches();
 
     void resetSelectionBlink();
+    uint32_t getSelectionBlinkBaseTime() const { return _selectionBlinkBaseTime; }
     bool isSelectionBlinkVisible() const;
     bool isSelectionBlinkVisible(uint32_t currentTicks) const;
 

@@ -17,6 +17,8 @@ add_library(colonize
     src/GameData.cpp
     src/SaveGame.cpp
     src/Map.cpp
+    src/Coldig.cpp
+    src/Gsound.cpp
 )
 
 # Make sure we're using the correct include path

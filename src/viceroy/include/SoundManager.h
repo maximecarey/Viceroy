@@ -1,0 +1,199 @@
+#pragma once
+
+#include <string>
+#include <vector>
+#include <array>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_mixer.h>
+#include <colonize/Coldig.h>
+#include <colonize/SoundId.h>
+#include <colonize/Gsound.h>
+#include <colonize/MusicId.h>
+
+namespace Viceroy {
+
+// Alias for convenience
+using MusicTrack = Colonize::MusicId;
+
+/**
+ * Callback for external music generation or streaming.
+ * Generates floating point stereo frames in range [-1.0, 1.0].
+ */
+using MusicStreamCallback = std::function<void(float* outputStereo, size_t frameCount)>;
+
+/**
+ * SoundManager handles audio device initialization, multi-voice mixing
+ * of digitized sound effects from COLDIG.BIN, and portable MIDI music
+ * playback extracted from GSOUND.COL using SDL2_mixer.
+ */
+class SoundManager {
+public:
+    static constexpr size_t MAX_VOICES = 16;
+    static constexpr int DEFAULT_SAMPLE_RATE = 44100;
+
+    SoundManager();
+    ~SoundManager();
+
+    // Non-copyable
+    SoundManager(const SoundManager&) = delete;
+    SoundManager& operator=(const SoundManager&) = delete;
+
+    /**
+     * Initialize audio device and load sound effects (COLDIG.BIN) and music (GSOUND.COL).
+     * @param assetsPath Directory containing game assets.
+     * @return True if initialized.
+     */
+    bool initialize(const std::string& assetsPath);
+
+    /**
+     * Shut down audio device and free resources.
+     */
+    void shutdown();
+
+    /**
+     * Returns true if audio device and sound data are successfully initialized.
+     */
+    bool isInitialized() const { return _initialized; }
+
+    // ========================================================================
+    // Sound Effects Playback
+    // ========================================================================
+
+    /**
+     * Play a sound effect by its typed SoundId.
+     * Multiple sounds can play simultaneously through SDL_mixer.
+     * @param id The sound identifier.
+     * @param volume Relative volume multiplier [0.0f .. 1.0f].
+     */
+    void playSound(Colonize::SoundId id, float volume = 1.0f);
+
+    /**
+     * Stop all active instances of a specific sound effect.
+     */
+    void stopSound(Colonize::SoundId id);
+
+    /**
+     * Stop all currently playing sound effect voices.
+     */
+    void stopAllSounds();
+
+    /**
+     * Check if a specific sound is currently playing.
+     */
+    bool isSoundPlaying(Colonize::SoundId id) const;
+
+    // ========================================================================
+    // Music Playback
+    // ========================================================================
+
+    /**
+     * Start playing a background music track or cutscene theme.
+     * @param id The music track identifier from GSOUND.COL.
+     * @param loop If true, music loops when finished.
+     */
+    void playMusic(Colonize::MusicId id, bool loop = true);
+
+    /**
+     * Stop background music playback.
+     */
+    void stopMusic();
+
+    /**
+     * Pause music playback without resetting position.
+     */
+    void pauseMusic();
+
+    /**
+     * Resume paused music playback.
+     */
+    void resumeMusic();
+
+    /**
+     * Query music playback status.
+     */
+    bool isMusicPlaying() const { return _musicPlaying; }
+    bool isMusicPaused() const { return _musicPaused; }
+    Colonize::MusicId getCurrentMusicTrack() const { return _currentMusicId; }
+    Colonize::MusicId getCurrentMusicId() const { return _currentMusicId; }
+
+    /**
+     * Register a callback to stream audio directly into the music channel.
+     */
+    void setMusicStreamCallback(MusicStreamCallback callback);
+
+    // ========================================================================
+    // Volume & Mute Controls
+    // ========================================================================
+
+    void setMasterVolume(float volume);
+    float getMasterVolume() const { return _masterVolume; }
+
+    void setSfxVolume(float volume);
+    float getSfxVolume() const { return _sfxVolume; }
+
+    void setMusicVolume(float volume);
+    float getMusicVolume() const { return _musicVolume; }
+
+    void setSfxMuted(bool muted);
+    bool isSfxMuted() const { return _sfxMuted; }
+
+    void setMusicMuted(bool muted);
+    bool isMusicMuted() const { return _musicMuted; }
+
+    /**
+     * Set an optional custom SoundFont (.sf2) file path for MIDI synthesis.
+     */
+    bool setSoundFont(const std::string& path);
+    const std::string& getSoundFont() const { return _soundFontPath; }
+
+    /**
+     * Access underlying Coldig instance.
+     */
+    const Colonize::Coldig& getColdig() const { return _coldig; }
+
+    /**
+     * Access underlying Gsound instance.
+     */
+    const Colonize::Gsound& getGsound() const { return _gsound; }
+
+private:
+    void applyVolumes();
+
+    std::string _soundFontPath;
+    Colonize::Coldig _coldig;
+    Colonize::Gsound _gsound;
+    bool _initialized = false;
+
+    // SDL_mixer sound effects chunks
+    std::vector<Mix_Chunk*> _sfxChunks;
+    std::vector<std::vector<uint8_t>> _sfxWavBuffers;
+    std::array<Colonize::SoundId, MAX_VOICES> _channelSounds{};
+    std::array<bool, MAX_VOICES> _channelActive{};
+
+    // SDL_mixer music
+    Mix_Music* _currentMixMusic = nullptr;
+    std::vector<uint8_t> _currentMidiBuffer;
+
+    // Volume settings
+    float _masterVolume = 1.0f;
+    float _sfxVolume = 0.8f;
+    float _musicVolume = 0.7f;
+    bool _sfxMuted = false;
+    bool _musicMuted = false;
+
+    // Music state
+    Colonize::MusicId _currentMusicId = Colonize::MusicId::None;
+    bool _musicPlaying = false;
+    bool _musicPaused = false;
+    bool _musicLoop = true;
+    MusicStreamCallback _musicStreamCallback;
+
+    // Platform-native fallback handles (e.g. macOS AudioToolbox when SDL_mixer lacks sf2)
+    void* _nativePlayer = nullptr;
+    void* _nativeSequence = nullptr;
+};
+
+} // namespace Viceroy

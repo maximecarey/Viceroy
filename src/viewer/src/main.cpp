@@ -15,8 +15,9 @@ int main(int argc, char* argv[]) {
         std::cout << "  .TXT - Animations (OPENING.TXT, CLOSING.TXT, WOODCUT.TXT)\n";
         std::cout << "  .MP  - Map files\n";
         std::cout << "  .SAV - Save game files\n";
+        std::cout << "  .BIN - Digitized sound effects (COLDIG.BIN)\n";
         std::cout << "\nOptions:\n";
-        std::cout << "  --export <output.bmp>  Export map/save to BMP file (no GUI)\n";
+        std::cout << "  --export <output>      Export map/save to BMP file, or audio to WAV dir\n";
         std::cout << "  --assets <dir>         Directory containing game assets (VICEROY.PAL, etc.)\n";
         return 1;
     }

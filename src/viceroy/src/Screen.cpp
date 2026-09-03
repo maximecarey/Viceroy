@@ -573,6 +573,24 @@ void ScreenManager::render(SDL_Renderer* renderer) {
     }
 }
 
+void Screen::playSound(Colonize::SoundId id, float volume) {
+    if (_soundManager) {
+        _soundManager->playSound(id, volume);
+    }
+}
+
+void Screen::playMusic(MusicTrack track, bool loop) {
+    if (_soundManager) {
+        _soundManager->playMusic(track, loop);
+    }
+}
+
+void Screen::stopMusic() {
+    if (_soundManager) {
+        _soundManager->stopMusic();
+    }
+}
+
 void ScreenManager::configureScreen(Screen* screen) {
     screen->setScreenManager(this);
     screen->setRenderer(_renderer);
@@ -581,6 +599,7 @@ void ScreenManager::configureScreen(Screen* screen) {
     screen->setLabelManager(_labelManager);
     screen->setTextCache(_textCache);
     screen->setAssetManager(_assetManager);
+    screen->setSoundManager(_soundManager);
     screen->setGameData(_gameData);
     screen->setFontManager(_fontManager);
     screen->setPalette(_palette);

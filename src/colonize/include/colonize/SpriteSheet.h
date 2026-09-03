@@ -28,6 +28,8 @@ private:
         uint32_t length;
         int16_t anchorX;
         int16_t anchorY;
+        uint16_t width;
+        uint16_t height;
     };
 
     static std::vector<SpriteInfo> parseHeader(const std::vector<uint8_t>& headerData, size_t spriteCount);

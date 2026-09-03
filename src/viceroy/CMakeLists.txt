@@ -29,6 +29,14 @@ configure_file(
 # Find dependencies
 find_package(SDL2 REQUIRED)
 
+find_package(SDL2_mixer QUIET)
+if(NOT SDL2_mixer_FOUND)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(SDL2_MIXER QUIET IMPORTED_TARGET SDL2_mixer)
+    endif()
+endif()
+
 add_library(viceroy_lib STATIC
     src/Dialog.cpp
     src/DialogRenderer.cpp
@@ -36,6 +44,7 @@ add_library(viceroy_lib STATIC
     src/GameMenu.cpp
     src/MapViewportWidget.cpp
     src/AssetManager.cpp
+    src/SoundManager.cpp
     src/LabelManager.cpp
     src/RenderUtils.cpp
     src/TextCache.cpp
@@ -70,6 +79,26 @@ target_link_libraries(viceroy_lib PUBLIC
     sdlutil::sdlutil
     colonize
 )
+
+if(TARGET SDL2_mixer::SDL2_mixer)
+    target_link_libraries(viceroy_lib PUBLIC SDL2_mixer::SDL2_mixer)
+elseif(TARGET PkgConfig::SDL2_MIXER)
+    target_link_libraries(viceroy_lib PUBLIC PkgConfig::SDL2_MIXER)
+else()
+    find_library(SDL2_MIXER_LIBRARY NAMES SDL2_mixer)
+    find_path(SDL2_MIXER_INCLUDE_DIR NAMES SDL_mixer.h PATH_SUFFIXES SDL2)
+    if(SDL2_MIXER_LIBRARY AND SDL2_MIXER_INCLUDE_DIR)
+        target_include_directories(viceroy_lib PUBLIC ${SDL2_MIXER_INCLUDE_DIR})
+        target_link_libraries(viceroy_lib PUBLIC ${SDL2_MIXER_LIBRARY})
+    endif()
+endif()
+
+if(APPLE)
+    target_link_libraries(viceroy_lib PUBLIC
+        "-framework AudioToolbox"
+        "-framework CoreFoundation"
+    )
+endif()
 
 add_executable(viceroy 
     src/main.cpp
