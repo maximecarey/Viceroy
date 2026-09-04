@@ -36,14 +36,14 @@ struct DialogColors {
     SDL_Color text = {85, 149, 52, 0xFF};                 // Green text (Index 68)
     SDL_Color textHighlight = {121, 72, 52, 0xFF};        // Font highlight (Index 128)
     SDL_Color emphasis = {206, 149, 52, 0xFF};            // Golden emphasis (Index 80)
-    SDL_Color emphasisHighlight = {255, 255, 141, 0xFF};  // Golden highlight (Index 145)
+    SDL_Color emphasisHighlight = {121, 72, 52, 0xFF};    // Golden emphasis font highlight (Index 128)
     SDL_Color hotkey = {206, 149, 52, 0xFF};              // Golden hotkey (Index 80)
-    SDL_Color hotkeyHighlight = {255, 255, 141, 0xFF};    // Hotkey highlight (Index 145)
+    SDL_Color hotkeyHighlight = {121, 72, 52, 0xFF};      // Hotkey highlight (Index 128)
     SDL_Color fontShadow = {0x00, 0x00, 0x00, 0xFF};      // Font shadow black (Index 0)
     SDL_Color selected = {60, 32, 24, 0xFF};              // Dark brown selection bar (Index 138)
     SDL_Color selectedText = {0xFF, 0xFF, 0xFF, 0xFF};    // White text on selection (Index 15)
-    SDL_Color checkbox = {85, 149, 52, 0xFF};             // Green checkbox (Index 68)
-    SDL_Color checkboxFill = {206, 149, 52, 0xFF};        // Golden checkmark (Index 80)
+    SDL_Color checkbox = {206, 149, 52, 0xFF};            // Golden checkbox (Index 80)
+    SDL_Color checkboxFill = {206, 149, 52, 0xFF};        // Golden checkbox fill (Index 80)
 };
 
 /**
@@ -169,7 +169,8 @@ private:
                              int maxWidth, const Colonize::Font& font);
     
     // Character rendering
-    const CharacterTexture* getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color);
+    const CharacterTexture* getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color,
+                                               const SDL_Color* overrideHighlight = nullptr);
     void clearCharCache();
     
     // Dialog box rendering
@@ -231,7 +232,7 @@ private:
     static constexpr int LINE_SPACING = 2;
     static constexpr int OPTION_SPACING = 3;
     static constexpr int BORDER_THICKNESS = 4;  // Thicker for visible beveled wood effect
-    static constexpr int CHECKBOX_SIZE = 8;
+    static constexpr int CHECKBOX_SIZE = 7;
     static constexpr int CHECKBOX_MARGIN = 3;
     static constexpr int DEFAULT_WIDTH = 190;
 };

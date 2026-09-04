@@ -59,13 +59,13 @@ void DialogRenderer::updateColorsFromPalette() {
     _colors.text = colorFromPaletteIndex(_palette, PaletteIndex::TextGreen);
     _colors.textHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
     _colors.emphasis = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
-    _colors.emphasisHighlight = colorFromPaletteIndex(_palette, PaletteIndex::GoldHighlight);
+    _colors.emphasisHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
     _colors.hotkey = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
-    _colors.hotkeyHighlight = colorFromPaletteIndex(_palette, PaletteIndex::GoldHighlight);
+    _colors.hotkeyHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
     _colors.fontShadow = colorFromPaletteIndex(_palette, PaletteIndex::Black);
     _colors.selected = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
     _colors.selectedText = colorFromPaletteIndex(_palette, PaletteIndex::White);
-    _colors.checkbox = _colors.text;
+    _colors.checkbox = _colors.emphasis;
     _colors.checkboxFill = _colors.emphasis;
     clearCharCache();
 }
@@ -491,7 +491,8 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
         }
         
         const SDL_Color drawColor = (highlightNext && hotkeyColor) ? *hotkeyColor : color;
-        const CharacterTexture* charTex = getCharTextureInfo(c, font, drawColor);
+        const SDL_Color* overrideHighlight = (highlightNext && hotkeyColor) ? &_colors.hotkeyHighlight : nullptr;
+        const CharacterTexture* charTex = getCharTextureInfo(c, font, drawColor, overrideHighlight);
         if (charTex && charTex->texture) {
             int charWidth = charTex->charWidth;
             int scaledCharWidth = scaleX(charWidth);
@@ -510,11 +511,11 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
 }
 
 SDL_Color DialogRenderer::getFontHighlightColor(SDL_Color color) const {
-    if (sameColor(color, _colors.emphasis)) {
-        return _colors.emphasisHighlight;
-    }
     if (sameColor(color, _colors.hotkey)) {
         return _colors.hotkeyHighlight;
+    }
+    if (sameColor(color, _colors.emphasis)) {
+        return _colors.emphasisHighlight;
     }
     return _colors.textHighlight;
 }
@@ -523,11 +524,12 @@ SDL_Color DialogRenderer::getFontShadowColor(SDL_Color color) const {
     return _colors.fontShadow;
 }
 
-const CharacterTexture* DialogRenderer::getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color) {
+const CharacterTexture* DialogRenderer::getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color,
+                                                           const SDL_Color* overrideHighlight) {
     if (!_fontManager) return nullptr;
     
     // Create cache key from char, font pointer, and color
-    SDL_Color highlightColor = getFontHighlightColor(color);
+    SDL_Color highlightColor = overrideHighlight ? *overrideHighlight : getFontHighlightColor(color);
     SDL_Color shadowColor = getFontShadowColor(color);
 
     auto hashCombine = [](uint64_t seed, uint64_t value) {
@@ -580,7 +582,9 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
                                    bool selected, bool isCheckbox, const Colonize::Font& font) {
     // Scale dimensions
     int scaledFontHeight = scaleY(font.getMaxHeight());
-    int scaledCheckboxSize = scaleY(CHECKBOX_SIZE);
+    int scaledCheckboxWidth = scaleX(CHECKBOX_SIZE);
+    int scaledCheckboxHeight = scaleY(CHECKBOX_SIZE);
+    int scaledCheckboxIndent = scaleX(CHECKBOX_INDENT);
     int scaledCheckboxMargin = scaleX(CHECKBOX_MARGIN);
     int scaledMenuMargin = scaleX(MENU_MARGIN);
     int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
@@ -645,27 +649,68 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     
     // Draw checkbox if needed
     if (isCheckbox) {
-        int checkboxY = y + (scaledFontHeight - scaledCheckboxSize) / 2;
+        int checkboxX = x + scaledCheckboxIndent;
+        int checkboxY = y + (scaledFontHeight - scaledCheckboxHeight) / 2;
         
-        // Checkbox border
-        SDL_SetRenderDrawColor(_renderer,
-                               _colors.checkbox.r, _colors.checkbox.g,
-                               _colors.checkbox.b, _colors.checkbox.a);
-        SDL_Rect cbRect = {x, checkboxY, scaledCheckboxSize, scaledCheckboxSize};
-        SDL_RenderDrawRect(_renderer, &cbRect);
-        
-        // Checkbox fill if checked
-        if (option.checked) {
-            SDL_SetRenderDrawColor(_renderer,
-                                   _colors.checkboxFill.r, _colors.checkboxFill.g,
-                                   _colors.checkboxFill.b, _colors.checkboxFill.a);
-            int inset = scaleX(2);
-            SDL_Rect fillRect = {x + inset, checkboxY + inset, 
-                                 scaledCheckboxSize - 2 * inset, scaledCheckboxSize - 2 * inset};
-            SDL_RenderFillRect(_renderer, &fillRect);
+        // Original DOS Colonization checkbox (7x7 footprint: 6x6 circle + 1px drop shadow/bevel)
+        // 0 = Transparent, 1 = Gold, 2 = Black (groove/shadow), 3 = Brown Highlight (bottom bevel)
+        static constexpr uint8_t kUncheckedPattern[7][7] = {
+            {0, 1, 1, 1, 1, 2, 0},
+            {1, 1, 2, 2, 1, 1, 2},
+            {1, 2, 2, 2, 2, 1, 2},
+            {1, 2, 2, 2, 2, 1, 2},
+            {1, 1, 2, 2, 1, 1, 2},
+            {3, 1, 1, 1, 1, 2, 0},
+            {0, 3, 3, 3, 3, 0, 0}
+        };
+
+        static constexpr uint8_t kCheckedPattern[7][7] = {
+            {0, 1, 1, 1, 1, 2, 0},
+            {1, 1, 2, 2, 1, 1, 2},
+            {1, 2, 1, 1, 2, 1, 2},
+            {1, 2, 1, 1, 2, 1, 2},
+            {1, 1, 2, 2, 1, 1, 2},
+            {3, 1, 1, 1, 1, 2, 0},
+            {0, 3, 3, 3, 3, 0, 0}
+        };
+
+        const auto& pattern = option.checked ? kCheckedPattern : kUncheckedPattern;
+        const SDL_Color goldColor = _colors.checkbox;
+        const SDL_Color blackColor = _colors.fontShadow;
+        const SDL_Color highlightColor = _colors.textHighlight;
+
+        for (int row = 0; row < 7; ++row) {
+            int py0 = checkboxY + scaleY(row);
+            int py1 = checkboxY + scaleY(row + 1);
+            int rowHeight = py1 - py0;
+
+            int col = 0;
+            while (col < 7) {
+                uint8_t type = pattern[row][col];
+                if (type == 0) {
+                    ++col;
+                    continue;
+                }
+                int startCol = col;
+                while (col < 7 && pattern[row][col] == type) {
+                    ++col;
+                }
+                int px0 = checkboxX + scaleX(startCol);
+                int px1 = checkboxX + scaleX(col);
+                SDL_Rect spanRect = {px0, py0, px1 - px0, rowHeight};
+
+                if (type == 1) {
+                    SDL_SetRenderDrawColor(_renderer, goldColor.r, goldColor.g, goldColor.b, goldColor.a);
+                } else if (type == 2) {
+                    SDL_SetRenderDrawColor(_renderer, blackColor.r, blackColor.g, blackColor.b, blackColor.a);
+                } else if (type == 3) {
+                    SDL_SetRenderDrawColor(_renderer, highlightColor.r, highlightColor.g, highlightColor.b, highlightColor.a);
+                }
+                SDL_RenderFillRect(_renderer, &spanRect);
+            }
         }
         
-        textX += scaledCheckboxSize + scaledCheckboxMargin;
+        textX = checkboxX + scaledCheckboxWidth + scaledCheckboxMargin;
     }
     
     // Draw option text (keep same color even when selected)

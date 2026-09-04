@@ -18,6 +18,8 @@
 #include "colonize/utils.h"
 #include "SoundManager.h"
 #include "Screen.h"
+#include "DialogRenderer.h"
+#include "PaletteConstants.h"
 
 int gTestsRun = 0;
 int gTestsPassed = 0;
@@ -416,6 +418,45 @@ TEST(test_gsound_parser_and_midi_generation) {
     }
 }
 
+TEST(test_dialog_hotkey_hinting_color) {
+    Viceroy::DialogColors colors;
+    // Default hotkey font highlight must be BrownHighlight (index 128: 121, 72, 52)
+    assert(colors.hotkeyHighlight.r == 121);
+    assert(colors.hotkeyHighlight.g == 72);
+    assert(colors.hotkeyHighlight.b == 52);
+
+    // Initialized from palette, hotkeyHighlight must be BrownHighlight
+    Viceroy::DialogRenderer renderer(nullptr, 640, 480);
+    std::vector<uint8_t> rawPal(768, 0);
+    rawPal[Viceroy::PaletteIndex::BrownHighlight * 3] = 30;
+    rawPal[Viceroy::PaletteIndex::BrownHighlight * 3 + 1] = 18;
+    rawPal[Viceroy::PaletteIndex::BrownHighlight * 3 + 2] = 13;
+    rawPal[Viceroy::PaletteIndex::GoldEmphasis * 3] = 51;
+    rawPal[Viceroy::PaletteIndex::GoldEmphasis * 3 + 1] = 37;
+    rawPal[Viceroy::PaletteIndex::GoldEmphasis * 3 + 2] = 13;
+    auto pal = std::make_shared<Colonize::Palette>(rawPal);
+    renderer.setPalette(pal);
+
+    const auto& updatedColors = renderer.getColors();
+    assert(updatedColors.hotkeyHighlight.r == 121);
+    assert(updatedColors.hotkeyHighlight.g == 72);
+    assert(updatedColors.hotkeyHighlight.b == 52);
+    // Default checkbox colors must be Gold (Index 80)
+    assert(colors.checkbox.r == 206);
+    assert(colors.checkbox.g == 149);
+    assert(colors.checkbox.b == 52);
+    assert(colors.checkboxFill.r == 206);
+    assert(colors.checkboxFill.g == 149);
+    assert(colors.checkboxFill.b == 52);
+
+    assert(updatedColors.checkbox.r == 206);
+    assert(updatedColors.checkbox.g == 149);
+    assert(updatedColors.checkbox.b == 52);
+    assert(updatedColors.checkboxFill.r == 206);
+    assert(updatedColors.checkboxFill.g == 149);
+    assert(updatedColors.checkboxFill.b == 52);
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -432,6 +473,7 @@ int main() {
     test_coldig_file_loading_runner r11;
     test_sound_manager_lifecycle_and_playback_runner r12;
     test_gsound_parser_and_midi_generation_runner r13;
+    test_dialog_hotkey_hinting_color_runner r14;
 
     run_save_game_loader_tests();
 
