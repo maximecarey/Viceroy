@@ -44,6 +44,7 @@ void Screen::clearBackground() {
 }
 
 void Screen::renderBackground(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "Screen::renderBackground called with null renderer");
     // Always clear to black first
     const SDL_Color black = getColor(PaletteIndex::Black);
     SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
@@ -85,6 +86,7 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
 }
 
 void Screen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "Screen::render called with null renderer");
     _renderer = renderer;
     renderBackground(renderer);
 }
@@ -169,6 +171,7 @@ SDL_Color Screen::getColor(uint8_t index) const {
 
 int Screen::drawText(const std::string& text, int x, int y,
                      SDL_Color color, FontType fontType, TextAlign align) {
+    assert(_renderer != nullptr && "Screen::drawText called without an active renderer");
     return drawText(_renderer, text, x, y, color, fontType, align);
 }
 
@@ -180,6 +183,7 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
     if (!renderer && _renderer) {
         renderer = _renderer;
     }
+    assert(renderer != nullptr && "Screen::drawText called with null renderer");
     if (!renderer || !_fontManager || !_fontManager->isReady() || text.empty()) {
         return 0;
     }
@@ -264,6 +268,7 @@ int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int
 
 int Screen::drawOption(const std::string& text, int x, int y, int width,
                        bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
+    assert(_renderer != nullptr && "Screen::drawOption called without an active renderer");
     return drawOption(_renderer, text, x, y, width, selected, textColor, highlightColor, fontType);
 }
 
@@ -275,6 +280,7 @@ int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, i
     if (!renderer && _renderer) {
         renderer = _renderer;
     }
+    assert(renderer != nullptr && "Screen::drawOption called with null renderer");
     if (!renderer) return 0;
 
     int lineHeight = getLineHeight(fontType);
@@ -300,6 +306,7 @@ int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, i
 }
 
 void Screen::drawFilledRect(const SDL_Rect& rect, SDL_Color color, bool scaled) {
+    assert(_renderer != nullptr && "Screen::drawFilledRect called without an active renderer");
     if (!_renderer) return;
     SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
     SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
@@ -307,6 +314,7 @@ void Screen::drawFilledRect(const SDL_Rect& rect, SDL_Color color, bool scaled) 
 }
 
 void Screen::drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness, bool scaled) {
+    assert(_renderer != nullptr && "Screen::drawStrokedRect called without an active renderer");
     if (!_renderer || thickness <= 0) return;
     SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
     int scaledThick = scaled ? std::max(1, static_cast<int>(thickness * std::min(getScaleX(), getScaleY()))) : thickness;
@@ -329,6 +337,7 @@ void Screen::drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thicknes
 }
 
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
+    assert(_renderer != nullptr && "Screen::fillTiledTexture called without an active renderer");
     if (!_renderer || !texture || rect.w <= 0 || rect.h <= 0) return;
 
     int tileW = 0, tileH = 0;
@@ -381,7 +390,7 @@ int Screen::measureText(const std::string& text, FontType fontType) {
     if (!font) font = _fontManager->getNormalFont();
     if (!font) return 0;
     
-    return font->measureTextWidth(text, 4);
+    return font->measureTextWidth(text, 0);
 }
 
 int Screen::getLineHeight(FontType fontType) {
@@ -566,6 +575,7 @@ SDL_Color ScreenManager::getColor(uint8_t index) const {
 }
 
 void ScreenManager::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "ScreenManager::render called with null renderer");
     _renderer = renderer;
     if (!_screens.empty()) {
         _screens.top()->setRenderer(renderer);

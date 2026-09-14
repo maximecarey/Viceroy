@@ -1,6 +1,7 @@
 #include <iostream>
 #include <cassert>
 #include <sstream>
+#include <fstream>
 #include <vector>
 #include <stdexcept>
 #include <filesystem>
@@ -20,6 +21,8 @@
 #include "Screen.h"
 #include "DialogRenderer.h"
 #include "PaletteConstants.h"
+#include "TextureUtils.h"
+#include "TextCache.h"
 
 int gTestsRun = 0;
 int gTestsPassed = 0;
@@ -103,6 +106,28 @@ TEST(test_madspack_empty_stream_throws) {
     assert(threw && "Empty stream should throw runtime_error");
 }
 
+TEST(test_madspack_count_exceeds_max_throws) {
+    std::vector<uint8_t> buffer;
+    const char magic[] = "MADSPACK 2.0";
+    buffer.insert(buffer.end(), magic, magic + 12);
+    buffer.push_back(0); // padding
+    buffer.push_back(0);
+    uint16_t count = 17; // Exceeds MAX_MADSPACK_ENTRIES (16)
+    buffer.push_back(static_cast<uint8_t>(count & 0xFF));
+    buffer.push_back(static_cast<uint8_t>((count >> 8) & 0xFF));
+    buffer.insert(buffer.end(), 200, 0);
+
+    std::string dataStr(reinterpret_cast<char*>(buffer.data()), buffer.size());
+    std::istringstream stream(dataStr);
+    bool threw = false;
+    try {
+        Colonize::MadsPack pack(stream);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    assert(threw && "MadsPack count > 16 must throw runtime_error");
+}
+
 TEST(test_madspack_synthetic_parsing) {
     std::vector<uint8_t> chunk0 = { 0x01, 0x02, 0x03, 0x04 };
     std::vector<uint8_t> chunk1 = { 0xAA, 0xBB, 0xCC };
@@ -164,6 +189,29 @@ TEST(test_endian_utils) {
 
     uint8_t buffer32[4] = { 0x78, 0x56, 0x34, 0x12 };
     assert(Colonize::ReadLE<uint32_t>(buffer32) == 0x12345678);
+
+    // Test signed types (verify no undefined behavior with sign bit / shifts)
+    uint8_t bufferSigned16[2] = { 0x0c, 0xfe }; // -500 in 16-bit 2's complement
+    assert(Colonize::ReadLE<int16_t>(bufferSigned16) == -500);
+
+    uint8_t bufferNeg1[2] = { 0xff, 0xff };
+    assert(Colonize::ReadLE<int16_t>(bufferNeg1) == -1);
+
+    uint8_t bufferSigned32[4] = { 0xd6, 0xff, 0xff, 0xff }; // -42
+    assert(Colonize::ReadLE<int32_t>(bufferSigned32) == -42);
+
+    // Stream reading
+    std::istringstream validStream(std::string("\x34\x12", 2));
+    assert(Colonize::ReadLE<uint16_t>(validStream) == 0x1234);
+
+    std::istringstream truncatedStream(std::string("\x34", 1));
+    bool streamThrew = false;
+    try {
+        Colonize::ReadLE<uint16_t>(truncatedStream);
+    } catch (const std::runtime_error&) {
+        streamThrew = true;
+    }
+    assert(streamThrew && "ReadLE should throw runtime_error on truncated stream");
 }
 
 #include "colonize/Animation.h"
@@ -457,10 +505,202 @@ TEST(test_dialog_hotkey_hinting_color) {
     assert(updatedColors.checkboxFill.b == 52);
 }
 
+TEST(test_gsound_subroutine_call_and_return) {
+    // Construct a synthetic GSOUND image with a subroutine call and return
+    // Buffer size needs to cover voices up to 0x3ec5 + DS_BASE_OFFSET (0x3420)
+    std::vector<uint8_t> gsoundData(0x8000, 0xfd); // fill with 0xfd (End of Track)
+
+    const size_t dsBase = 0x3420;
+    const size_t voice0 = dsBase + 0x3c64;
+    const size_t subOffset = 0x3e00;
+    const size_t subAbs = dsBase + subOffset;
+
+    // Main voice 0 sequence:
+    // 1. Note 60 (pitch 0x3c, duration 0x10)
+    // 2. Call Subroutine at 0x3e00 (0xfa, 0x00, 0x3e)
+    // 3. Note 62 (pitch 0x3e, duration 0x10) - must be decoded after 0xf9 return!
+    // 4. End of Track (0xfd)
+    gsoundData[voice0 + 0] = 0x3c;
+    gsoundData[voice0 + 1] = 0x10;
+    gsoundData[voice0 + 2] = 0xfa;
+    gsoundData[voice0 + 3] = static_cast<uint8_t>(subOffset & 0xff);
+    gsoundData[voice0 + 4] = static_cast<uint8_t>((subOffset >> 8) & 0xff);
+    gsoundData[voice0 + 5] = 0x3e;
+    gsoundData[voice0 + 6] = 0x10;
+    gsoundData[voice0 + 7] = 0xfd;
+
+    // Subroutine sequence:
+    // 1. Note 64 (pitch 0x40, duration 0x10)
+    // 2. Return from Subroutine (0xf9)
+    gsoundData[subAbs + 0] = 0x40;
+    gsoundData[subAbs + 1] = 0x10;
+    gsoundData[subAbs + 2] = 0xf9;
+
+    std::string streamData(reinterpret_cast<char*>(gsoundData.data()), gsoundData.size());
+    std::istringstream stream(streamData);
+    Colonize::Gsound gsound(stream);
+    assert(gsound.isLoaded());
+
+    auto midi = gsound.createStandardMidi(Colonize::MusicId::BirdSong);
+    assert(!midi.empty());
+
+    // Verify all 3 notes (60, 64, 62) are present in the MIDI stream
+    bool foundNote60 = false;
+    bool foundNote64 = false;
+    bool foundNote62 = false;
+
+    for (size_t i = 0; i + 2 < midi.size(); ++i) {
+        if (midi[i] == 0x90) { // Note On
+            if (midi[i + 1] == 60) foundNote60 = true;
+            if (midi[i + 1] == 64) foundNote64 = true;
+            if (midi[i + 1] == 62) foundNote62 = true;
+        }
+    }
+
+    assert(foundNote60 && "Initial note 60 before subroutine call must be present");
+    assert(foundNote64 && "Subroutine note 64 must be present");
+    assert(foundNote62 && "Note 62 after subroutine return must be present");
+}
+
+TEST(test_file_extension_handling) {
+    // Tests behavior of std::filesystem::path::extension() vs old .find_last_of('.') bug
+    std::string pathWithExt = "assets/COLONY00.SAV";
+    std::string pathNoExt = "COLONY00";
+    std::string pathDotInDir = "my.dir/savegame";
+    std::string pathHidden = ".hiddenfile";
+
+    assert(std::filesystem::path(pathWithExt).extension().string() == ".SAV");
+    assert(std::filesystem::path(pathNoExt).extension().string() == "");
+    assert(std::filesystem::path(pathDotInDir).extension().string() == "");
+    assert(std::filesystem::path(pathHidden).extension().string() == "");
+}
+
+TEST(test_font_cached_glyphs) {
+    std::string fontPath = "assets/FONTTINY.FF";
+    if (!std::filesystem::exists(fontPath)) {
+        fontPath = "../assets/FONTTINY.FF";
+    }
+    if (std::filesystem::exists(fontPath)) {
+        std::ifstream file(fontPath, std::ios::binary);
+        assert(file.is_open());
+        Colonize::MadsPack pack(file);
+        Colonize::Font font(pack);
+
+        // Verify glyph reference stability (no heap allocation on repeated queries)
+        const auto& glyph1 = font.getCharacterPixels('A');
+        const auto& glyph2 = font.getCharacterPixels('A');
+        assert(!glyph1.empty());
+        assert(&glyph1 == &glyph2 && "Consecutive getCharacterPixels calls must return the identical cached reference");
+
+        // Verify out of range / empty character returns empty reference
+        const auto& emptyGlyph = font.getCharacterPixels(0);
+        assert(emptyGlyph.empty());
+
+        // Verify renderText succeeds
+        Colonize::TextRenderOptions opts;
+        auto rendered = font.renderText("Hello World", opts);
+        assert(rendered.width > 0 && rendered.height > 0);
+        assert(!rendered.pixels.empty());
+    }
+}
+
+TEST(test_text_cache_transparent_lookup) {
+    Viceroy::TextCache cache;
+    assert(cache.size() == 0);
+
+    SDL_Color white{255, 255, 255, 255};
+    Viceroy::CachedTextEntry entry;
+    entry.width = 120;
+    entry.height = 16;
+    entry.texture = nullptr;
+
+    cache.store("Gold: 500", white, Viceroy::FontType::Normal, 1.0f, 1.0f, std::move(entry));
+    assert(cache.size() == 1);
+
+    // Look up via std::string
+    std::string strKey = "Gold: 500";
+    const auto* hit1 = cache.find(strKey, white, Viceroy::FontType::Normal, 1.0f, 1.0f);
+    assert(hit1 != nullptr);
+    assert(hit1->width == 120 && hit1->height == 16);
+
+    // Look up via std::string_view literal (zero heap allocation)
+    const auto* hit2 = cache.find("Gold: 500", white, Viceroy::FontType::Normal, 1.0f, 1.0f);
+    assert(hit2 == hit1);
+
+    // Look up via string_view substring
+    std::string composite = "Gold: 500 extra stuff";
+    std::string_view subView(composite.data(), 9);
+    const auto* hit3 = cache.find(subView, white, Viceroy::FontType::Normal, 1.0f, 1.0f);
+    assert(hit3 == hit1);
+
+    // Cache miss with different text
+    assert(cache.find("Silver: 500", white, Viceroy::FontType::Normal, 1.0f, 1.0f) == nullptr);
+
+    // Cache miss with different scale
+    assert(cache.find("Gold: 500", white, Viceroy::FontType::Normal, 2.0f, 1.0f) == nullptr);
+
+    // Clear
+    cache.clear();
+    assert(cache.size() == 0);
+    assert(cache.find("Gold: 500", white, Viceroy::FontType::Normal, 1.0f, 1.0f) == nullptr);
+}
+
+TEST(test_indexed_pixels_lut_and_transparency) {
+    // 256 colors palette
+    std::vector<uint8_t> rawPal(768, 0);
+    // Color 10: VGA 6-bit: 25, 37, 50 -> 100, 149, 202
+    rawPal[10 * 3 + 0] = 25;
+    rawPal[10 * 3 + 1] = 37;
+    rawPal[10 * 3 + 2] = 50;
+
+    // Color 20: VGA 6-bit: 51, 51, 51 -> 206, 206, 206 (transparent gray)
+    rawPal[20 * 3 + 0] = 51;
+    rawPal[20 * 3 + 1] = 51;
+    rawPal[20 * 3 + 2] = 51;
+
+    Colonize::Palette palette(rawPal);
+
+    // 2x2 indexed pixels:
+    // [0,0] = 10 (Color 10)
+    // [1,0] = 0  (Transparent index 0)
+    // [0,1] = 20 (Transparent gray RGB 206,206,206)
+    // [1,1] = 255 (Transparent index 255 with transparentGray=true)
+    std::vector<uint8_t> pixels = { 10, 0, 20, 255 };
+
+    SDL_Surface* surface = SDLUtil::createSurfaceFromIndexedPixels(
+        pixels, 2, 2, palette, 0, true, true
+    );
+    assert(surface != nullptr);
+    assert(surface->w == 2 && surface->h == 2);
+
+    uint32_t* row0 = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(surface->pixels) + 0 * surface->pitch);
+    uint32_t* row1 = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(surface->pixels) + 1 * surface->pitch);
+
+    // Pixel [0,0] must be opaque color 10
+    auto c10 = palette.getColor(10);
+    uint32_t expectedC10 = static_cast<uint32_t>(c10.r) |
+                          (static_cast<uint32_t>(c10.g) << 8) |
+                          (static_cast<uint32_t>(c10.b) << 16) |
+                          (0xFFu << 24);
+    assert(row0[0] == expectedC10);
+
+    // Pixel [1,0] (index 0) must be transparent (0)
+    assert(row0[1] == 0);
+
+    // Pixel [0,1] (index 20 with transparent gray) must be transparent (0)
+    assert(row1[0] == 0);
+
+    // Pixel [1,1] (index 255 with transparent gray) must be transparent (0)
+    assert(row1[1] == 0);
+
+    SDL_FreeSurface(surface);
+}
+
 void run_save_game_loader_tests();
 
 int main() {
     test_madspack_empty_stream_throws_runner r1;
+    test_madspack_count_exceeds_max_throws_runner r1b;
     test_madspack_synthetic_parsing_runner r2;
     test_palette_parsing_runner r3;
     test_picture_parsing_runner r4;
@@ -473,7 +713,12 @@ int main() {
     test_coldig_file_loading_runner r11;
     test_sound_manager_lifecycle_and_playback_runner r12;
     test_gsound_parser_and_midi_generation_runner r13;
+    test_gsound_subroutine_call_and_return_runner r13b;
     test_dialog_hotkey_hinting_color_runner r14;
+    test_file_extension_handling_runner r15;
+    test_font_cached_glyphs_runner r16;
+    test_text_cache_transparent_lookup_runner r17;
+    test_indexed_pixels_lut_and_transparency_runner r18;
 
     run_save_game_loader_tests();
 

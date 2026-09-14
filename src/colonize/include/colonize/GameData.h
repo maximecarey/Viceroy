@@ -106,7 +106,7 @@ struct BuildingType {
 /**
  * Colonist profession definition.
  */
-struct Profession {
+struct ProfessionInfo {
     std::string name;           // e.g., "Farmer"
     std::string expertTitle;    // e.g., "Expert Farmers"
     int studentLevel = 0;       // Education level required (1-4, 4 = unlearnable)
@@ -120,7 +120,7 @@ struct Profession {
 /**
  * Cargo type with economic model parameters.
  */
-struct CargoType {
+struct CargoTypeInfo {
     std::string name;
     int startPriceLow = 0;      // Starting cargo price (lowest)
     int startPriceHigh = 0;     // Starting cargo price (highest)
@@ -141,7 +141,7 @@ struct CargoType {
 /**
  * Unit type definition.
  */
-struct UnitType {
+struct UnitTypeInfo {
     std::string name;
     int iconIndex = 0;
     int movement = 1;
@@ -168,7 +168,7 @@ struct UnitType {
 /**
  * Unit order definition.
  */
-struct UnitOrder {
+struct UnitOrderInfo {
     std::string name;
     char shortcut = '-';
 };
@@ -337,20 +337,20 @@ public:
     const BuildingType* getBuilding(const std::string& name) const;
     
     // Profession data
-    const std::vector<Profession>& getProfessions() const { return professions_; }
-    const Profession* getProfessionByIndex(int index) const;
-    const Profession* getProfession(const std::string& name) const;
+    const std::vector<ProfessionInfo>& getProfessions() const { return professions_; }
+    const ProfessionInfo* getProfessionByIndex(int index) const;
+    const ProfessionInfo* getProfession(const std::string& name) const;
     
     // Cargo data
-    const std::vector<CargoType>& getCargos() const { return cargos_; }
-    const CargoType* getCargoByIndex(int index) const;
-    const CargoType* getCargo(const std::string& name) const;
+    const std::vector<CargoTypeInfo>& getCargos() const { return cargos_; }
+    const CargoTypeInfo* getCargoByIndex(int index) const;
+    const CargoTypeInfo* getCargo(const std::string& name) const;
     
     // Unit data
-    const std::vector<UnitType>& getUnits() const { return units_; }
-    const UnitType* getUnitByIndex(int index) const;
-    const UnitType* getUnit(const std::string& name) const;
-    const std::vector<UnitOrder>& getOrders() const { return orders_; }
+    const std::vector<UnitTypeInfo>& getUnits() const { return units_; }
+    const UnitTypeInfo* getUnitByIndex(int index) const;
+    const UnitTypeInfo* getUnit(const std::string& name) const;
+    const std::vector<UnitOrderInfo>& getOrders() const { return orders_; }
     const std::vector<NamedEntry>& getActions() const { return actions_; }
     
     // Tribe data
@@ -413,14 +413,14 @@ private:
     std::vector<BuildingType> buildings_;
     
     // Professions
-    std::vector<Profession> professions_;
+    std::vector<ProfessionInfo> professions_;
     
     // Cargo
-    std::vector<CargoType> cargos_;
+    std::vector<CargoTypeInfo> cargos_;
     
     // Units
-    std::vector<UnitType> units_;
-    std::vector<UnitOrder> orders_;
+    std::vector<UnitTypeInfo> units_;
+    std::vector<UnitOrderInfo> orders_;
     std::vector<NamedEntry> actions_;
     
     // Tribes

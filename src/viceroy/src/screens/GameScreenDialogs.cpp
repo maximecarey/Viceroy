@@ -231,10 +231,12 @@ void GameScreen::closeActiveDialog() {
         if (_pendingLoadedGameState) {
             _gameState = std::move(_pendingLoadedGameState);
             _pendingLoadedGameState.reset();
-
             _mapViewport.bindGameState(*_gameState);
             _mapViewport.clearTextureCaches();
             _mapViewport.initialize();
+            _sidePanel.bindGameState(*_gameState);
+            _sidePanel.clearTextureCaches();
+            _sidePanel.getMiniMap().cancelDrag();
             updateMenuItemState();
         }
 
@@ -242,7 +244,6 @@ void GameScreen::closeActiveDialog() {
     }
     _pendingLoadedGameState.reset();
 }
-
 
 void GameScreen::registerDialogCallbacks() {
     if (!getDialogManager()) {
@@ -348,7 +349,7 @@ void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
             ? (std::string("COLONY") + (slot.slotNumber < 10 ? "0" : "") + std::to_string(slot.slotNumber) + ".SAV")
             : slot.filename;
 
-        _activeDialog = createLoadConfirmationDialog(
+        _pendingDialog = createLoadConfirmationDialog(
             *getDialogManager(),
             loadResult.status,
             filename
@@ -359,7 +360,6 @@ void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
         }
     }
 }
-
 
 void GameScreen::onDeclareDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);

@@ -28,6 +28,37 @@ SDL_Surface* createSurfaceFromIndexedPixels(
         return nullptr;
     }
 
+    // Precompute 256-entry lookup table for color mapping and transparency
+    uint32_t lut[256];
+    for (int i = 0; i < 256; ++i) {
+        uint8_t colorIndex = static_cast<uint8_t>(i);
+        bool isTransparent = false;
+
+        if (useTransparency && colorIndex == transparentIndex) {
+            isTransparent = true;
+        }
+        if (transparentGray) {
+            if (colorIndex == 255) {
+                isTransparent = true;
+            } else {
+                const auto color = palette.getColor(colorIndex);
+                if (color.r == 206 && color.g == 206 && color.b == 206) {
+                    isTransparent = true;
+                }
+            }
+        }
+
+        if (isTransparent) {
+            lut[i] = 0;
+        } else {
+            auto color = palette.getColor(colorIndex);
+            lut[i] = static_cast<uint32_t>(color.r) |
+                    (static_cast<uint32_t>(color.g) << 8) |
+                    (static_cast<uint32_t>(color.b) << 16) |
+                    (0xFFu << 24);
+        }
+    }
+
     uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
     const int pitch = surface->pitch;
 
@@ -38,33 +69,7 @@ SDL_Surface* createSurfaceFromIndexedPixels(
             if (idx >= pixels.size()) {
                 break;
             }
-
-            uint8_t colorIndex = pixels[idx];
-            bool isTransparent = false;
-
-            if (useTransparency && colorIndex == transparentIndex) {
-                isTransparent = true;
-            }
-            if (transparentGray) {
-                if (colorIndex == 255) {
-                    isTransparent = true;
-                } else {
-                    const auto color = palette.getColor(colorIndex);
-                    if (color.r == 206 && color.g == 206 && color.b == 206) {
-                        isTransparent = true;
-                    }
-                }
-            }
-
-            if (isTransparent) {
-                row[x] = 0;
-            } else {
-                auto color = palette.getColor(colorIndex);
-                row[x] = static_cast<uint32_t>(color.r) |
-                        (static_cast<uint32_t>(color.g) << 8) |
-                        (static_cast<uint32_t>(color.b) << 16) |
-                        (0xFFu << 24);
-            }
+            row[x] = lut[pixels[idx]];
         }
     }
 

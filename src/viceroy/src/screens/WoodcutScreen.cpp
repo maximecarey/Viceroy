@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include <cstdio>
 #include <algorithm>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -76,6 +77,7 @@ ScreenResult WoodcutScreen::update(float deltaTime) {
 }
 
 void WoodcutScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "WoodcutScreen::render called with null renderer");
     setRenderer(renderer);
     int screenW = 0, screenH = 0;
     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);

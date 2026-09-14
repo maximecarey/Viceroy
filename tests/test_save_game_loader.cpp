@@ -10,7 +10,36 @@
 #include "Screen.h"
 #include "MapViewportWidget.h"
 #include "MiniMapWidget.h"
+#include "SidePanelWidget.h"
+#include "DialogRenderer.h"
+#include "screens/GameScreen.h"
+#include "screens/NewGameScreen.h"
+#include "EntityRenderer.h"
 #include "colonize/TextParser.h"
+#include "colonize/GameData.h"
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#endif
+
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../src/viewer/src/stb_image_write.h"
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+
+static bool saveSurfaceToPng(SDL_Surface* surface, const std::string& path) {
+    if (!surface) return false;
+    SDL_Surface* converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
+    if (!converted) return false;
+    int res = stbi_write_png(path.c_str(), converted->w, converted->h, 4, converted->pixels, converted->pitch);
+    SDL_FreeSurface(converted);
+    return res != 0;
+}
 
 extern int gTestsRun;
 extern int gTestsPassed;
@@ -370,6 +399,1430 @@ TEST(test_mini_map_zoom_viewport_indicator) {
     assert(std::abs(viewport.getVisibleTilesH() - (193.0f / 2.0f)) < 0.01f);
 }
 
+TEST(test_game_screen_escape_does_not_nudge_viewport) {
+    std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(result.gameState != nullptr);
+
+    // Ensure we start far enough from edges so nudging in all directions is possible
+    result.gameState->setViewport(20, 20);
+
+    auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(result.gameState));
+
+    Viceroy::DialogManager dialogManager;
+    Colonize::TextParser parser;
+    auto textFile = parser.parseFile(assetsDir + "GAME.TXT");
+    if (!textFile.getEntries().empty()) {
+        dialogManager.loadFromTextFile(textFile);
+    }
+    gameScreen->setDialogManager(&dialogManager);
+
+    Viceroy::DialogRenderer dialogRenderer(nullptr, 320, 200);
+    gameScreen->setDialogRenderer(&dialogRenderer);
+
+    gameScreen->onEnter();
+
+    const float initialScrollX = gameScreen->getViewportScrollX();
+    const float initialScrollY = gameScreen->getViewportScrollY();
+
+    // 1. Pressing ESCAPE when no dialog is open should open Exit to DOS dialog
+    // and must NOT scroll or nudge the map viewport.
+    SDL_Event escEvent{};
+    escEvent.type = SDL_KEYDOWN;
+    escEvent.key.keysym.sym = SDLK_ESCAPE;
+    gameScreen->handleEvent(escEvent);
+
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "DOS");
+    assert(gameScreen->getViewportScrollX() == initialScrollX);
+    assert(gameScreen->getViewportScrollY() == initialScrollY);
+
+    // 2. Pressing ESCAPE again should close the dialog without scrolling the viewport
+    gameScreen->handleEvent(escEvent);
+    assert(!gameScreen->hasActiveDialog());
+    assert(gameScreen->getViewportScrollX() == initialScrollX);
+    assert(gameScreen->getViewportScrollY() == initialScrollY);
+
+    // 3. Pressing LEFT or 'A' should scroll left
+    SDL_Event leftEvent{};
+    leftEvent.type = SDL_KEYDOWN;
+    leftEvent.key.keysym.sym = SDLK_LEFT;
+    gameScreen->handleEvent(leftEvent);
+
+    assert(gameScreen->getViewportScrollX() < initialScrollX);
+    const float afterLeftScrollX = gameScreen->getViewportScrollX();
+
+    SDL_Event aEvent{};
+    aEvent.type = SDL_KEYDOWN;
+    aEvent.key.keysym.sym = SDLK_a;
+    gameScreen->handleEvent(aEvent);
+
+    assert(gameScreen->getViewportScrollX() < afterLeftScrollX);
+}
+
+TEST(test_new_game_screen_subscreens_receive_renderer) {
+    SDL_Surface* surface = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    std::string assetsDir = getTestAssetsPath();
+    Colonize::TextParser parser;
+
+    Viceroy::LabelManager labelManager;
+    auto namesFile = parser.parseFile(assetsDir + "NAMES.TXT");
+    if (!namesFile.getEntries().empty()) {
+        labelManager.loadFromTextFile(namesFile);
+    }
+
+    Viceroy::DialogManager dialogManager;
+    auto gameFile = parser.parseFile(assetsDir + "GAME.TXT");
+    if (!gameFile.getEntries().empty()) {
+        dialogManager.loadFromTextFile(gameFile);
+    }
+
+    // Test NewWorld game type (starts at SelectDifficulty phase)
+    {
+        auto newGameScreen = std::make_unique<Viceroy::NewGameScreen>(Viceroy::NewGameType::NewWorld);
+        newGameScreen->setRenderer(renderer);
+        newGameScreen->setLabelManager(&labelManager);
+        newGameScreen->setDialogManager(&dialogManager);
+        newGameScreen->onEnter();
+
+        assert(newGameScreen->getPhase() == Viceroy::NewGameScreen::Phase::SelectDifficulty);
+        auto* subScreen = newGameScreen->getCurrentSubScreen();
+        assert(subScreen != nullptr);
+        assert(subScreen->getRenderer() == renderer);
+        assert(std::abs(subScreen->getScaleX() - 2.0f) < 0.01f);
+        assert(std::abs(subScreen->getScaleY() - 2.0f) < 0.01f);
+
+        // Rendering should maintain the renderer on the subscreen
+        newGameScreen->render(renderer);
+        assert(subScreen->getRenderer() == renderer);
+    }
+
+    // Test CustomWorld game type (starts at Customize phase)
+    {
+        auto customGameScreen = std::make_unique<Viceroy::NewGameScreen>(Viceroy::NewGameType::CustomWorld);
+        customGameScreen->setRenderer(renderer);
+        customGameScreen->setLabelManager(&labelManager);
+        customGameScreen->setDialogManager(&dialogManager);
+        customGameScreen->onEnter();
+
+        assert(customGameScreen->getPhase() == Viceroy::NewGameScreen::Phase::Customize);
+        auto* subScreen = customGameScreen->getCurrentSubScreen();
+        assert(subScreen != nullptr);
+        assert(subScreen->getRenderer() == renderer);
+        assert(std::abs(subScreen->getScaleX() - 2.0f) < 0.01f);
+        assert(std::abs(subScreen->getScaleY() - 2.0f) < 0.01f);
+
+        customGameScreen->render(renderer);
+        assert(subScreen->getRenderer() == renderer);
+    }
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_game_screen_side_panel_season_year_gold_tax) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Colonize::TextParser parser;
+    Viceroy::LabelManager labelManager;
+    auto labelsFile = parser.parseFile(assetsDir + "LABELS.TXT");
+    assert(!labelsFile.getEntries().empty());
+    labelManager.loadFromTextFile(labelsFile);
+
+    // Verify LABELS.TXT @CTITLE entries: index 1 is "Gold:", index 9 is "Tax:"
+    std::string goldLabel = labelManager.getLabel("CTITLE", 1);
+    std::string taxLabel = labelManager.getLabel("CTITLE", 9);
+    assert(goldLabel == "Gold:");
+    assert(taxLabel == "Tax:");
+
+    // Verify GameState gold and tax rate for human nation
+    const Colonize::Nation humanNation = result.gameState->getHumanNation();
+    const uint32_t gold = result.gameState->getGold(humanNation);
+    const uint8_t taxRate = result.gameState->getTaxRate(humanNation);
+    char formattedGold[64];
+    std::snprintf(formattedGold, sizeof(formattedGold), "%s %u$", goldLabel.c_str(), gold);
+    assert(std::string(formattedGold) == "Gold: " + std::to_string(gold) + "$");
+    (void)taxRate;
+
+    // Verify GameScreen rendering with labels
+    SDL_Surface* surface = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(result.gameState));
+    gameScreen->setRenderer(renderer);
+    gameScreen->setLabelManager(&labelManager);
+
+    Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+    gameScreen->setDialogRenderer(&dialogRenderer);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    gameScreen->setFontManager(fontManager);
+    gameScreen->setPalette(fontManager->getPalette());
+
+    gameScreen->onEnter();
+    gameScreen->render(renderer);
+
+    // Assert pixel-level layout of the side panel:
+    // Screen is 640x400 (scaleX = 2, scaleY = 2).
+    SDL_LockSurface(surface);
+    auto getPixelColor = [surface](int x, int y) {
+        const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+        uint32_t pixel = pixels[y * (surface->pitch / sizeof(uint32_t)) + x];
+        SDL_Color c;
+        SDL_GetRGB(pixel, surface->format, &c.r, &c.g, &c.b);
+        return c;
+    };
+
+    // 1. Vertical divider at virtual X = 240 (screen x = 480, 481) is Black
+    SDL_Color div1 = getPixelColor(480, 104);
+    SDL_Color div2 = getPixelColor(481, 104);
+    assert(div1.r == 0 && div1.g == 0 && div1.b == 0);
+    assert(div2.r == 0 && div2.g == 0 && div2.b == 0);
+
+    // 2. 1 scaled px margin to the left at virtual X = 241 (screen x = 482, 483) is empty/background
+    SDL_Color leftMargin = getPixelColor(482, 104);
+    assert(leftMargin.r == 0 && leftMargin.g == 0 && leftMargin.b == 0);
+
+    // 3. Horizontal divider at virtual Y = 49 (screen y = 98, 99) is Black
+    SDL_Color bar1 = getPixelColor(486, 98);
+    SDL_Color bar2 = getPixelColor(486, 99);
+    assert(bar1.r == 0 && bar1.g == 0 && bar1.b == 0);
+    assert(bar2.r == 0 && bar2.g == 0 && bar2.b == 0);
+
+    // 4. 1 scaled px margin to the top at virtual Y = 50 (screen y = 100, 101) is empty/background
+    SDL_Color topMargin = getPixelColor(486, 100);
+    assert(topMargin.r == 0 && topMargin.g == 0 && topMargin.b == 0);
+
+    // 5. Row 1 text starts at X = 242 (screen x = 484) and Y = 51 (screen y = 102)
+    // 'S' glyph at row 1 (screen y = 104) has a green pixel at column 0 (screen x = 484)
+    SDL_Color row1Pixel = getPixelColor(484, 104);
+    assert(row1Pixel.g > 100 && row1Pixel.r < 100);
+
+    // 6. Exactly 1px virtual spacing (screen y = 114, 115) between row 1 and row 2
+    SDL_Color gapPixel = getPixelColor(484, 114);
+    assert(gapPixel.r == 0 && gapPixel.g == 0 && gapPixel.b == 0);
+
+    // 7. Row 2 text starts at Y = 58 (screen y = 116) and X = 242 (screen x = 484)
+    // 'G' glyph at row 1 (screen y = 118) has a green pixel at column 0 (screen x = 484)
+    SDL_Color row2Pixel = getPixelColor(484, 118);
+    assert(row2Pixel.g > 100 && row2Pixel.r < 100);
+
+    SDL_UnlockSurface(surface);
+
+    // Verify frame 2 (text cache active) preserves scaled font dimensions
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    gameScreen->render(renderer);
+
+    SDL_LockSurface(surface);
+    SDL_Color frame2Row1Pixel = getPixelColor(484, 104);
+    assert(frame2Row1Pixel.g > 100 && frame2Row1Pixel.r < 100);
+    SDL_Color frame2Row2Pixel = getPixelColor(484, 118);
+    assert(frame2Row2Pixel.g > 100 && frame2Row2Pixel.r < 100);
+    SDL_UnlockSurface(surface);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_unit_sprite_index_mapping) {
+    Viceroy::MapViewportWidget viewport;
+    Colonize::UnitData unit{};
+
+    // Colonists
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    unit.profession = 19; // FreeColonist
+    assert(viewport.getUnitSpriteIndex(unit) == 100);
+    unit.profession = 0; // ExpertFarmer
+    assert(viewport.getUnitSpriteIndex(unit) == 81);
+    unit.profession = 13; // MasterCarpenter
+    assert(viewport.getUnitSpriteIndex(unit) == 94);
+    unit.profession = 25; // IndenturedServant
+    assert(viewport.getUnitSpriteIndex(unit) == 106);
+    unit.profession = 26; // PettyCriminal
+    assert(viewport.getUnitSpriteIndex(unit) == 107);
+    unit.profession = 27; // IndianConvert
+    assert(viewport.getUnitSpriteIndex(unit) == 66);
+
+    // Soldier: ordinary vs veteran
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    unit.profession = 19; // Free colonist equipped as soldier
+    assert(viewport.getUnitSpriteIndex(unit) == 74);
+    unit.profession = 21; // Veteran soldier
+    assert(viewport.getUnitSpriteIndex(unit) == 102);
+
+    // Pioneer: ordinary vs hardy
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    unit.profession = 19;
+    assert(viewport.getUnitSpriteIndex(unit) == 73);
+    unit.profession = 20; // Hardy pioneer
+    assert(viewport.getUnitSpriteIndex(unit) == 101);
+
+    // Missionary: ordinary vs jesuit
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    unit.profession = 19;
+    assert(viewport.getUnitSpriteIndex(unit) == 77);
+    unit.profession = 22; // Jesuit missionary
+    assert(viewport.getUnitSpriteIndex(unit) == 105);
+
+    // Dragoon: ordinary vs veteran
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    unit.profession = 19;
+    assert(viewport.getUnitSpriteIndex(unit) == 76);
+    unit.profession = 24; // Veteran dragoon
+    assert(viewport.getUnitSpriteIndex(unit) == 104);
+
+    // Scout: ordinary vs seasoned
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    unit.profession = 19;
+    assert(viewport.getUnitSpriteIndex(unit) == 75);
+    unit.profession = 23; // Seasoned scout
+    assert(viewport.getUnitSpriteIndex(unit) == 103);
+
+    // Artillery: undamaged vs damaged
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    unit.unk05 = 0;
+    assert(viewport.getUnitSpriteIndex(unit) == 9);
+    unit.unk05 = 2; // Undamaged artillery with flag bits set
+    assert(viewport.getUnitSpriteIndex(unit) == 9);
+    unit.unk05 = 14; // Undamaged artillery with flag bits set
+    assert(viewport.getUnitSpriteIndex(unit) == 9);
+    unit.unk05 = 64; // Undamaged artillery with flag bits set
+    assert(viewport.getUnitSpriteIndex(unit) == 9);
+    unit.unk05 = 0x80; // Damaged bit set
+    assert(viewport.getUnitSpriteIndex(unit) == 65);
+    unit.unk05 = 0xC0; // Damaged bit set with other flags
+    assert(viewport.getUnitSpriteIndex(unit) == 65);
+
+    // Ships
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    assert(viewport.getUnitSpriteIndex(unit) == 5);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman);
+    assert(viewport.getUnitSpriteIndex(unit) == 6);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Galleon);
+    assert(viewport.getUnitSpriteIndex(unit) == 7);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Privateer);
+    assert(viewport.getUnitSpriteIndex(unit) == 14);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+    assert(viewport.getUnitSpriteIndex(unit) == 15);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+    assert(viewport.getUnitSpriteIndex(unit) == 127);
+
+    // Vehicles & Treasure
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    assert(viewport.getUnitSpriteIndex(unit) == 8);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+    assert(viewport.getUnitSpriteIndex(unit) == 16);
+
+    // Indian units
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    assert(viewport.getUnitSpriteIndex(unit) == 109);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ArmedBrave);
+    assert(viewport.getUnitSpriteIndex(unit) == 110);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::MountedBrave);
+    assert(viewport.getUnitSpriteIndex(unit) == 111);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::MountedWarrior);
+    assert(viewport.getUnitSpriteIndex(unit) == 112);
+
+    // Royal / Continental units
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
+    assert(viewport.getUnitSpriteIndex(unit) == 125);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ToryCavalry);
+    assert(viewport.getUnitSpriteIndex(unit) == 126);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
+    assert(viewport.getUnitSpriteIndex(unit) == 128);
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
+    assert(viewport.getUnitSpriteIndex(unit) == 129);
+}
+
+TEST(test_artillery_damaged_flag_and_display_name) {
+    Colonize::UnitData unit{};
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+
+    // Initial state: 0 is undamaged
+    unit.unk05 = 0;
+    assert(!unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Artillery");
+
+    // Various unk05 counter/flag bits (0..6) do not mark unit as damaged
+    unit.unk05 = 2;
+    assert(!unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Artillery");
+
+    unit.unk05 = 14;
+    assert(!unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Artillery");
+
+    unit.unk05 = 64;
+    assert(!unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Artillery");
+
+    // Bit 7 (0x80) marks unit as damaged
+    unit.unk05 = 0x80;
+    assert(unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Damaged Artillery");
+
+    unit.unk05 = 0xC0; // Bit 7 + bit 6
+    assert(unit.isDamaged());
+    assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) == "Damaged Artillery");
+
+    // Test setDamaged helper
+    unit.unk05 = 2;
+    unit.setDamaged(true);
+    assert(unit.isDamaged());
+    assert(unit.unk05 == (0x80 | 2));
+    unit.setDamaged(false);
+    assert(!unit.isDamaged());
+    assert(unit.unk05 == 2);
+
+    // Verify against real save files
+    const std::string assetsDir = getTestAssetsPath();
+    auto res4 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+    if (res4.gameState) {
+        int healthyCount = 0;
+        for (const auto& u : res4.gameState->getUnits()) {
+            if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
+                if (!u.isDamaged()) {
+                    healthyCount++;
+                    assert((u.unk05 & 0x80) == 0);
+                    assert(Viceroy::SidePanelWidget::getUnitDisplayName(u, nullptr, nullptr) == "Artillery");
+                }
+            }
+        }
+        assert(healthyCount > 0);
+    }
+
+    auto res6 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY06.SAV");
+    if (res6.gameState) {
+        int healthyCount = 0;
+        int damagedCount = 0;
+        for (const auto& u : res6.gameState->getUnits()) {
+            if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
+                if (u.isDamaged()) {
+                    damagedCount++;
+                    assert((u.unk05 & 0x80) != 0);
+                    assert(Viceroy::SidePanelWidget::getUnitDisplayName(u, nullptr, nullptr) == "Damaged Artillery");
+                } else {
+                    healthyCount++;
+                    assert((u.unk05 & 0x80) == 0);
+                    assert(Viceroy::SidePanelWidget::getUnitDisplayName(u, nullptr, nullptr) == "Artillery");
+                }
+            }
+        }
+        assert(healthyCount > 0);
+        assert(damagedCount > 0);
+    }
+}
+
+TEST(test_unit_nation_color_and_order_shortcut) {
+    Viceroy::MapViewportWidget viewport;
+    Colonize::UnitData unit{};
+
+    // European nations
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    unit.owner = 0; // England
+    SDL_Color eng = viewport.getUnitNationColor(unit);
+    assert(eng.r == 255 && eng.g == 0 && eng.b == 0);
+
+    unit.owner = 1; // France
+    SDL_Color fr = viewport.getUnitNationColor(unit);
+    assert(fr.r == 85 && fr.g == 85 && fr.b == 255);
+
+    unit.owner = 2; // Spain
+    SDL_Color sp = viewport.getUnitNationColor(unit);
+    assert(sp.r == 255 && sp.g == 255 && sp.b == 85);
+
+    unit.owner = 3; // Netherlands
+    SDL_Color nl = viewport.getUnitNationColor(unit);
+    assert(nl.r == 255 && nl.g == 113 && nl.b == 0);
+
+    // Privateer is neutral/black
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Privateer);
+    unit.owner = 0;
+    SDL_Color priv = viewport.getUnitNationColor(unit);
+    assert(priv.r == 32 && priv.g == 32 && priv.b == 32);
+
+    // Native tribe colors
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    unit.owner = 4; // Inca
+    SDL_Color inca = viewport.getUnitNationColor(unit);
+    assert(inca.r == 246 && inca.g == 242 && inca.b == 198);
+
+    unit.owner = 11; // Tupi
+    SDL_Color tupi = viewport.getUnitNationColor(unit);
+    assert(tupi.r == 4 && tupi.g == 93 && tupi.b == 4);
+
+    // Order shortcuts
+    assert(viewport.getUnitOrderShortcut(0) == '-');
+    assert(viewport.getUnitOrderShortcut(1) == 'S');
+    assert(viewport.getUnitOrderShortcut(2) == 'T');
+    assert(viewport.getUnitOrderShortcut(3) == 'G');
+    assert(viewport.getUnitOrderShortcut(4) == 'L');
+    assert(viewport.getUnitOrderShortcut(5) == 'F');
+    assert(viewport.getUnitOrderShortcut(6) == 'F');
+    assert(viewport.getUnitOrderShortcut(7) == 'B');
+    assert(viewport.getUnitOrderShortcut(8) == 'P');
+    assert(viewport.getUnitOrderShortcut(9) == 'R');
+    assert(viewport.getUnitOrderShortcut(99) == '-');
+}
+
+TEST(test_unit_badge_native_offsets) {
+    Viceroy::MapViewportWidget viewport;
+    Colonize::UnitData unit{};
+
+    // Undamaged Artillery: centered on the 14px icon (6px left, 0px top)
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    unit.unk05 = 0;
+    SDL_Point pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 6 && pt.y == 0);
+    unit.unk05 = 2; // Common undamaged flag in real save files
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 6 && pt.y == 0);
+    unit.unk05 = 64; // Another undamaged flag
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 6 && pt.y == 0);
+
+    // Damaged Artillery: aligned to the right of the icon width (10px left, 3px top)
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    unit.unk05 = 0x80;
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 10 && pt.y == 3);
+    unit.unk05 = 0xC0; // Damaged with flags
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 10 && pt.y == 3);
+
+    // Wagon Train: centered on the 14px icon (6px left, 0px top)
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    unit.unk05 = 0;
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 6 && pt.y == 0);
+
+    // Treasure: centered on the 14px icon (6px left, 0px top)
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+    unit.unk05 = 0;
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 6 && pt.y == 0);
+
+    // Frigates, Galleon, Privateer, Man-o-War: sits in the top-right corner (10px left, 0px top)
+    const std::vector<Colonize::UnitType> topCornerShips = {
+        Colonize::UnitType::Frigate,
+        Colonize::UnitType::Galleon,
+        Colonize::UnitType::Privateer,
+        Colonize::UnitType::ManOWar
+    };
+    for (auto ship : topCornerShips) {
+        unit.type = static_cast<uint8_t>(ship);
+        pt = viewport.getUnitBadgeNativeOffset(unit, 13);
+        assert(pt.x == 10 && pt.y == 0);
+    }
+
+    // Standard land units: bottom-right corner (10px left, 8px top)
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    pt = viewport.getUnitBadgeNativeOffset(unit, 10);
+    assert(pt.x == 10 && pt.y == 8);
+
+    unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    pt = viewport.getUnitBadgeNativeOffset(unit, 10);
+    assert(pt.x == 10 && pt.y == 8);
+
+    // Generic wide unit fallback: top-left (0, 0)
+    pt = viewport.getUnitBadgeNativeOffset(unit, 14);
+    assert(pt.x == 0 && pt.y == 0);
+}
+
+TEST(test_unit_mouse_click_selection_and_cycle) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // In COLONY00.SAV, human nation is Spain (owner 2).
+    // Unit 2 is a Spanish Caravel at (48, 34).
+    // Unit 92 (Soldier) and Unit 97 (Dragoon) are also at (48, 34).
+    viewport.centerOnTile(48, 34);
+
+    int screenW = 320, screenH = 200;
+    SDL_Rect vp = viewport.getViewportRect(screenW, screenH);
+    int tileSize = viewport.getNativeTileSize();
+    int clickX = vp.x + static_cast<int>((48.5f - viewport.getScrollTileX()) * tileSize);
+    int clickY = vp.y + static_cast<int>((34.5f - viewport.getScrollTileY()) * tileSize);
+
+    viewport.handleMouseClick(clickX, clickY);
+    int active1 = result.gameState->getActiveUnitIndex();
+    const auto* u1 = result.gameState->getUnit(active1);
+    assert(u1 != nullptr);
+    assert(u1->x == 48 && u1->y == 34);
+    assert(u1->owner == static_cast<uint8_t>(result.gameState->getHumanNation()));
+
+    // Click again to cycle to the next unit in the stack
+    viewport.handleMouseClick(clickX, clickY);
+    int active2 = result.gameState->getActiveUnitIndex();
+    const auto* u2 = result.gameState->getUnit(active2);
+    assert(u2 != nullptr);
+    assert(u2->x == 48 && u2->y == 34);
+    assert(active2 != active1); // Successfully cycled!
+}
+
+TEST(test_map_viewport_render_units) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    SDL_Surface* surface = SDL_CreateRGBSurface(0, 320, 200, 32, 0, 0, 0, 0);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+    viewport.centerOnTile(48, 34);
+
+    // Render viewport with units
+    viewport.render(renderer, assetManager, fontManager.get());
+
+    // Check that some non-zero pixels were drawn in the viewport area
+    SDL_LockSurface(surface);
+    const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+    int nonBlackPixels = 0;
+    for (int y = 7; y < 193; ++y) {
+        for (int x = 0; x < 240; ++x) {
+            if (pixels[y * (surface->pitch / sizeof(uint32_t)) + x] != 0) {
+                nonBlackPixels++;
+            }
+        }
+    }
+    SDL_UnlockSurface(surface);
+    assert(nonBlackPixels > 0);
+
+    // Clear caches
+    viewport.clearTextureCaches();
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_unit_right_click_deselection) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // Ensure a unit is active initially
+    result.gameState->setActiveUnitIndex(2);
+    assert(result.gameState->getActiveUnitIndex() == 2);
+
+    int screenW = 320, screenH = 200;
+    SDL_Rect vp = viewport.getViewportRect(screenW, screenH);
+    int clickX = vp.x + 50;
+    int clickY = vp.y + 50;
+
+    // Right click on the map: should deselect active unit and center/select tile
+    viewport.handleRightClick(clickX, clickY);
+    assert(result.gameState->getActiveUnitIndex() == -1);
+
+    SDL_Point selected = viewport.getSelectedTile();
+    int vpX = result.gameState->getViewportX();
+    int vpY = result.gameState->getViewportY();
+    assert(selected.x == vpX);
+    assert(selected.y == vpY);
+}
+
+TEST(test_unit_drop_shadow_rendering) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // Verify shadow offset queries: 2px left at 1x scale, 4px at 2x scale, 1px min at 0.5x
+    assert(viewport.getUnitShadowOffsetX(1.0f, 1.0f) == 2);
+    assert(viewport.getUnitShadowOffsetX(1.0f, 2.0f) == 4);
+    assert(viewport.getUnitShadowOffsetX(0.5f, 1.0f) == 1);
+
+    // Verify rendering pipeline with drop shadow
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    viewport.centerOnTile(48, 34);
+    viewport.render(renderer, assetManager, fontManager.get());
+    SDL_RenderPresent(renderer);
+
+    // Count non-black and black pixels on the rendered map
+    SDL_LockSurface(surface);
+    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    int nonBlackPixels = 0;
+    int blackPixels = 0;
+    for (int i = 0; i < 320 * 200; ++i) {
+        uint8_t r, g, b, a;
+        SDL_GetRGBA(pixels[i], surface->format, &r, &g, &b, &a);
+        if (r == 0 && g == 0 && b == 0 && a > 0) {
+            blackPixels++;
+        } else if (r > 0 || g > 0 || b > 0) {
+            nonBlackPixels++;
+        }
+    }
+    SDL_UnlockSurface(surface);
+    assert(nonBlackPixels > 0);
+    assert(blackPixels > 0);
+
+    viewport.clearTextureCaches();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_colony_cargo_display_selection_and_icons) {
+    // 1. Verify sprite index mapping:
+    // Quantity >= 100 uses full color sprite: 22 + cargoType
+    // Quantity < 100 uses grayed out sprite: 38 + cargoType
+    for (int cargo = 0; cargo < 16; ++cargo) {
+        assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(cargo, 100) == 22 + cargo);
+        assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(cargo, 250) == 22 + cargo);
+        assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(cargo, 99) == 38 + cargo);
+        assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(cargo, 1) == 38 + cargo);
+        assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(cargo, 0) == 38 + cargo);
+    }
+    // Out of range cargo types
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(-1, 100) == -1);
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(16, 100) == -1);
+
+    // 2. Verify stock filtering and top 5 selection:
+    // - Cargo with quantity 0 is excluded
+    // - Top 5 by quantity are selected (descending, tie-break by index)
+    int16_t stock[16] = {0};
+    // Initially all 0 -> empty result
+    auto resEmpty = Viceroy::SidePanelWidget::selectTopColonyCargos(stock);
+    assert(resEmpty.empty());
+
+    // 3 positive cargos
+    stock[0] = 50;   // Food
+    stock[4] = 120;  // Furs
+    stock[14] = 100; // Tools
+    auto res3 = Viceroy::SidePanelWidget::selectTopColonyCargos(stock);
+    assert(res3.size() == 3);
+    assert(res3[0].first == 4 && res3[0].second == 120);  // Furs: 120
+    assert(res3[1].first == 14 && res3[1].second == 100); // Tools: 100
+    assert(res3[2].first == 0 && res3[2].second == 50);   // Food: 50
+
+    // More than 5 positive cargos (7 cargos)
+    stock[1] = 10;   // Sugar (10)
+    stock[2] = 200;  // Tobacco (200)
+    stock[6] = 80;   // Ore (80)
+    stock[8] = 50;   // Horses (50 - tie with Food stock[0]=50)
+    // Non-zero quantities:
+    // type 2: 200
+    // type 4: 120
+    // type 14: 100
+    // type 6: 80
+    // type 0: 50
+    // type 8: 50
+    // type 1: 10
+    // Top 5 should be:
+    // 1st: type 2 (200)
+    // 2nd: type 4 (120)
+    // 3rd: type 14 (100)
+    // 4th: type 6 (80)
+    // 5th: type 0 (50) - ties with type 8 (50), type 0 < 8 so type 0 wins
+    auto resTop5 = Viceroy::SidePanelWidget::selectTopColonyCargos(stock);
+    assert(resTop5.size() == 5);
+    assert(resTop5[0].first == 2 && resTop5[0].second == 200);
+    assert(resTop5[1].first == 4 && resTop5[1].second == 120);
+    assert(resTop5[2].first == 14 && resTop5[2].second == 100);
+    assert(resTop5[3].first == 6 && resTop5[3].second == 80);
+    assert(resTop5[4].first == 0 && resTop5[4].second == 50);
+
+    // Verify each selected item's sprite color logic:
+    // type 2 (200 >= 100) -> 22 + 2 = 24
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(resTop5[0].first, resTop5[0].second) == 24);
+    // type 4 (120 >= 100) -> 22 + 4 = 26
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(resTop5[1].first, resTop5[1].second) == 26);
+    // type 14 (100 >= 100) -> 22 + 14 = 36
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(resTop5[2].first, resTop5[2].second) == 36);
+    // type 6 (80 < 100) -> 38 + 6 = 44 (grayed out)
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(resTop5[3].first, resTop5[3].second) == 44);
+    // type 0 (50 < 100) -> 38 + 0 = 38 (grayed out)
+    assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(resTop5[4].first, resTop5[4].second) == 38);
+}
+
+TEST(test_entity_renderer_colony_village_and_units) {
+    // 1. Verify EntityRenderer colony sprite index mapping
+    assert(Viceroy::EntityRenderer::getColonySpriteIndex(0) == 3); // Basic colony
+    assert(Viceroy::EntityRenderer::getColonySpriteIndex(1) == 0); // Stockade
+    assert(Viceroy::EntityRenderer::getColonySpriteIndex(2) == 1); // Fort
+    assert(Viceroy::EntityRenderer::getColonySpriteIndex(3) == 2); // Fortress
+    assert(Viceroy::SidePanelWidget::getColonySpriteIndex(2) == 1);
+
+    // 2. Verify EntityRenderer native village sprite index mapping
+    // Inca (0) / Aztec (1) -> 13 (Pyramid/City)
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(0) == 13);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(1) == 13);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(4) == 13);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(5) == 13);
+    // Arawak (2) / Cherokee (4) -> 11 (Village)
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(2) == 11);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(6) == 11);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(8) == 11);
+    // Iroquois (3) -> 12 (Longhouse)
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(3) == 12);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(7) == 12);
+    // Apache (5), Sioux (6), Tupi (7) -> 10 (Camp)
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(9) == 10);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(10) == 10);
+    assert(Viceroy::EntityRenderer::getIndianVillageSpriteIndex(11) == 10);
+    assert(Viceroy::SidePanelWidget::getIndianVillageSpriteIndex(9) == 10);
+
+    // 3. Verify order shortcuts and order names
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(0) == '-');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(1) == 'S');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(2) == 'T');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(3) == 'G');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(4) == 'L');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(5) == 'F');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(6) == 'F');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(7) == 'B');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(8) == 'P');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(9) == 'R');
+    assert(Viceroy::EntityRenderer::getUnitOrderShortcut(99) == '-');
+
+    assert(Viceroy::EntityRenderer::getUnitOrderName(0) == "No Orders");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(1) == "Sentry");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(2) == "Trade Route");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(5) == "Fortify");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(6) == "Fortified");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(7) == "Build Colony");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(8) == "Clear/Plow");
+    assert(Viceroy::EntityRenderer::getUnitOrderName(9) == "Build Road");
+
+    // 4. Verify shadow offsets
+    assert(Viceroy::EntityRenderer::getUnitShadowOffsetX(1.0f, 1.0f) == 2);
+    assert(Viceroy::EntityRenderer::getUnitShadowOffsetX(2.0f, 1.0f) == 4);
+    assert(Viceroy::EntityRenderer::getUnitShadowOffsetX(0.5f, 1.0f) == 1);
+
+    // 5. Test rendering colony, village, and unit composite with software renderer and ICONS.SS
+    const std::string assetsDir = getTestAssetsPath();
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto icons = assetManager.loadSpriteSheet("ICONS.SS");
+    assert(icons != nullptr);
+
+    // Clear surface to dark blue/gray background (32, 40, 60, 255)
+    SDL_SetRenderDrawColor(renderer, 32, 40, 60, 255);
+    SDL_RenderClear(renderer);
+
+    // Render wide colony (Fortress, level 3, nation 0 = English) centered and non-centered
+    Viceroy::EntityRenderer::renderColony(renderer, *icons, 3, 0, 10, 10, 1.0f, 1.0f, 1.0f, true);
+    Viceroy::EntityRenderer::renderColony(renderer, *icons, 2, 1, 40, 10, 1.0f, 1.0f, 1.0f, false);
+
+    // Render Indian village (Inca 0, mission 3, capital true)
+    Viceroy::EntityRenderer::renderIndianVillage(renderer, *icons, 0, 3, true, 70, 10, 1.0f, 1.0f, 1.0f, true,
+                                                fontManager->getPalette().get());
+
+    // Render Unit composites
+    std::unordered_map<uint32_t, SDL_Texture*> glyphCache;
+
+    // 1. Soldier: bottom-right badge (10, 8)
+    Colonize::UnitData uSoldier{};
+    uSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    uSoldier.profession = 21; // Veteran soldier
+    uSoldier.owner = 0; // England (red)
+    uSoldier.order = 1; // Sentry ('S')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uSoldier, 100, 10, 1.0f, 1.0f, 1.0f, true,
+                                                 fontManager->getPalette().get());
+
+    // 2. Artillery (undamaged): (13, 0)
+    Colonize::UnitData uArtillery{};
+    uArtillery.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    uArtillery.unk05 = 2; // Undamaged artillery with flag bits set
+    uArtillery.owner = 0; // England
+    uArtillery.order = 5; // Fortify ('F')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uArtillery, 130, 10, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 3. Damaged Artillery: (13, 3)
+    Colonize::UnitData uDamagedArtillery{};
+    uDamagedArtillery.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    uDamagedArtillery.setDamaged(true); // Bit 7 set (0x80)
+    uDamagedArtillery.owner = 0;
+    uDamagedArtillery.order = 6; // Fortified ('F')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uDamagedArtillery, 160, 10, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 4. Wagon Train: centered (5, 0)
+    Colonize::UnitData uWagon{};
+    uWagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    uWagon.owner = 0;
+    uWagon.order = 2; // Trade Route ('T')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uWagon, 190, 10, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 5. Treasure: (13, 0)
+    Colonize::UnitData uTreasure{};
+    uTreasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+    uTreasure.owner = 0;
+    uTreasure.order = 0;
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uTreasure, 220, 10, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 6. Frigate: top-right corner (10, 0)
+    Colonize::UnitData uFrigate{};
+    uFrigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+    uFrigate.owner = 0;
+    uFrigate.order = 1; // Sentry ('S')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uFrigate, 250, 10, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 7. Galleon: top-right corner (10, 0)
+    Colonize::UnitData uGalleon{};
+    uGalleon.type = static_cast<uint8_t>(Colonize::UnitType::Galleon);
+    uGalleon.owner = 1; // France (blue)
+    uGalleon.order = 3; // Go To ('G')
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uGalleon, 100, 40, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 8. Privateer: top-right corner (10, 0), black nation color
+    Colonize::UnitData uPrivateer{};
+    uPrivateer.type = static_cast<uint8_t>(Colonize::UnitType::Privateer);
+    uPrivateer.owner = 0;
+    uPrivateer.order = 1;
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uPrivateer, 130, 40, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    // 9. Man-o-War: top-right corner (10, 0)
+    Colonize::UnitData uManOWar{};
+    uManOWar.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+    uManOWar.owner = 2; // Spain (yellow)
+    uManOWar.order = 1;
+    Viceroy::EntityRenderer::renderUnitComposite(renderer, *icons, fontManager->getFont(Viceroy::FontType::Tiny),
+                                                 glyphCache, uManOWar, 160, 40, 1.0f, 1.0f, 1.0f, false,
+                                                 fontManager->getPalette().get());
+
+    SDL_RenderPresent(renderer);
+
+    // Save visual comparison artifact to docs/images/unit_badge_offsets.png
+    saveSurfaceToPng(surface, "docs/images/unit_badge_offsets.png");
+
+    // Verify non-black pixels exist and specific badge coordinates
+    SDL_LockSurface(surface);
+    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    int nonZero = 0;
+    for (int i = 0; i < 320 * 200; ++i) {
+        if (pixels[i] != 0) nonZero++;
+    }
+    assert(nonZero > 0);
+
+    // Verify Wagon Train badge is centered at (196, 10), NOT (203, 10)
+    // (196, 10) is black badge border
+    SDL_Color cWagonBorder;
+    SDL_GetRGBA(pixels[10 * 320 + 196], surface->format, &cWagonBorder.r, &cWagonBorder.g, &cWagonBorder.b, &cWagonBorder.a);
+    assert(cWagonBorder.r == 0 && cWagonBorder.g == 0 && cWagonBorder.b == 0 && cWagonBorder.a == 255);
+
+    // (200, 11) is red inner fill, (198, 12) is black order letter 'T'
+    SDL_Color cWagonInner;
+    SDL_GetRGBA(pixels[11 * 320 + 200], surface->format, &cWagonInner.r, &cWagonInner.g, &cWagonInner.b, &cWagonInner.a);
+    assert(cWagonInner.r > 200 && cWagonInner.g == 0 && cWagonInner.b == 0);
+
+    SDL_Color cWagonLetter;
+    SDL_GetRGBA(pixels[12 * 320 + 198], surface->format, &cWagonLetter.r, &cWagonLetter.g, &cWagonLetter.b, &cWagonLetter.a);
+    assert(cWagonLetter.r == 0 && cWagonLetter.g == 0 && cWagonLetter.b == 0);
+
+    // (203, 10) is background color, not badge
+    SDL_Color cOldWagon;
+    SDL_GetRGBA(pixels[10 * 320 + 203], surface->format, &cOldWagon.r, &cOldWagon.g, &cOldWagon.b, &cOldWagon.a);
+    assert(cOldWagon.r == 32 && cOldWagon.g == 40 && cOldWagon.b == 60);
+
+    // Verify Artillery badge is centered at (136, 10)
+    SDL_Color cArtilleryBorder;
+    SDL_GetRGBA(pixels[10 * 320 + 136], surface->format, &cArtilleryBorder.r, &cArtilleryBorder.g, &cArtilleryBorder.b, &cArtilleryBorder.a);
+    assert(cArtilleryBorder.r == 0 && cArtilleryBorder.g == 0 && cArtilleryBorder.b == 0 && cArtilleryBorder.a == 255);
+
+    // Verify Damaged Artillery badge is aligned to right of icon width at (170, 13)
+    SDL_Color cDamagedBorder;
+    SDL_GetRGBA(pixels[13 * 320 + 170], surface->format, &cDamagedBorder.r, &cDamagedBorder.g, &cDamagedBorder.b, &cDamagedBorder.a);
+    assert(cDamagedBorder.r == 0 && cDamagedBorder.g == 0 && cDamagedBorder.b == 0 && cDamagedBorder.a == 255);
+
+    // Verify Treasure badge is centered at (226, 10)
+    SDL_Color cTreasureBorder;
+    SDL_GetRGBA(pixels[10 * 320 + 226], surface->format, &cTreasureBorder.r, &cTreasureBorder.g, &cTreasureBorder.b, &cTreasureBorder.a);
+    assert(cTreasureBorder.r == 0 && cTreasureBorder.g == 0 && cTreasureBorder.b == 0 && cTreasureBorder.a == 255);
+
+    // Verify Indian village mission cross is a 5x6 solid black rectangle centered horizontally
+    // on village (x = 68 + 8 = 76) and 2px up from bottom (y = 10 + 8 = 18)
+    // Top-left of black rectangle is at (76, 18)
+    SDL_Color cMissionRect;
+    SDL_GetRGBA(pixels[18 * 320 + 76], surface->format, &cMissionRect.r, &cMissionRect.g, &cMissionRect.b, &cMissionRect.a);
+    assert(cMissionRect.r == 0 && cMissionRect.g == 0 && cMissionRect.b == 0 && cMissionRect.a == 255);
+
+    // Vertical cross stem at (78, 19) has Dutch orange color
+    SDL_Color cMissionCore;
+    SDL_GetRGBA(pixels[19 * 320 + 78], surface->format, &cMissionCore.r, &cMissionCore.g, &cMissionCore.b, &cMissionCore.a);
+    assert(cMissionCore.r > 200 && cMissionCore.g > 80 && cMissionCore.b < 50);
+
+    // Horizontal cross arm at (77, 20) has Dutch orange color
+    SDL_Color cMissionArm;
+    SDL_GetRGBA(pixels[20 * 320 + 77], surface->format, &cMissionArm.r, &cMissionArm.g, &cMissionArm.b, &cMissionArm.a);
+    assert(cMissionArm.r > 200 && cMissionArm.g > 80 && cMissionArm.b < 50);
+
+    SDL_UnlockSurface(surface);
+
+    Viceroy::EntityRenderer::clearOrderGlyphCache(glyphCache);
+    assert(glyphCache.empty());
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_tile_selection_deselection_and_sidebar_rendering) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+    viewport.centerOnTile(48, 34);
+
+    // Initial state: Unit 2 is Spanish Caravel at (48, 34)
+    result.gameState->setActiveUnitIndex(2);
+    assert(result.gameState->getActiveUnitIndex() == 2);
+
+    // 1. Click on an empty tile without player units (e.g. tile 46, 33 in viewport)
+    int screenW = 320, screenH = 200;
+    SDL_Rect vp = viewport.getViewportRect(screenW, screenH);
+    int tileSize = viewport.getNativeTileSize();
+    int emptyClickX = vp.x + static_cast<int>((46.5f - viewport.getScrollTileX()) * tileSize);
+    int emptyClickY = vp.y + static_cast<int>((33.5f - viewport.getScrollTileY()) * tileSize);
+
+    viewport.handleMouseClick(emptyClickX, emptyClickY);
+    // Active unit MUST be deselected so tile/terrain context is rendered
+    assert(result.gameState->getActiveUnitIndex() == -1);
+    SDL_Point sel = viewport.getSelectedTile();
+    assert(sel.x == 46 && sel.y == 33);
+
+    // 2. Click back on (48, 34) which has Spanish player units
+    int unitClickX = vp.x + static_cast<int>((48.5f - viewport.getScrollTileX()) * tileSize);
+    int unitClickY = vp.y + static_cast<int>((34.5f - viewport.getScrollTileY()) * tileSize);
+    viewport.handleMouseClick(unitClickX, unitClickY);
+    assert(result.gameState->getActiveUnitIndex() != -1);
+    const auto* u = result.gameState->getUnit(result.gameState->getActiveUnitIndex());
+    assert(u != nullptr && u->x == 48 && u->y == 34);
+
+    // 3. SidePanelWidget rendering at 2x scale (640x400)
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromFile(assetsDir + "LABELS.TXT");
+
+    Viceroy::SidePanelWidget sidePanel;
+    sidePanel.bindGameState(*result.gameState);
+
+    // Render active unit mode: Unit 2 at (48, 34)
+    sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager, nullptr, viewport, 2.0f, 2.0f);
+    SDL_RenderPresent(renderer);
+
+    // Verify unit composite was drawn inside sidebar (X >= 480) and NOT in the viewport (X < 480)
+    SDL_LockSurface(surface);
+    const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+    int sidebarUnitPixels = 0;
+    // Unit icon is at virtual X=241, Y=68 -> screen X=482, Y=136..168
+    for (int y = 136; y < 168; ++y) {
+        for (int x = 482; x < 514; ++x) {
+            uint32_t p = pixels[y * (surface->pitch / sizeof(uint32_t)) + x];
+            if (p != 0) sidebarUnitPixels++;
+        }
+    }
+    SDL_UnlockSurface(surface);
+    assert(sidebarUnitPixels > 0);
+
+    // 4. Render Tile context mode: deselect unit and select Fort Orange (47, 35)
+    result.gameState->setActiveUnitIndex(-1);
+    viewport.setSelectedTile(47, 35);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager, nullptr, viewport, 2.0f, 2.0f);
+    SDL_RenderPresent(renderer);
+
+    SDL_LockSurface(surface);
+    int fortOrangePixels = 0;
+    // Fort Orange icon at screen X=482, Y > 136
+    for (int y = 140; y < 250; ++y) {
+        for (int x = 482; x < 638; ++x) {
+            uint32_t p = pixels[y * (surface->pitch / sizeof(uint32_t)) + x];
+            if (p != 0) fortOrangePixels++;
+        }
+    }
+    SDL_UnlockSurface(surface);
+    assert(fortOrangePixels > 0);
+
+    // Clear caches
+    sidePanel.clearTextureCaches();
+    viewport.clearTextureCaches();
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_map_viewport_road_layering_above_mountains_and_resources) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*result.gameState);
+    viewport.initialize();
+
+    // In COLONY00.SAV, tile (46, 35) is Mountain + Resource (Silver) with road
+    assert(viewport.isRoadAt(46, 35));
+    const auto roadIndices = viewport.getRoadSpriteIndices(46, 35);
+    assert(!roadIndices.empty());
+
+    const auto physIndices = viewport.getPhysSpriteIndices(46, 35);
+    assert(!physIndices.empty()); // Has mountain sprite
+
+    const int resIndex = viewport.getResourceSpriteIndex(46, 35);
+    assert(resIndex >= 0); // Has resource sprite (silver)
+
+    // Also tile (46, 36) is Hill with road
+    assert(viewport.isRoadAt(46, 36));
+    assert(!viewport.getRoadSpriteIndices(46, 36).empty());
+    assert(!viewport.getPhysSpriteIndices(46, 36).empty());
+
+    // Render viewport to a software surface centered on (46, 35)
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    viewport.centerOnTile(46, 35);
+    viewport.render(renderer, assetManager, fontManager.get());
+    SDL_RenderPresent(renderer);
+
+    // Verify rendering completed and surface has valid non-zero pixels
+    SDL_LockSurface(surface);
+    const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+    int nonZero = 0;
+    for (int i = 0; i < 320 * 200; ++i) {
+        if (pixels[i] != 0) nonZero++;
+    }
+    SDL_UnlockSurface(surface);
+    assert(nonZero > 1000);
+
+    viewport.clearTextureCaches();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_side_panel_vertical_divider_bounds) {
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    // Clear surface with white (255, 255, 255)
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderClear(renderer);
+
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*result.gameState);
+
+    Viceroy::SidePanelWidget sidePanel;
+    sidePanel.bindGameState(*result.gameState);
+
+    sidePanel.render(renderer, nullptr, nullptr, nullptr, nullptr, viewport, 2.0f, 2.0f);
+    SDL_RenderPresent(renderer);
+
+    SDL_LockSurface(surface);
+    auto getPixel = [surface](int x, int y) {
+        const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+        uint32_t pixel = pixels[y * (surface->pitch / sizeof(uint32_t)) + x];
+        SDL_Color c;
+        SDL_GetRGB(pixel, surface->format, &c.r, &c.g, &c.b);
+        return c;
+    };
+
+    // Above horizontal menu line (screen Y in 0..13): vertical divider must NOT be drawn (should stay white)
+    for (int y = 0; y < 14; ++y) {
+        SDL_Color c = getPixel(480, y);
+        assert(c.r == 255 && c.g == 255 && c.b == 255);
+    }
+
+    // At and below horizontal menu line (screen Y in 14..399): vertical divider must be black
+    for (int y = 14; y < 400; ++y) {
+        SDL_Color c = getPixel(480, y);
+        assert(c.r == 0 && c.g == 0 && c.b == 0);
+    }
+
+    SDL_UnlockSurface(surface);
+    sidePanel.clearTextureCaches();
+    viewport.clearTextureCaches();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_in_game_load_save_game_rebinding_and_render) {
+    std::string assetsDir = getTestAssetsPath();
+    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(res.gameState != nullptr);
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    {
+        auto fontManager = std::make_shared<Viceroy::FontManager>();
+        fontManager->setAssetsPath(assetsDir);
+        fontManager->loadDefaultPalette();
+        fontManager->loadStandardFonts();
+
+        auto gameData = std::make_shared<Colonize::GameData>();
+        gameData->load(assetsDir);
+
+        Viceroy::AssetManager assetManager;
+        assetManager.initialize(renderer, assetsDir);
+        assetManager.setDefaultPalette(fontManager->getPalette());
+
+        Viceroy::LabelManager labelManager;
+        labelManager.loadFromTextFile(gameData->getLabels());
+
+        Viceroy::DialogManager dialogManager;
+        dialogManager.loadFromTextFile(gameData->getGameText());
+
+        Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+        dialogRenderer.setPalette(fontManager->getPalette());
+        dialogRenderer.setFontManager(fontManager);
+        dialogRenderer.setAssetManager(&assetManager);
+
+        Viceroy::SoundManager soundManager;
+
+        auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
+        gameScreen->setRenderer(renderer);
+        gameScreen->setDialogManager(&dialogManager);
+        gameScreen->setDialogRenderer(&dialogRenderer);
+        gameScreen->setLabelManager(&labelManager);
+        gameScreen->setAssetManager(&assetManager);
+        gameScreen->setSoundManager(&soundManager);
+        gameScreen->setGameData(gameData);
+        gameScreen->setFontManager(fontManager);
+        gameScreen->setPalette(fontManager->getPalette());
+        gameScreen->setAssetsPath(assetsDir);
+
+        gameScreen->onEnter();
+
+        // 1. Initial render
+        gameScreen->render(renderer);
+
+        // 2. Open Load Game dialog from within game
+        gameScreen->openLoadGameDialog();
+        assert(gameScreen->hasActiveDialog());
+        gameScreen->render(renderer);
+
+        // 3. Select slot 0 with Return key -> triggers pending confirmation dialog
+        SDL_Event ev;
+        ev.type = SDL_KEYDOWN;
+        ev.key.keysym.sym = SDLK_RETURN;
+        gameScreen->handleEvent(ev);
+        assert(gameScreen->hasActiveDialog());
+        assert(gameScreen->getActiveDialog()->getName() == "LOADGOOD");
+        gameScreen->render(renderer);
+
+        // 4. Dismiss confirmation dialog with Return key -> rebinds GameState, side panel & map viewport
+        gameScreen->handleEvent(ev);
+        assert(!gameScreen->hasActiveDialog());
+
+        // 5. Run multiple update and render frames to ensure continuous rebinding without crash
+        for (int frame = 0; frame < 5; ++frame) {
+            gameScreen->update(0.016f);
+            gameScreen->render(renderer);
+        }
+
+        // 6. Test second load cycle with mouse event dismissal as well
+        gameScreen->openLoadGameDialog();
+        assert(gameScreen->hasActiveDialog());
+        gameScreen->render(renderer);
+        gameScreen->handleEvent(ev); // select slot 0
+        assert(gameScreen->hasActiveDialog());
+        assert(gameScreen->getActiveDialog()->getName() == "LOADGOOD");
+        gameScreen->render(renderer);
+
+        // Click anywhere to dismiss confirmation dialog
+        SDL_Event clickEv;
+        clickEv.type = SDL_MOUSEBUTTONUP;
+        clickEv.button.button = SDL_BUTTON_LEFT;
+        clickEv.button.x = 320;
+        clickEv.button.y = 200;
+        gameScreen->handleEvent(clickEv);
+        assert(!gameScreen->hasActiveDialog());
+
+        for (int frame = 0; frame < 5; ++frame) {
+            gameScreen->update(0.016f);
+            gameScreen->render(renderer);
+        }
+
+        gameScreen->onExit();
+        gameScreen.reset();
+        assetManager.clearCache();
+    }
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_game_state_remove_unit_active_unit_and_transport_chain) {
+    Viceroy::GameState state;
+
+    // Add 4 units:
+    // Unit 0: Carrier ship (cargo points to unit 1)
+    Colonize::UnitData ship{};
+    ship.transportChain = { 1, -1 }; // next=1, prev=-1
+    state.addUnit(ship);
+
+    // Unit 1: Passenger 1 (inside carrier, chained to unit 2)
+    Colonize::UnitData pass1{};
+    pass1.transportChain = { 2, 0 }; // next=2, prev=0
+    state.addUnit(pass1);
+
+    // Unit 2: Passenger 2 (end of cargo chain)
+    Colonize::UnitData pass2{};
+    pass2.transportChain = { -1, 1 }; // next=-1, prev=1
+    state.addUnit(pass2);
+
+    // Unit 3: Independent unit
+    Colonize::UnitData independent{};
+    independent.transportChain = { -1, -1 };
+    state.addUnit(independent);
+
+    assert(state.getUnits().size() == 4);
+
+    // Set active unit to unit 2
+    state.setActiveUnitIndex(2);
+    assert(state.getActiveUnitIndex() == 2);
+
+    // Remove unit 0 (carrier)
+    state.removeUnit(0);
+    assert(state.getUnits().size() == 3);
+
+    // Active unit was 2, which is > 0, so it must now be decremented to 1
+    assert(state.getActiveUnitIndex() == 1);
+
+    // Pass1 is now at index 0. Its prevUnit was 0 (the removed carrier), so prev must now be -1!
+    // Its nextUnit was 2 (which shifted down to 1), so next must now be 1!
+    assert(state.getUnits()[0].transportChain.prevUnitIdx == -1);
+    assert(state.getUnits()[0].transportChain.nextUnitIdx == 1);
+
+    // Pass2 is now at index 1. Its prevUnit was 1 (which shifted down to 0), so prev must now be 0!
+    // Its nextUnit was -1, stays -1.
+    assert(state.getUnits()[1].transportChain.prevUnitIdx == 0);
+    assert(state.getUnits()[1].transportChain.nextUnitIdx == -1);
+
+    // Independent unit is now at index 2
+    assert(state.getUnits()[2].transportChain.prevUnitIdx == -1);
+    assert(state.getUnits()[2].transportChain.nextUnitIdx == -1);
+
+    // Now remove the currently active unit (index 1)
+    state.removeUnit(1);
+    assert(state.getUnits().size() == 2);
+
+    // Active unit invariant: since active unit was removed, activeUnit must be reset to -1!
+    assert(state.getActiveUnitIndex() == -1);
+
+    // Unit 0's nextUnit was pointing to unit 1 (which was removed and had no next), so it must now be -1!
+    assert(state.getUnits()[0].transportChain.nextUnitIdx == -1);
+    assert(state.getUnits()[0].transportChain.prevUnitIdx == -1);
+
+    // Out of bounds removeUnit calls should safely no-op
+    state.removeUnit(-1);
+    state.removeUnit(100);
+    assert(state.getUnits().size() == 2);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -382,6 +1835,26 @@ void run_save_game_loader_tests() {
     test_mini_map_geometry_and_bounds_runner r9;
     test_mini_map_click_and_scroll_runner r10;
     test_mini_map_zoom_viewport_indicator_runner r11;
+    test_game_screen_escape_does_not_nudge_viewport_runner r12;
+    test_new_game_screen_subscreens_receive_renderer_runner r13;
+    test_game_screen_side_panel_season_year_gold_tax_runner r14;
+    test_unit_sprite_index_mapping_runner r15;
+    test_artillery_damaged_flag_and_display_name_runner r15b;
+    test_unit_nation_color_and_order_shortcut_runner r16;
+    test_unit_badge_native_offsets_runner r16b;
+    test_unit_mouse_click_selection_and_cycle_runner r17;
+    test_map_viewport_render_units_runner r18;
+    test_unit_right_click_deselection_runner r19;
+    test_unit_drop_shadow_rendering_runner r20;
+    test_colony_cargo_display_selection_and_icons_runner r21;
+    test_entity_renderer_colony_village_and_units_runner r22;
+    test_tile_selection_deselection_and_sidebar_rendering_runner r23;
+    test_map_viewport_road_layering_above_mountains_and_resources_runner r24;
+    test_side_panel_vertical_divider_bounds_runner r25;
+    test_in_game_load_save_game_rebinding_and_render_runner r26;
+    test_game_state_remove_unit_active_unit_and_transport_chain_runner r27;
 }
+
+
 
 

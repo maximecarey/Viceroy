@@ -2151,7 +2151,7 @@ void SDLViewer::viewMap(const std::string& mapFilePath) {
     loadPhysSprites();
     
     // Check if this is a .SAV file or .MP file
-    std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
+    std::string ext = std::filesystem::path(mapFilePath).extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
     
@@ -2205,7 +2205,7 @@ void SDLViewer::exportMap(const std::string& mapFilePath, const std::string& out
     loadPhysSprites();
     
     // Check if this is a .SAV file or .MP file
-    std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));
+    std::string ext = std::filesystem::path(mapFilePath).extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
     

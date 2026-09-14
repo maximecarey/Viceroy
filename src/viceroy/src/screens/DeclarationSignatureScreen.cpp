@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include <cctype>
 #include <algorithm>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -185,6 +186,7 @@ ScreenResult DeclarationSignatureScreen::update(float deltaTime) {
 }
 
 void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "DeclarationSignatureScreen::render called with null renderer");
     setRenderer(renderer);
     int screenW = 0, screenH = 0;
     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);

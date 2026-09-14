@@ -418,8 +418,45 @@ void GameState::removeUnit(int index) {
     if (index < 0 || index >= static_cast<int>(_units.size())) {
         return;
     }
+
+    // 1. Relink the transport chain of the unit being removed
+    const auto& removedUnit = _units[index];
+    int16_t prevIdx = removedUnit.transportChain.prevUnitIdx;
+    int16_t nextIdx = removedUnit.transportChain.nextUnitIdx;
+
+    if (prevIdx >= 0 && prevIdx < static_cast<int16_t>(_units.size()) && prevIdx != index) {
+        _units[prevIdx].transportChain.nextUnitIdx = nextIdx;
+    }
+    if (nextIdx >= 0 && nextIdx < static_cast<int16_t>(_units.size()) && nextIdx != index) {
+        _units[nextIdx].transportChain.prevUnitIdx = prevIdx;
+    }
+
+    // 2. Erase the unit
     _units.erase(_units.begin() + index);
     _header.unitCount = static_cast<uint16_t>(_units.size());
+
+    // 3. Shift down any transport chain references pointing past the removed index
+    for (auto& u : _units) {
+        if (u.transportChain.nextUnitIdx == index) {
+            u.transportChain.nextUnitIdx = (nextIdx >= 0) ? (nextIdx > index ? nextIdx - 1 : nextIdx) : -1;
+        } else if (u.transportChain.nextUnitIdx > index) {
+            u.transportChain.nextUnitIdx--;
+        }
+
+        if (u.transportChain.prevUnitIdx == index) {
+            u.transportChain.prevUnitIdx = (prevIdx >= 0) ? (prevIdx > index ? prevIdx - 1 : prevIdx) : -1;
+        } else if (u.transportChain.prevUnitIdx > index) {
+            u.transportChain.prevUnitIdx--;
+        }
+    }
+
+    // 4. Maintain active unit invariant
+    const int currentActive = getActiveUnitIndex();
+    if (currentActive == index) {
+        setActiveUnitIndex(-1);
+    } else if (currentActive > index) {
+        setActiveUnitIndex(currentActive - 1);
+    }
 }
 
 const Colonize::ColonyData* GameState::getColony(int index) const {

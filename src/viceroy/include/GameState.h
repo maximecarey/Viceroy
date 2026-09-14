@@ -259,10 +259,8 @@ public:
      */
     void removeUnit(int index);
     
-    int getActiveUnitIndex() const { return _header.activeUnit; }
-    void setActiveUnitIndex(int index) { _header.activeUnit = static_cast<uint16_t>(index); }
-    
-    // ========================================================================
+    int getActiveUnitIndex() const { return _header.activeUnit == 0xFFFF ? -1 : static_cast<int>(_header.activeUnit); }
+    void setActiveUnitIndex(int index) { _header.activeUnit = (index < 0) ? 0xFFFF : static_cast<uint16_t>(index); }
     // Colonies
     // ========================================================================
     

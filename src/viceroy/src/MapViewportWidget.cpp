@@ -9,10 +9,12 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <unordered_set>
 
 #include "PaletteConstants.h"
 #include "AssetManager.h"
 #include "FontManager.h"
+#include "EntityRenderer.h"
 
 namespace Viceroy {
 
@@ -58,12 +60,14 @@ MapViewportWidget& MapViewportWidget::operator=(MapViewportWidget&& other) noexc
         _mouseScreenY = other._mouseScreenY;
         _terrainSpriteData = std::move(other._terrainSpriteData);
         _physSpriteData = std::move(other._physSpriteData);
+        _iconsSpriteData = std::move(other._iconsSpriteData);
         _showHiddenTerrain = other._showHiddenTerrain;
         _selectionBlinkBaseTime = other._selectionBlinkBaseTime;
         _masterMapTexture = other._masterMapTexture;
         _mapDirty = other._mapDirty;
         _blendTextureCache = std::move(other._blendTextureCache);
         _shorelineTextureCache = std::move(other._shorelineTextureCache);
+        _orderGlyphCache = std::move(other._orderGlyphCache);
 
         other._masterMapTexture = nullptr;
         other._gameState = nullptr;
@@ -88,6 +92,7 @@ void MapViewportWidget::clearTextureCaches() {
         }
     }
     _shorelineTextureCache.clear();
+    EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
     _mapDirty = true;
 }
 
@@ -153,6 +158,35 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
         _selectedTileX = tileX;
         _selectedTileY = tileY;
         resetSelectionBlink();
+
+        // Select / cycle through player's units at this tile
+        const int humanNation = gameState().getHumanPlayerIndex();
+        if (humanNation >= 0) {
+            std::vector<int> playerUnitsAtTile;
+            const auto& units = gameState().getUnits();
+            for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+                const auto& u = units[i];
+                if (u.type != 0xFF && u.x == tileX && u.y == tileY && u.owner == static_cast<uint8_t>(humanNation)) {
+                    playerUnitsAtTile.push_back(i);
+                }
+            }
+            if (!playerUnitsAtTile.empty()) {
+                int nextUnit = playerUnitsAtTile[0];
+                const int currentActive = gameState().getActiveUnitIndex();
+                for (size_t k = 0; k < playerUnitsAtTile.size(); ++k) {
+                    if (playerUnitsAtTile[k] == currentActive) {
+                        nextUnit = playerUnitsAtTile[(k + 1) % playerUnitsAtTile.size()];
+                        break;
+                    }
+                }
+                gameState().setActiveUnitIndex(nextUnit);
+            } else {
+                gameState().setActiveUnitIndex(-1);
+            }
+        } else {
+            gameState().setActiveUnitIndex(-1);
+        }
+
         syncViewportState();
     }
 }
@@ -161,7 +195,10 @@ void MapViewportWidget::handleRightClick(int screenX, int screenY) {
     int tileX = 0;
     int tileY = 0;
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
-        handleMouseClick(screenX, screenY);
+        _selectedTileX = tileX;
+        _selectedTileY = tileY;
+        resetSelectionBlink();
+        gameState().setActiveUnitIndex(-1);
         centerOnSelectedTile();
     }
 }
@@ -275,7 +312,7 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         }
     }
 
-    // 4. Render improvements (plowed fields, mines) and roads
+    // 4. Render improvements (plowed fields, mines)
     if (phys) {
         for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
             for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
@@ -285,14 +322,6 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
                 const int impIndex = getImprovementSpriteIndex(tileX, tileY);
                 if (impIndex >= 0) {
                     SDL_Texture* texture = phys->getSprite(static_cast<size_t>(impIndex));
-                    if (texture) {
-                        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-                    }
-                }
-
-                // Roads (center hub + 8 directional spokes)
-                for (int roadIndex : getRoadSpriteIndices(tileX, tileY)) {
-                    SDL_Texture* texture = phys->getSprite(static_cast<size_t>(roadIndex));
                     if (texture) {
                         SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
                     }
@@ -327,7 +356,24 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         }
     }
 
-    // 6. Render Indian villages and colonies
+    // 6. Render roads (on top of features and resources)
+    if (phys) {
+        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+                SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+
+                // Roads (center hub + 8 directional spokes)
+                for (int roadIndex : getRoadSpriteIndices(tileX, tileY)) {
+                    SDL_Texture* texture = phys->getSprite(static_cast<size_t>(roadIndex));
+                    if (texture) {
+                        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+                    }
+                }
+            }
+        }
+    }
+
+    // 7. Render Indian villages and colonies
     auto icons = assetManager.loadSpriteSheet("ICONS.SS");
     if (icons) {
         renderIndianVillagesToMaster(renderer, *icons);
@@ -343,59 +389,8 @@ void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, con
         if (tr.x < 0 || tr.x >= Colonize::MAP_WIDTH || tr.y < 0 || tr.y >= Colonize::MAP_HEIGHT) {
             continue;
         }
-
-        // 1. Base village structure (21x16, offset -2, +0 matching colony rendering)
-        const int spriteIdx = getIndianVillageSpriteIndex(tr.nation);
-        SDL_Texture* tex = iconTextures.getSprite(static_cast<size_t>(spriteIdx));
-        if (tex) {
-            SDL_Rect dstRect{tr.x * 16 - 2, tr.y * 16, 21, 16};
-            SDL_RenderCopy(renderer, tex, nullptr, &dstRect);
-        }
-
-        // 2. Mission cross if established (7x10 cross in nation's color with 1px black outline)
-        if (tr.mission >= 0 && tr.mission != -1 && static_cast<uint8_t>(tr.mission) != 0xFF) {
-            const int nationIdx = tr.mission & 0x03;
-            // 0=England (Red), 1=France (Blue), 2=Spain (Yellow/Gold), 3=Netherlands (Orange)
-            static const SDL_Color nationColors[4] = {
-                {224, 32, 32, 255},   // England
-                {32, 64, 224, 255},   // France
-                {240, 216, 40, 255},  // Spain
-                {232, 120, 24, 255}   // Netherlands
-            };
-            const SDL_Color& color = nationColors[std::clamp(nationIdx, 0, 3)];
-
-            const int baseX = tr.x * 16 + 10;
-            const int baseY = tr.y * 16 + 2;
-
-            // 1px black outline
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-            SDL_RenderDrawLine(renderer, baseX + 2, baseY, baseX + 4, baseY);
-            SDL_RenderDrawLine(renderer, baseX + 2, baseY + 9, baseX + 4, baseY + 9);
-            SDL_RenderDrawLine(renderer, baseX, baseY + 4, baseX, baseY + 4);
-            SDL_RenderDrawLine(renderer, baseX + 6, baseY + 4, baseX + 6, baseY + 4);
-            SDL_RenderDrawLine(renderer, baseX + 2, baseY + 1, baseX + 2, baseY + 2);
-            SDL_RenderDrawLine(renderer, baseX + 4, baseY + 1, baseX + 4, baseY + 2);
-            SDL_RenderDrawLine(renderer, baseX + 2, baseY + 6, baseX + 2, baseY + 8);
-            SDL_RenderDrawLine(renderer, baseX + 4, baseY + 6, baseX + 4, baseY + 8);
-            SDL_RenderDrawLine(renderer, baseX, baseY + 3, baseX + 1, baseY + 3);
-            SDL_RenderDrawLine(renderer, baseX + 5, baseY + 3, baseX + 6, baseY + 3);
-            SDL_RenderDrawLine(renderer, baseX, baseY + 5, baseX + 1, baseY + 5);
-            SDL_RenderDrawLine(renderer, baseX + 5, baseY + 5, baseX + 6, baseY + 5);
-
-            // Cross core (nation color)
-            SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
-            SDL_RenderDrawLine(renderer, baseX + 3, baseY + 1, baseX + 3, baseY + 8); // Vertical bar
-            SDL_RenderDrawLine(renderer, baseX + 1, baseY + 4, baseX + 5, baseY + 4); // Horizontal bar
-        }
-
-        // 3. Capital star overlay (16x16)
-        if (tr.state.capital != 0) {
-            SDL_Texture* starTex = iconTextures.getSprite(17);
-            if (starTex) {
-                SDL_Rect starRect{tr.x * 16, tr.y * 16, 16, 16};
-                SDL_RenderCopy(renderer, starTex, nullptr, &starRect);
-            }
-        }
+        EntityRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
+                                            tr.x * 16, tr.y * 16, 1.0f, 1.0f, 1.0f, true);
     }
 }
 
@@ -404,24 +399,8 @@ void MapViewportWidget::renderColoniesToMaster(SDL_Renderer* renderer, const Cac
         if (col.x < 0 || col.x >= Colonize::MAP_WIDTH || col.y < 0 || col.y >= Colonize::MAP_HEIGHT) {
             continue;
         }
-
-        // 1. Base colony sprite based on defense structure (Stockade / Fort / Fortress)
-        const int spriteIdx = getColonySpriteIndex(col.buildings.stockade);
-        SDL_Texture* tex = iconTextures.getSprite(static_cast<size_t>(spriteIdx));
-        if (tex) {
-            SDL_Rect dstRect{col.x * 16 - 2, col.y * 16, 21, 16};
-            SDL_RenderCopy(renderer, tex, nullptr, &dstRect);
-        }
-
-        // 2. Nation mini-flag on the colony flagpole (offset +5, +0 relative to colony sprite)
-        if (col.nation < 4) {
-            const int flagSpriteIdx = 118 + col.nation;
-            SDL_Texture* flagTex = iconTextures.getSprite(static_cast<size_t>(flagSpriteIdx));
-            if (flagTex) {
-                SDL_Rect flagRect{col.x * 16 + 3, col.y * 16, 6, 5};
-                SDL_RenderCopy(renderer, flagTex, nullptr, &flagRect);
-            }
-        }
+        EntityRenderer::renderColony(renderer, iconTextures, col.buildings.stockade, col.nation,
+                                     col.x * 16, col.y * 16, 1.0f, 1.0f, 1.0f, true);
     }
 }
 
@@ -570,6 +549,154 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
     }
 }
 
+int MapViewportWidget::getUnitSpriteIndex(const Colonize::UnitData& unit) const {
+    return EntityRenderer::getUnitSpriteIndex(unit);
+}
+
+SDL_Color MapViewportWidget::getUnitNationColor(const Colonize::UnitData& unit) const {
+    return EntityRenderer::getUnitNationColor(unit);
+}
+
+char MapViewportWidget::getUnitOrderShortcut(uint8_t order) const {
+    return EntityRenderer::getUnitOrderShortcut(order);
+}
+
+void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager,
+                                   const SDL_Rect& viewportRect, float scaleX, float scaleY) {
+    auto icons = assetManager.loadSpriteSheet("ICONS.SS");
+    if (!icons) {
+        return;
+    }
+
+    const Colonize::Font* tinyFont = nullptr;
+    if (fontManager && fontManager->isReady()) {
+        tinyFont = fontManager->getFont(FontType::Tiny);
+        if (!tinyFont) {
+            tinyFont = fontManager->getNormalFont();
+        }
+    }
+
+    const int nativeTileSize = getNativeTileSize();
+    const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
+    const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
+
+    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)) - 1);
+    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)) - 1);
+    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
+    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
+    _colonyTileIndices.clear();
+    for (const auto& col : gameState().getColonies()) {
+        if (col.x >= 0 && col.x < Colonize::MAP_WIDTH && col.y >= 0 && col.y < Colonize::MAP_HEIGHT) {
+            _colonyTileIndices.insert(col.y * Colonize::MAP_WIDTH + col.x);
+        }
+    }
+
+    _tileGroups.clear();
+
+    const auto& units = gameState().getUnits();
+    const int activeUnitIdx = gameState().getActiveUnitIndex();
+
+    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+        const auto& u = units[i];
+        if (u.type == 0xFF || u.x >= Colonize::MAP_WIDTH || u.y >= Colonize::MAP_HEIGHT) {
+            continue;
+        }
+        if (u.x < startTileX || u.x >= endTileX || u.y < startTileY || u.y >= endTileY) {
+            continue;
+        }
+
+        const int tileIdx = u.y * Colonize::MAP_WIDTH + u.x;
+        auto& group = _tileGroups[tileIdx];
+        group.unitCount++;
+
+        if (i == activeUnitIdx) {
+            group.hasActiveUnit = true;
+            group.topUnitIdx = i;
+        } else if (!group.hasActiveUnit) {
+            if (group.topUnitIdx == -1) {
+                group.topUnitIdx = i;
+            } else {
+                const auto& curTop = units[group.topUnitIdx];
+                const uint8_t tileTerrain = getTerrainByte(u.x, u.y);
+                const bool isWater = (tileTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+
+                if (isWater) {
+                    const bool curIsNaval = (curTop.type >= 13 && curTop.type <= 18);
+                    const bool newIsNaval = (u.type >= 13 && u.type <= 18);
+                    if (!curIsNaval && newIsNaval) {
+                        group.topUnitIdx = i;
+                    }
+                } else {
+                    const bool curFortified = (curTop.order == 5 || curTop.order == 6);
+                    const bool newFortified = (u.order == 5 || u.order == 6);
+                    if (!curFortified && newFortified) {
+                        group.topUnitIdx = i;
+                    }
+                }
+            }
+        }
+    }
+
+    const bool blinkVisible = isSelectionBlinkVisible();
+
+    auto getScreenX = [&](float tileCoord) {
+        return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
+    };
+    auto getScreenY = [&](float tileCoord) {
+        return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
+    };
+
+    const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
+
+    for (const auto& [tileIdx, group] : _tileGroups) {
+        if (group.topUnitIdx < 0) continue;
+
+        const bool hasColony = (_colonyTileIndices.find(tileIdx) != _colonyTileIndices.end());
+        // Units in colonies are garrisoned and represented by the colony icon, unless active
+        if (hasColony && !group.hasActiveUnit) {
+            continue;
+        }
+
+        // Active unit blinks on and off
+        if (group.hasActiveUnit && !blinkVisible) {
+            continue;
+        }
+
+        const int tileX = tileIdx % Colonize::MAP_WIDTH;
+        const int tileY = tileIdx / Colonize::MAP_WIDTH;
+
+        const int screenX0 = getScreenX(static_cast<float>(tileX));
+        const int screenY0 = getScreenY(static_cast<float>(tileY));
+        const int screenX1 = getScreenX(static_cast<float>(tileX + 1));
+        const int screenY1 = getScreenY(static_cast<float>(tileY + 1));
+        const int cellW = screenX1 - screenX0;
+        const int cellH = screenY1 - screenY0;
+
+        const auto& unit = units[group.topUnitIdx];
+        const SDL_Color nationColor = getUnitNationColor(unit);
+
+        // Highly zoomed out: render simple nation-colored dot
+        if (nativeTileSize < 8) {
+            SDL_SetRenderDrawColor(renderer, nationColor.r, nationColor.g, nationColor.b, 255);
+            SDL_Rect r{screenX0, screenY0, cellW, cellH};
+            SDL_RenderFillRect(renderer, &r);
+            continue;
+        }
+
+        EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
+                                            unit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
+                                            group.unitCount > 1, assetManager.getDefaultPalette().get());
+    }
+}
+
+int MapViewportWidget::getUnitShadowOffsetX(float zoomFactor, float scaleX) const {
+    return EntityRenderer::getUnitShadowOffsetX(zoomFactor, scaleX);
+}
+
+SDL_Point MapViewportWidget::getUnitBadgeNativeOffset(const Colonize::UnitData& unit, int spriteW) const {
+    return EntityRenderer::getUnitBadgeNativeOffset(unit, spriteW);
+}
+
 void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager) {
     if (_mapDirty || !_masterMapTexture) {
         buildMasterMapTexture(renderer, assetManager);
@@ -612,6 +739,9 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
 
+    // Draw units on the map
+    renderUnits(renderer, assetManager, fontManager, viewportRect, scaleX, scaleY);
+
     // Draw dynamic colony labels
     renderColonyLabels(renderer, fontManager, viewportRect, scaleX, scaleY);
 
@@ -621,7 +751,11 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
     const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
 
-    if (isSelectionBlinkVisible() &&
+    const int activeUnitIdx = gameState().getActiveUnitIndex();
+    const auto* activeUnit = gameState().getUnit(activeUnitIdx);
+    const bool unitSelected = (activeUnit != nullptr && activeUnit->type != 0xFF);
+
+    if (!unitSelected && isSelectionBlinkVisible() &&
         _selectedTileX >= startTileX && _selectedTileX < endTileX &&
         _selectedTileY >= startTileY && _selectedTileY < endTileY) {
         auto getScreenX = [&](float tileCoord) {
@@ -1222,34 +1356,11 @@ int MapViewportWidget::getResourceSpriteIndex(int tileX, int tileY) const {
 }
 
 int MapViewportWidget::getIndianVillageSpriteIndex(uint8_t nation) const {
-    const int normalizedNation = (nation >= 4) ? (nation - 4) : nation;
-    switch (static_cast<Colonize::IndianNation>(normalizedNation)) {
-        case Colonize::IndianNation::Inca:
-        case Colonize::IndianNation::Aztec:
-            return 13; // Pyramid / City
-        case Colonize::IndianNation::Iroquois:
-            return 12; // Longhouse
-        case Colonize::IndianNation::Arawak:
-        case Colonize::IndianNation::Cherokee:
-            return 11; // Village / House
-        case Colonize::IndianNation::Apache:
-        case Colonize::IndianNation::Sioux:
-        case Colonize::IndianNation::Tupi:
-        default:
-            return 10; // Teepee / Camp
-    }
+    return EntityRenderer::getIndianVillageSpriteIndex(nation);
 }
 
 int MapViewportWidget::getColonySpriteIndex(uint8_t stockadeLevel) const {
-    if (stockadeLevel >= 3) {
-        return 2; // Fortress (Tier 3)
-    } else if (stockadeLevel == 2) {
-        return 1; // Fort (Tier 2)
-    } else if (stockadeLevel == 1) {
-        return 0; // Stockade (Tier 1)
-    } else {
-        return 3; // No Stockade (Tier 0)
-    }
+    return EntityRenderer::getColonySpriteIndex(stockadeLevel);
 }
 
 void MapViewportWidget::renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,

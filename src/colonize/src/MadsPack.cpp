@@ -44,6 +44,10 @@ void MadsPack::initialize(std::istream& stream) {
     stream.seekg(14, std::ios_base::beg);
 
     uint16_t count = ReadLE<uint16_t>(stream);
+    constexpr size_t MAX_MADSPACK_ENTRIES = 16;
+    if (count > MAX_MADSPACK_ENTRIES) {
+        throw std::runtime_error("Invalid MadsPack header: count exceeds maximum entries (16)");
+    }
     _items.resize(count);
 
     if (count == 0) {
@@ -62,6 +66,9 @@ void MadsPack::initialize(std::istream& stream) {
     for(size_t i = 0; i < count; i++) {
         // Calculate offset into header data
         size_t headerOffset = i * 10;
+        if (headerOffset + 10 > headerData.size()) {
+            throw std::runtime_error("MadsPack header entry offset out of bounds");
+        }
         
         _items[i]._type = static_cast<CompressionType>(headerData[headerOffset]);
         _items[i]._priority = headerData[headerOffset + 1];

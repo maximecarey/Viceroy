@@ -19,23 +19,35 @@ RGBA transparentPixel() {
     return RGBA{0, 0, 0, 0};
 }
 
-int spaceWidthFor(const TextRenderOptions& options) {
-    return options.spaceWidth > 0 ? options.spaceWidth : 4;
+int spaceWidthFor(const Font& font, const TextRenderOptions& options) {
+    if (options.spaceWidth > 0) {
+        return options.spaceWidth;
+    }
+    int fontSpace = font.getCharWidth(' ');
+    return fontSpace > 0 ? fontSpace : 4;
 }
 
 int measureWidth(const Font& font, const std::string& text, int spaceWidth) {
+    if (spaceWidth <= 0) {
+        int fontSpace = font.getCharWidth(' ');
+        spaceWidth = fontSpace > 0 ? fontSpace : 4;
+    }
     int width = 0;
     for (char c : text) {
-        int charWidth = font.getCharWidth(c);
-        if (charWidth == 0 && c == ' ') {
-            charWidth = spaceWidth;
+        if (c == ' ') {
+            width += spaceWidth;
+            continue;
         }
-        width += charWidth;
+        width += font.getCharWidth(c);
     }
     return width;
 }
 
 int measureRenderedWidth(const Font& font, const std::string& text, int spaceWidth) {
+    if (spaceWidth <= 0) {
+        int fontSpace = font.getCharWidth(' ');
+        spaceWidth = fontSpace > 0 ? fontSpace : 4;
+    }
     int currentX = 0;
     int maxExtent = 0;
 
@@ -136,7 +148,7 @@ std::vector<WrappedLine> wrapParagraph(const Font& font, const std::string& para
 std::vector<WrappedLine> layoutLines(const Font& font, const std::string& text,
                                      const TextRenderOptions& options) {
     std::vector<WrappedLine> lines;
-    const int spaceWidth = spaceWidthFor(options);
+    const int spaceWidth = spaceWidthFor(font, options);
 
     size_t paragraphStart = 0;
     while (paragraphStart <= text.size()) {
@@ -215,6 +227,14 @@ Font::Font(const MadsPack& madsPack) {
     if (fontDataSize > 0) {
         std::memcpy(_charData.data(), fontData.data() + startOffset, fontDataSize);
     }
+
+    // Pre-decode all glyphs into _cachedGlyphs
+    for (size_t i = 0; i < MAX_CHARS; ++i) {
+        if (_charWidths[i] > 0) {
+            size_t dataOffset = _charOffsets[i];
+            _cachedGlyphs[i] = decodeCharacter(static_cast<char>(i), dataOffset);
+        }
+    }
 }
 
 int Font::calculateBpp(int charWidth) {
@@ -224,16 +244,13 @@ int Font::calculateBpp(int charWidth) {
     return 1;
 }
 
-std::vector<uint8_t> Font::getCharacterPixels(char c) const {
-    char theChar = c & 0x7F;
-    int charWidth = _charWidths[theChar];
-    
-    if (charWidth == 0) {
-        return {};
+const std::vector<uint8_t>& Font::getCharacterPixels(char c) const {
+    static const std::vector<uint8_t> empty;
+    uint8_t theChar = static_cast<uint8_t>(c) & 0x7F;
+    if (theChar >= MAX_CHARS || _charWidths[theChar] == 0) {
+        return empty;
     }
-
-    size_t dataOffset = _charOffsets[theChar];
-    return decodeCharacter(c, dataOffset);
+    return _cachedGlyphs[theChar];
 }
 
 RenderedText Font::renderText(const std::string& text, const TextRenderOptions& options) const {
@@ -242,7 +259,7 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
 
     auto lines = layoutLines(*this, text, options);
     rendered.lines.reserve(lines.size());
-    const int spaceWidth = spaceWidthFor(options);
+    const int spaceWidth = spaceWidthFor(*this, options);
 
     int maxWidth = 0;
     int maxAdvanceWidth = 0;
@@ -282,7 +299,7 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
                 continue;
             }
 
-            auto glyphPixels = getCharacterPixels(c);
+            const auto& glyphPixels = getCharacterPixels(c);
             if (glyphPixels.empty()) {
                 currentX += getCharWidth(c);
                 continue;
@@ -343,7 +360,7 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
 }
 
 int Font::measureTextWidth(const std::string& text, int spaceWidth) const {
-    return measureWidth(*this, text, spaceWidth > 0 ? spaceWidth : 4);
+    return measureWidth(*this, text, spaceWidth);
 }
 
 std::vector<uint8_t> Font::decodeCharacter(char c, size_t& dataOffset) const {

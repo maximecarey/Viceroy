@@ -44,10 +44,12 @@ add_library(viceroy_lib STATIC
     src/GameMenu.cpp
     src/MapViewportWidget.cpp
     src/MiniMapWidget.cpp
+    src/SidePanelWidget.cpp
     src/AssetManager.cpp
     src/SoundManager.cpp
     src/LabelManager.cpp
     src/RenderUtils.cpp
+    src/EntityRenderer.cpp
     src/TextCache.cpp
     src/Screen.cpp
     src/screens/MainMenuScreen.cpp

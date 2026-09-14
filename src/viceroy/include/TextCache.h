@@ -1,7 +1,8 @@
 #pragma once
 
 #include <string>
-#include <unordered_map>
+#include <string_view>
+#include <map>
 #include <SDL2/SDL.h>
 #include "FontManager.h"
 
@@ -58,13 +59,39 @@ struct TextCacheKey {
     }
 };
 
-struct TextCacheKeyHash {
-    size_t operator()(const TextCacheKey& k) const noexcept {
-        size_t h1 = std::hash<std::string>{}(k.text);
-        size_t h2 = std::hash<uint32_t>{}(k.colorRGBA);
-        size_t h3 = std::hash<int>{}(static_cast<int>(k.fontType));
-        size_t h4 = (static_cast<size_t>(k.scaleX100) << 16) | static_cast<uint16_t>(k.scaleY100);
-        return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
+struct TextCacheKeyView {
+    std::string_view text;
+    uint32_t colorRGBA = 0;
+    FontType fontType = FontType::Normal;
+    int16_t scaleX100 = 0;
+    int16_t scaleY100 = 0;
+};
+
+struct TextCacheKeyLess {
+    using is_transparent = void;
+
+    bool operator()(const TextCacheKey& a, const TextCacheKey& b) const {
+        if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.fontType != b.fontType) return a.fontType < b.fontType;
+        if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
+        if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
+        return a.text < b.text;
+    }
+
+    bool operator()(const TextCacheKey& a, const TextCacheKeyView& b) const {
+        if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.fontType != b.fontType) return a.fontType < b.fontType;
+        if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
+        if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
+        return a.text < b.text;
+    }
+
+    bool operator()(const TextCacheKeyView& a, const TextCacheKey& b) const {
+        if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.fontType != b.fontType) return a.fontType < b.fontType;
+        if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
+        if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
+        return a.text < b.text;
     }
 };
 
@@ -87,17 +114,17 @@ public:
     TextCache& operator=(const TextCache&) = delete;
     
     /**
-     * Look up a cached text entry.
+     * Look up a cached text entry using zero-allocation transparent string_view.
      * @return Pointer to the cached entry, or nullptr on cache miss.
      */
-    const CachedTextEntry* find(const std::string& text, SDL_Color color,
+    const CachedTextEntry* find(std::string_view text, SDL_Color color,
                                 FontType fontType, float scaleX, float scaleY) const;
     
     /**
      * Store a rendered text entry in the cache.
      * Takes ownership of the texture.
      */
-    void store(const std::string& text, SDL_Color color,
+    void store(std::string_view text, SDL_Color color,
                FontType fontType, float scaleX, float scaleY,
                CachedTextEntry entry);
     
@@ -112,13 +139,7 @@ public:
     size_t size() const { return _cache.size(); }
 
 private:
-    /**
-     * Build a cache key from the text parameters.
-     */
-    static TextCacheKey makeKey(const std::string& text, SDL_Color color,
-                                FontType fontType, float scaleX, float scaleY);
-    
-    std::unordered_map<TextCacheKey, CachedTextEntry, TextCacheKeyHash> _cache;
+    std::map<TextCacheKey, CachedTextEntry, TextCacheKeyLess> _cache;
 };
 
 } // namespace Viceroy

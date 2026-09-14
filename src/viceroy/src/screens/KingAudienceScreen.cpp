@@ -1,6 +1,7 @@
 #include "screens/KingAudienceScreen.h"
 #include "AssetManager.h"
 #include <cstdio>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -108,6 +109,7 @@ ScreenResult KingAudienceScreen::update(float deltaTime) {
 }
 
 void KingAudienceScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "KingAudienceScreen::render called with null renderer");
     setRenderer(renderer);
     if (!_assetManager) return;
     

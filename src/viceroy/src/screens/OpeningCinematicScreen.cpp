@@ -4,6 +4,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -276,6 +277,7 @@ ScreenResult OpeningCinematicScreen::update(float deltaTime) {
 }
 
 void OpeningCinematicScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "OpeningCinematicScreen::render called with null renderer");
     setRenderer(renderer);
     if (!_assetManager) return;
     

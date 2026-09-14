@@ -233,6 +233,7 @@ private:
     static constexpr int OPTION_SPACING = 3;
     static constexpr int BORDER_THICKNESS = 4;  // Thicker for visible beveled wood effect
     static constexpr int CHECKBOX_SIZE = 7;
+    static constexpr int CHECKBOX_INDENT = 0;
     static constexpr int CHECKBOX_MARGIN = 3;
     static constexpr int DEFAULT_WIDTH = 190;
 };

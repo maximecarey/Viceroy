@@ -22,5 +22,21 @@ constexpr uint8_t TransparentMask = 255; // RGB(206, 206, 206) - Upper layer spr
 constexpr uint8_t MiniMapBorder = 6;        // RGB(170, 85, 0) #aa5500 - Classic Brown Mini-Map border
 constexpr uint8_t MiniMapViewport = 15;     // RGB(255, 255, 255) #ffffff - Viewport rectangle indicator
 
+// European Nation Palette Indices (from NAMES.TXT @COUNTRY)
+constexpr uint8_t NationEngland = 12;     // Red
+constexpr uint8_t NationFrance = 9;       // Blue
+constexpr uint8_t NationSpain = 14;       // Yellow
+constexpr uint8_t NationNetherlands = 13; // Orange
+
+// Native Tribe Palette Indices (from NAMES.TXT @TRIBES)
+constexpr uint8_t TribeInca = 97;
+constexpr uint8_t TribeAztec = 149;
+constexpr uint8_t TribeArawak = 54;
+constexpr uint8_t TribeIroquois = 87;
+constexpr uint8_t TribeCherokee = 67;
+constexpr uint8_t TribeApache = 111;
+constexpr uint8_t TribeSioux = 118;
+constexpr uint8_t TribeTupi = 71;
+
 } // namespace PaletteIndex
 } // namespace Viceroy

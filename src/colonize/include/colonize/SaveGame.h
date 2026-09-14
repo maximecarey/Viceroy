@@ -177,8 +177,7 @@ enum class CargoType : uint8_t {
 enum class UnitOrder : uint8_t {
     None = 0,
     Sentry = 1,
-    Fortify = 2,
-    BuildRoad = 8,
+    TradeRoute = 2,
     Plow = 9
 };
 
@@ -454,7 +453,7 @@ struct UnitData {
     uint8_t type;                     // UnitType enum
     uint8_t owner : 4;                // Nation or Indian nation
     uint8_t unk04 : 4;
-    uint8_t unk05;
+    uint8_t unk05;                    // Bit 7 (0x80): Damaged flag; Bits 0-6: state/counter flags
     uint8_t moves;                    // Accumulated moves
     uint8_t unk06;
     uint8_t unk07;
@@ -471,6 +470,15 @@ struct UnitData {
     uint8_t turnsWorked;
     uint8_t profession;               // Profession enum (or treasure amount * 100)
     TransportChain transportChain;
+
+    bool isDamaged() const { return (unk05 & 0x80) != 0; }
+    void setDamaged(bool damaged) {
+        if (damaged) {
+            unk05 |= 0x80;
+        } else {
+            unk05 &= ~0x80;
+        }
+    }
 };
 static_assert(sizeof(UnitData) == 28, "UnitData must be 28 bytes");
 

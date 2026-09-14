@@ -144,10 +144,11 @@ int main(int argc, char** argv) {
     bool running = true;
     Uint32 lastTime = SDL_GetTicks();
     
+    constexpr Uint32 TARGET_FRAME_MS = 16; // ~60 FPS cap fallback
     while (running && screenManager.hasScreens()) {
-        Uint32 currentTime = SDL_GetTicks();
-        float deltaTime = (currentTime - lastTime) / 1000.0f;
-        lastTime = currentTime;
+        Uint32 frameStart = SDL_GetTicks();
+        float deltaTime = (frameStart - lastTime) / 1000.0f;
+        lastTime = frameStart;
         
         // Process events
         SDL_Event event;
@@ -183,7 +184,10 @@ int main(int argc, char** argv) {
             SDL_RenderPresent(renderer);
         }
         
-        //SDL_Delay(16);  // ~60 FPS cap
+        Uint32 frameElapsed = SDL_GetTicks() - frameStart;
+        if (frameElapsed < TARGET_FRAME_MS) {
+            SDL_Delay(TARGET_FRAME_MS - frameElapsed);
+        }
     }
 
     SDL_DestroyRenderer(renderer);

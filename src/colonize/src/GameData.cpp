@@ -17,7 +17,7 @@ int parseInt(const std::string& str, int defaultValue = 0) {
 }
 
 // Helper to parse binary role flags
-void parseRoleFlags(const std::string& binary, UnitType& unit) {
+void parseRoleFlags(const std::string& binary, UnitTypeInfo& unit) {
     if (binary.length() >= 8) {
         unit.canInvade = binary[0] == '1';
         unit.canSettle = binary[1] == '1';
@@ -249,21 +249,21 @@ const Country* GameData::getCountryByIndex(int index) const {
     return &countries_[index];
 }
 
-const Profession* GameData::getProfessionByIndex(int index) const {
+const ProfessionInfo* GameData::getProfessionByIndex(int index) const {
     if (index < 0 || index >= static_cast<int>(professions_.size())) {
         return nullptr;
     }
     return &professions_[index];
 }
 
-const CargoType* GameData::getCargoByIndex(int index) const {
+const CargoTypeInfo* GameData::getCargoByIndex(int index) const {
     if (index < 0 || index >= static_cast<int>(cargos_.size())) {
         return nullptr;
     }
     return &cargos_[index];
 }
 
-const UnitType* GameData::getUnitByIndex(int index) const {
+const UnitTypeInfo* GameData::getUnitByIndex(int index) const {
     if (index < 0 || index >= static_cast<int>(units_.size())) {
         return nullptr;
     }
@@ -483,7 +483,7 @@ void GameData::parseBuildingEntry(const TextEntry& entry) {
 void GameData::parseJobEntry(const TextEntry& entry) {
     for (const auto& row : entry.tableRows) {
         if (row.size() >= 4) {
-            Profession job;
+            ProfessionInfo job;
             job.name = row[0];
             job.expertTitle = row[1];
             job.studentLevel = parseInt(row[2]);
@@ -497,7 +497,7 @@ void GameData::parseCargoEntry(const TextEntry& entry) {
     // First, handle table rows (cargo types with economic data)
     for (const auto& row : entry.tableRows) {
         if (row.size() >= 9) {
-            CargoType cargo;
+            CargoTypeInfo cargo;
             cargo.name = row[0];
             cargo.startPriceLow = parseInt(row[1]);
             cargo.startPriceHigh = parseInt(row[2]);
@@ -519,7 +519,7 @@ void GameData::parseCargoEntry(const TextEntry& entry) {
         std::string text = line.getPlainText();
         // Skip empty lines and lines that look like they have commas (table data)
         if (!text.empty() && text.find(',') == std::string::npos) {
-            CargoType cargo;
+            CargoTypeInfo cargo;
             cargo.name = text;
             cargo.tradeable = false;
             cargos_.push_back(cargo);
@@ -530,7 +530,7 @@ void GameData::parseCargoEntry(const TextEntry& entry) {
 void GameData::parseUnitEntry(const TextEntry& entry) {
     for (const auto& row : entry.tableRows) {
         if (row.size() >= 12) {
-            UnitType unit;
+            UnitTypeInfo unit;
             unit.name = row[0];
             unit.iconIndex = parseInt(row[1]);
             unit.movement = parseInt(row[2]);
@@ -555,7 +555,7 @@ void GameData::parseUnitEntry(const TextEntry& entry) {
 void GameData::parseOrderEntry(const TextEntry& entry) {
     for (const auto& row : entry.tableRows) {
         if (row.size() >= 2) {
-            UnitOrder order;
+            UnitOrderInfo order;
             order.name = row[0];
             if (!row[1].empty()) {
                 order.shortcut = row[1][0];
@@ -727,21 +727,21 @@ const BuildingType* GameData::getBuilding(const std::string& name) const {
     return nullptr;
 }
 
-const Profession* GameData::getProfession(const std::string& name) const {
+const ProfessionInfo* GameData::getProfession(const std::string& name) const {
     for (const auto& p : professions_) {
         if (p.name == name) return &p;
     }
     return nullptr;
 }
 
-const CargoType* GameData::getCargo(const std::string& name) const {
+const CargoTypeInfo* GameData::getCargo(const std::string& name) const {
     for (const auto& c : cargos_) {
         if (c.name == name) return &c;
     }
     return nullptr;
 }
 
-const UnitType* GameData::getUnit(const std::string& name) const {
+const UnitTypeInfo* GameData::getUnit(const std::string& name) const {
     for (const auto& u : units_) {
         if (u.name == name) return &u;
     }

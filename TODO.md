@@ -12,9 +12,29 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Action:** Replace `MadsPackEntry* _items;` with `std::vector<MadsPackEntry> _items;` and follow the Rule of Zero.
 
 - [x] **Fix Buffer Over-read in `MadsPack::initialize`**
-  - **File:** `src/colonize/src/MadsPack.cpp:42-53`
-  - **Issue:** Header buffer size is hardcoded to `0xA0` (160 bytes = max 16 items). If `_count > 16`, reading `headerData[headerOffset + ...]` reads out of bounds.
-  - **Action:** Dynamically size `headerData` to `_count * 10` bytes and ensure stream read length matches `_count * 10`.
+  - **File:** `src/colonize/src/MadsPack.cpp:53-70`
+  - **Issue:** Header buffer size is currently hardcoded to `constexpr size_t headerTableBytes = 160;` (16 items max). If an archive reports `count > 16`, reading `headerData[headerOffset + ...]` over-reads past `headerData.size()`.
+  - **Action:** Dynamically size `headerData` to `count * 10` bytes and verify stream read length, or validate `count <= 16` before iterating.
+
+- [x] **Fix Sequencer Premature Abort on Subroutine Return in `Gsound::decodeVoiceTrack`**
+  - **File:** `src/colonize/src/Gsound.cpp:203-209`
+  - **Issue:** Opcode `0xf9` (Return from Subroutine) executes `break;` immediately after popping the return address from `callStack`. This prematurely terminates the entire voice track decoding loop, dropping all remaining notes and commands in tracks that utilize subroutines.
+  - **Action:** Remove `break;` (or use `continue;`) so sequence decoding resumes at `curPos`. Also, add a maximum recursion depth check (e.g. `callStack.size() >= 16`) to opcode `0xfa` (Call Subroutine) to guard against infinite loops.
+
+- [x] **Fix Transport Chain and Active Unit Invariant Corruption in `GameState::removeUnit`**
+  - **File:** `src/viceroy/src/GameState.cpp:417-423`
+  - **Issue:** `removeUnit(int index)` erases the unit from `_units` directly without updating `_header.activeUnit` or updating `TransportChain` (`nextUnitIdx`, `prevUnitIdx`) references. Units after `index` shift down, causing active unit pointers and transport chains (units loaded on ships/wagons) to reference incorrect units or become invalid.
+  - **Action:** Adjust `_header.activeUnit` on removal, and update/unbind all `transportChain` references across remaining units.
+
+- [x] **Fix Undefined Behavior with Signed Shifts in `ReadLE`**
+  - **File:** `src/colonize/include/colonize/utils.h:8-26`
+  - **Issue:** Bit-shifting into or past the sign bit of a signed type (e.g. `ReadLE<int16_t>`) is undefined behavior in C++14/C++17. In `SpriteSheet.cpp:76-78`, `ReadLE<int16_t>` is called for signed sprite anchor coordinates. Also, `stream.read()` does not check EOF or `gcount()`.
+  - **Action:** Add `static_assert(std::is_integral_v<T>)`, perform shifts using `std::make_unsigned_t<T>`, and `static_cast` back to `T`. Validate `stream.gcount() == sizeof(T)`.
+
+- [x] **Fix Crash on Extensionless Filenames in `SDLViewer::exportMap`**
+  - **File:** `src/viewer/src/SDLViewer.cpp:2208`
+  - **Issue:** `std::string ext = mapFilePath.substr(mapFilePath.find_last_of('.'));` throws `std::out_of_range` if `mapFilePath` contains no extension (`find_last_of` returns `std::string::npos`).
+  - **Action:** Use `std::filesystem::path(mapFilePath).extension().string()`.
 
 - [x] **Fix Use-After-Free in Screen Transitions (`NewGameScreen` & `LoadGameScreen`)**
   - **Files:** `src/viceroy/src/screens/NewGameScreen.cpp:802-808`, `src/viceroy/src/screens/LoadGameScreen.cpp:147-151`, `src/viceroy/src/Screen.cpp:305-315`
@@ -77,6 +97,31 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Issue:** `renderText` creates and destroys an `SDL_Texture` on every call without caching.
   - **Action:** Share `TextCache` with `SDLViewer`.
 
+- [x] **Add Active Frame Rate Limiter Fallback in Main Loop**
+  - **File:** `src/viceroy/src/main.cpp:53-63, 186`
+  - **Issue:** VSync is requested via `SDL_RENDERER_PRESENTVSYNC`, but if display drivers disable or fail VSync (e.g. windowed mode or fallback renderer on line 56), the game loop unbounds and spins at 100% CPU capacity because `//SDL_Delay(16);` on line 186 is commented out.
+  - **Action:** Add frame time delta tracking and invoke `SDL_Delay` when frame duration is under 16.6ms (60 FPS cap).
+
+- [x] **Eliminate Heap String Allocations on `TextCache::find` Lookups**
+  - **Files:** `src/viceroy/src/TextCache.cpp:20-27`, `src/viceroy/include/TextCache.h:45-69`
+  - **Issue:** `TextCache::find` invokes `makeKey(text, color, fontType, scaleX, scaleY)`, which copies the input `std::string` into `TextCacheKey::text`. This allocates heap memory on every single label lookup on every frame.
+  - **Action:** Support transparent lookup using `std::string_view` (or a lookup key structure borrowing `std::string_view`) so cache queries require zero heap allocations.
+
+- [x] **Cache Decompressed Glyphs in `Font`**
+  - **Files:** `src/colonize/src/Font.cpp:297, 361-384`, `src/colonize/include/colonize/Font.h`
+  - **Issue:** `Font::renderText` calls `getCharacterPixels(c)` for each character, which calls `decodeCharacter` to allocate a `std::vector<uint8_t>` on the heap and unpack bit-packed pixels row-by-row on every render call.
+  - **Action:** Pre-decode or lazily cache the 128 ASCII glyphs inside `Font` at load time so rendering strings avoids heap allocation and bitwise decoding churn.
+
+- [x] **Precalculate 256-Entry Color Lookup Table in `createSurfaceFromIndexedPixels`**
+  - **File:** `src/sdlutil/src/TextureUtils.cpp:50-68`
+  - **Issue:** For every pixel where `transparentGray` is true, `palette.getColor(colorIndex)` is queried once for transparency checking and once again for color extraction. For large surfaces, this performs tens of thousands of function calls and branches per frame.
+  - **Action:** Precompute a 256-entry `uint32_t lut[256]` of packed RGBA values before the pixel loop, reducing the inner loop to a single direct table lookup `row[x] = lut[colorIndex];`.
+
+- [x] **Avoid Per-Frame Dynamic Allocation of `tileGroups` in `MapViewportWidget::renderUnits`**
+  - **File:** `src/viceroy/src/MapViewportWidget.cpp:600-645`
+  - **Issue:** `std::unordered_map<int, TileUnitGroup> tileGroups;` is instantiated, populated with bucket nodes, and destroyed on every render frame.
+  - **Action:** Store `_tileGroups` as a reusable member on `MapViewportWidget` and call `_tileGroups.clear()` before each pass to eliminate per-frame map node allocations.
+
 ---
 
 ## Priority 3: Architecture & Structural Refactoring
@@ -105,6 +150,21 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Files:** `src/viceroy/src/main.cpp`, `src/viewer/src/main.cpp`, `src/viewer/src/SDLViewer.cpp`
   - **Issue:** `viceroy` accepts an assets path CLI argument while `SDLViewer` hardcodes relative paths (`VICEROY.PAL`, `FONTTINY.FF`) to the current working directory.
   - **Action:** Allow `viewer` to take an asset directory path or resolve assets relative to the executable location.
+
+- [ ] **Decouple Hardcoded Asset Transparency Rules in `AssetManager`**
+  - **File:** `src/viceroy/src/AssetManager.cpp:71, 134`
+  - **Issue:** `loadPicture` hardcodes `filename == "OPENBORD.PIK"` for transparency, and `loadSpriteSheet` hardcodes `filename != "TERRAIN.SS" && filename != "WOODTILE.SS" && filename != "WOODFRAM.SS"` for gray transparency. This couples asset loading directly to specific asset file paths.
+  - **Action:** Introduce an explicit transparency option/enum or metadata registry for asset loading instead of branching on hardcoded file names.
+
+- [ ] **Decompose Monolithic `MapViewportWidget` into Specialized Subcomponents**
+  - **Files:** `src/viceroy/src/MapViewportWidget.cpp`, `src/viceroy/include/MapViewportWidget.h`
+  - **Issue:** `MapViewportWidget` is 1,888 lines handling camera panning, coordinate transforms, zoom logic, base terrain rendering, blending, shoreline stitching, road network calculations, Indian village rendering, unit blinking, and master map texture baking.
+  - **Action:** Extract specialized helper classes (e.g. `MapCameraController`, `TerrainBlender`, and `RoadRenderer`) to decouple rendering passes from camera and input state.
+
+- [ ] **Modularize Multi-Mode `SDLViewer` into Dedicated Viewer Strategies**
+  - **Files:** `src/viewer/src/SDLViewer.cpp`, `src/viewer/include/SDLViewer.h`
+  - **Issue:** `SDLViewer.cpp` is 2,598 lines combining distinct viewers for pictures, sprite sheets, fonts, animations, maps, palettes, and audio waveforms into a single class.
+  - **Action:** Decompose `SDLViewer` into focused strategy viewers (`SpriteViewer`, `MapViewer`, `WaveformViewer`, `FontViewer`) sharing common SDL setup and texture utilities.
 
 ---
 
@@ -140,6 +200,26 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Issue:** `_spriteInfos` is populated during constructor parsing but never accessed afterwards.
   - **Action:** Make `SpriteInfo` a local vector in `parseHeader` or `loadSprites`.
 
+- [ ] **Replace Non-Standard Anonymous Struct in `SaveGame.h` (`MapTile`)**
+  - **File:** `src/colonize/include/colonize/SaveGame.h:613-621`
+  - **Issue:** `union MapTile` uses anonymous struct inside a union, triggering compiler warning `-Wgnu-anonymous-struct` (non-standard GNU extension). Bit-field ordering is also compiler/architecture dependent.
+  - **Action:** Replace bit-fields with inline portable bitmask accessor methods (`tile()`, `forest()`, `water()`, `phys()`) operating directly on `uint8_t full`.
+
+- [ ] **Fix Endian-Unsafe Struct Deserialization in `Map.cpp` and `SaveGame.cpp`**
+  - **Files:** `src/colonize/src/Map.cpp:76`, `src/colonize/src/SaveGame.cpp:18-100`
+  - **Issue:** `file.read(reinterpret_cast<char*>(&header), sizeof(header))` directly loads packed binary structs from disk, assuming the host CPU is little-endian. On big-endian architectures, multi-byte fields (such as coordinates, counts, and gold) become byte-swapped.
+  - **Action:** Consistently deserialize multi-byte struct members using `ReadLE<T>()`.
+
+- [ ] **Fix Compiler Warnings for Unused Parameters**
+  - **Files:** `src/viceroy/include/Screen.h:89`, `src/viceroy/src/screens/MainMenuScreen.cpp:163`
+  - **Issue:** Emits `-Wunused-parameter` warnings for `deltaTime` in virtual default implementation and override.
+  - **Action:** Omit the parameter name `/*deltaTime*/` or mark with `(void)deltaTime;`.
+
+- [ ] **Fix Image Export Extension and Naming in `SDLViewer` (BMP to PNG)**
+  - **Files:** `src/viewer/src/SDLViewer.cpp:423, 1722, 1845`, `src/viewer/include/SDLViewer.h:40, 77`, `src/viewer/src/main.cpp:10, 20`
+  - **Issue:** Key shortcut `e` triggers `exportMapToBMP("/tmp/map_export.bmp")`, but the implementation actually writes PNG bytes via `stbi_write_png`. This results in a PNG file with a misleading `.bmp` extension, violating project rules prohibiting BMP images.
+  - **Action:** Rename method to `exportMapToPNG`, save to `map_export.png`, and update CLI documentation in `src/viewer/src/main.cpp`.
+
 ---
 
 ## Priority 5: Build System, Tooling & Test Automation
@@ -160,6 +240,11 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Issue:** `tools/` contains 4 cpp files, but only `font_inspector` is added in `tools/CMakeLists.txt`.
   - **Action:** Add CMake targets for the remaining diagnostic tools or move them to an `examples`/`experimental` folder.
 
+- [ ] **Fix CTest Subprocess Working Directory and Assets Resolution**
+  - **Files:** `tests/CMakeLists.txt:18`, `tests/test_parsers.cpp:268, 308, 380`
+  - **Issue:** Running `ctest --test-dir build` fails because test subprocesses execute in `${CMAKE_CURRENT_BINARY_DIR}` (`build/tests/`), where relative asset path `"assets/"` does not resolve, causing `SoundManager` assertions to fail. While `test_save_game_loader.cpp` uses a multi-path resolver `getTestAssetsPath()`, `test_parsers.cpp` hardcodes `"assets/"` and `tests/CMakeLists.txt` does not specify `WORKING_DIRECTORY`.
+  - **Action:** Add `set_tests_properties(colonize_parsers_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")` in `tests/CMakeLists.txt` and standardize asset path discovery across both test files.
+
 ---
 
 ## Priority 6: Audio Subsystem (Sound Effects & Music)
@@ -176,9 +261,14 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Files:** `src/viceroy/include/SoundManager.h`, `src/viceroy/src/SoundManager.cpp`
   - **Features:** Built with `SDL2_mixer` for cross-platform Linux, Windows, and macOS support. Plays 35 digitized sound effects with dynamic channel allocation and volume controls. Plays in-memory MIDI streams with zero external soundfont required on Windows (MMSYSTEM) and macOS (AudioToolbox fallback), and system soundfont support on Linux.
 
-- [x] **Add Asset Viewer Support for `COLDIG.BIN` and `GSOUND.COL`**
+- [x] **Add Asset Viewer Support for `COLDIG.BIN` Waveform Inspection**
   - **Files:** `src/viewer/include/SDLViewer.h`, `src/viewer/src/SDLViewer.cpp`, `src/viewer/src/AssetViewer.cpp`
-  - **Features:** Interactive waveform visualization for digitized sounds and interactive soundtrack player / MIDI exporter for music tracks.
+  - **Features:** Interactive waveform visualization and WAV playback for digitized sound effects.
+
+- [ ] **Add Soundtrack Player and MIDI Exporter for `GSOUND.COL` in Asset Viewer**
+  - **Files:** `src/viewer/include/SDLViewer.h`, `src/viewer/src/SDLViewer.cpp`, `src/viewer/src/AssetViewer.cpp`
+  - **Issue:** `AssetViewer::detectAssetType` does not recognize `.COL` or `GSOUND.COL`, throwing an unhandled `Unsupported Colonization asset type` exception. `SDLViewer` has no playback or export UI for musical tracks.
+  - **Action:** Add `.COL` detection to `AssetViewer`, and integrate an interactive music player screen with track browsing, playback controls, and MIDI file export in `SDLViewer`.
 
 - [x] **Configurable Custom SoundFont (`.sf2`) Override for MIDI Playback**
   - **Files:** `src/viceroy/include/SoundManager.h`, `src/viceroy/src/SoundManager.cpp`

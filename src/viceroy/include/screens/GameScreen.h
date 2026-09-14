@@ -4,7 +4,7 @@
 #include "GameAction.h"
 #include "GameMenu.h"
 #include "MapViewportWidget.h"
-#include "MiniMapWidget.h"
+#include "SidePanelWidget.h"
 #include "Screen.h"
 #include "GameState.h"
 #include "SaveGameLoader.h"
@@ -61,13 +61,20 @@ public:
     GameState* getGameState() { return _gameState.get(); }
     const GameState* getGameState() const { return _gameState.get(); }
 
+    bool hasActiveDialog() const { return _activeDialog != nullptr; }
+    const Dialog* getActiveDialog() const { return _activeDialog.get(); }
+    float getViewportScrollX() const { return _mapViewport.getScrollTileX(); }
+    float getViewportScrollY() const { return _mapViewport.getScrollTileY(); }
+    SidePanelWidget& getSidePanel() { return _sidePanel; }
+    const SidePanelWidget& getSidePanel() const { return _sidePanel; }
+    void openLoadGameDialog();
+
 private:
     void openGameOptionsDialog();
     void openColonyReportOptionsDialog();
     void openSoundOptionsDialog();
     void openPickMusicDialog();
     void openSaveGameDialog();
-    void openLoadGameDialog();
     void openDeclareDialog();
     void openRetireDialog();
     void openExitToDosDialog();
@@ -116,8 +123,9 @@ private:
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
+    std::unique_ptr<Dialog> _pendingDialog;
     MapViewportWidget _mapViewport;
-    MiniMapWidget _miniMap;
+    SidePanelWidget _sidePanel;
     std::vector<SaveSlotInfo> _saveSlots;
     std::unique_ptr<GameState> _pendingLoadedGameState;
 };

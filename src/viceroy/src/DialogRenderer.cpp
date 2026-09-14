@@ -202,6 +202,8 @@ std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
 }
 
 void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
+    assert(_renderer != nullptr && "DialogRenderer::renderDialog called with null renderer");
+    if (!_renderer) return;
     if (!_fontManager || !_fontManager->isReady()) {
         return;  // No fonts loaded
     }
@@ -320,6 +322,8 @@ bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int scre
 }
 
 void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
+    assert(_renderer != nullptr && "DialogRenderer::renderDialogBox called with null renderer");
+    if (!_renderer) return;
     // Try to use wood tile background if asset manager is available
     bool drewBackground = false;
     

@@ -10,6 +10,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cctype>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -87,6 +88,7 @@ SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event
     }
 
     if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        if (!getLabelManager()) return SubScreenResult::Continue;
         const std::string clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
         int textWidth = measureText(clickHere, Viceroy::FontType::Tiny);
         int textHeight = getLineHeight(Viceroy::FontType::Tiny);
@@ -132,9 +134,11 @@ SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event
     return SubScreenResult::Continue;
 }
 
-void DifficultySubScreen::render(SDL_Renderer*) {
+void DifficultySubScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "DifficultySubScreen::render called with null renderer");
+    setRenderer(renderer);
     // Background picture contains all graphics - just draw selection rectangle
-    if (!_dialog) return;
+    if (!_dialog || !getLabelManager()) return;
     
     const float scaleX = getScaleX();
     const float scaleY = getScaleY();
@@ -215,6 +219,7 @@ SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
     }
 
     if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        if (!getLabelManager()) return SubScreenResult::Continue;
         const std::string clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
         int textWidth = measureText(clickHere, Viceroy::FontType::Tiny);
         int textHeight = getLineHeight(Viceroy::FontType::Tiny);
@@ -262,9 +267,11 @@ SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
     return SubScreenResult::Continue;
 }
 
-void NationSubScreen::render(SDL_Renderer*) {
+void NationSubScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "NationSubScreen::render called with null renderer");
+    setRenderer(renderer);
     // Background picture contains all graphics - just draw selection rectangle
-    if (!_dialog) return;
+    if (!_dialog || !getLabelManager()) return;
     
     const float scaleX = getScaleX();
     const float scaleY = getScaleY();
@@ -383,7 +390,9 @@ SubScreenResult LeaderNameSubScreen::handleSubScreenEvent(const SDL_Event& event
     return SubScreenResult::Continue;
 }
 
-void LeaderNameSubScreen::render(SDL_Renderer*) {
+void LeaderNameSubScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "LeaderNameSubScreen::render called with null renderer");
+    setRenderer(renderer);
     if (_dialog && getDialogRenderer()) {
         getDialogRenderer()->renderDialog(*_dialog, false);
     }
@@ -438,6 +447,7 @@ SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event)
     }
 
     if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        if (!getLabelManager()) return SubScreenResult::Continue;
         const std::string clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
         int textWidth = measureText(clickHere, Viceroy::FontType::Tiny);
         int textHeight = getLineHeight(Viceroy::FontType::Tiny);
@@ -513,7 +523,10 @@ SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event)
     return SubScreenResult::Continue;
 }
 
-void CustomizeSubScreen::render(SDL_Renderer*) {
+void CustomizeSubScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "CustomizeSubScreen::render called with null renderer");
+    setRenderer(renderer);
+    if (!getLabelManager()) return;
     // Background picture (CUSTOMIZ.PIK) contains all graphics
     const float scaleX = getScaleX();
     const float scaleY = getScaleY();
@@ -645,6 +658,7 @@ void NewGameScreen::createSubScreenForPhase() {
     // Helper lambda to configure a SubScreen with all resources from parent
     auto configureSubScreen = [this](SetupSubScreen* subScreen) {
         subScreen->setScreenManager(_screenManager);
+        subScreen->setRenderer(_renderer);
         subScreen->setAssetManager(_assetManager);
         subScreen->setDialogManager(_dialogManager);
         subScreen->setDialogRenderer(_dialogRenderer);
@@ -779,11 +793,13 @@ ScreenResult NewGameScreen::handleEvent(const SDL_Event& event) {
 }
 
 void NewGameScreen::render(SDL_Renderer* renderer) {
+    assert(renderer != nullptr && "NewGameScreen::render called with null renderer");
     // Render background
     Screen::render(renderer);
     
     // Render current sub-screen
     if (_currentSubScreen) {
+        _currentSubScreen->setRenderer(renderer);
         _currentSubScreen->render(renderer);
     }
 }

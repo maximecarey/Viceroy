@@ -39,7 +39,7 @@ struct TextRenderOptions {
     RGBA shadowColor{0, 0, 0, 255};
     std::optional<int> maxWidth;
     bool wrap = false;
-    int spaceWidth = 4;
+    int spaceWidth = 0;
 };
 
 class Font {
@@ -61,17 +61,17 @@ public:
         return calculateBpp(charWidth) * 4;
     }
     
-    // Get the pixel data for a specific character
-    std::vector<uint8_t> getCharacterPixels(char c) const;
+    // Get the pixel data for a specific character (cached)
+    const std::vector<uint8_t>& getCharacterPixels(char c) const;
 
     // Render a string into an RGBA bitmap with optional wrapping.
     RenderedText renderText(const std::string& text, const TextRenderOptions& options) const;
 
     // Measure the advance width of a string without rendering.
-    int measureTextWidth(const std::string& text, int spaceWidth = 4) const;
+    int measureTextWidth(const std::string& text, int spaceWidth = 0) const;
     
     // Helper to calculate string width with given spacing
-    int calculateStringWidth(const std::string& text, int spaceWidth) const;
+    int calculateStringWidth(const std::string& text, int spaceWidth = 0) const;
     
     // Calculate bytes per pixel row for a given character width
     static int calculateBpp(int charWidth);
@@ -84,6 +84,7 @@ private:
     std::array<uint8_t, MAX_CHARS> _charWidths;
     std::array<uint32_t, MAX_CHARS> _charOffsets;
     std::vector<uint8_t> _charData;
+    std::array<std::vector<uint8_t>, MAX_CHARS> _cachedGlyphs;
 };
 
 } // namespace Colonize

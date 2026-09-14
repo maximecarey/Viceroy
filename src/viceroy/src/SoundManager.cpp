@@ -111,6 +111,10 @@ bool SoundManager::initialize(const std::string& assetsPath) {
 }
 
 void SoundManager::shutdown() {
+    if (!_initialized) {
+        return;
+    }
+
     stopMusic();
     stopAllSounds();
 

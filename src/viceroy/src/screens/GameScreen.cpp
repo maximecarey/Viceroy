@@ -5,7 +5,9 @@
 #include "screens/StubScreen.h"
 
 #include <cassert>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 
 namespace Viceroy {
@@ -33,14 +35,14 @@ void GameScreen::onEnter() {
     _mapViewport.bindGameState(gameState());
     _mapViewport.setAssetsPath(getAssetsPath());
     _mapViewport.initialize();
-    _miniMap.bindGameState(gameState());
+    _sidePanel.bindGameState(gameState());
     registerDialogCallbacks();
 
     updateMenuItemState();
 }
 
 void GameScreen::onExit() {
-    _miniMap.cancelDrag();
+    _sidePanel.getMiniMap().cancelDrag();
     unregisterDialogCallbacks();
     closeActiveDialog();
     std::cout << "Exiting game screen" << std::endl;
@@ -67,7 +69,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
             if (optionIndex.has_value()) {
                 Dialog* currentDialogPtr = _activeDialog.get();
                 _activeDialog->activateOption(*optionIndex);
-                if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
+                if (_pendingDialog) {
+                    _activeDialog = std::move(_pendingDialog);
+                } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
                     closeActiveDialog();
                 }
             } else if (!getDialogRenderer()->isPointInDialog(*_activeDialog, event.button.x, event.button.y)) {
@@ -91,7 +95,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                     if (!_activeDialog->getOptions().empty()) {
                         Dialog* currentDialogPtr = _activeDialog.get();
                         if (_activeDialog->activateSelectedOption()) {
-                            if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
+                            if (_pendingDialog) {
+                                _activeDialog = std::move(_pendingDialog);
+                            } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
                                 closeActiveDialog();
                             }
                             return ScreenResult::Continue;
@@ -128,7 +134,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         return ScreenResult::Continue;
     }
 
-    if (isLocalTurn() && _miniMap.handleEvent(event, getScaleX(), getScaleY(), _mapViewport)) {
+    if (isLocalTurn() && _sidePanel.handleEvent(event, getScaleX(), getScaleY(), _mapViewport)) {
         return ScreenResult::Continue;
     }
 
@@ -163,6 +169,8 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     switch (event.key.keysym.sym) {
         case SDLK_ESCAPE:
             openExitToDosDialog();
+            break;
+        case SDLK_LEFT:
         case SDLK_a:
             _mapViewport.nudgeScroll(-32, 0);
             break;
@@ -210,41 +218,13 @@ void GameScreen::render(SDL_Renderer* renderer) {
     getScreenSize(screenWidth, screenHeight);
     const float scaleX = getScaleX();
     const float scaleY = getScaleY();
-    const SDL_Rect viewportRect = _mapViewport.getViewportRect(screenWidth, screenHeight);
 
     if (getAssetManager()) {
         _mapViewport.render(renderer, *getAssetManager(), getFontManager().get());
     }
 
-    SDL_Rect dividerRect{
-        static_cast<int>(std::lround(240.0f * scaleX)),
-        viewportRect.y,
-        std::max(1, static_cast<int>(std::lround(scaleX))),
-        std::max(1, screenHeight - viewportRect.y)
-    };
-    drawFilledRect(dividerRect, getColor(PaletteIndex::Black), false);
-
-    // Render Mini-Map widget on the right sidebar (virtual 251,8 to 308,48)
-    _miniMap.render(renderer, scaleX, scaleY, _mapViewport);
-
-    const SDL_Color headerColor = getColor(PaletteIndex::GoldEmphasis);
-    const SDL_Color valueColor = getColor(PaletteIndex::TextGreen);
-
-    auto drawPanelText = [&](const std::string& text, int virtualX, int virtualY, SDL_Color color) {
-        drawText(text, static_cast<int>(virtualX * scaleX), static_cast<int>(virtualY * scaleY), color, FontType::Tiny);
-    };
-
-    drawPanelText("Turn", 247, 54, headerColor);
-    drawPanelText(std::to_string(gameState().getTurn()), 247, 64, valueColor);
-    drawPanelText("Year", 247, 78, headerColor);
-    drawPanelText(std::to_string(gameState().getYear()), 247, 88, valueColor);
-    drawPanelText(gameState().isAutumn() ? "Autumn" : "Spring", 247, 98, valueColor);
-    drawPanelText("Zoom", 247, 116, headerColor);
-    drawPanelText(std::to_string(15 << gameState().getZoomLevel()) + "x" + std::to_string(12 << gameState().getZoomLevel()), 247, 126, valueColor);
-    const SDL_Point selectedTile = _mapViewport.getSelectedTile();
-    drawPanelText("Tile", 247, 144, headerColor);
-    drawPanelText(std::to_string(selectedTile.x) + "," + std::to_string(selectedTile.y), 247, 154, valueColor);
-    drawPanelText(_mapViewport.isShowingHiddenTerrain() ? "Hidden: on" : "Hidden: off", 247, 172, valueColor);
+    _sidePanel.render(renderer, getAssetManager(), getFontManager().get(),
+                      getLabelManager(), getGameData().get(), _mapViewport, scaleX, scaleY);
 
     _menu.render(*this, renderer);
 

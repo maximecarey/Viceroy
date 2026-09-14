@@ -197,6 +197,10 @@ std::vector<uint8_t> Gsound::decodeVoiceTrack(uint16_t seqOffset, uint8_t channe
             curPos += 2;
         } else if (b == 0xfa) { // Call Subroutine
             if (curPos + 2 >= _data.size()) break;
+            if (callStack.size() >= 16) {
+                // Prevent call stack overflow / circular subroutine loops
+                break;
+            }
             uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
             callStack.push_back(curPos + 3);
             curPos = DS_BASE_OFFSET + targetOffset;
@@ -204,7 +208,8 @@ std::vector<uint8_t> Gsound::decodeVoiceTrack(uint16_t seqOffset, uint8_t channe
             if (!callStack.empty()) {
                 curPos = callStack.back();
                 callStack.pop_back();
-                break;
+            } else {
+                curPos += 1;
             }
         } else if (b == 0xfd) { // End of Track
             break;

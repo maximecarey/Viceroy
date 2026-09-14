@@ -7,6 +7,7 @@
 #include <SDL2/SDL.h>
 #include <memory>
 #include <string>
+#include <cassert>
 
 namespace Viceroy {
 
@@ -73,6 +74,11 @@ public:
             return ScreenResult::PopScreen;
         }
         return ScreenResult::Continue;
+    }
+
+    void render(SDL_Renderer* renderer) override {
+        assert(renderer != nullptr && "SetupSubScreen::render called with null renderer");
+        setRenderer(renderer);
     }
 };
 
@@ -198,15 +204,6 @@ private:
  */
 class NewGameScreen : public Screen {
 public:
-    explicit NewGameScreen(NewGameType gameType);
-    ~NewGameScreen() override = default;
-    
-    void onEnter() override;
-    void onExit() override;
-    ScreenResult handleEvent(const SDL_Event& event) override;
-    void render(SDL_Renderer* renderer) override;
-
-private:
     /**
      * Setup phases.
      */
@@ -217,6 +214,20 @@ private:
         EnterName,
         Done
     };
+
+    explicit NewGameScreen(NewGameType gameType);
+    ~NewGameScreen() override = default;
+    
+    void onEnter() override;
+    void onExit() override;
+    ScreenResult handleEvent(const SDL_Event& event) override;
+    void render(SDL_Renderer* renderer) override;
+
+    SetupSubScreen* getCurrentSubScreen() { return _currentSubScreen.get(); }
+    const SetupSubScreen* getCurrentSubScreen() const { return _currentSubScreen.get(); }
+    Phase getPhase() const { return _phase; }
+
+private:
     
     /**
      * Get the first phase based on game type.
