@@ -42,11 +42,22 @@ public:
     SoundManager& operator=(const SoundManager&) = delete;
 
     /**
+     * Initialize audio device and SDL_mixer without loading assets.
+     * @return True if audio device opened successfully.
+     */
+    bool initialize();
+
+    /**
      * Initialize audio device and load sound effects (COLDIG.BIN) and music (GSOUND.COL).
      * @param assetsPath Directory containing game assets.
      * @return True if initialized.
      */
     bool initialize(const std::string& assetsPath);
+
+    /**
+     * Load an arbitrary GSOUND.COL soundtrack file.
+     */
+    bool loadGsound(const std::string& filepath);
 
     /**
      * Shut down audio device and free resources.
@@ -97,6 +108,14 @@ public:
     void playMusic(Colonize::MusicId id, bool loop = true);
 
     /**
+     * Play a raw Standard MIDI buffer directly.
+     * @param midiBuffer SMF format 0 or 1 byte vector.
+     * @param loop If true, music loops when finished.
+     * @param bpm Approximate tempo in beats per minute for position calculation.
+     */
+    void playMidi(const std::vector<uint8_t>& midiBuffer, bool loop = true, uint8_t bpm = 120);
+
+    /**
      * Stop background music playback.
      */
     void stopMusic();
@@ -114,10 +133,15 @@ public:
     /**
      * Query music playback status.
      */
-    bool isMusicPlaying() const { return _musicPlaying; }
+    bool isMusicPlaying() const;
     bool isMusicPaused() const { return _musicPaused; }
     Colonize::MusicId getCurrentMusicTrack() const { return _currentMusicId; }
     Colonize::MusicId getCurrentMusicId() const { return _currentMusicId; }
+
+    /**
+     * Query current music playback position in ticks (72 ticks per beat).
+     */
+    uint32_t getMusicPositionTicks() const;
 
     /**
      * Register a callback to stream audio directly into the music channel.
@@ -190,6 +214,12 @@ private:
     bool _musicPaused = false;
     bool _musicLoop = true;
     MusicStreamCallback _musicStreamCallback;
+
+    // Timing for visualizer / position query
+    Uint32 _playbackStartTime = 0;
+    Uint32 _pauseStartTime = 0;
+    Uint32 _totalPausedMs = 0;
+    uint8_t _currentBpm = 120;
 
     // Platform-native fallback handles (e.g. macOS AudioToolbox when SDL_mixer lacks sf2)
     void* _nativePlayer = nullptr;

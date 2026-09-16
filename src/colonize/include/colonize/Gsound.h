@@ -16,6 +16,21 @@ struct MusicTrackInfo {
     std::vector<uint16_t> voiceOffsets;
 };
 
+struct NoteVisualEvent {
+    uint8_t voiceIndex = 0;
+    uint32_t startTick = 0;
+    uint32_t duration = 0;
+    uint8_t pitch = 0;
+    uint8_t velocity = 64;
+};
+
+struct TrackVisualInfo {
+    uint32_t totalTicks = 0;
+    uint8_t tempoBpm = 120;
+    size_t voiceCount = 0;
+    std::vector<NoteVisualEvent> notes;
+};
+
 /**
  * Parser and Standard MIDI generator for MicroProse GSOUND.COL music driver.
  * Extracts Ken Lagace's tokenized bytecode sequences and converts them into
@@ -41,7 +56,12 @@ public:
      * Decode the sequence bytecode for the specified music track into
      * a valid Standard MIDI File (SMF Type 1) byte vector.
      */
-    std::vector<uint8_t> createStandardMidi(MusicId id) const;
+     std::vector<uint8_t> createStandardMidi(MusicId id) const;
+
+    /**
+     * Extract decoded note visual events and timeline metrics for visualization.
+     */
+    TrackVisualInfo getTrackVisualInfo(MusicId id) const;
 
     /**
      * Export decoded MIDI file to disk.

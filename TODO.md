@@ -156,12 +156,12 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Issue:** `loadPicture` hardcodes `filename == "OPENBORD.PIK"` for transparency, and `loadSpriteSheet` hardcodes `filename != "TERRAIN.SS" && filename != "WOODTILE.SS" && filename != "WOODFRAM.SS"` for gray transparency. This couples asset loading directly to specific asset file paths.
   - **Action:** Introduce an explicit transparency option/enum or metadata registry for asset loading instead of branching on hardcoded file names.
 
-- [ ] **Decompose Monolithic `MapViewportWidget` into Specialized Subcomponents**
+- [x] **Decompose Monolithic `MapViewportWidget` into Specialized Subcomponents**
   - **Files:** `src/viceroy/src/MapViewportWidget.cpp`, `src/viceroy/include/MapViewportWidget.h`
   - **Issue:** `MapViewportWidget` is 1,888 lines handling camera panning, coordinate transforms, zoom logic, base terrain rendering, blending, shoreline stitching, road network calculations, Indian village rendering, unit blinking, and master map texture baking.
   - **Action:** Extract specialized helper classes (e.g. `MapCameraController`, `TerrainBlender`, and `RoadRenderer`) to decouple rendering passes from camera and input state.
 
-- [ ] **Modularize Multi-Mode `SDLViewer` into Dedicated Viewer Strategies**
+- [x] **Modularize Multi-Mode `SDLViewer` into Dedicated Viewer Strategies**
   - **Files:** `src/viewer/src/SDLViewer.cpp`, `src/viewer/include/SDLViewer.h`
   - **Issue:** `SDLViewer.cpp` is 2,598 lines combining distinct viewers for pictures, sprite sheets, fonts, animations, maps, palettes, and audio waveforms into a single class.
   - **Action:** Decompose `SDLViewer` into focused strategy viewers (`SpriteViewer`, `MapViewer`, `WaveformViewer`, `FontViewer`) sharing common SDL setup and texture utilities.
@@ -205,10 +205,9 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Issue:** `union MapTile` uses anonymous struct inside a union, triggering compiler warning `-Wgnu-anonymous-struct` (non-standard GNU extension). Bit-field ordering is also compiler/architecture dependent.
   - **Action:** Replace bit-fields with inline portable bitmask accessor methods (`tile()`, `forest()`, `water()`, `phys()`) operating directly on `uint8_t full`.
 
-- [ ] **Fix Endian-Unsafe Struct Deserialization in `Map.cpp` and `SaveGame.cpp`**
+- [x] ~~**Fix Endian-Unsafe Struct Deserialization in `Map.cpp` and `SaveGame.cpp`**~~ *(Won't Fix / Not Applicable)*
   - **Files:** `src/colonize/src/Map.cpp:76`, `src/colonize/src/SaveGame.cpp:18-100`
-  - **Issue:** `file.read(reinterpret_cast<char*>(&header), sizeof(header))` directly loads packed binary structs from disk, assuming the host CPU is little-endian. On big-endian architectures, multi-byte fields (such as coordinates, counts, and gold) become byte-swapped.
-  - **Action:** Consistently deserialize multi-byte struct members using `ReadLE<T>()`.
+  - **Rationale:** All target platforms (x86_64, AArch64/ARM64, Apple Silicon) are strictly little-endian. Big-endian consumer architectures are obsolete. Direct binary `file.read()` into packed structs is zero-cost, simple, and preferred over hundreds of lines of manual field-by-field deserialization boilerplate.
 
 - [ ] **Fix Compiler Warnings for Unused Parameters**
   - **Files:** `src/viceroy/include/Screen.h:89`, `src/viceroy/src/screens/MainMenuScreen.cpp:163`
@@ -265,10 +264,10 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Files:** `src/viewer/include/SDLViewer.h`, `src/viewer/src/SDLViewer.cpp`, `src/viewer/src/AssetViewer.cpp`
   - **Features:** Interactive waveform visualization and WAV playback for digitized sound effects.
 
-- [ ] **Add Soundtrack Player and MIDI Exporter for `GSOUND.COL` in Asset Viewer**
-  - **Files:** `src/viewer/include/SDLViewer.h`, `src/viewer/src/SDLViewer.cpp`, `src/viewer/src/AssetViewer.cpp`
-  - **Issue:** `AssetViewer::detectAssetType` does not recognize `.COL` or `GSOUND.COL`, throwing an unhandled `Unsupported Colonization asset type` exception. `SDLViewer` has no playback or export UI for musical tracks.
-  - **Action:** Add `.COL` detection to `AssetViewer`, and integrate an interactive music player screen with track browsing, playback controls, and MIDI file export in `SDLViewer`.
+- [x] **Add Soundtrack Player and MIDI Exporter for `GSOUND.COL` in Asset Viewer**
+  - **Files:** `src/viewer/include/SDLViewer.h`, `src/viewer/src/SDLViewer.cpp`, `src/viewer/src/AssetViewer.cpp`, `src/viewer/include/strategies/SoundtrackViewer.h`, `src/viewer/src/strategies/SoundtrackViewer.cpp`
+  - **Status:** Complete.
+  - **Features:** `.COL` file detection, interactive soundtrack player with multi-channel piano roll / voice visualization, playhead tracking, real-time playback with loop and auto-play modes, in-viewer MIDI export (`E`), and CLI batch MIDI export (`--export`).
 
 - [x] **Configurable Custom SoundFont (`.sf2`) Override for MIDI Playback**
   - **Files:** `src/viceroy/include/SoundManager.h`, `src/viceroy/src/SoundManager.cpp`

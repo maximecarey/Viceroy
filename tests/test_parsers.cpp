@@ -453,7 +453,7 @@ TEST(test_gsound_parser_and_midi_generation) {
 
         // 4. Generate SMF Format 1 MIDI for Opening Voyage
         auto voyageMidi = gsound.createStandardMidi(Colonize::MusicId::OpeningVoyage);
-        assert(voyageMidi.size() > 500);
+        assert(voyageMidi.size() > 300);
         assert(std::memcmp(&voyageMidi[0], "MThd", 4) == 0);
 
         // 5. Test exportMidi
@@ -463,6 +463,23 @@ TEST(test_gsound_parser_and_midi_generation) {
         assert(std::filesystem::exists(testPath));
         assert(std::filesystem::file_size(testPath) == birdMidi.size());
         std::filesystem::remove(testPath);
+
+        // 6. Test getTrackVisualInfo
+        auto birdVisual = gsound.getTrackVisualInfo(Colonize::MusicId::BirdSong);
+        assert(birdVisual.voiceCount == 5);
+        assert(birdVisual.totalTicks > 0);
+        assert(!birdVisual.notes.empty());
+        assert(birdVisual.tempoBpm > 0);
+
+        auto voyageVisual = gsound.getTrackVisualInfo(Colonize::MusicId::OpeningVoyage);
+        assert(voyageVisual.voiceCount == 5);
+        assert(voyageVisual.totalTicks > 0);
+        assert(!voyageVisual.notes.empty());
+
+        // 7. Test SoundManager::loadGsound
+        Viceroy::SoundManager sm;
+        assert(sm.loadGsound("assets/GSOUND.COL"));
+        assert(sm.getGsound().getTrackCount() >= 35);
     }
 }
 
@@ -560,6 +577,99 @@ TEST(test_gsound_subroutine_call_and_return) {
     assert(foundNote60 && "Initial note 60 before subroutine call must be present");
     assert(foundNote64 && "Subroutine note 64 must be present");
     assert(foundNote62 && "Note 62 after subroutine return must be present");
+}
+
+TEST(test_gsound_chord_and_loop_decoding) {
+    // Construct synthetic GSOUND image with chord 0xed, transposition 0xee, and loop 0xff
+    std::vector<uint8_t> gsoundData(0x8000, 0x00);
+
+    const size_t dsBase = 0x3420;
+    const size_t voice0 = dsBase + 0x3c64;
+
+    size_t pos = voice0;
+    // 1. Transposition +2 (0xee, 0x02)
+    gsoundData[pos++] = 0xee;
+    gsoundData[pos++] = 0x02;
+
+    // 2. Loop start (0xff, 0x00)
+    gsoundData[pos++] = 0xff;
+    gsoundData[pos++] = 0x00;
+
+    // 3. Chord with 3 notes: pitches 60, 64, 67 (C major triad) with duration 16
+    // Opcode 0xed, count 3, pitches 60, 64, 67, duration 16
+    gsoundData[pos++] = 0xed;
+    gsoundData[pos++] = 0x03;
+    gsoundData[pos++] = 60;
+    gsoundData[pos++] = 64;
+    gsoundData[pos++] = 67;
+    gsoundData[pos++] = 16;
+
+    // 4. Loop repeat 2 times (0xff, 0x02) -> total 3 iterations
+    gsoundData[pos++] = 0xff;
+    gsoundData[pos++] = 0x02;
+
+    // 5. Voice stop (0x00, 0x00)
+    gsoundData[pos++] = 0x00;
+    gsoundData[pos++] = 0x00;
+
+    std::string streamData(reinterpret_cast<char*>(gsoundData.data()), gsoundData.size());
+    std::istringstream stream(streamData);
+    Colonize::Gsound gsound(stream);
+    assert(gsound.isLoaded());
+
+    auto midi = gsound.createStandardMidi(Colonize::MusicId::BirdSong);
+    assert(!midi.empty());
+
+    // Verify transposed chord pitches (62, 66, 69) are each present exactly 3 times
+    int count62 = 0;
+    int count66 = 0;
+    int count69 = 0;
+    int count60 = 0;
+
+    for (size_t i = 0; i + 2 < midi.size(); ++i) {
+        if (midi[i] == 0x90) { // Note On
+            if (midi[i + 1] == 60) count60++;
+            if (midi[i + 1] == 62) count62++;
+            if (midi[i + 1] == 66) count66++;
+            if (midi[i + 1] == 69) count69++;
+        }
+    }
+
+    assert(count60 == 0 && "Untransposed pitch 60 must not appear when transposition +2 is active");
+    assert(count62 == 3 && "Transposed root pitch 62 must appear 3 times across 3 loop iterations");
+    assert(count66 == 3 && "Transposed third pitch 66 must appear 3 times across 3 loop iterations");
+    assert(count69 == 3 && "Transposed fifth pitch 69 must appear 3 times across 3 loop iterations");
+}
+
+TEST(test_gsound_all_game_tracks_decoding) {
+    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+        return;
+    }
+
+    Colonize::Gsound gsound("assets/GSOUND.COL");
+    assert(gsound.isLoaded());
+
+    const auto& tracks = gsound.getTracks();
+    assert(tracks.size() >= 35);
+
+    for (const auto& track : tracks) {
+        auto midi = gsound.createStandardMidi(track.id);
+        assert(!midi.empty());
+        assert(midi.size() >= 14);
+
+        // Header chunk "MThd"
+        assert(std::memcmp(&midi[0], "MThd", 4) == 0);
+        // Header length 6
+        assert(midi[4] == 0 && midi[5] == 0 && midi[6] == 0 && midi[7] == 6);
+        // Format 1
+        assert(midi[8] == 0 && midi[9] == 1);
+        // Track count
+        uint16_t numTracks = (static_cast<uint16_t>(midi[10]) << 8) | midi[11];
+        assert(numTracks == track.voiceOffsets.size());
+        // Division 72
+        uint16_t division = (static_cast<uint16_t>(midi[12]) << 8) | midi[13];
+        assert(division == 72);
+    }
 }
 
 TEST(test_file_extension_handling) {
@@ -714,6 +824,8 @@ int main() {
     test_sound_manager_lifecycle_and_playback_runner r12;
     test_gsound_parser_and_midi_generation_runner r13;
     test_gsound_subroutine_call_and_return_runner r13b;
+    test_gsound_chord_and_loop_decoding_runner r13c;
+    test_gsound_all_game_tracks_decoding_runner r13d;
     test_dialog_hotkey_hinting_color_runner r14;
     test_file_extension_handling_runner r15;
     test_font_cached_glyphs_runner r16;

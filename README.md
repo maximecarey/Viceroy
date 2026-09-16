@@ -31,13 +31,19 @@ The codebase is organized into modular components:
 Viceroy/
 ├── src/
 │   ├── colonize/       # libcolonize: Standalone C++17 parser library for DOS asset formats
-│   ├── sdlutil/        # SDL2 helper utilities and rendering primitives
-│   ├── viceroy/        # Main game engine, state machine, screens, dialogues, and SoundManager
-│   └── viewer/         # Interactive SDL2 inspection viewer for sprites, maps, audio, and music
+│   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
+│   ├── viceroy/        # Main game client executable:
+│   │   ├── widgets/    # UI widgets & map viewport (MapViewportWidget, Camera, Roads, Blending)
+│   │   ├── rendering/  # Renderers, animation compositor, TextCache, and drawing helpers
+│   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
+│   │   ├── game/       # Runtime GameState, actions, and SaveGameLoader
+│   │   └── screens/    # Screen stack (MainMenu, GameScreen, Europe, Woodcuts, Cinematics)
+│   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
+│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio)
 ├── tools/              # Diagnostic utilities (font inspectors, sprite diff tools, color checkers)
 ├── tests/              # Test suite (parsers, memory safety, screen lifecycle, audio verification)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
-└── docs/               # Technical references (sound effects, music tracks, disassembly notes)
+└── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
 
 ### Key Libraries and Binaries

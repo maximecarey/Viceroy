@@ -1,4 +1,5 @@
 #include "AssetViewer.h"
+#include <colonize/Gsound.h>
 #include <fstream>
 #include <stdexcept>
 #include <algorithm>
@@ -35,6 +36,11 @@ Colonize::AssetType AssetViewer::detectAssetType(const std::string& extension, c
             return Colonize::AssetType::ANIMATION;
         }
     }
+
+    // Check if this is a soundtrack archive
+    if (ext == ".COL") {
+        return Colonize::AssetType::SOUNDTRACK;
+    }
     
     throw std::runtime_error("Unsupported Colonization asset type: " + extension);
 }
@@ -56,6 +62,9 @@ void AssetViewer::viewAsset(const std::filesystem::path& filepath, const std::st
     } else if (type == Colonize::AssetType::AUDIO) {
         // Digital audio container (COLDIG.BIN)
         viewer.viewAudio(filepath.string());
+    } else if (type == Colonize::AssetType::SOUNDTRACK) {
+        // Soundtrack sequence container (GSOUND.COL)
+        viewer.viewSoundtrack(filepath.string());
     } else {
         // Other types are MadsPack files
         std::ifstream file(filepath, std::ios::binary);
@@ -90,8 +99,16 @@ void AssetViewer::exportAsset(const std::filesystem::path& filepath, const std::
         return;
     }
 
+    if (type == Colonize::AssetType::SOUNDTRACK) {
+        Colonize::Gsound gsound(filepath.string());
+        if (!gsound.exportAllMidi(outputPath)) {
+            throw std::runtime_error("Failed to export MIDI files to: " + outputPath);
+        }
+        return;
+    }
+
     if (type != Colonize::AssetType::MAP && type != Colonize::AssetType::SAVEGAME) {
-        throw std::runtime_error("Export is only supported for .MP, .SAV, and .BIN files");
+        throw std::runtime_error("Export is only supported for .MP, .SAV, .BIN, and .COL files");
     }
     
     std::string resolvedAssets = assetsDir.empty() ? filepath.parent_path().string() : assetsDir;

@@ -17,7 +17,7 @@ SoundManager::~SoundManager() {
     shutdown();
 }
 
-bool SoundManager::initialize(const std::string& assetsPath) {
+bool SoundManager::initialize() {
     if (_initialized) {
         return true;
     }
@@ -40,6 +40,16 @@ bool SoundManager::initialize(const std::string& assetsPath) {
     }
 
     Mix_AllocateChannels(MAX_VOICES);
+    applyVolumes();
+
+    _initialized = true;
+    return true;
+}
+
+bool SoundManager::initialize(const std::string& assetsPath) {
+    if (!initialize()) {
+        return false;
+    }
 
     // 3. Load COLDIG.BIN sound effects archive
     std::string coldigFile = assetsPath + "/COLDIG.BIN";
@@ -83,14 +93,7 @@ bool SoundManager::initialize(const std::string& assetsPath) {
     }
 
     if (std::filesystem::exists(gsoundFile)) {
-        try {
-            if (_gsound.load(gsoundFile)) {
-                std::cout << "[SoundManager] Loaded " << _gsound.getTrackCount() 
-                          << " music tracks from " << gsoundFile << std::endl;
-            }
-        } catch (const std::exception& e) {
-            std::cerr << "[SoundManager] Failed to load GSOUND: " << e.what() << std::endl;
-        }
+        loadGsound(gsoundFile);
     }
 
     // 5. Check for optional SoundFont override (VICEROY_SOUNDFONT env or assets/soundfont.sf2)
@@ -105,9 +108,20 @@ bool SoundManager::initialize(const std::string& assetsPath) {
     }
 
     applyVolumes();
-
-    _initialized = true;
     return true;
+}
+
+bool SoundManager::loadGsound(const std::string& filepath) {
+    try {
+        if (_gsound.load(filepath)) {
+            std::cout << "[SoundManager] Loaded " << _gsound.getTrackCount() 
+                      << " music tracks from " << filepath << std::endl;
+            return true;
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[SoundManager] Failed to load GSOUND: " << e.what() << std::endl;
+    }
+    return false;
 }
 
 void SoundManager::shutdown() {
@@ -177,21 +191,33 @@ bool SoundManager::isSoundPlaying(Colonize::SoundId id) const {
 }
 
 void SoundManager::playMusic(Colonize::MusicId id, bool loop) {
-    stopMusic();
-
     if (id == Colonize::MusicId::None || !_gsound.isLoaded()) {
+        stopMusic();
         return;
     }
 
+    auto midi = _gsound.createStandardMidi(id);
+    auto info = _gsound.getTrackVisualInfo(id);
+    playMidi(midi, loop, info.tempoBpm > 0 ? info.tempoBpm : 120);
     _currentMusicId = id;
+}
+
+void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, uint8_t bpm) {
+    stopMusic();
+
+    if (midiBuffer.empty()) {
+        return;
+    }
+
     _musicLoop = loop;
     _musicPlaying = true;
     _musicPaused = false;
+    _currentBpm = bpm > 0 ? bpm : 120;
+    _playbackStartTime = SDL_GetTicks();
+    _totalPausedMs = 0;
+    _pauseStartTime = 0;
 
-    _currentMidiBuffer = _gsound.createStandardMidi(id);
-    if (_currentMidiBuffer.empty()) {
-        return;
-    }
+    _currentMidiBuffer = midiBuffer;
 
     // 1. Try SDL_mixer standard cross-platform MIDI loader first (Linux, Windows)
     SDL_RWops* rw = SDL_RWFromConstMem(_currentMidiBuffer.data(), static_cast<int>(_currentMidiBuffer.size()));
@@ -218,6 +244,25 @@ void SoundManager::playMusic(Colonize::MusicId id, bool loop) {
                 _nativePlayer = player;
                 _nativeSequence = sequence;
                 MusicPlayerSetSequence(player, sequence);
+
+                if (loop) {
+                    UInt32 numTracks = 0;
+                    MusicSequenceGetTrackCount(sequence, &numTracks);
+                    for (UInt32 t = 0; t < numTracks; ++t) {
+                        ::MusicTrack track = nullptr;
+                        MusicSequenceGetIndTrack(sequence, t, &track);
+                        MusicTimeStamp trackLen = 0;
+                        UInt32 sz = sizeof(trackLen);
+                        MusicTrackGetProperty(track, kSequenceTrackProperty_TrackLength, &trackLen, &sz);
+                        if (trackLen > 0) {
+                            MusicTrackLoopInfo loopInfo;
+                            loopInfo.loopDuration = trackLen;
+                            loopInfo.numberOfLoops = 0; // 0 = infinite loop
+                            MusicTrackSetProperty(track, kSequenceTrackProperty_LoopInfo, &loopInfo, sizeof(loopInfo));
+                        }
+                    }
+                }
+
                 MusicPlayerPreroll(player);
                 MusicPlayerStart(player);
             } else {
@@ -260,6 +305,7 @@ void SoundManager::stopMusic() {
 void SoundManager::pauseMusic() {
     if (!_musicPlaying || _musicPaused) return;
     _musicPaused = true;
+    _pauseStartTime = SDL_GetTicks();
 
     if (_currentMixMusic) {
         Mix_PauseMusic();
@@ -275,6 +321,10 @@ void SoundManager::pauseMusic() {
 void SoundManager::resumeMusic() {
     if (!_musicPlaying || !_musicPaused) return;
     _musicPaused = false;
+    if (_pauseStartTime > 0) {
+        _totalPausedMs += (SDL_GetTicks() - _pauseStartTime);
+        _pauseStartTime = 0;
+    }
 
     if (_currentMixMusic) {
         Mix_ResumeMusic();
@@ -285,6 +335,39 @@ void SoundManager::resumeMusic() {
         MusicPlayerStart(static_cast<MusicPlayer>(_nativePlayer));
     }
 #endif
+}
+
+bool SoundManager::isMusicPlaying() const {
+    if (!_initialized || !_musicPlaying || _musicPaused) {
+        return false;
+    }
+#ifdef __APPLE__
+    if (_nativePlayer) {
+        Boolean isPlaying = false;
+        if (MusicPlayerIsPlaying(static_cast<MusicPlayer>(_nativePlayer), &isPlaying) == noErr) {
+            return isPlaying != 0;
+        }
+    }
+#endif
+    if (_currentMixMusic) {
+        return Mix_PlayingMusic() != 0;
+    }
+    return _musicPlaying;
+}
+
+uint32_t SoundManager::getMusicPositionTicks() const {
+#ifdef __APPLE__
+    if (_nativePlayer) {
+        MusicTimeStamp timeStamp = 0;
+        if (MusicPlayerGetTime(static_cast<MusicPlayer>(_nativePlayer), &timeStamp) == noErr) {
+            return static_cast<uint32_t>(timeStamp * 72.0);
+        }
+    }
+#endif
+    if (!_musicPlaying) return 0;
+    Uint32 now = _musicPaused ? _pauseStartTime : SDL_GetTicks();
+    Uint32 elapsedMs = (now >= _playbackStartTime + _totalPausedMs) ? (now - _playbackStartTime - _totalPausedMs) : 0;
+    return static_cast<uint32_t>((static_cast<uint64_t>(elapsedMs) * _currentBpm * 72) / 60000);
 }
 
 void SoundManager::setMusicStreamCallback(MusicStreamCallback callback) {

@@ -188,6 +188,10 @@ void SDLViewer::viewAudio(const std::string& binFilePath) {
     _audioViewer.view(binFilePath, *this);
 }
 
+void SDLViewer::viewSoundtrack(const std::string& colFilePath) {
+    _soundtrackViewer.view(colFilePath, *this);
+}
+
 void SDLViewer::exportMap(const std::string& mapFilePath, const std::string& outputPath) {
     _mapViewer.exportMap(mapFilePath, outputPath, *this);
 }

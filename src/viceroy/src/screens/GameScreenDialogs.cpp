@@ -1,4 +1,5 @@
 #include "screens/GameScreen.h"
+#include "managers/SoundManager.h"
 
 #include <array>
 #include <cstdlib>
@@ -321,6 +322,29 @@ void GameScreen::onSoundOptionsDialogActivated(Dialog& dialog, int optionIndex) 
 
 void GameScreen::onPickMusicDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0) {
+        closeActiveDialog();
+        return;
+    }
+
+    if (optionIndex == 12) {
+        // Open Independances tunes dialog
+        return;
+    }
+
+    if (optionIndex == 13) {
+        // Open Military tunes dialog
+        return;
+    }
+
+    if (optionIndex == 14) {
+        // Open Indian tunes dialog
+        return;
+    }
+
+    playMusic(static_cast<Colonize::MusicId> (optionIndex + (uint8_t) Colonize::MusicId::BirdSong));
+    return;
 }
 
 void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {

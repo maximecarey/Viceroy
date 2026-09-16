@@ -26,6 +26,7 @@
 #include "strategies/AnimationViewer.h"
 #include "strategies/MapViewer.h"
 #include "strategies/AudioViewer.h"
+#include "strategies/SoundtrackViewer.h"
 
 static constexpr const char* DEFAULT_PALETTE = "VICEROY.PAL";
 static constexpr const char* TERRAIN_SPRITES = "TERRAIN.SS";
@@ -47,6 +48,7 @@ public:
     void viewMap(const std::string& mapFilePath);
     void viewPalette(const std::string& palFilePath);
     void viewAudio(const std::string& binFilePath);
+    void viewSoundtrack(const std::string& colFilePath);
     void exportMap(const std::string& mapFilePath, const std::string& outputPath);
 
     // ViewerContext interface implementation
@@ -81,6 +83,7 @@ private:
     MapViewer _mapViewer;
     PaletteViewer _paletteViewer;
     AudioViewer _audioViewer;
+    SoundtrackViewer _soundtrackViewer;
 
     struct ViewerTextCacheKey {
         std::string text;

@@ -9,6 +9,7 @@ namespace Colonize {
         MAP,        // .MP  - Map files
         SAVEGAME,   // .SAV - Save game files
         PALETTE,    // .PAL - Palette files
-        AUDIO       // .BIN - Digitized sound effects (COLDIG.BIN)
+        AUDIO,      // .BIN - Digitized sound effects (COLDIG.BIN)
+        SOUNDTRACK  // .COL - Musical soundtrack (GSOUND.COL)
     };
 }

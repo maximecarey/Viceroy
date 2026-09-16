@@ -18,6 +18,7 @@ add_executable(viewer
     src/strategies/AnimationViewer.cpp
     src/strategies/MapViewer.cpp
     src/strategies/AudioViewer.cpp
+    src/strategies/SoundtrackViewer.cpp
 )
 
 target_include_directories(viewer 
