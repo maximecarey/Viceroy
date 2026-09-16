@@ -62,18 +62,22 @@ public:
     const GameState* getGameState() const { return _gameState.get(); }
 
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
+    Dialog* getActiveDialog() { return _activeDialog.get(); }
     const Dialog* getActiveDialog() const { return _activeDialog.get(); }
     float getViewportScrollX() const { return _mapViewport.getScrollTileX(); }
     float getViewportScrollY() const { return _mapViewport.getScrollTileY(); }
     SidePanelWidget& getSidePanel() { return _sidePanel; }
     const SidePanelWidget& getSidePanel() const { return _sidePanel; }
     void openLoadGameDialog();
+    void openPickMusicDialog();
+    void openPickIndependenceDialog();
+    void openPickMilitaryDialog();
+    void openPickIndianDialog();
 
 private:
     void openGameOptionsDialog();
     void openColonyReportOptionsDialog();
     void openSoundOptionsDialog();
-    void openPickMusicDialog();
     void openSaveGameDialog();
     void openDeclareDialog();
     void openRetireDialog();
@@ -97,6 +101,9 @@ private:
     void onColonyReportOptionsDialogActivated(Dialog& dialog, int optionIndex);
     void onSoundOptionsDialogActivated(Dialog& dialog, int optionIndex);
     void onPickMusicDialogActivated(Dialog& dialog, int optionIndex);
+    void onPickIndependenceDialogActivated(Dialog& dialog, int optionIndex);
+    void onPickMilitaryDialogActivated(Dialog& dialog, int optionIndex);
+    void onPickIndianDialogActivated(Dialog& dialog, int optionIndex);
     void onSaveGameDialogActivated(Dialog& dialog, int optionIndex);
     void onLoadGameDialogActivated(Dialog& dialog, int optionIndex);
     void onDeclareDialogActivated(Dialog& dialog, int optionIndex);

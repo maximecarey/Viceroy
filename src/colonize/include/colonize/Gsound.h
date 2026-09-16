@@ -9,11 +9,17 @@
 
 namespace Colonize {
 
+struct VoiceInfo {
+    uint16_t offset = 0;
+    uint8_t channel = 0; // 0-indexed MIDI channel (e.g. 9 for GM Percussion/Drums)
+};
+
 struct MusicTrackInfo {
     MusicId id = MusicId::None;
     std::string name;
     MusicCategory category = MusicCategory::None;
-    std::vector<uint16_t> voiceOffsets;
+    std::vector<VoiceInfo> voices;
+    std::vector<uint16_t> voiceOffsets; // Preserved for backwards compatibility
 };
 
 struct NoteVisualEvent {
@@ -74,7 +80,7 @@ private:
     std::vector<MusicTrackInfo> _tracks;
 
     void initializeTrackList();
-    std::vector<uint8_t> decodeVoiceTrack(uint16_t seqOffset, uint8_t channel) const;
+    std::vector<uint8_t> decodeVoiceTrack(uint16_t seqOffset, uint8_t channel, bool isFirstVoice = false) const;
 };
 
 } // namespace Colonize

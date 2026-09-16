@@ -428,12 +428,43 @@ TEST(test_gsound_parser_and_midi_generation) {
     if (std::filesystem::exists("assets/GSOUND.COL")) {
         Colonize::Gsound gsound("assets/GSOUND.COL");
         assert(gsound.isLoaded());
-        assert(gsound.getTrackCount() >= 35);
+        assert(gsound.getTrackCount() == 38);
 
-        // Check track querying
+        // Check track querying & verified track IDs
+        assert(Colonize::MusicId::OpeningVoyage == static_cast<Colonize::MusicId>(0x34));
+        assert(Colonize::MusicId::PizarroAtCuzco == static_cast<Colonize::MusicId>(0x35));
+        assert(Colonize::MusicId::TheFriarAndTheNun == static_cast<Colonize::MusicId>(0x36));
+        assert(Colonize::MusicId::FountainOfYouth == static_cast<Colonize::MusicId>(0x37));
+        assert(Colonize::MusicId::HolyCityChime == static_cast<Colonize::MusicId>(0x3c));
+        assert(Colonize::MusicId::VictoryCelebration == static_cast<Colonize::MusicId>(0x3d));
+        assert(Colonize::MusicId::KingAudience == static_cast<Colonize::MusicId>(0x3e));
+        assert(Colonize::MusicId::EnglishAnthem == static_cast<Colonize::MusicId>(0x3f));
+        assert(Colonize::MusicId::EnglishNationalAnthem == static_cast<Colonize::MusicId>(0x8020));
+        assert(Colonize::MusicId::FrenchAnthem == static_cast<Colonize::MusicId>(0x8021));
+        assert(Colonize::MusicId::SpanishAnthem == static_cast<Colonize::MusicId>(0x8022));
+        assert(Colonize::MusicId::DutchAnthem == static_cast<Colonize::MusicId>(0x8023));
+        assert(Colonize::MusicId::ChurchHymn == static_cast<Colonize::MusicId>(0x8024));
+        assert(Colonize::MusicId::DefeatLoss == static_cast<Colonize::MusicId>(0x8025));
+
         assert(gsound.hasTrack(Colonize::MusicId::BirdSong));
         assert(gsound.hasTrack(Colonize::MusicId::OpeningVoyage));
+        assert(gsound.getTrackInfo(Colonize::MusicId::OpeningVoyage)->voices.size() == 8);
+        assert(gsound.hasTrack(Colonize::MusicId::PizarroAtCuzco));
+        assert(gsound.getTrackInfo(Colonize::MusicId::PizarroAtCuzco)->voices.size() == 5);
+        assert(gsound.hasTrack(Colonize::MusicId::TheFriarAndTheNun));
+        assert(gsound.hasTrack(Colonize::MusicId::FountainOfYouth));
+        assert(gsound.hasTrack(Colonize::MusicId::HolyCityChime));
+        assert(gsound.hasTrack(Colonize::MusicId::VictoryCelebration));
+        assert(gsound.getTrackInfo(Colonize::MusicId::VictoryCelebration)->voices.size() == 6);
         assert(gsound.hasTrack(Colonize::MusicId::KingAudience));
+        assert(gsound.hasTrack(Colonize::MusicId::EnglishAnthem));
+        assert(gsound.hasTrack(Colonize::MusicId::EnglishNationalAnthem));
+        assert(gsound.getTrackInfo(Colonize::MusicId::EnglishNationalAnthem)->voices.size() == 4);
+        assert(gsound.hasTrack(Colonize::MusicId::FrenchAnthem));
+        assert(gsound.hasTrack(Colonize::MusicId::SpanishAnthem));
+        assert(gsound.hasTrack(Colonize::MusicId::DutchAnthem));
+        assert(gsound.hasTrack(Colonize::MusicId::ChurchHymn));
+        assert(gsound.hasTrack(Colonize::MusicId::DefeatLoss));
 
         // 3. Generate SMF Format 1 MIDI for Bird Song
         auto birdMidi = gsound.createStandardMidi(Colonize::MusicId::BirdSong);
@@ -472,7 +503,7 @@ TEST(test_gsound_parser_and_midi_generation) {
         assert(birdVisual.tempoBpm > 0);
 
         auto voyageVisual = gsound.getTrackVisualInfo(Colonize::MusicId::OpeningVoyage);
-        assert(voyageVisual.voiceCount == 5);
+        assert(voyageVisual.voiceCount == 8);
         assert(voyageVisual.totalTicks > 0);
         assert(!voyageVisual.notes.empty());
 
@@ -567,7 +598,7 @@ TEST(test_gsound_subroutine_call_and_return) {
     bool foundNote62 = false;
 
     for (size_t i = 0; i + 2 < midi.size(); ++i) {
-        if (midi[i] == 0x90) { // Note On
+        if ((midi[i] & 0xf0) == 0x90) { // Note On on any channel
             if (midi[i + 1] == 60) foundNote60 = true;
             if (midi[i + 1] == 64) foundNote64 = true;
             if (midi[i + 1] == 62) foundNote62 = true;
@@ -627,7 +658,7 @@ TEST(test_gsound_chord_and_loop_decoding) {
     int count60 = 0;
 
     for (size_t i = 0; i + 2 < midi.size(); ++i) {
-        if (midi[i] == 0x90) { // Note On
+        if ((midi[i] & 0xf0) == 0x90) { // Note On on any channel
             if (midi[i + 1] == 60) count60++;
             if (midi[i + 1] == 62) count62++;
             if (midi[i + 1] == 66) count66++;
@@ -670,6 +701,59 @@ TEST(test_gsound_all_game_tracks_decoding) {
         uint16_t division = (static_cast<uint16_t>(midi[12]) << 8) | midi[13];
         assert(division == 72);
     }
+}
+
+TEST(test_gsound_drum_channel_mapping_and_tempo) {
+    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+        return;
+    }
+
+    Colonize::Gsound gsound("assets/GSOUND.COL");
+    assert(gsound.isLoaded());
+
+    // 1. Verify ToArms track info has voice 4 assigned to channel 9 (GM Drums)
+    const auto* toArmsInfo = gsound.getTrackInfo(Colonize::MusicId::ToArms);
+    assert(toArmsInfo != nullptr);
+    assert(toArmsInfo->voices.size() == 5);
+    assert(toArmsInfo->voices[4].channel == 9 && "ToArms voice 4 must be mapped to channel 9");
+
+    // 2. Verify generated MIDI contains Channel 9 (0x99) drum notes
+    auto midi = gsound.createStandardMidi(Colonize::MusicId::ToArms);
+    assert(!midi.empty());
+
+    bool foundAcousticSnare = false; // Pitch 38
+    bool foundElectricSnare = false; // Pitch 40
+    bool foundErraticSlowTempo = false; // Tempo < 30 BPM from old opcode 0xf1 bug
+    bool foundInitialTempoMeta = false;
+
+    for (size_t i = 0; i + 2 < midi.size(); ++i) {
+        // Channel 9 Note On (0x99)
+        if (midi[i] == 0x99) {
+            uint8_t pitch = midi[i + 1];
+            if (pitch == 38) foundAcousticSnare = true;
+            if (pitch == 40) foundElectricSnare = true;
+        }
+
+        // Set Tempo Meta Event: FF 51 03 tt tt tt
+        if (midi[i] == 0xff && midi[i + 1] == 0x51 && midi[i + 2] == 0x03 && i + 5 < midi.size()) {
+            foundInitialTempoMeta = true;
+            uint32_t uspqn = (static_cast<uint32_t>(midi[i + 3]) << 16) |
+                             (static_cast<uint32_t>(midi[i + 4]) << 8) |
+                             static_cast<uint32_t>(midi[i + 5]);
+            uint32_t bpm = 60000000 / uspqn;
+            if (bpm < 30) {
+                foundErraticSlowTempo = true;
+            }
+        }
+    }
+
+    assert(foundAcousticSnare && "ToArms must contain Acoustic Snare (pitch 38) on channel 9");
+    assert(foundElectricSnare && "ToArms must contain Electric Snare (pitch 40) on channel 9");
+    assert(foundInitialTempoMeta && "ToArms must contain initial SMF tempo meta event");
+    assert(!foundErraticSlowTempo && "ToArms must not contain erratic slow tempo changes from opcode 0xf1");
+
+    auto visualInfo = gsound.getTrackVisualInfo(Colonize::MusicId::ToArms);
+    assert(visualInfo.tempoBpm == 51 && "Nominal BPM must be 51 corresponding to 60.88 Hz PIT tick rate");
 }
 
 TEST(test_file_extension_handling) {

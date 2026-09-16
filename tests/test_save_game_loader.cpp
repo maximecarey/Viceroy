@@ -1823,6 +1823,170 @@ TEST(test_game_state_remove_unit_active_unit_and_transport_chain) {
     assert(state.getUnits().size() == 2);
 }
 
+TEST(test_music_picker_dialog_mappings_and_subdialogs) {
+    std::string assetsDir = "assets/";
+    if (!std::filesystem::exists(assetsDir + "GAME.TXT")) {
+        return;
+    }
+
+    // 1. Verify GAME.TXT entries and option counts
+    Colonize::TextParser parser;
+    auto textFile = parser.parseFile(assetsDir + "GAME.TXT");
+    assert(!textFile.getEntries().empty());
+
+    const auto* pickMusic = textFile.getEntry("PICKMUSIC");
+    assert(pickMusic != nullptr);
+    assert(pickMusic->options.size() == 15);
+
+    const auto* pickInd = textFile.getEntry("PICKINDEPENDENCE");
+    assert(pickInd != nullptr);
+    assert(pickInd->options.size() == 5);
+
+    const auto* pickMil = textFile.getEntry("PICKMILITARY");
+    assert(pickMil != nullptr);
+    assert(pickMil->options.size() == 4);
+
+    const auto* pickIndn = textFile.getEntry("PICKINDIAN");
+    assert(pickIndn != nullptr);
+    assert(pickIndn->options.size() == 4);
+
+    // Verify option text matches getMusicName
+    auto cleanText = [](const std::string& raw) {
+        std::string s = raw;
+        if (!s.empty() && s.front() == '"') s.erase(0, 1);
+        if (!s.empty() && s.back() == '"') s.pop_back();
+        return s;
+    };
+
+    for (size_t i = 0; i < Colonize::kGeneralMusicTracks.size(); ++i) {
+        std::string plain = cleanText(pickMusic->options[i].text.getPlainText());
+        assert(plain == Colonize::getMusicName(Colonize::kGeneralMusicTracks[i]));
+    }
+    assert(cleanText(pickMusic->options[12].text.getPlainText()) == "Independence Tunes");
+    assert(cleanText(pickMusic->options[13].text.getPlainText()) == "Military Tunes");
+    assert(cleanText(pickMusic->options[14].text.getPlainText()) == "Indian Tunes");
+
+    for (size_t i = 0; i < Colonize::kIndependenceMusicTracks.size(); ++i) {
+        std::string plain = cleanText(pickInd->options[i].text.getPlainText());
+        assert(plain == Colonize::getMusicName(Colonize::kIndependenceMusicTracks[i]));
+    }
+
+    for (size_t i = 0; i < Colonize::kMilitaryMusicTracks.size(); ++i) {
+        std::string plain = cleanText(pickMil->options[i].text.getPlainText());
+        assert(plain == Colonize::getMusicName(Colonize::kMilitaryMusicTracks[i]));
+    }
+
+    for (size_t i = 0; i < Colonize::kIndianMusicTracks.size(); ++i) {
+        std::string plain = cleanText(pickIndn->options[i].text.getPlainText());
+        assert(plain == Colonize::getMusicName(Colonize::kIndianMusicTracks[i]));
+    }
+
+    // 2. Verify GameScreen dialog interactions and transitions
+    auto state = std::make_unique<Viceroy::GameState>();
+    auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(state));
+
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(textFile);
+    gameScreen->setDialogManager(&dialogManager);
+
+    Viceroy::DialogRenderer dialogRenderer(nullptr, 640, 400);
+    gameScreen->setDialogRenderer(&dialogRenderer);
+
+    Viceroy::SoundManager soundManager;
+    soundManager.initialize(assetsDir);
+    gameScreen->setSoundManager(&soundManager);
+
+    gameScreen->onEnter();
+
+    SDL_Event retEvent{};
+    retEvent.type = SDL_KEYDOWN;
+    retEvent.key.keysym.sym = SDLK_RETURN;
+
+    SDL_Event escEvent{};
+    escEvent.type = SDL_KEYDOWN;
+    escEvent.key.keysym.sym = SDLK_ESCAPE;
+
+    // Test picking Hornpipe (option 8) in PICKMUSIC
+    gameScreen->openPickMusicDialog();
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKMUSIC");
+    gameScreen->getActiveDialog()->setSelectedIndex(8);
+    gameScreen->handleEvent(retEvent);
+    assert(soundManager.getCurrentMusicId() == Colonize::MusicId::Hornpipe);
+    assert(!gameScreen->hasActiveDialog());
+
+    // Test picking Bonny Morn (option 9) in PICKMUSIC
+    gameScreen->openPickMusicDialog();
+    assert(gameScreen->hasActiveDialog());
+    gameScreen->getActiveDialog()->setSelectedIndex(9);
+    gameScreen->handleEvent(retEvent);
+    assert(soundManager.getCurrentMusicId() == Colonize::MusicId::BonnyMorn);
+    assert(!gameScreen->hasActiveDialog());
+
+    // Test Independence sub-dialog transition (option 12)
+    gameScreen->openPickMusicDialog();
+    assert(gameScreen->hasActiveDialog());
+    gameScreen->getActiveDialog()->setSelectedIndex(12);
+    gameScreen->handleEvent(retEvent);
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKINDEPENDENCE");
+
+    // Pick Love Forever (option 0 in Independence)
+    gameScreen->getActiveDialog()->setSelectedIndex(0);
+    gameScreen->handleEvent(retEvent);
+    assert(soundManager.getCurrentMusicId() == Colonize::MusicId::LoveForever);
+    assert(!gameScreen->hasActiveDialog());
+
+    // Test Military sub-dialog transition (option 13)
+    gameScreen->openPickMusicDialog();
+    assert(gameScreen->hasActiveDialog());
+    gameScreen->getActiveDialog()->setSelectedIndex(13);
+    gameScreen->handleEvent(retEvent);
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKMILITARY");
+
+    // Pick To Arms (option 3 in Military)
+    gameScreen->getActiveDialog()->setSelectedIndex(3);
+    gameScreen->handleEvent(retEvent);
+    assert(soundManager.getCurrentMusicId() == Colonize::MusicId::ToArms);
+    assert(!gameScreen->hasActiveDialog());
+
+    // Test Indian sub-dialog transition (option 14)
+    gameScreen->openPickMusicDialog();
+    assert(gameScreen->hasActiveDialog());
+    gameScreen->getActiveDialog()->setSelectedIndex(14);
+    gameScreen->handleEvent(retEvent);
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKINDIAN");
+
+    // Pick Indian Victory (option 0 in Indian)
+    gameScreen->getActiveDialog()->setSelectedIndex(0);
+    gameScreen->handleEvent(retEvent);
+    assert(soundManager.getCurrentMusicId() == Colonize::MusicId::IndianVictory);
+    assert(!gameScreen->hasActiveDialog());
+
+    // Test direct open methods
+    gameScreen->openPickIndependenceDialog();
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKINDEPENDENCE");
+    gameScreen->handleEvent(escEvent);
+    assert(!gameScreen->hasActiveDialog());
+
+    gameScreen->openPickMilitaryDialog();
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKMILITARY");
+    gameScreen->handleEvent(escEvent);
+    assert(!gameScreen->hasActiveDialog());
+
+    gameScreen->openPickIndianDialog();
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "PICKINDIAN");
+    gameScreen->handleEvent(escEvent);
+    assert(!gameScreen->hasActiveDialog());
+
+    gameScreen->onExit();
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -1853,6 +2017,7 @@ void run_save_game_loader_tests() {
     test_side_panel_vertical_divider_bounds_runner r25;
     test_in_game_load_save_game_rebinding_and_render_runner r26;
     test_game_state_remove_unit_active_unit_and_transport_chain_runner r27;
+    test_music_picker_dialog_mappings_and_subdialogs_runner r28;
 }
 
 

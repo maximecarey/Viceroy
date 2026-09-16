@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 
@@ -15,7 +16,7 @@ enum class MusicCategory : uint8_t {
     Anthem
 };
 
-enum class MusicId : uint8_t {
+enum class MusicId : uint16_t {
     None = 0,
 
     // General Jukebox Tunes (0x20..0x27, 0x38..0x3b)
@@ -45,27 +46,28 @@ enum class MusicId : uint8_t {
     MorellisLesson            = 0x2f, // 47
     ToArms                    = 0x30, // 48
 
-    // Indian Tunes (0x31..0x34)
+    // Indian Tunes (0x31..0x33, 0x35)
     IndianVictory             = 0x31, // 49
     Natives                   = 0x32, // 50
     Tenochtitlan              = 0x33, // 51
-    PizarroAtCuzco            = 0x34, // 52
+    PizarroAtCuzco            = 0x35, // 53: Incan panpipes & Andean rhythm (@PICKINDIAN option 3)
 
-    // Cutscene & Cinematic Themes
-    OpeningVoyage             = 0x3e, // 62: Opening transatlantic voyage
-    WoodcutFanfare            = 0x3f, // 63: Discovery woodcut fanfare
-    VictoryCelebration        = 0x4d, // 77: Revolution won closing celebration
-    KingAudience              = 0x54, // 84: Audience with the Crown King
-    TeaPartyBoycott           = 0x56, // 86: Boston Tea Party boycott fanfare
-    DeclarationSignature      = 0x57, // 87: Signing Declaration of Independence
-    ContinentalCongress       = 0x58, // 88: Founding Father elected
-    DefeatLoss                = 0x5c, // 92: Colony fall / Defeat dirge
+    // Cutscenes, Event Themes & Discoveries (0x34, 0x36, 0x37, 0x3c..0x3f)
+    OpeningVoyage             = 0x34, // 52: Opening transatlantic voyage intro theme (OPENING.EXE)
+    TheFriarAndTheNun         = 0x36, // 54: Traditional 17th-century English country dance
+    FountainOfYouth           = 0x37, // 55: Lost City Rumor / Fountain of Youth discovery theme
+    HolyCityChime             = 0x3c, // 60: Lost City Holy Shrine / sacred ambient bells
+    VictoryCelebration        = 0x3d, // 61: Revolution victory celebration (CLOSING.EXE)
+    KingAudience              = 0x3e, // 62: Royal audience with the Crown King (TAXOPTIONS, KINGTAX)
+    EnglishAnthem             = 0x3f, // 63: English Royal Fanfare ("God Save the King" solo French horn)
 
-    // National Anthems
-    EnglishAnthem             = 0x52, // 82: "God Save the King"
-    FrenchAnthem              = 0x53, // 83: French National Anthem
-    SpanishAnthem             = 0x55, // 85: Spanish Royal March
-    DutchAnthem               = 0x5b  // 91: "Wilhelmus"
+    // Full 4-Voice National Anthems (0x8020..0x8023) & Special Cues (0x8024..0x8025)
+    EnglishNationalAnthem     = 0x8020, // Full 4-voice arrangement of "God Save the King"
+    FrenchAnthem              = 0x8021, // French National Anthem ("La Marseillaise")
+    SpanishAnthem             = 0x8022, // Spanish National Anthem ("Marcha Real")
+    DutchAnthem               = 0x8023, // Dutch National Anthem ("Wilhelmus van Nassouwe")
+    ChurchHymn                = 0x8024, // Sacred pipe organ church hymn
+    DefeatLoss                = 0x8025  // Defeat / colony destruction dirge (solemn string adagio)
 };
 
 constexpr std::string_view getMusicName(MusicId id) {
@@ -100,18 +102,19 @@ constexpr std::string_view getMusicName(MusicId id) {
         case MusicId::PizarroAtCuzco: return "Pizarro at Cuzco";
 
         case MusicId::OpeningVoyage: return "Opening Voyage";
-        case MusicId::WoodcutFanfare: return "Woodcut Fanfare";
+        case MusicId::TheFriarAndTheNun: return "The Friar and the Nun";
+        case MusicId::FountainOfYouth: return "The Fountain of Youth";
+        case MusicId::HolyCityChime: return "Holy City Chime";
         case MusicId::VictoryCelebration: return "Victory Celebration";
         case MusicId::KingAudience: return "King Audience";
-        case MusicId::TeaPartyBoycott: return "Tea Party Boycott";
-        case MusicId::DeclarationSignature: return "Declaration Signature";
-        case MusicId::ContinentalCongress: return "Continental Congress";
-        case MusicId::DefeatLoss: return "Defeat & Loss";
+        case MusicId::EnglishAnthem: return "English Royal Fanfare";
 
-        case MusicId::EnglishAnthem: return "English Anthem";
-        case MusicId::FrenchAnthem: return "French Anthem";
-        case MusicId::SpanishAnthem: return "Spanish Anthem";
-        case MusicId::DutchAnthem: return "Dutch Anthem";
+        case MusicId::EnglishNationalAnthem: return "English National Anthem";
+        case MusicId::FrenchAnthem: return "French National Anthem";
+        case MusicId::SpanishAnthem: return "Spanish National Anthem";
+        case MusicId::DutchAnthem: return "Dutch National Anthem";
+        case MusicId::ChurchHymn: return "Church Hymn";
+        case MusicId::DefeatLoss: return "Defeat & Loss";
         default: return "None";
     }
 }
@@ -130,6 +133,7 @@ constexpr MusicCategory getMusicCategory(MusicId id) {
         case MusicId::Hornpipe:
         case MusicId::HoleInTheWall:
         case MusicId::Nightingale:
+        case MusicId::TheFriarAndTheNun:
             return MusicCategory::General;
 
         case MusicId::LoveForever:
@@ -152,16 +156,16 @@ constexpr MusicCategory getMusicCategory(MusicId id) {
             return MusicCategory::Indian;
 
         case MusicId::OpeningVoyage:
-        case MusicId::WoodcutFanfare:
+        case MusicId::FountainOfYouth:
+        case MusicId::HolyCityChime:
         case MusicId::VictoryCelebration:
         case MusicId::KingAudience:
-        case MusicId::TeaPartyBoycott:
-        case MusicId::DeclarationSignature:
-        case MusicId::ContinentalCongress:
+        case MusicId::ChurchHymn:
         case MusicId::DefeatLoss:
             return MusicCategory::Cutscene;
 
         case MusicId::EnglishAnthem:
+        case MusicId::EnglishNationalAnthem:
         case MusicId::FrenchAnthem:
         case MusicId::SpanishAnthem:
         case MusicId::DutchAnthem:
@@ -186,6 +190,7 @@ constexpr std::string_view getMusicDescription(MusicId id) {
         case MusicId::Hornpipe: return "Sailors hornpipe / sea shanty";
         case MusicId::HoleInTheWall: return "Purcell English country dance melody";
         case MusicId::Nightingale: return "Melodic colonial flute and harp tune";
+        case MusicId::TheFriarAndTheNun: return "Traditional 17th-century Playford English country dance";
 
         case MusicId::LoveForever: return "Revolutionary War fife & drum melody";
         case MusicId::YorkFusiliers: return "March of the Royal Welch / York Fusiliers";
@@ -203,22 +208,67 @@ constexpr std::string_view getMusicDescription(MusicId id) {
         case MusicId::Tenochtitlan: return "Mesoamerican Aztec rhythmic melody";
         case MusicId::PizarroAtCuzco: return "Incan panpipe & Andean rhythmic tune";
 
-        case MusicId::OpeningVoyage: return "Opening transatlantic voyage theme";
-        case MusicId::WoodcutFanfare: return "Discovery and achievement woodcut fanfare";
-        case MusicId::VictoryCelebration: return "Independence achieved closing celebration";
+        case MusicId::OpeningVoyage: return "Opening transatlantic voyage intro theme";
+        case MusicId::FountainOfYouth: return "Lost City Rumor / Fountain of Youth discovery tune";
+        case MusicId::HolyCityChime: return "Sacred Indian holy shrine / burial mound chimes";
+        case MusicId::VictoryCelebration: return "Independence achieved closing celebration parade";
         case MusicId::KingAudience: return "Baroque courtly chamber music for royal audience";
-        case MusicId::TeaPartyBoycott: return "Boston Tea Party boycott rebellion fanfare";
-        case MusicId::DeclarationSignature: return "Declaration of Independence signature fanfare";
-        case MusicId::ContinentalCongress: return "Founding Father joined Congress fanfare";
-        case MusicId::DefeatLoss: return "Defeat & colony destruction dirge";
+        case MusicId::ChurchHymn: return "Solemn sacred church hymn on pipe organ";
+        case MusicId::DefeatLoss: return "Defeat & colony destruction solemn dirge";
 
-        case MusicId::EnglishAnthem: return "English National Anthem (God Save the King)";
-        case MusicId::FrenchAnthem: return "French National Anthem";
-        case MusicId::SpanishAnthem: return "Spanish Royal March (Marcha Real)";
-        case MusicId::DutchAnthem: return "Dutch National Anthem (Wilhelmus van Nassouwe)";
+        case MusicId::EnglishAnthem: return "English Royal Fanfare (\"God Save the King\" solo horn)";
+        case MusicId::EnglishNationalAnthem: return "English National Anthem (\"God Save the King\" full)";
+        case MusicId::FrenchAnthem: return "French National Anthem (\"La Marseillaise\")";
+        case MusicId::SpanishAnthem: return "Spanish Royal March (\"Marcha Real\")";
+        case MusicId::DutchAnthem: return "Dutch National Anthem (\"Wilhelmus van Nassouwe\")";
 
         default: return "Unknown Music Track";
     }
 }
+
+// ============================================================================
+// Soundtrack Menu Jukebox Option Mappings (GAME.TXT dialogs)
+// ============================================================================
+
+// General Tunes in the order they appear in @PICKMUSIC (options 0..11)
+inline constexpr std::array<MusicId, 12> kGeneralMusicTracks = {
+    MusicId::BirdSong,       // 0: 0x20
+    MusicId::SmokyTune,      // 1: 0x21
+    MusicId::Cornwall,       // 2: 0x22
+    MusicId::ShadyGrove,     // 3: 0x23
+    MusicId::FiddlersDance,  // 4: 0x24
+    MusicId::JineTheCavalry, // 5: 0x25
+    MusicId::JoeClark,       // 6: 0x26
+    MusicId::LittleFiddle,   // 7: 0x27
+    MusicId::Hornpipe,       // 8: 0x39
+    MusicId::BonnyMorn,      // 9: 0x38
+    MusicId::HoleInTheWall,  // 10: 0x3A
+    MusicId::Nightingale     // 11: 0x3B
+};
+
+// Independence Tunes in the order they appear in @PICKINDEPENDENCE (options 0..4)
+inline constexpr std::array<MusicId, 5> kIndependenceMusicTracks = {
+    MusicId::LoveForever,              // 0: 0x28
+    MusicId::YorkFusiliers,            // 1: 0x29
+    MusicId::WashingtonArtilleryMarch, // 2: 0x2A
+    MusicId::RoadToBoston,             // 3: 0x2B
+    MusicId::IndependenceWay           // 4: 0x2C
+};
+
+// Military Tunes in the order they appear in @PICKMILITARY (options 0..3)
+inline constexpr std::array<MusicId, 4> kMilitaryMusicTracks = {
+    MusicId::TheReveille,         // 0: 0x2D
+    MusicId::SuccessfulCampaign,  // 1: 0x2E
+    MusicId::MorellisLesson,      // 2: 0x2F
+    MusicId::ToArms               // 3: 0x30
+};
+
+// Indian Tunes in the order they appear in @PICKINDIAN (options 0..3)
+inline constexpr std::array<MusicId, 4> kIndianMusicTracks = {
+    MusicId::IndianVictory,   // 0: 0x31
+    MusicId::Natives,         // 1: 0x32
+    MusicId::Tenochtitlan,    // 2: 0x33
+    MusicId::PizarroAtCuzco   // 3: 0x35
+};
 
 } // namespace Colonize

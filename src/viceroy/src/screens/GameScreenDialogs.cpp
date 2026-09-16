@@ -13,6 +13,9 @@ constexpr char kGameOptionsDialog[] = "GAMEOPTIONS";
 constexpr char kColonyOptionsDialog[] = "COLONYOPTIONS";
 constexpr char kSoundOptionsDialog[] = "SOUNDOPTIONS";
 constexpr char kPickMusicDialog[] = "PICKMUSIC";
+constexpr char kPickIndependenceDialog[] = "PICKINDEPENDENCE";
+constexpr char kPickMilitaryDialog[] = "PICKMILITARY";
+constexpr char kPickIndianDialog[] = "PICKINDIAN";
 constexpr char kSaveGameDialog[] = "SAVEGAME";
 constexpr char kLoadGameDialog[] = "LOADGAME";
 constexpr char kDeclareDialog[] = "DECLARE";
@@ -59,6 +62,106 @@ void GameScreen::openSoundOptionsDialog() {
 
 void GameScreen::openPickMusicDialog() {
     openDialogByName(kPickMusicDialog);
+    Dialog* dlg = _activeDialog ? _activeDialog.get() : _pendingDialog.get();
+    if (dlg && getSoundManager()) {
+        auto cur = getSoundManager()->getCurrentMusicId();
+        for (size_t i = 0; i < Colonize::kGeneralMusicTracks.size(); ++i) {
+            if (Colonize::kGeneralMusicTracks[i] == cur) {
+                dlg->setSelectedIndex(static_cast<int>(i));
+                break;
+            }
+        }
+        for (size_t i = 0; i < Colonize::kIndependenceMusicTracks.size(); ++i) {
+            if (Colonize::kIndependenceMusicTracks[i] == cur) {
+                dlg->setSelectedIndex(12);
+                break;
+            }
+        }
+        for (size_t i = 0; i < Colonize::kMilitaryMusicTracks.size(); ++i) {
+            if (Colonize::kMilitaryMusicTracks[i] == cur) {
+                dlg->setSelectedIndex(13);
+                break;
+            }
+        }
+        for (size_t i = 0; i < Colonize::kIndianMusicTracks.size(); ++i) {
+            if (Colonize::kIndianMusicTracks[i] == cur) {
+                dlg->setSelectedIndex(14);
+                break;
+            }
+        }
+    }
+}
+
+void GameScreen::openPickIndependenceDialog() {
+    if (!getDialogManager()) {
+        return;
+    }
+    auto dialog = getDialogManager()->createDialog(kPickIndependenceDialog);
+    if (dialog) {
+        dialog->useSmallFont(false);
+        if (getSoundManager()) {
+            auto cur = getSoundManager()->getCurrentMusicId();
+            for (size_t i = 0; i < Colonize::kIndependenceMusicTracks.size(); ++i) {
+                if (Colonize::kIndependenceMusicTracks[i] == cur) {
+                    dialog->setSelectedIndex(static_cast<int>(i));
+                    break;
+                }
+            }
+        }
+        if (_activeDialog) {
+            _pendingDialog = std::move(dialog);
+        } else {
+            _activeDialog = std::move(dialog);
+        }
+    }
+}
+
+void GameScreen::openPickMilitaryDialog() {
+    if (!getDialogManager()) {
+        return;
+    }
+    auto dialog = getDialogManager()->createDialog(kPickMilitaryDialog);
+    if (dialog) {
+        dialog->useSmallFont(false);
+        if (getSoundManager()) {
+            auto cur = getSoundManager()->getCurrentMusicId();
+            for (size_t i = 0; i < Colonize::kMilitaryMusicTracks.size(); ++i) {
+                if (Colonize::kMilitaryMusicTracks[i] == cur) {
+                    dialog->setSelectedIndex(static_cast<int>(i));
+                    break;
+                }
+            }
+        }
+        if (_activeDialog) {
+            _pendingDialog = std::move(dialog);
+        } else {
+            _activeDialog = std::move(dialog);
+        }
+    }
+}
+
+void GameScreen::openPickIndianDialog() {
+    if (!getDialogManager()) {
+        return;
+    }
+    auto dialog = getDialogManager()->createDialog(kPickIndianDialog);
+    if (dialog) {
+        dialog->useSmallFont(false);
+        if (getSoundManager()) {
+            auto cur = getSoundManager()->getCurrentMusicId();
+            for (size_t i = 0; i < Colonize::kIndianMusicTracks.size(); ++i) {
+                if (Colonize::kIndianMusicTracks[i] == cur) {
+                    dialog->setSelectedIndex(static_cast<int>(i));
+                    break;
+                }
+            }
+        }
+        if (_activeDialog) {
+            _pendingDialog = std::move(dialog);
+        } else {
+            _activeDialog = std::move(dialog);
+        }
+    }
 }
 
 void GameScreen::openSaveGameDialog() {
@@ -251,11 +354,14 @@ void GameScreen::registerDialogCallbacks() {
         return;
     }
 
-    constexpr std::array<DialogCallbackBinding, 17> dialogCallbackBindings{{
+    constexpr std::array<DialogCallbackBinding, 20> dialogCallbackBindings{{
         {kGameOptionsDialog, &GameScreen::onGameOptionsDialogActivated},
         {kColonyOptionsDialog, &GameScreen::onColonyReportOptionsDialogActivated},
         {kSoundOptionsDialog, &GameScreen::onSoundOptionsDialogActivated},
         {kPickMusicDialog, &GameScreen::onPickMusicDialogActivated},
+        {kPickIndependenceDialog, &GameScreen::onPickIndependenceDialogActivated},
+        {kPickMilitaryDialog, &GameScreen::onPickMilitaryDialogActivated},
+        {kPickIndianDialog, &GameScreen::onPickIndianDialogActivated},
         {kSaveGameDialog, &GameScreen::onSaveGameDialogActivated},
         {kLoadGameDialog, &GameScreen::onLoadGameDialogActivated},
         {kDeclareDialog, &GameScreen::onDeclareDialogActivated},
@@ -283,11 +389,14 @@ void GameScreen::unregisterDialogCallbacks() {
         return;
     }
 
-    constexpr std::array<const char*, 17> dialogNames{{
+    constexpr std::array<const char*, 20> dialogNames{{
         kGameOptionsDialog,
         kColonyOptionsDialog,
         kSoundOptionsDialog,
         kPickMusicDialog,
+        kPickIndependenceDialog,
+        kPickMilitaryDialog,
+        kPickIndianDialog,
         kSaveGameDialog,
         kLoadGameDialog,
         kDeclareDialog,
@@ -329,22 +438,62 @@ void GameScreen::onPickMusicDialogActivated(Dialog& dialog, int optionIndex) {
     }
 
     if (optionIndex == 12) {
-        // Open Independances tunes dialog
+        openPickIndependenceDialog();
         return;
     }
 
     if (optionIndex == 13) {
-        // Open Military tunes dialog
+        openPickMilitaryDialog();
         return;
     }
 
     if (optionIndex == 14) {
-        // Open Indian tunes dialog
+        openPickIndianDialog();
         return;
     }
 
-    playMusic(static_cast<Colonize::MusicId> (optionIndex + (uint8_t) Colonize::MusicId::BirdSong));
-    return;
+    if (optionIndex >= 0 && optionIndex < static_cast<int>(Colonize::kGeneralMusicTracks.size())) {
+        playMusic(Colonize::kGeneralMusicTracks[optionIndex]);
+    }
+}
+
+void GameScreen::onPickIndependenceDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0) {
+        closeActiveDialog();
+        return;
+    }
+
+    if (optionIndex >= 0 && optionIndex < static_cast<int>(Colonize::kIndependenceMusicTracks.size())) {
+        playMusic(Colonize::kIndependenceMusicTracks[optionIndex]);
+    }
+}
+
+void GameScreen::onPickMilitaryDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0) {
+        closeActiveDialog();
+        return;
+    }
+
+    if (optionIndex >= 0 && optionIndex < static_cast<int>(Colonize::kMilitaryMusicTracks.size())) {
+        playMusic(Colonize::kMilitaryMusicTracks[optionIndex]);
+    }
+}
+
+void GameScreen::onPickIndianDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0) {
+        closeActiveDialog();
+        return;
+    }
+
+    if (optionIndex >= 0 && optionIndex < static_cast<int>(Colonize::kIndianMusicTracks.size())) {
+        playMusic(Colonize::kIndianMusicTracks[optionIndex]);
+    }
 }
 
 void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {

@@ -134,8 +134,11 @@ void ClosingCelebrationScreen::onEnter() {
     _nextFireworkDelay = 0.5f;
     initConcurrentLayers();
     
-    // AUDIO TRIGGER: Play triumphant Independence Victory Anthem
-    // Example: Audio::SoundManager::playMusicTrack(MusicTrack::VictoryAnthem);
+    playMusic(MusicTrack::VictoryCelebration);
+}
+
+void ClosingCelebrationScreen::onExit() {
+    stopMusic();
 }
 
 ScreenResult ClosingCelebrationScreen::handleEvent(const SDL_Event& event) {

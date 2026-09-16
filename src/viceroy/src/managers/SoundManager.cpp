@@ -198,7 +198,7 @@ void SoundManager::playMusic(Colonize::MusicId id, bool loop) {
 
     auto midi = _gsound.createStandardMidi(id);
     auto info = _gsound.getTrackVisualInfo(id);
-    playMidi(midi, loop, info.tempoBpm > 0 ? info.tempoBpm : 120);
+    playMidi(midi, loop, info.tempoBpm > 0 ? info.tempoBpm : 51);
     _currentMusicId = id;
 }
 
@@ -212,7 +212,7 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
     _musicLoop = loop;
     _musicPlaying = true;
     _musicPaused = false;
-    _currentBpm = bpm > 0 ? bpm : 120;
+    _currentBpm = bpm > 0 ? bpm : 51;
     _playbackStartTime = SDL_GetTicks();
     _totalPausedMs = 0;
     _pauseStartTime = 0;
@@ -248,16 +248,24 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
                 if (loop) {
                     UInt32 numTracks = 0;
                     MusicSequenceGetTrackCount(sequence, &numTracks);
+                    MusicTimeStamp maxTrackLen = 0;
                     for (UInt32 t = 0; t < numTracks; ++t) {
                         ::MusicTrack track = nullptr;
                         MusicSequenceGetIndTrack(sequence, t, &track);
                         MusicTimeStamp trackLen = 0;
                         UInt32 sz = sizeof(trackLen);
                         MusicTrackGetProperty(track, kSequenceTrackProperty_TrackLength, &trackLen, &sz);
-                        if (trackLen > 0) {
-                            MusicTrackLoopInfo loopInfo;
-                            loopInfo.loopDuration = trackLen;
-                            loopInfo.numberOfLoops = 0; // 0 = infinite loop
+                        if (trackLen > maxTrackLen) {
+                            maxTrackLen = trackLen;
+                        }
+                    }
+                    if (maxTrackLen > 0) {
+                        MusicTrackLoopInfo loopInfo;
+                        loopInfo.loopDuration = maxTrackLen;
+                        loopInfo.numberOfLoops = 0; // 0 = infinite loop
+                        for (UInt32 t = 0; t < numTracks; ++t) {
+                            ::MusicTrack track = nullptr;
+                            MusicSequenceGetIndTrack(sequence, t, &track);
                             MusicTrackSetProperty(track, kSequenceTrackProperty_LoopInfo, &loopInfo, sizeof(loopInfo));
                         }
                     }

@@ -45,9 +45,11 @@ void KingAudienceScreen::onEnter() {
     _selectedOption = 0;
     initKingAnimation();
     
-    // AUDIO TRIGGER: Play royal court fanfare / King theme
-    // Example: Audio::SoundManager::playMusicTrack(MusicTrack::TheReveille);
-    // If Angry King: Audio::SoundManager::playSFX(SFXId::KingGrumble);
+    playMusic(MusicTrack::KingAudience);
+}
+
+void KingAudienceScreen::onExit() {
+    stopMusic();
 }
 
 ScreenResult KingAudienceScreen::handleEvent(const SDL_Event& event) {

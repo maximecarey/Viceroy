@@ -240,8 +240,14 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
 
         // Title and index
         char titleBuf[128];
-        snprintf(titleBuf, sizeof(titleBuf), "Track %02zu / %02zu: %s (ID: 0x%02X)",
-                 currentIdx + 1, gsound.getTrackCount(), track.name.c_str(), static_cast<uint8_t>(track.id));
+        uint16_t rawId = static_cast<uint16_t>(track.id);
+        if (rawId > 0xff) {
+            snprintf(titleBuf, sizeof(titleBuf), "Track %02zu / %02zu: %s (ID: 0x%04X)",
+                     currentIdx + 1, gsound.getTrackCount(), track.name.c_str(), rawId);
+        } else {
+            snprintf(titleBuf, sizeof(titleBuf), "Track %02zu / %02zu: %s (ID: 0x%02X)",
+                     currentIdx + 1, gsound.getTrackCount(), track.name.c_str(), rawId);
+        }
         ctx.renderText(titleBuf, 35, 32, false, 2);
 
         // Category & Description
