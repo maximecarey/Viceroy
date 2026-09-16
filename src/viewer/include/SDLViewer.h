@@ -1,8 +1,11 @@
 #pragma once
+
 #include <SDL2/SDL.h>
-#include <chrono>
 #include <memory>
-#include <map>
+#include <string>
+#include <vector>
+#include <unordered_map>
+
 #include <colonize/MadsPack.h>
 #include <colonize/Palette.h>
 #include <colonize/Picture.h>
@@ -15,19 +18,28 @@
 #include <colonize/Coldig.h>
 #include <colonize/SoundId.h>
 
+#include "strategies/ViewerContext.h"
+#include "strategies/PaletteViewer.h"
+#include "strategies/PictureViewer.h"
+#include "strategies/SpriteViewer.h"
+#include "strategies/FontViewer.h"
+#include "strategies/AnimationViewer.h"
+#include "strategies/MapViewer.h"
+#include "strategies/AudioViewer.h"
+
 static constexpr const char* DEFAULT_PALETTE = "VICEROY.PAL";
 static constexpr const char* TERRAIN_SPRITES = "TERRAIN.SS";
 static constexpr const char* PHYS_SPRITES = "PHYS0.SS";
 static constexpr int TILE_SIZE = 16;
 
-class SDLViewer {
+class SDLViewer : public ViewerContext {
 public:
     explicit SDLViewer(const std::string& assetsPath = "");
-    ~SDLViewer();
+    ~SDLViewer() override;
 
     void setAssetsPath(const std::string& assetsPath) { _assetsPath = assetsPath; }
-    std::string resolveAssetPath(const std::string& filename) const;
 
+    // Facade API delegated to dedicated strategies
     void viewSprites(const Colonize::MadsPack& pack);
     void viewFont(const Colonize::MadsPack& pack);
     void viewAnimation(const std::string& txtFilePath);
@@ -35,96 +47,40 @@ public:
     void viewMap(const std::string& mapFilePath);
     void viewPalette(const std::string& palFilePath);
     void viewAudio(const std::string& binFilePath);
-    
-    // Export map to BMP file without running event loop
     void exportMap(const std::string& mapFilePath, const std::string& outputPath);
 
-private:
-    void handleSpriteEvent(const SDL_Event& event, size_t maxFrames);
-    void handleBasicEvent(const SDL_Event& event);
-    void handleMapEvent(const SDL_Event& event);
-    void renderSprite(const Colonize::Sprite& sprite);
-    void renderFontGrid(const Colonize::MadsPack& pack);
-    void renderPicture(const Colonize::Picture& picture);
-    void renderMap();
-    
-    // Load terrain sprites for map rendering
-    void loadTerrainSprites();
-    void loadPhysSprites();
-    void createBlendMasks();  // Create blend mask textures from PHYS sprites
-    
-    // Get the tile index for a terrain byte
-    int getTileIndex(uint8_t terrainByte, int y, int mapHeight) const;
-    
-    // Get base terrain type (0-7) from a terrain byte, -1 if water
-    int getBaseTerrainType(uint8_t terrainByte) const;
-    
-    // Get terrain byte at coordinates (handles both Map and SaveGame)
-    uint8_t getTerrainAt(int x, int y) const;
-    
-    // Render terrain blending for a tile
-    void renderTerrainBlending(int x, int y, int scaledTileSize);
-    
-    // Get PHYS sprite indices for terrain features at a tile
-    
-    // Get PHYS sprite indices for terrain features at a tile
-    std::vector<int> getPhysSpriteIndices(int x, int y) const;
-    
-    // Render shorelines for a water tile (8x8 sprites at corners)
-    void renderShorelines(int x, int y, int scaledTileSize);
-    
-    // Export current map view to a BMP file
-    void exportMapToBMP(const std::string& filename);
-    
-    // Check if neighbor has the same feature (for connected sprites)
-    bool hasFeatureAt(int x, int y, uint8_t featureMask) const;
-    
-    // Get resource sprite index for a tile (-1 if no resource)
-    int getResourceSpriteIndex(int x, int y) const;
-    
-    // Helper to load sprite sheets for animation
-    std::string getSpriteSheetPath(int seriesNum, const std::string& baseName);
-    void loadSpriteSheets(const Colonize::Animation& animation, const std::string& basePath);
-
-    SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height, 
-                                         const Colonize::Palette& palette, bool transparentGray = false);
-    std::string _assetsPath;
-    SDL_Window* _window;
-    SDL_Renderer* _renderer;
-    bool _running;
-    int _currentFrame;
-    std::chrono::steady_clock::time_point _lastFrameTime;
-    std::unique_ptr<Colonize::Palette> _palette;
-    
-    // Cache loaded sprite sheets for animation
-    std::map<int, std::unique_ptr<Colonize::SpriteSheet>> _spriteSheets;
-    
-    // Map rendering
-    std::unique_ptr<Colonize::Map> _map;
-    std::unique_ptr<Colonize::SaveGame> _saveGame;  // For save game viewing
-    std::unique_ptr<Colonize::SpriteSheet> _terrainSprites;
-    std::unique_ptr<Colonize::SpriteSheet> _physSprites;
-    std::vector<SDL_Texture*> _terrainTextures;
-    std::vector<SDL_Texture*> _physTextures;
-    std::vector<SDL_Texture*> _blendMasks;  // Blend masks for terrain transitions (N, E, S, W)
-    int _scrollX = 0;
-    int _scrollY = 0;
-    int _zoomLevel = 4;  // Default zoom for sprites
-    float _mapZoom = 1.0f;  // Zoom for map view
-    bool _showFeatures = true;  // Toggle terrain feature overlays
-    bool _showResources = true; // Toggle resource overlays
-    
-    // UI overlay
-    bool _showOverlay = true;
-    std::unique_ptr<Colonize::Font> _uiFont;
-    size_t _totalFrames = 0;  // For sprite viewer
-    
-    // Helper for text rendering
-    void loadUIFont();
+    // ViewerContext interface implementation
+    SDL_Window* getWindow() const override { return _window; }
+    SDL_Renderer* getRenderer() const override { return _renderer; }
+    const std::string& getAssetsPath() const override { return _assetsPath; }
+    std::string resolveAssetPath(const std::string& filename) const override;
+    const Colonize::Palette& getDefaultPalette() const override { return *_palette; }
+    Colonize::Font* getUIFont() override;
+    SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height,
+                                         const Colonize::Palette& palette, bool transparentGray = false) override;
     void renderText(const std::string& text, int x, int y, bool alignRight = false, int scale = 2,
-                    const Colonize::Font* font = nullptr);
-    void renderPaletteText(const std::string& text, int x, int y);
+                    const Colonize::Font* font = nullptr) override;
+    void renderPaletteText(const std::string& text, int x, int y) override;
+    void handleBasicEvent(const SDL_Event& event, bool& running) override;
+
+private:
+    void loadUIFont();
     void clearTextCache();
+
+    std::string _assetsPath;
+    SDL_Window* _window = nullptr;
+    SDL_Renderer* _renderer = nullptr;
+    std::unique_ptr<Colonize::Palette> _palette;
+    std::unique_ptr<Colonize::Font> _uiFont;
+
+    // Strategies
+    SpriteViewer _spriteViewer;
+    PictureViewer _pictureViewer;
+    FontViewer _fontViewer;
+    AnimationViewer _animationViewer;
+    MapViewer _mapViewer;
+    PaletteViewer _paletteViewer;
+    AudioViewer _audioViewer;
 
     struct ViewerTextCacheKey {
         std::string text;

@@ -11,11 +11,19 @@ add_executable(viewer
     src/main.cpp
     src/SDLViewer.cpp
     src/AssetViewer.cpp
+    src/strategies/PaletteViewer.cpp
+    src/strategies/PictureViewer.cpp
+    src/strategies/SpriteViewer.cpp
+    src/strategies/FontViewer.cpp
+    src/strategies/AnimationViewer.cpp
+    src/strategies/MapViewer.cpp
+    src/strategies/AudioViewer.cpp
 )
 
 target_include_directories(viewer 
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/src/viceroy/include
         ${SDL2_INCLUDE_DIRS}
 )

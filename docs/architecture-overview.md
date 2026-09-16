@@ -52,52 +52,72 @@ Important files:
 
 ### `src/sdlutil`
 
-This is a very small bridge layer used by the SDL applications. At the moment it is mostly a texture helper (`RenderedTextTexture`) rather than a broad UI or rendering framework.
+This is a shared SDL helper layer used by the SDL frontends (`viceroy` and `viewer`). It owns:
+
+- Unified 256-color indexed-to-RGB surface and hardware texture conversion (`TextureUtils`) with precomputed 256-color lookup tables (LUT) and alpha transparency rules
+- Text rendering helper (`RenderedTextTexture`)
 
 ### `src/viceroy`
 
 This is the main application layer. It owns:
 
-- SDL startup and event loop
+- SDL startup and 60 FPS capped event loop
 - Screen stack and screen lifecycle
 - Dialog state and dialog rendering
-- Asset and font managers
+- Asset, font, and sound managers
 - Runtime `GameState`
-- Map viewport rendering and interaction
+- Map viewport rendering, camera control, and interaction
 - Save-file-to-runtime conversion
 
-The screen system is the main composition point. Shared services are created in `main.cpp`, injected into `ScreenManager`, and then pushed into each screen instance.
+The codebase is organized into focused subdirectories:
+
+- `widgets/`: UI widgets and map viewport subcomponents (`MapViewportWidget`, `MapCameraController`, `RoadRenderer`, `TerrainBlender`, `MiniMapWidget`, `SidePanelWidget`, `Dialog`, `GameMenu`)
+- `rendering/`: Visual presentation renderers, animation compositor, text caching, and drawing utilities (`DialogRenderer`, `EntityRenderer`, `AnimationCompositor`, `LabelManager`, `RenderUtils`, `TextCache`)
+- `managers/`: Resource management and audio subsystem (`AssetManager`, `FontManager`, `SoundManager`)
+- `game/`: Game state and persistence (`GameState`, `GameAction`, `SaveGameLoader`, `SaveSlotEnumerator`)
+- `screens/`: Screen stack implementations (`MainMenuScreen`, `GameScreen`, `EuropeScreen`, etc.)
 
 Important files:
 
 - `src/main.cpp`
-- `include/Screen.h`
-- `src/Screen.cpp`
-- `include/Dialog.h`
-- `include/AssetManager.h`
-- `include/GameState.h`
+- `include/Screen.h` / `src/Screen.cpp`
+- `include/widgets/Dialog.h`
+- `include/widgets/MapViewportWidget.h`
+- `include/widgets/MapCameraController.h`
+- `include/widgets/RoadRenderer.h`
+- `include/widgets/TerrainBlender.h`
+- `include/managers/AssetManager.h`
+- `include/managers/SoundManager.h`
+- `include/game/GameState.h`
+- `include/rendering/DialogRenderer.h`
 - `src/screens/GameScreen.cpp`
 
 ### `src/viewer`
 
-This is a separate SDL application focused on inspection rather than gameplay. It reuses the `colonize` parsers directly, then implements its own rendering path in `SDLViewer`.
+This is a separate SDL application focused on inspection and debugging rather than gameplay. It reuses the `colonize` parsers and `sdlutil` texture conversions directly.
 
-It currently supports:
+`SDLViewer` is built around the Strategy Pattern (`ViewerContext`), delegating mode-specific rendering and input handling to dedicated strategy classes located in `strategies/`:
 
-- `.PIK`, `.SS`, `.FF`
-- animation text files (`OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT`)
-- `.MP` and `.SAV` map-style rendering
-- palette viewing/export support
+- `PaletteViewer`: 256-color VGA palette inspection, color swatches, and RGB values
+- `PictureViewer`: `.PIK` picture display and transparency toggles
+- `SpriteViewer`: Sprite sheet browsing, frames, and anchor points
+- `FontViewer`: ASCII glyph grids and sample text rendering
+- `AnimationViewer`: Cutscene animation sequences (`OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT`)
+- `MapViewer`: `.MP` and `.SAV` map-style rendering and PNG export
+- `AudioViewer`: Waveform visualization and digitized sound effect playback (`COLDIG.BIN`)
 
 Important files:
 
 - `src/main.cpp`
 - `src/AssetViewer.cpp`
-- `src/SDLViewer.cpp`
+- `include/SDLViewer.h` / `src/SDLViewer.cpp`
+- `include/strategies/ViewerContext.h`
+- `include/strategies/` (strategy headers)
+- `src/strategies/` (strategy implementations)
 
 ### `tools`
 
-This folder contains one wired debugging tool (`font_inspector`) plus several standalone exploratory C++ sources that are not currently connected to the build.
+This folder contains wired diagnostic executables configured in CMake (`font_inspector`, `check_font`, `compare_sprites`, `find_colors`).
 
 ## Dependency Layers
 
@@ -121,15 +141,16 @@ Startup sequence:
 
 1. Parse optional assets path argument, defaulting to `assets/`.
 2. Initialize SDL window and renderer.
-3. Create `FontManager` and load standard fonts plus the default palette.
-4. Load `Colonize::GameData` from the assets directory.
-5. Create `DialogManager` and initialize it from `GameData::getGameText()`.
-6. Create `LabelManager` and initialize it from `GameData::getLabels()`.
-7. Create `DialogRenderer`, inject the global palette, and attach `FontManager`.
-8. Create `AssetManager`, initialize it with renderer/assets path, then pass in the default palette.
-9. Create `TextCache`.
-10. Create `ScreenManager`, inject all shared services, and inject the global palette.
-11. Push `MainMenuScreen` and enter the main SDL event/update/render loop.
+3. Initialize `SoundManager` (audio subsystem with 16 mixing channels and General MIDI sequencer) and load `COLDIG.BIN` and `GSOUND.COL`.
+4. Create `FontManager` and load standard fonts plus the default palette.
+5. Load `Colonize::GameData` from the assets directory.
+6. Create `DialogManager` and initialize it from `GameData::getGameText()`.
+7. Create `LabelManager` and initialize it from `GameData::getLabels()`.
+8. Create `DialogRenderer`, inject the global palette, and attach `FontManager`.
+9. Create `AssetManager`, initialize it with renderer/assets path, then pass in the default palette.
+10. Create `TextCache`.
+11. Create `ScreenManager`, inject all shared services (including `SoundManager`), and inject the global palette.
+12. Push `MainMenuScreen` and enter the main SDL event/update/render loop (capped at 60 FPS).
 
 Note: palette initialization is now treated as mandatory for startup. If the default palette cannot be loaded, `viceroy` exits with an error instead of continuing in a degraded color mode.
 
@@ -141,12 +162,13 @@ The main shared runtime services are:
 
 | Service | Responsibility |
 |---------|----------------|
-| `FontManager` | Load and cache fonts |
+| `FontManager` | Load and cache pre-decoded fonts (`FONTTINY.FF`, etc.) |
+| `SoundManager` | Cross-platform digital audio mixing (`COLDIG.BIN` 35 SFX) and MIDI soundtrack playback (`GSOUND.COL` 37 tracks) |
 | `DialogManager` | Build runtime dialogs from GameData-backed entries or in-memory dialog specs |
 | `DialogRenderer` | Render dialog state to SDL |
 | `LabelManager` | Build section lookups from GameData-backed label entries |
-| `AssetManager` | Load/cached converted picture and sprite textures |
-| `TextCache` | Cache rendered text textures by font/color/scale |
+| `AssetManager` | Load/cache converted picture and sprite textures |
+| `TextCache` | Cache rendered text textures with zero-allocation `std::string_view` lookups |
 | `ScreenManager` | Own shared runtime palette and expose palette-index color lookup to screens |
 | `GameData` | Structured gameplay/reference data from text assets |
 
@@ -179,6 +201,11 @@ Current screen implementations include:
 - `NewGameScreen`
 - `GameScreen`
 - `EuropeScreen`
+- `OpeningCinematicScreen`
+- `ClosingCelebrationScreen`
+- `WoodcutScreen`
+- `DeclarationSignatureScreen`
+- `KingAudienceScreen`
 - `StaticBackgroundScreen`
 - `StubScreen`
 
@@ -223,17 +250,21 @@ See also:
 
 ## Viewer Runtime Flow
 
-The `viewer` executable is much thinner than `viceroy`.
+The `viewer` executable is built around the Strategy Pattern:
 
 Flow:
 
-1. `viewer/src/main.cpp` parses the CLI arguments.
-2. `AssetViewer` infers the asset type from the path/extension.
-3. For map and save files, `SDLViewer` uses dedicated map rendering.
-4. For pictures, sprite sheets, and fonts, the file is opened as `MadsPack` and handed to an `SDLViewer::view*` method.
-5. The viewer maintains its own SDL window, renderer, palette, zoom state, scrolling state, and sprite caches.
-
-The viewer is intentionally useful as a debugging tool, but it is not just a thin shell over `viceroy` services; it duplicates part of the frontend asset/rendering stack.
+1. `viewer/src/main.cpp` parses CLI arguments and resolves asset paths.
+2. `AssetViewer` detects the asset format from file extension or content header.
+3. `SDLViewer` initializes SDL, the shared palette, text cache, and instantiates the dedicated strategy matching the asset:
+   - `MapViewer` for `.MP` maps and `.SAV` savegames
+   - `SpriteViewer` for `.SS` sprite sheets
+   - `PictureViewer` for `.PIK` images
+   - `FontViewer` for `.FF` fonts
+   - `AnimationViewer` for `.MOV` and `.TXT` animation scripts
+   - `PaletteViewer` for `.PAL` palettes
+   - `AudioViewer` for `COLDIG.BIN` sound archives
+4. Strategy delegates rendering and events through `ViewerContext`.
 
 ## Current Extension Points
 
@@ -243,15 +274,19 @@ These are the cleanest places to extend the architecture as it exists today:
 - Add new screens in `src/viceroy/src/screens`
 - Extend `GameState` for runtime gameplay logic
 - Extend `GameData` when more `NAMES.TXT`-style sections are needed
-- Reuse `AssetManager` and `DialogRenderer` when adding more `viceroy` UI surfaces
+- Add new viewer modes by implementing a strategy in `src/viewer/include/strategies/`
 
 ## Architectural Notes
 
-The project already has a useful separation between parsing and presentation. The biggest gaps are not in the overall module split, but in the frontend/runtime consistency:
+The project maintains a clear separation between binary decoding and presentation:
 
-- duplicated palette and texture conversion logic between `viewer` and `viceroy`
-- mixed ownership of structured text data across `GameData`, `DialogManager`, and `LabelManager`
-- raw cached texture pointers in screen code
-- several loaders expecting assets that are not currently present in `assets/`
+- Unified texture conversion pipeline in `src/sdlutil/TextureUtils` shared by both `viceroy` and `viewer`.
+- Screen lifecycle managed via deferred replacement in `ScreenManager` avoiding use-after-free risks during transitions.
+- Zero-allocation `std::string_view` transparent cache lookups in `TextCache`.
+- Dedicated viewer strategies decoupling disparate format inspection from main window loop.
+
+Remaining design areas under active enhancement:
+- Decoupling hardcoded transparency file names in `AssetManager`
+- Extending in-game simulation logic on top of `GameState`
 
 Those issues are described in more detail in `docs/codebase-inconsistencies.md`.

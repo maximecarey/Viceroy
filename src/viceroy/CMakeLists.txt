@@ -38,32 +38,35 @@ if(NOT SDL2_mixer_FOUND)
 endif()
 
 add_library(viceroy_lib STATIC
-    src/Dialog.cpp
-    src/DialogRenderer.cpp
-    src/FontManager.cpp
-    src/GameMenu.cpp
-    src/MapViewportWidget.cpp
-    src/MiniMapWidget.cpp
-    src/SidePanelWidget.cpp
-    src/AssetManager.cpp
-    src/SoundManager.cpp
-    src/LabelManager.cpp
-    src/RenderUtils.cpp
-    src/EntityRenderer.cpp
-    src/TextCache.cpp
+    src/widgets/Dialog.cpp
+    src/rendering/DialogRenderer.cpp
+    src/managers/FontManager.cpp
+    src/widgets/GameMenu.cpp
+    src/widgets/MapViewportWidget.cpp
+    src/widgets/MapCameraController.cpp
+    src/widgets/RoadRenderer.cpp
+    src/widgets/TerrainBlender.cpp
+    src/widgets/MiniMapWidget.cpp
+    src/widgets/SidePanelWidget.cpp
+    src/managers/AssetManager.cpp
+    src/managers/SoundManager.cpp
+    src/rendering/LabelManager.cpp
+    src/rendering/RenderUtils.cpp
+    src/rendering/EntityRenderer.cpp
+    src/rendering/TextCache.cpp
     src/Screen.cpp
     src/screens/MainMenuScreen.cpp
     src/screens/LoadGameScreen.cpp
-    src/SaveGameLoader.cpp
-    src/SaveSlotEnumerator.cpp
-    src/GameState.cpp
+    src/game/SaveGameLoader.cpp
+    src/game/SaveSlotEnumerator.cpp
+    src/game/GameState.cpp
     src/screens/NewGameScreen.cpp
     src/screens/GameScreen.cpp
     src/screens/GameScreenDialogs.cpp
     src/screens/EuropeScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
-    src/AnimationCompositor.cpp
+    src/rendering/AnimationCompositor.cpp
     src/screens/WoodcutScreen.cpp
     src/screens/OpeningCinematicScreen.cpp
     src/screens/ClosingCelebrationScreen.cpp
@@ -74,6 +77,10 @@ add_library(viceroy_lib STATIC
 target_include_directories(viceroy_lib PUBLIC
     ${SDL2_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/widgets
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/rendering
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/managers
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/game
     ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )
 

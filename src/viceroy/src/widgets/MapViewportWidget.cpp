@@ -15,6 +15,8 @@
 #include "AssetManager.h"
 #include "FontManager.h"
 #include "EntityRenderer.h"
+#include "RoadRenderer.h"
+#include "TerrainBlender.h"
 
 namespace Viceroy {
 
@@ -52,22 +54,17 @@ MapViewportWidget& MapViewportWidget::operator=(MapViewportWidget&& other) noexc
         clearTextureCaches();
         _gameState = other._gameState;
         _assetsPath = std::move(other._assetsPath);
-        _selectedTileX = other._selectedTileX;
-        _selectedTileY = other._selectedTileY;
-        _scrollTileX = other._scrollTileX;
-        _scrollTileY = other._scrollTileY;
-        _mouseScreenX = other._mouseScreenX;
-        _mouseScreenY = other._mouseScreenY;
+        _camera = std::move(other._camera);
+        _terrainBlender = std::move(other._terrainBlender);
         _terrainSpriteData = std::move(other._terrainSpriteData);
         _physSpriteData = std::move(other._physSpriteData);
         _iconsSpriteData = std::move(other._iconsSpriteData);
         _showHiddenTerrain = other._showHiddenTerrain;
-        _selectionBlinkBaseTime = other._selectionBlinkBaseTime;
         _masterMapTexture = other._masterMapTexture;
         _mapDirty = other._mapDirty;
-        _blendTextureCache = std::move(other._blendTextureCache);
-        _shorelineTextureCache = std::move(other._shorelineTextureCache);
         _orderGlyphCache = std::move(other._orderGlyphCache);
+        _tileGroups = std::move(other._tileGroups);
+        _colonyTileIndices = std::move(other._colonyTileIndices);
 
         other._masterMapTexture = nullptr;
         other._gameState = nullptr;
@@ -80,18 +77,7 @@ void MapViewportWidget::clearTextureCaches() {
         SDL_DestroyTexture(_masterMapTexture);
         _masterMapTexture = nullptr;
     }
-    for (auto& [key, texture] : _blendTextureCache) {
-        if (texture) {
-            SDL_DestroyTexture(texture);
-        }
-    }
-    _blendTextureCache.clear();
-    for (auto& [key, texture] : _shorelineTextureCache) {
-        if (texture) {
-            SDL_DestroyTexture(texture);
-        }
-    }
-    _shorelineTextureCache.clear();
+    _terrainBlender.clearCache();
     EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
     _mapDirty = true;
 }
@@ -110,11 +96,10 @@ void MapViewportWidget::initialize() {
         targetTileY = Colonize::MAP_HEIGHT / 2;
     }
 
-    _selectedTileX = std::clamp(targetTileX, 0, Colonize::MAP_WIDTH - 1);
-    _selectedTileY = std::clamp(targetTileY, 0, Colonize::MAP_HEIGHT - 1);
-    resetSelectionBlink();
+    _camera.setSelectedTile(std::clamp(targetTileX, 0, Colonize::MAP_WIDTH - 1),
+                            std::clamp(targetTileY, 0, Colonize::MAP_HEIGHT - 1));
 
-    centerOnTile(_selectedTileX, _selectedTileY);
+    centerOnTile(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 
     // Seed edge-scroll with a safe in-viewport position until first mouse motion event.
     int screenWidth = 320;
@@ -123,41 +108,27 @@ void MapViewportWidget::initialize() {
         SDL_GetWindowSize(window, &screenWidth, &screenHeight);
     }
     const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
-    _mouseScreenX = viewportRect.x + (viewportRect.w / 2);
-    _mouseScreenY = viewportRect.y + (viewportRect.h / 2);
-}
-
-void MapViewportWidget::resetSelectionBlink() {
-    _selectionBlinkBaseTime = SDL_GetTicks();
-}
-
-bool MapViewportWidget::isSelectionBlinkVisible(uint32_t currentTicks) const {
-    return ((currentTicks - _selectionBlinkBaseTime) % 1000) < 500;
-}
-
-bool MapViewportWidget::isSelectionBlinkVisible() const {
-    return isSelectionBlinkVisible(SDL_GetTicks());
+    _camera.setMouseScreenPos(viewportRect.x + (viewportRect.w / 2),
+                              viewportRect.y + (viewportRect.h / 2));
 }
 
 void MapViewportWidget::handleMouseMotion(int screenX, int screenY) {
-    _mouseScreenX = screenX;
-    _mouseScreenY = screenY;
+    _camera.setMouseScreenPos(screenX, screenY);
 }
 
 void MapViewportWidget::handleMouseWheel(int wheelDelta) {
     if (wheelDelta == 0) {
         return;
     }
-    changeZoomLevel(gameState().getZoomLevel() + (wheelDelta > 0 ? -1 : 1), _mouseScreenX, _mouseScreenY);
+    changeZoomLevel(gameState().getZoomLevel() + (wheelDelta > 0 ? -1 : 1),
+                    _camera.getMouseScreenX(), _camera.getMouseScreenY());
 }
 
 void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
     int tileX = 0;
     int tileY = 0;
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
-        _selectedTileX = tileX;
-        _selectedTileY = tileY;
-        resetSelectionBlink();
+        _camera.setSelectedTile(tileX, tileY);
 
         // Select / cycle through player's units at this tile
         const int humanNation = gameState().getHumanPlayerIndex();
@@ -195,18 +166,14 @@ void MapViewportWidget::handleRightClick(int screenX, int screenY) {
     int tileX = 0;
     int tileY = 0;
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
-        _selectedTileX = tileX;
-        _selectedTileY = tileY;
-        resetSelectionBlink();
+        _camera.setSelectedTile(tileX, tileY);
         gameState().setActiveUnitIndex(-1);
         centerOnSelectedTile();
     }
 }
 
 void MapViewportWidget::nudgeScroll(int nativePixelsX, int nativePixelsY) {
-    _scrollTileX += static_cast<float>(nativePixelsX) / static_cast<float>(getNativeTileSize());
-    _scrollTileY += static_cast<float>(nativePixelsY) / static_cast<float>(getNativeTileSize());
-    clampScroll();
+    _camera.nudgeScroll(nativePixelsX, nativePixelsY, gameState().getZoomLevel());
     syncViewportState();
 }
 
@@ -220,29 +187,10 @@ void MapViewportWidget::updateAutoScroll(float deltaTime) {
     int screenHeight = 200;
     SDL_GetWindowSize(window, &screenWidth, &screenHeight);
 
-    const int edgeThreshold = std::max(4, static_cast<int>(1.0f * (static_cast<float>(screenWidth) / 320.0f)));
-    const int nativeTileSize = getNativeTileSize();
-    const float scrollPixelsPerSecond = 96.0f;
-    float deltaX = 0.0f;
-    float deltaY = 0.0f;
-
-    if (_mouseScreenX <= edgeThreshold) {
-        deltaX = -1.0f;
-    } else if (_mouseScreenX >= screenWidth - edgeThreshold) {
-        deltaX = 1.0f;
-    }
-
-    if (_mouseScreenY <= edgeThreshold) {
-        deltaY = -1.0f;
-    } else if (_mouseScreenY >= screenHeight - edgeThreshold) {
-        deltaY = 1.0f;
-    }
-
-    if (deltaX != 0.0f || deltaY != 0.0f) {
-        const float tileDelta = (scrollPixelsPerSecond * deltaTime) / static_cast<float>(nativeTileSize);
-        _scrollTileX += deltaX * tileDelta;
-        _scrollTileY += deltaY * tileDelta;
-        clampScroll();
+    const float oldX = _camera.getScrollTileX();
+    const float oldY = _camera.getScrollTileY();
+    _camera.updateAutoScroll(deltaTime, gameState().getZoomLevel(), screenWidth, screenHeight);
+    if (_camera.getScrollTileX() != oldX || _camera.getScrollTileY() != oldY) {
         syncViewportState();
     }
 }
@@ -258,52 +206,50 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         return;
     }
 
-    const int masterWidth = Colonize::MAP_WIDTH * 16;
-    const int masterHeight = Colonize::MAP_HEIGHT * 16;
-
+    // Allocate or reallocate the 928x1152 master texture (58x72 tiles @ 16x16)
     if (!_masterMapTexture) {
         _masterMapTexture = SDL_CreateTexture(
             renderer,
             SDL_PIXELFORMAT_RGBA8888,
             SDL_TEXTUREACCESS_TARGET,
-            masterWidth,
-            masterHeight
+            Colonize::MAP_WIDTH * 16,
+            Colonize::MAP_HEIGHT * 16
         );
         if (!_masterMapTexture) {
+            std::cerr << "MapViewportWidget: failed to create master texture: " << SDL_GetError() << "\n";
             return;
         }
-        SDL_SetTextureBlendMode(_masterMapTexture, SDL_BLENDMODE_BLEND);
     }
 
     SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
-    if (SDL_SetRenderTarget(renderer, _masterMapTexture) != 0) {
-        return;
-    }
+    SDL_SetRenderTarget(renderer, _masterMapTexture);
 
+    // Clear background to black
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
 
-    // 1. Render base terrain tiles
+    // 1. Render base terrain tiles (Pass 1)
     for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
         for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
-            const int terrainIndex = getTerrainTileIndex(getTerrainByte(tileX, tileY), tileY);
-            SDL_Texture* texture = terrain->getSprite(static_cast<size_t>(terrainIndex));
-            if (!texture) {
-                continue;
+            const uint8_t terrainByte = getTerrainByte(tileX, tileY);
+            const int spriteIndex = getTerrainTileIndex(terrainByte, tileY);
+
+            SDL_Texture* texture = terrain->getSprite(static_cast<size_t>(spriteIndex));
+            if (texture) {
+                SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
             }
-            SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
-            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }
     }
 
-    // 2. Render terrain blending
+    // 2. Render terrain blending (Pass 2)
     for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
         for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
             renderTerrainBlendingToMaster(renderer, assetManager, tileX, tileY);
         }
     }
 
-    // 3. Render shorelines
+    // 3. Render shorelines and river mouths (Pass 3)
     if (phys) {
         for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
             for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
@@ -312,13 +258,28 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         }
     }
 
-    // 4. Render improvements (plowed fields, mines)
+    // 4. Render physical features: hills, mountains, forests, and inland rivers (Pass 4)
+    if (phys) {
+        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+                SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+                for (int physIndex : getPhysSpriteIndices(tileX, tileY)) {
+                    SDL_Texture* texture = phys->getSprite(static_cast<size_t>(physIndex));
+                    if (texture) {
+                        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Render tile improvements & prime resources
     if (phys) {
         for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
             for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
                 SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
 
-                // Improvements (Plowed field / Mine)
+                // Plowed fields / mines
                 const int impIndex = getImprovementSpriteIndex(tileX, tileY);
                 if (impIndex >= 0) {
                     SDL_Texture* texture = phys->getSprite(static_cast<size_t>(impIndex));
@@ -326,37 +287,20 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
                         SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
                     }
                 }
-            }
-        }
-    }
 
-    // 5. Render features and resources
-    if (phys) {
-        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
-                SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
-
-                // Physical features (hills, mountains, rivers, forests)
-                for (int physIndex : getPhysSpriteIndices(tileX, tileY)) {
-                    SDL_Texture* texture = phys->getSprite(static_cast<size_t>(physIndex));
+                // Natural resources / bonus icons / lost city rumours
+                const int resIndex = getResourceSpriteIndex(tileX, tileY);
+                if (resIndex >= 0) {
+                    SDL_Texture* texture = phys->getSprite(static_cast<size_t>(resIndex));
                     if (texture) {
                         SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
                     }
                 }
-
-                // Natural resources and Lost City Rumors
-                const int resourceIndex = getResourceSpriteIndex(tileX, tileY);
-                if (resourceIndex >= 0) {
-                    SDL_Texture* resourceTexture = phys->getSprite(static_cast<size_t>(resourceIndex));
-                    if (resourceTexture) {
-                        SDL_RenderCopy(renderer, resourceTexture, nullptr, &dstRect);
-                    }
-                }
             }
         }
     }
 
-    // 6. Render roads (on top of features and resources)
+    // 6. Render roads
     if (phys) {
         for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
             for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
@@ -426,13 +370,16 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
     const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
     const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
 
-    const int srcX = static_cast<int>(std::floor(_scrollTileX * 16.0f));
-    const int srcY = static_cast<int>(std::floor(_scrollTileY * 16.0f));
+    const float scrollX = _camera.getScrollTileX();
+    const float scrollY = _camera.getScrollTileY();
 
-    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)) - 1);
-    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)) - 1);
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
+    const int srcX = static_cast<int>(std::floor(scrollX * 16.0f));
+    const int srcY = static_cast<int>(std::floor(scrollY * 16.0f));
+
+    const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)) - 1);
+    const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)) - 1);
+    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
 
     for (const auto& col : gameState().getColonies()) {
         if (col.x < startTileX || col.x >= endTileX || col.y < startTileY || col.y >= endTileY) {
@@ -580,10 +527,13 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
     const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
 
-    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)) - 1);
-    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)) - 1);
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
+    const float scrollX = _camera.getScrollTileX();
+    const float scrollY = _camera.getScrollTileY();
+
+    const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)) - 1);
+    const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)) - 1);
+    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
     _colonyTileIndices.clear();
     for (const auto& col : gameState().getColonies()) {
         if (col.x >= 0 && col.x < Colonize::MAP_WIDTH && col.y >= 0 && col.y < Colonize::MAP_HEIGHT) {
@@ -640,10 +590,10 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     const bool blinkVisible = isSelectionBlinkVisible();
 
     auto getScreenX = [&](float tileCoord) {
-        return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
+        return viewportRect.x + static_cast<int>(std::lround((tileCoord - scrollX) * nativeTileSize * scaleX));
     };
     auto getScreenY = [&](float tileCoord) {
-        return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
+        return viewportRect.y + static_cast<int>(std::lround((tileCoord - scrollY) * nativeTileSize * scaleY));
     };
 
     const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
@@ -717,9 +667,12 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
     const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
 
+    const float scrollX = _camera.getScrollTileX();
+    const float scrollY = _camera.getScrollTileY();
+
     SDL_Rect srcRect{
-        static_cast<int>(std::floor(_scrollTileX * 16.0f)),
-        static_cast<int>(std::floor(_scrollTileY * 16.0f)),
+        static_cast<int>(std::floor(scrollX * 16.0f)),
+        static_cast<int>(std::floor(scrollY * 16.0f)),
         static_cast<int>(std::ceil(visibleTilesW * 16.0f)),
         static_cast<int>(std::ceil(visibleTilesH * 16.0f))
     };
@@ -746,29 +699,32 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     renderColonyLabels(renderer, fontManager, viewportRect, scaleX, scaleY);
 
     // Draw selection frame on top
-    const int startTileX = std::max(0, static_cast<int>(std::floor(_scrollTileX)));
-    const int startTileY = std::max(0, static_cast<int>(std::floor(_scrollTileY)));
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(_scrollTileX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(_scrollTileY + visibleTilesH)) + 1);
+    const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)));
+    const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)));
+    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
 
     const int activeUnitIdx = gameState().getActiveUnitIndex();
     const auto* activeUnit = gameState().getUnit(activeUnitIdx);
     const bool unitSelected = (activeUnit != nullptr && activeUnit->type != 0xFF);
 
+    const int selX = _camera.getSelectedTileX();
+    const int selY = _camera.getSelectedTileY();
+
     if (!unitSelected && isSelectionBlinkVisible() &&
-        _selectedTileX >= startTileX && _selectedTileX < endTileX &&
-        _selectedTileY >= startTileY && _selectedTileY < endTileY) {
+        selX >= startTileX && selX < endTileX &&
+        selY >= startTileY && selY < endTileY) {
         auto getScreenX = [&](float tileCoord) {
-            return viewportRect.x + static_cast<int>(std::lround((tileCoord - _scrollTileX) * nativeTileSize * scaleX));
+            return viewportRect.x + static_cast<int>(std::lround((tileCoord - scrollX) * nativeTileSize * scaleX));
         };
         auto getScreenY = [&](float tileCoord) {
-            return viewportRect.y + static_cast<int>(std::lround((tileCoord - _scrollTileY) * nativeTileSize * scaleY));
+            return viewportRect.y + static_cast<int>(std::lround((tileCoord - scrollY) * nativeTileSize * scaleY));
         };
         SDL_Rect selectionRect{
-            getScreenX(static_cast<float>(_selectedTileX)),
-            getScreenY(static_cast<float>(_selectedTileY)),
-            getScreenX(static_cast<float>(_selectedTileX + 1)) - getScreenX(static_cast<float>(_selectedTileX)),
-            getScreenY(static_cast<float>(_selectedTileY + 1)) - getScreenY(static_cast<float>(_selectedTileY))
+            getScreenX(static_cast<float>(selX)),
+            getScreenY(static_cast<float>(selY)),
+            getScreenX(static_cast<float>(selX + 1)) - getScreenX(static_cast<float>(selX)),
+            getScreenY(static_cast<float>(selY + 1)) - getScreenY(static_cast<float>(selY))
         };
         SDL_Color selectionColor = {255, 255, 255, 255};
         if (const auto pal = assetManager.getDefaultPalette()) {
@@ -778,14 +734,17 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
         SDL_SetRenderDrawColor(renderer, selectionColor.r, selectionColor.g, selectionColor.b, selectionColor.a);
         const int thickness = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
         for (int i = 0; i < thickness; ++i) {
-            SDL_Rect r = {selectionRect.x + i, selectionRect.y + i, selectionRect.w - 2 * i, selectionRect.h - 2 * i};
-            if (r.w > 0 && r.h > 0) {
-                SDL_RenderDrawRect(renderer, &r);
-            }
+            SDL_Rect r{selectionRect.x + i, selectionRect.y + i, selectionRect.w - 2 * i, selectionRect.h - 2 * i};
+            SDL_RenderDrawRect(renderer, &r);
         }
     }
 
+    // Restore clip rect
     SDL_RenderSetClipRect(renderer, nullptr);
+
+    // Redraw screen border frame
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderDrawRect(renderer, &viewportRect);
 }
 
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {
@@ -800,75 +759,45 @@ void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int
         SDL_GetWindowSize(window, &screenWidth, &screenHeight);
     }
 
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
-    if (anchorScreenX < viewportRect.x || anchorScreenX >= viewportRect.x + viewportRect.w ||
-        anchorScreenY < viewportRect.y || anchorScreenY >= viewportRect.y + viewportRect.h) {
-        anchorScreenX = viewportRect.x + (viewportRect.w / 2);
-        anchorScreenY = viewportRect.y + (viewportRect.h / 2);
-    }
-
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    const float oldTileSize = static_cast<float>(getNativeTileSize());
-    const float nativeAnchorX = static_cast<float>(anchorScreenX - viewportRect.x) / std::max(scaleX, 0.001f);
-    const float nativeAnchorY = static_cast<float>(anchorScreenY - viewportRect.y) / std::max(scaleY, 0.001f);
-    const float anchorWorldTileX = _scrollTileX + (nativeAnchorX / oldTileSize);
-    const float anchorWorldTileY = _scrollTileY + (nativeAnchorY / oldTileSize);
-
+    _camera.changeZoomLevel(gameState().getZoomLevel(), clampedZoomLevel,
+                            anchorScreenX, anchorScreenY, screenWidth, screenHeight);
     gameState().setZoomLevel(clampedZoomLevel);
-
-    const float newTileSize = static_cast<float>(getNativeTileSize());
-    _scrollTileX = anchorWorldTileX - (nativeAnchorX / newTileSize);
-    _scrollTileY = anchorWorldTileY - (nativeAnchorY / newTileSize);
-    clampScroll();
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnTile(int tileX, int tileY) {
-    const float halfVisibleTilesX = (static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize())) * 0.5f;
-    const float halfVisibleTilesY = (static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize())) * 0.5f;
-    _scrollTileX = static_cast<float>(tileX) - halfVisibleTilesX;
-    _scrollTileY = static_cast<float>(tileY) - halfVisibleTilesY;
-    clampScroll();
+    _camera.centerOnTile(tileX, tileY, gameState().getZoomLevel());
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnSelectedTile() {
-    centerOnTile(_selectedTileX, _selectedTileY);
+    _camera.centerOnSelectedTile(gameState().getZoomLevel());
+    syncViewportState();
 }
 
-SDL_Rect MapViewportWidget::getViewportRect(int screenWidth, int screenHeight) const {
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    return SDL_Rect{
-        static_cast<int>(std::lround(kViewportX * scaleX)),
-        static_cast<int>(std::lround(kViewportY * scaleY)),
-        static_cast<int>(std::lround(kViewportWidth * scaleX)),
-        static_cast<int>(std::lround(kViewportHeight * scaleY))
-    };
+float MapViewportWidget::getVisibleTilesW() const {
+    return _camera.getVisibleTilesW(gameState().getZoomLevel());
+}
+
+float MapViewportWidget::getVisibleTilesH() const {
+    return _camera.getVisibleTilesH(gameState().getZoomLevel());
 }
 
 int MapViewportWidget::getNativeTileSize() const {
-    return 16 >> std::clamp(gameState().getZoomLevel(), 0, 3);
+    return _camera.getNativeTileSize(gameState().getZoomLevel());
 }
 
 void MapViewportWidget::clampScroll() {
-    const float visibleTilesX = static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize());
-    const float visibleTilesY = static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize());
-    const float maxScrollX = std::max(0.0f, static_cast<float>(Colonize::MAP_WIDTH) - visibleTilesX);
-    const float maxScrollY = std::max(0.0f, static_cast<float>(Colonize::MAP_HEIGHT) - visibleTilesY);
-
-    _scrollTileX = std::clamp(_scrollTileX, 0.0f, maxScrollX);
-    _scrollTileY = std::clamp(_scrollTileY, 0.0f, maxScrollY);
+    _camera.clampScroll(gameState().getZoomLevel());
 }
 
 void MapViewportWidget::syncViewportState() {
     const float halfVisibleTilesX = (static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize())) * 0.5f;
     const float halfVisibleTilesY = (static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize())) * 0.5f;
-    const int centerTileX = std::clamp(static_cast<int>(std::round(_scrollTileX + halfVisibleTilesX)), 0, Colonize::MAP_WIDTH - 1);
-    const int centerTileY = std::clamp(static_cast<int>(std::round(_scrollTileY + halfVisibleTilesY)), 0, Colonize::MAP_HEIGHT - 1);
+    const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, Colonize::MAP_WIDTH - 1);
+    const int centerTileY = std::clamp(static_cast<int>(std::round(_camera.getScrollTileY() + halfVisibleTilesY)), 0, Colonize::MAP_HEIGHT - 1);
     gameState().setViewport(centerTileX, centerTileY);
-    gameState().setActiveUnitMapPosition(_selectedTileX, _selectedTileY);
+    gameState().setActiveUnitMapPosition(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 }
 
 bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const {
@@ -877,23 +806,8 @@ bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tile
     if (SDL_Window* window = getFocusedWindow()) {
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
     }
-
-    const SDL_Rect viewportRect = getViewportRect(windowWidth, windowHeight);
-    if (screenX < viewportRect.x || screenX >= viewportRect.x + viewportRect.w ||
-        screenY < viewportRect.y || screenY >= viewportRect.y + viewportRect.h) {
-        return false;
-    }
-
-    const float scaleX = static_cast<float>(windowWidth) / 320.0f;
-    const float scaleY = static_cast<float>(windowHeight) / 200.0f;
-    const float localNativeX = static_cast<float>(screenX - viewportRect.x) / std::max(scaleX, 0.001f);
-    const float localNativeY = static_cast<float>(screenY - viewportRect.y) / std::max(scaleY, 0.001f);
-    const float tileXFloat = _scrollTileX + (localNativeX / static_cast<float>(getNativeTileSize()));
-    const float tileYFloat = _scrollTileY + (localNativeY / static_cast<float>(getNativeTileSize()));
-
-    tileX = std::clamp(static_cast<int>(std::floor(tileXFloat)), 0, Colonize::MAP_WIDTH - 1);
-    tileY = std::clamp(static_cast<int>(std::floor(tileYFloat)), 0, Colonize::MAP_HEIGHT - 1);
-    return true;
+    return _camera.screenPointToMapTile(screenX, screenY, tileX, tileY,
+                                        gameState().getZoomLevel(), windowWidth, windowHeight);
 }
 
 bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) {
@@ -917,87 +831,15 @@ bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) 
 }
 
 int MapViewportWidget::getBaseTerrainType(uint8_t terrainByte, int tileY) const {
-    const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isArctic = (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1);
-    if (isWater && !isArctic) {
-        return -1;
-    }
-    if (isArctic) {
-        return 9; // Arctic
-    }
-    int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-    if (baseTile == 1) {
-        const bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) != 0 ||
-                               (terrainByte & Colonize::TerrainFeature::HeavyForest) != 0;
-        if (hasForest) {
-            baseTile = 8; // Cacti
-        }
-    }
-    return baseTile;
+    return TerrainBlender::getBaseTerrainType(terrainByte, tileY);
 }
 
 int MapViewportWidget::getAssignedLandTileIndex(uint8_t terrainByte, int tileY) const {
-    if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
-        return 9; // Arctic
-    }
-    int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-    if (baseTile == 1) {
-        const bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) != 0 ||
-                               (terrainByte & Colonize::TerrainFeature::HeavyForest) != 0;
-        if (hasForest) {
-            baseTile = 8; // Cacti
-        }
-    }
-    return std::clamp(baseTile, 0, 9);
+    return TerrainBlender::getAssignedLandTileIndex(terrainByte, tileY);
 }
 
 int MapViewportWidget::getNeighborBlendTerrainType(int fromTileX, int fromTileY, int neighborTileX, int neighborTileY, int centerType) const {
-    if (neighborTileX < 0 || neighborTileX >= Colonize::MAP_WIDTH ||
-        neighborTileY < 0 || neighborTileY >= Colonize::MAP_HEIGHT) {
-        if (neighborTileY < 0 || neighborTileY >= Colonize::MAP_HEIGHT) {
-            return (centerType != 9) ? 9 : -1; // Arctic at top/bottom map edges
-        }
-        return -1;
-    }
-
-    const uint8_t neighborTerrain = getTerrainByte(neighborTileX, neighborTileY);
-    const bool isNeighborArctic = (neighborTileY == 0 || neighborTileY == Colonize::MAP_HEIGHT - 1);
-    const bool isNeighborWater = !isNeighborArctic && ((neighborTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
-
-    if (!isNeighborWater) {
-        // Direct land neighbor
-        const int neighborType = getBaseTerrainType(neighborTerrain, neighborTileY);
-        return (neighborType != centerType) ? neighborType : -1;
-    }
-
-    // Neighbor is a water tile (shoreline): check if this shoreline touches another land type
-    static constexpr int s_dx[8] = {0, 1, 0, -1, 1, -1, 1, -1};
-    static constexpr int s_dy[8] = {-1, 0, 1, 0, -1, -1, 1, 1};
-
-    for (int i = 0; i < 8; ++i) {
-        const int adjX = neighborTileX + s_dx[i];
-        const int adjY = neighborTileY + s_dy[i];
-        if (adjX == fromTileX && adjY == fromTileY) {
-            continue; // Skip the origin land tile itself
-        }
-        if (adjX < 0 || adjX >= Colonize::MAP_WIDTH || adjY < 0 || adjY >= Colonize::MAP_HEIGHT) {
-            if (adjY < 0 || adjY >= Colonize::MAP_HEIGHT) {
-                if (centerType != 9) return 9; // Arctic
-            }
-            continue;
-        }
-        const uint8_t adjTerrain = getTerrainByte(adjX, adjY);
-        const bool isAdjArctic = (adjY == 0 || adjY == Colonize::MAP_HEIGHT - 1);
-        const bool isAdjLand = isAdjArctic || ((adjTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea);
-        if (isAdjLand) {
-            const int adjType = getBaseTerrainType(adjTerrain, adjY);
-            if (adjType >= 0 && adjType != centerType) {
-                return adjType;
-            }
-        }
-    }
-
-    return -1;
+    return TerrainBlender::getNeighborBlendTerrainType(gameState(), fromTileX, fromTileY, neighborTileX, neighborTileY, centerType);
 }
 
 uint8_t MapViewportWidget::getTerrainByte(int tileX, int tileY) const {
@@ -1015,55 +857,15 @@ uint8_t MapViewportWidget::getLayer1Byte(int tileX, int tileY) const {
 }
 
 bool MapViewportWidget::isRoadAt(int tileX, int tileY) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return false;
-    }
-    const uint8_t l0 = getTerrainByte(tileX, tileY);
-    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    if (isWater) {
-        return false;
-    }
-    const uint8_t l1 = getLayer1Byte(tileX, tileY);
-    return (l1 & 0x18) != 0;
+    return RoadRenderer::isRoadAt(gameState(), tileX, tileY);
 }
 
 bool MapViewportWidget::isRoadOrColonyAt(int tileX, int tileY) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return false;
-    }
-    if (isRoadAt(tileX, tileY)) {
-        return true;
-    }
-    for (const auto& col : gameState().getColonies()) {
-        if (col.x == tileX && col.y == tileY) {
-            return true;
-        }
-    }
-    return false;
+    return RoadRenderer::isRoadOrColonyAt(gameState(), tileX, tileY);
 }
 
 std::vector<int> MapViewportWidget::getRoadSpriteIndices(int tileX, int tileY) const {
-    std::vector<int> indices;
-    if (!isRoadAt(tileX, tileY)) {
-        return indices;
-    }
-
-    // 8-directional road connections to adjacent roads or colonies
-    if (isRoadOrColonyAt(tileX, tileY - 1))     indices.push_back(Colonize::PhysRoad::North);      // 81
-    if (isRoadOrColonyAt(tileX + 1, tileY - 1)) indices.push_back(Colonize::PhysRoad::NorthEast);  // 82
-    if (isRoadOrColonyAt(tileX + 1, tileY))     indices.push_back(Colonize::PhysRoad::East);       // 83
-    if (isRoadOrColonyAt(tileX + 1, tileY + 1)) indices.push_back(Colonize::PhysRoad::SouthEast);  // 84
-    if (isRoadOrColonyAt(tileX, tileY + 1))     indices.push_back(Colonize::PhysRoad::South);      // 85
-    if (isRoadOrColonyAt(tileX - 1, tileY + 1)) indices.push_back(Colonize::PhysRoad::SouthWest);  // 86
-    if (isRoadOrColonyAt(tileX - 1, tileY))     indices.push_back(Colonize::PhysRoad::West);       // 87
-    if (isRoadOrColonyAt(tileX - 1, tileY - 1)) indices.push_back(Colonize::PhysRoad::NorthWest);  // 88
-
-    // If completely isolated (no connections to neighbors or colonies), render isolated road dot (80)
-    if (indices.empty()) {
-        indices.push_back(Colonize::PhysRoad::Isolated); // 80
-    }
-
-    return indices;
+    return RoadRenderer::getRoadSpriteIndices(gameState(), tileX, tileY);
 }
 
 int MapViewportWidget::getTerrainTileIndex(uint8_t terrainByte, int tileY) const {
@@ -1365,518 +1167,15 @@ int MapViewportWidget::getColonySpriteIndex(uint8_t stockadeLevel) const {
 
 void MapViewportWidget::renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                                       int tileX, int tileY) {
-    if (!_physSpriteData || !_terrainSpriteData) {
-        return;
-    }
-
-    const uint8_t centerTerrain = getTerrainByte(tileX, tileY);
-    const bool isCenterWater = (centerTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isCenterArctic = (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1);
-    // Only land tiles (and arctic) receive dithered land blending
-    if (isCenterWater && !isCenterArctic) {
-        return;
-    }
-
-    const int centerType = getBaseTerrainType(centerTerrain, tileY);
-    if (centerType < 0) {
-        return;
-    }
-
-    const Colonize::Palette* terrainPalette = nullptr;
-    if (_terrainSpriteData->hasPalette()) {
-        terrainPalette = &_terrainSpriteData->getPalette();
-    } else if (assetManager.getDefaultPalette()) {
-        terrainPalette = assetManager.getDefaultPalette().get();
-    }
-    if (!terrainPalette) {
-        return;
-    }
-
-    SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
-
-    static constexpr int dx[4] = {0, 1, 0, -1};
-    static constexpr int dy[4] = {-1, 0, 1, 0};
-
-    for (int dir = 0; dir < 4; ++dir) {
-        const int neighborX = tileX + dx[dir];
-        const int neighborY = tileY + dy[dir];
-        const int neighborType = getNeighborBlendTerrainType(tileX, tileY, neighborX, neighborY, centerType);
-        if (neighborType < 0) {
-            continue;
-        }
-
-        const int neighborTileIndex = (neighborType == 9) ? 9 : neighborType;
-        const int maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + dir;
-        if (neighborTileIndex < 0 || neighborTileIndex >= static_cast<int>(_terrainSpriteData->getSpriteCount()) ||
-            maskSpriteIndex < 0 || maskSpriteIndex >= static_cast<int>(_physSpriteData->getSpriteCount())) {
-            continue;
-        }
-
-        const uint64_t key = (static_cast<uint64_t>(neighborTileIndex) << 32) |
-                             (static_cast<uint64_t>(maskSpriteIndex) << 16) |
-                             static_cast<uint64_t>(centerType);
-
-        SDL_Texture* texture = nullptr;
-        auto it = _blendTextureCache.find(key);
-        if (it != _blendTextureCache.end()) {
-            texture = it->second;
-        } else {
-            const auto& maskSprite = _physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
-            const auto& terrainSprite = _terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
-            const auto& maskPixels = maskSprite.getPixels();
-            const auto& terrainPixels = terrainSprite.getPixels();
-            const int width = maskSprite.getWidth();
-            const int height = maskSprite.getHeight();
-
-            SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
-                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-            if (surface) {
-                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-                const int pitch = surface->pitch;
-                for (int py = 0; py < height; ++py) {
-                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-                    for (int px = 0; px < width; ++px) {
-                        const size_t index = static_cast<size_t>(py * width + px);
-                        if (index >= maskPixels.size() || index >= terrainPixels.size()) {
-                            break;
-                        }
-                        const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
-                        const auto color = terrainPalette->getColor(terrainPixels[index]);
-                        row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
-                    }
-                }
-
-                texture = SDL_CreateTextureFromSurface(renderer, surface);
-                SDL_FreeSurface(surface);
-                if (texture) {
-                    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                    _blendTextureCache[key] = texture;
-                }
-            }
-        }
-
-        if (texture) {
-            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        }
-    }
+    _terrainBlender.renderTerrainBlendingToMaster(renderer, assetManager, gameState(), tileX, tileY,
+                                                  _physSpriteData.get(), _terrainSpriteData.get());
 }
 
 void MapViewportWidget::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                                  int tileX, int tileY,
                                                  const CachedSpriteSheet& physTextures) {
-    if (!_physSpriteData || !_terrainSpriteData) {
-        return;
-    }
-
-    const uint8_t tile = getTerrainByte(tileX, tileY);
-    const bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isArctic = (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1);
-    if (!isWater || isArctic) {
-        return;
-    }
-
-    const Colonize::Palette* terrainPalette = nullptr;
-    const Colonize::Palette* physPalette = nullptr;
-    if (_terrainSpriteData->hasPalette()) {
-        terrainPalette = &_terrainSpriteData->getPalette();
-    } else if (assetManager.getDefaultPalette()) {
-        terrainPalette = assetManager.getDefaultPalette().get();
-    }
-    if (_physSpriteData->hasPalette()) {
-        physPalette = &_physSpriteData->getPalette();
-    } else if (assetManager.getDefaultPalette()) {
-        physPalette = assetManager.getDefaultPalette().get();
-    }
-    if (!terrainPalette || !physPalette) {
-        return;
-    }
-
-    const bool hasRiver = (tile & Colonize::TerrainFeature::River) != 0;
-    const bool hasMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
-
-    auto hasRiverAt = [this](int x, int y) {
-        const uint8_t riverTile = getTerrainByte(x, y);
-        const bool isLand = (riverTile & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea;
-        const bool hasAnyRiver = (riverTile & Colonize::TerrainFeature::River) != 0 ||
-                                 (riverTile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
-        return isLand && hasAnyRiver;
-    };
-
-    auto getLandTerrain = [this](int x, int y) -> std::pair<bool, uint8_t> {
-        if (y < 0 || y >= Colonize::MAP_HEIGHT) {
-            return {true, 0};
-        }
-        if (x < 0 || x >= Colonize::MAP_WIDTH) {
-            return {false, 0};
-        }
-
-        const uint8_t landTile = getTerrainByte(x, y);
-        const bool isArcticTile = (y == 0 || y == Colonize::MAP_HEIGHT - 1);
-        const bool isLand = isArcticTile || ((landTile & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea);
-        return {isLand, landTile};
-    };
-
-    const auto [landN, terrainN] = getLandTerrain(tileX, tileY - 1);
-    const auto [landS, terrainS] = getLandTerrain(tileX, tileY + 1);
-    const auto [landE, terrainE] = getLandTerrain(tileX + 1, tileY);
-    const auto [landW, terrainW] = getLandTerrain(tileX - 1, tileY);
-    const auto [landNE, terrainNE] = getLandTerrain(tileX + 1, tileY - 1);
-    const auto [landNW, terrainNW] = getLandTerrain(tileX - 1, tileY - 1);
-    const auto [landSE, terrainSE] = getLandTerrain(tileX + 1, tileY + 1);
-    const auto [landSW, terrainSW] = getLandTerrain(tileX - 1, tileY + 1);
-    if (!landN && !landS && !landE && !landW && !landNE && !landNW && !landSE && !landSW) {
-        return;
-    }
-
-    const int screenX = tileX * 16;
-    const int screenY = tileY * 16;
-    constexpr int tileScreenWidth = 16;
-    constexpr int tileScreenHeight = 16;
-    constexpr int halfWidth = 8;
-    constexpr int halfHeight = 8;
-
-    int riverMouthSprite = -1;
-    if (hasRiver || hasMajorRiver) {
-        if (landN && hasRiverAt(tileX, tileY - 1)) {
-            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigNorth : Colonize::PhysRiverMouth::SmallNorth;
-        } else if (landS && hasRiverAt(tileX, tileY + 1)) {
-            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigSouth : Colonize::PhysRiverMouth::SmallSouth;
-        } else if (landE && hasRiverAt(tileX + 1, tileY)) {
-            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigEast : Colonize::PhysRiverMouth::SmallEast;
-        } else if (landW && hasRiverAt(tileX - 1, tileY)) {
-            riverMouthSprite = hasMajorRiver ? Colonize::PhysRiverMouth::BigWest : Colonize::PhysRiverMouth::SmallWest;
-        }
-    }
-
-    auto renderCoveWithMask = [&](int spriteIndex, uint8_t landTerrain, int landTerrainY,
-                                  uint8_t blendTerrain, int blendTerrainY, int blendDirection) {
-        if (spriteIndex < 0 || spriteIndex >= static_cast<int>(_physSpriteData->getSpriteCount())) {
-            return false;
-        }
-        const int landTileIndex = getAssignedLandTileIndex(landTerrain, landTerrainY);
-        if (landTileIndex < 0 || landTileIndex >= static_cast<int>(_terrainSpriteData->getSpriteCount())) {
-            return false;
-        }
-
-        const int landType = getBaseTerrainType(landTerrain, landTerrainY);
-        const int blendType = getBaseTerrainType(blendTerrain, blendTerrainY);
-        bool needsBlend = (landType >= 0 && blendType >= 0 && landType != blendType);
-        int blendTileIndex = -1;
-        int maskSpriteIndex = -1;
-        if (needsBlend) {
-            blendTileIndex = getAssignedLandTileIndex(blendTerrain, blendTerrainY);
-            maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + blendDirection;
-        }
-
-        const uint64_t key = (static_cast<uint64_t>(spriteIndex) << 32) |
-                             (static_cast<uint64_t>(landTileIndex) << 16) |
-                             (needsBlend ? (static_cast<uint64_t>(blendTileIndex) << 8 | blendDirection) : 0);
-
-        SDL_Texture* texture = nullptr;
-        auto it = _shorelineTextureCache.find(key);
-        if (it != _shorelineTextureCache.end()) {
-            texture = it->second;
-        } else {
-            const auto& coveSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
-            const auto& covePixels = coveSprite.getPixels();
-            const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
-            const auto& landPixels = landSprite.getPixels();
-            const int spriteWidth = coveSprite.getWidth();
-            const int spriteHeight = coveSprite.getHeight();
-
-            const std::vector<uint8_t>* blendTerrainPixels = nullptr;
-            const std::vector<uint8_t>* blendMaskPixels = nullptr;
-            if (needsBlend && blendTileIndex >= 0 && blendTileIndex < static_cast<int>(_terrainSpriteData->getSpriteCount()) &&
-                maskSpriteIndex >= 0 && maskSpriteIndex < static_cast<int>(_physSpriteData->getSpriteCount())) {
-                blendTerrainPixels = &_terrainSpriteData->getSprite(static_cast<size_t>(blendTileIndex)).getPixels();
-                blendMaskPixels = &_physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex)).getPixels();
-            } else {
-                needsBlend = false;
-            }
-
-            SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
-                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-            if (surface) {
-                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-                const int pitch = surface->pitch;
-                for (int py = 0; py < spriteHeight; ++py) {
-                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-                    for (int px = 0; px < spriteWidth; ++px) {
-                        const size_t pixelIndex = static_cast<size_t>(py * spriteWidth + px);
-                        const uint8_t paletteIndex = covePixels[pixelIndex];
-                        if (paletteIndex == 255) {
-                            const int sampleX = std::min(px, landSprite.getWidth() - 1);
-                            const int sampleY = std::min(py, landSprite.getHeight() - 1);
-                            const size_t sampleIndex = static_cast<size_t>(sampleY * landSprite.getWidth() + sampleX);
-                            auto color = terrainPalette->getColor(landPixels[sampleIndex]);
-                            if (needsBlend && sampleIndex < blendTerrainPixels->size() && sampleIndex < blendMaskPixels->size() &&
-                                (*blendMaskPixels)[sampleIndex] == 0) {
-                                color = terrainPalette->getColor((*blendTerrainPixels)[sampleIndex]);
-                            }
-                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                        } else {
-                            const auto color = physPalette->getColor(paletteIndex);
-                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                        }
-                    }
-                }
-
-                texture = SDL_CreateTextureFromSurface(renderer, surface);
-                SDL_FreeSurface(surface);
-                if (texture) {
-                    _shorelineTextureCache[key] = texture;
-                }
-            }
-        }
-
-        if (!texture) {
-            return false;
-        }
-
-        SDL_Rect dstRect{screenX, screenY, tileScreenWidth, tileScreenHeight};
-        SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        return true;
-    };
-
-    bool renderedCove = false;
-    if (landN && landNW && landW && !landS && !landE) {
-        renderedCove = renderCoveWithMask(Colonize::PhysMisc::CoveSE, terrainW, tileY, terrainN, tileY - 1, 0);
-    } else if (landN && landNE && landE && !landS && !landW) {
-        renderedCove = renderCoveWithMask(Colonize::PhysMisc::CoveSW, terrainE, tileY, terrainN, tileY - 1, 0);
-    } else if (landS && landSW && landW && !landN && !landE) {
-        renderedCove = renderCoveWithMask(Colonize::PhysMisc::CoveNE, terrainW, tileY, terrainS, tileY + 1, 2);
-    } else if (landS && landSE && landE && !landN && !landW) {
-        renderedCove = renderCoveWithMask(Colonize::PhysMisc::CoveNW, terrainE, tileY, terrainS, tileY + 1, 2);
-    }
-
-    if (renderedCove) {
-        if (riverMouthSprite >= 0) {
-            SDL_Texture* texture = physTextures.getSprite(static_cast<size_t>(riverMouthSprite));
-            if (texture) {
-                SDL_Rect dstRect{screenX, screenY, tileScreenWidth, tileScreenHeight};
-                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-            }
-        }
-        return;
-    }
-
-    auto renderCornerWithMask = [&](int spriteIndex, int cornerX, int cornerY, int cornerWidth, int cornerHeight,
-                                    uint8_t landTerrain, int landTerrainY, int sampleOffsetX, int sampleOffsetY) {
-        if (spriteIndex < 0 || spriteIndex >= static_cast<int>(_physSpriteData->getSpriteCount())) {
-            return;
-        }
-        const int landTileIndex = getAssignedLandTileIndex(landTerrain, landTerrainY);
-        if (landTileIndex < 0 || landTileIndex >= static_cast<int>(_terrainSpriteData->getSpriteCount())) {
-            SDL_Texture* texture = physTextures.getSprite(static_cast<size_t>(spriteIndex));
-            if (texture) {
-                SDL_Rect dstRect{screenX + cornerX, screenY + cornerY, cornerWidth, cornerHeight};
-                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-            }
-            return;
-        }
-
-        const uint64_t key = (static_cast<uint64_t>(spriteIndex) << 48) |
-                             (static_cast<uint64_t>(landTileIndex) << 32) |
-                             (static_cast<uint64_t>(sampleOffsetX) << 16) |
-                             static_cast<uint64_t>(sampleOffsetY);
-
-        SDL_Texture* texture = nullptr;
-        auto it = _shorelineTextureCache.find(key);
-        if (it != _shorelineTextureCache.end()) {
-            texture = it->second;
-        } else {
-            const auto& shorelineSprite = _physSpriteData->getSprite(static_cast<size_t>(spriteIndex));
-            const auto& shorelinePixels = shorelineSprite.getPixels();
-            const auto& landSprite = _terrainSpriteData->getSprite(static_cast<size_t>(landTileIndex));
-            const auto& landPixels = landSprite.getPixels();
-            const int spriteWidth = shorelineSprite.getWidth();
-            const int spriteHeight = shorelineSprite.getHeight();
-
-            SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
-                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-            if (surface) {
-                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-                const int pitch = surface->pitch;
-                for (int py = 0; py < spriteHeight; ++py) {
-                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-                    for (int px = 0; px < spriteWidth; ++px) {
-                        const uint8_t paletteIndex = shorelinePixels[py * spriteWidth + px];
-                        if (paletteIndex == 0) {
-                            row[px] = 0; // Transparent - show water beneath
-                        } else if (paletteIndex == 255) {
-                            const int sampleX = std::clamp(sampleOffsetX + px, 0, landSprite.getWidth() - 1);
-                            const int sampleY = std::clamp(sampleOffsetY + py, 0, landSprite.getHeight() - 1);
-                            const auto color = terrainPalette->getColor(landPixels[sampleY * landSprite.getWidth() + sampleX]);
-                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                        } else {
-                            const auto color = physPalette->getColor(paletteIndex);
-                            row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
-                        }
-                    }
-                }
-
-                texture = SDL_CreateTextureFromSurface(renderer, surface);
-                SDL_FreeSurface(surface);
-                if (texture) {
-                    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                    _shorelineTextureCache[key] = texture;
-                }
-            }
-        }
-
-        if (texture) {
-            SDL_Rect dstRect{screenX + cornerX, screenY + cornerY, cornerWidth, cornerHeight};
-            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        }
-    };
-
-    // NW Quadrant (0, 0)
-    {
-        int spriteIndex = -1;
-        uint8_t landTerrain = 0;
-        int landTerrainY = tileY;
-        int sampleOffX = 0, sampleOffY = 0;
-        if (landN && landW) {
-            spriteIndex = Colonize::PhysShoreline::InnerSE;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
-            sampleOffX = 0;
-            sampleOffY = 8;
-        } else if (landN) {
-            spriteIndex = Colonize::PhysShoreline::ExtendSouth;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
-            sampleOffX = 0;
-            sampleOffY = 8;
-        } else if (landW) {
-            spriteIndex = Colonize::PhysShoreline::ExtendEast;
-            landTerrain = terrainW;
-            sampleOffX = 8;
-            sampleOffY = 0;
-        } else if (landNW) {
-            spriteIndex = Colonize::PhysShoreline::CornerSE;
-            landTerrain = terrainNW;
-            landTerrainY = tileY - 1;
-            sampleOffX = 8;
-            sampleOffY = 8;
-        }
-        if (spriteIndex >= 0) {
-            renderCornerWithMask(spriteIndex, 0, 0, halfWidth, halfHeight, landTerrain, landTerrainY, sampleOffX, sampleOffY);
-        }
-    }
-
-    // NE Quadrant (8, 0)
-    {
-        int spriteIndex = -1;
-        uint8_t landTerrain = 0;
-        int landTerrainY = tileY;
-        int sampleOffX = 0, sampleOffY = 0;
-        if (landN && landE) {
-            spriteIndex = Colonize::PhysShoreline::InnerSW;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
-            sampleOffX = 8;
-            sampleOffY = 8;
-        } else if (landN) {
-            spriteIndex = Colonize::PhysShoreline::ExtendSouth;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
-            sampleOffX = 8;
-            sampleOffY = 8;
-        } else if (landE) {
-            spriteIndex = Colonize::PhysShoreline::ExtendWest;
-            landTerrain = terrainE;
-            sampleOffX = 0;
-            sampleOffY = 0;
-        } else if (landNE) {
-            spriteIndex = Colonize::PhysShoreline::CornerSW;
-            landTerrain = terrainNE;
-            landTerrainY = tileY - 1;
-            sampleOffX = 0;
-            sampleOffY = 8;
-        }
-        if (spriteIndex >= 0) {
-            renderCornerWithMask(spriteIndex, halfWidth, 0, tileScreenWidth - halfWidth, halfHeight, landTerrain, landTerrainY, sampleOffX, sampleOffY);
-        }
-    }
-
-    // SW Quadrant (0, 8)
-    {
-        int spriteIndex = -1;
-        uint8_t landTerrain = 0;
-        int landTerrainY = tileY;
-        int sampleOffX = 0, sampleOffY = 0;
-        if (landS && landW) {
-            spriteIndex = Colonize::PhysShoreline::InnerNE;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
-            sampleOffX = 0;
-            sampleOffY = 0;
-        } else if (landS) {
-            spriteIndex = Colonize::PhysShoreline::ExtendNorth;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
-            sampleOffX = 0;
-            sampleOffY = 0;
-        } else if (landW) {
-            spriteIndex = Colonize::PhysShoreline::ExtendEast;
-            landTerrain = terrainW;
-            sampleOffX = 8;
-            sampleOffY = 8;
-        } else if (landSW) {
-            spriteIndex = Colonize::PhysShoreline::CornerNE;
-            landTerrain = terrainSW;
-            landTerrainY = tileY + 1;
-            sampleOffX = 8;
-            sampleOffY = 0;
-        }
-        if (spriteIndex >= 0) {
-            renderCornerWithMask(spriteIndex, 0, halfHeight, halfWidth, tileScreenHeight - halfHeight, landTerrain, landTerrainY, sampleOffX, sampleOffY);
-        }
-    }
-
-    // SE Quadrant (8, 8)
-    {
-        int spriteIndex = -1;
-        uint8_t landTerrain = 0;
-        int landTerrainY = tileY;
-        int sampleOffX = 0, sampleOffY = 0;
-        if (landS && landE) {
-            spriteIndex = Colonize::PhysShoreline::InnerNW;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
-            sampleOffX = 8;
-            sampleOffY = 0;
-        } else if (landS) {
-            spriteIndex = Colonize::PhysShoreline::ExtendNorth;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
-            sampleOffX = 8;
-            sampleOffY = 0;
-        } else if (landE) {
-            spriteIndex = Colonize::PhysShoreline::ExtendWest;
-            landTerrain = terrainE;
-            sampleOffX = 0;
-            sampleOffY = 8;
-        } else if (landSE) {
-            spriteIndex = Colonize::PhysShoreline::CornerNW;
-            landTerrain = terrainSE;
-            landTerrainY = tileY + 1;
-            sampleOffX = 0;
-            sampleOffY = 0;
-        }
-        if (spriteIndex >= 0) {
-            renderCornerWithMask(spriteIndex, halfWidth, halfHeight, tileScreenWidth - halfWidth, tileScreenHeight - halfHeight, landTerrain, landTerrainY, sampleOffX, sampleOffY);
-        }
-    }
-
-    if (riverMouthSprite >= 0) {
-        SDL_Texture* texture = physTextures.getSprite(static_cast<size_t>(riverMouthSprite));
-        if (texture) {
-            SDL_Rect dstRect{screenX, screenY, tileScreenWidth, tileScreenHeight};
-            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-        }
-    }
+    _terrainBlender.renderShorelinesToMaster(renderer, assetManager, gameState(), tileX, tileY,
+                                             physTextures, _physSpriteData.get(), _terrainSpriteData.get());
 }
 
 } // namespace Viceroy

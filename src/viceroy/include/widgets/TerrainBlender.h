@@ -1,0 +1,51 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+#include <unordered_map>
+#include <cstdint>
+#include <memory>
+
+namespace Colonize {
+class SpriteSheet;
+}
+
+namespace Viceroy {
+class GameState;
+class AssetManager;
+struct CachedSpriteSheet;
+
+class TerrainBlender {
+public:
+    TerrainBlender() = default;
+    ~TerrainBlender();
+
+    // Non-copyable, movable
+    TerrainBlender(const TerrainBlender&) = delete;
+    TerrainBlender& operator=(const TerrainBlender&) = delete;
+    TerrainBlender(TerrainBlender&&) noexcept;
+    TerrainBlender& operator=(TerrainBlender&&) noexcept;
+
+    void clearCache();
+
+    static int getBaseTerrainType(uint8_t terrainByte, int tileY = -1);
+    static int getAssignedLandTileIndex(uint8_t terrainByte, int tileY = -1);
+    static int getNeighborBlendTerrainType(const GameState& gameState, int fromTileX, int fromTileY,
+                                           int neighborTileX, int neighborTileY, int centerType);
+
+    void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                       const GameState& gameState, int tileX, int tileY,
+                                       const Colonize::SpriteSheet* physSpriteData,
+                                       const Colonize::SpriteSheet* terrainSpriteData);
+
+    void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                  const GameState& gameState, int tileX, int tileY,
+                                  const CachedSpriteSheet& physTextures,
+                                  const Colonize::SpriteSheet* physSpriteData,
+                                  const Colonize::SpriteSheet* terrainSpriteData);
+
+private:
+    std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;
+    std::unordered_map<uint64_t, SDL_Texture*> _shorelineTextureCache;
+};
+
+} // namespace Viceroy

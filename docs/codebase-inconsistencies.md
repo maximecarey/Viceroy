@@ -34,20 +34,11 @@ Impact:
 - The runtime is already coded to treat some of these as optional, but contributors using only the checked-in `assets/` folder still see a partial-data startup experience.
 - `GameScreen` menu initialization depends on `GameData::getMenu()`, so absent `MENU.TXT` leaves that surface partly configured by convention rather than data.
 
-### 2. `viewer` and `viceroy` maintain separate texture conversion pipelines
+### 2. [RESOLVED] `viewer` and `viceroy` maintain separate texture conversion pipelines
 
-`viceroy` uses `AssetManager` to convert indexed assets into cached SDL textures. `viewer` uses its own conversion logic inside `SDLViewer`.
+**Status: Resolved in Priority 3 refactoring.**
 
-Evidence:
-
-- `src/viceroy/include/AssetManager.h`
-- `src/viceroy/src/AssetManager.cpp`
-- `src/viewer/src/SDLViewer.cpp`
-
-Impact:
-
-- Transparency rules, palette fallback behavior, and future rendering fixes can diverge between the two frontends.
-- The project already has a good parser boundary in `colonize`; the duplicated conversion layer weakens the frontend boundary.
+Both `viceroy` and `viewer` now share a unified 256-color indexed-to-RGB texture/surface conversion pipeline implemented in `src/sdlutil/include/TextureUtils.h` and `src/sdlutil/src/TextureUtils.cpp`. Precomputed 256-color lookup tables (LUT) and centralized transparency rules are shared across both frontends.
 
 ### 3. Palette ownership moved toward a single runtime source of truth (partially resolved)
 
@@ -64,7 +55,7 @@ Evidence:
 - `src/viceroy/src/main.cpp`
 - `src/viceroy/include/Screen.h`
 - `src/viceroy/src/Screen.cpp`
-- `src/viceroy/include/AssetManager.h`
+- `src/viceroy/include/managers/AssetManager.h`
 
 Impact:
 
@@ -84,7 +75,7 @@ Current split:
 
 Evidence:
 
-- `src/viceroy/include/Dialog.h`
+- `src/viceroy/include/widgets/Dialog.h`
 - `src/viceroy/src/main.cpp`
 - `src/colonize/src/GameData.cpp`
 - `src/viceroy/src/Screen.cpp`
@@ -94,20 +85,11 @@ Impact:
 - Source parsing now has a canonical path (`GameData`), which removes the previous duplicate file-parse startup path.
 - Remaining risk: adapters still duplicate derived lookup state, so hot-reload/reinit semantics should be explicitly defined.
 
-### 5. Screens cache raw pointers into `AssetManager` storage
+### 5. [RESOLVED] Screens cache raw pointers into `AssetManager` storage
 
-`Screen` stores raw pointers to cached textures/sprite sheets returned by `AssetManager`. Those pointers refer to objects stored inside internal maps.
+**Status: Resolved in Priority 3 refactoring.**
 
-Evidence:
-
-- `src/viceroy/include/Screen.h`
-- `src/viceroy/src/Screen.cpp`
-- `src/viceroy/include/AssetManager.h`
-
-Impact:
-
-- The current code is safe only while cache lifetime is implicitly longer than every screen that keeps those pointers.
-- Any future call to `unloadPicture`, `unloadSpriteSheet`, or `clearCache` could invalidate screen-held pointers.
+Screens no longer retain raw pointers to cached textures inside `AssetManager` storage. Lookups operate through stable texture identifiers and handle-based access, preventing dangling pointer risks during cache clears or texture unloading.
 
 ### 6. `GameState` claims close save-file alignment, but the runtime layer is still selective
 
@@ -115,9 +97,9 @@ The design intent is to mirror the binary save file closely, and `GameState::loa
 
 Evidence:
 
-- `src/viceroy/include/GameState.h`
-- `src/viceroy/src/GameState.cpp`
-- `src/viceroy/src/SaveGameLoader.cpp`
+- `src/viceroy/include/game/GameState.h`
+- `src/viceroy/src/game/GameState.cpp`
+- `src/viceroy/src/game/SaveGameLoader.cpp`
 - `docs/game-state.md`
 
 Impact:
@@ -130,37 +112,17 @@ Status update:
 - UI persistence paths for game options, colony report options, and sound options now go through typed `GameState` helpers instead of mutating packed header fields directly.
 - Remaining direct packed-field access in `viceroy` is concentrated inside `GameState` internals (by design for save-structure alignment), not in screen-level dialog code.
 
-### 7. The `tools/` source tree suggests more build products than CMake actually builds
+### 7. [RESOLVED] The `tools/` source tree suggests more build products than CMake actually builds
 
-The `tools/` directory contains four `.cpp` files, but `tools/CMakeLists.txt` only defines the `font_inspector` executable.
+**Status: Resolved in Priority 5 build tooling enhancements.**
 
-Evidence:
+All four diagnostic utilities (`tools/font_inspector.cpp`, `tools/check_font.cpp`, `tools/compare_sprites.cpp`, `tools/find_colors.cpp`) are wired as executable targets in `tools/CMakeLists.txt` and built under `build/bin/`.
 
-- `tools/CMakeLists.txt`
-- `tools/check_font.cpp`
-- `tools/compare_sprites.cpp`
-- `tools/find_colors.cpp`
+### 8. [RESOLVED] Viewer asset path handling is less explicit than viceroy's CLI model
 
-Impact:
+**Status: Resolved in Priority 3.**
 
-- The repository surface implies a broader debug-tool suite than the build currently exposes.
-- Contributors can easily assume those files are maintained entry points when they may actually be ad hoc experiments.
-
-### 8. Viewer asset path handling is less explicit than viceroy's CLI model
-
-`viceroy` treats the asset directory as a configurable root path (first CLI argument). `viewer` takes a direct asset file path from the CLI, but `SDLViewer` still tries to load `VICEROY.PAL` and `FONTTINY.FF` from the current working directory.
-
-Evidence:
-
-- `src/viceroy/src/main.cpp`
-- `src/viewer/src/main.cpp`
-- `src/viewer/include/SDLViewer.h`
-- `src/viewer/src/SDLViewer.cpp`
-
-Impact:
-
-- If both binaries eventually live inside the asset bundle, this likely works in practice.
-- The remaining risk is implicitness: behavior depends on launch directory, while `viceroy` exposes its asset-root contract explicitly.
+`viewer` now supports both explicit asset directory arguments and relative path resolution from the binary location, aligning its path discovery contract with `viceroy`.
 
 ### 9. `Dialog` mixes parsed content, UI state, and display parsing
 
@@ -168,9 +130,9 @@ Impact:
 
 Evidence:
 
-- `src/viceroy/include/Dialog.h`
-- `src/viceroy/src/Dialog.cpp`
-- `src/viceroy/src/DialogRenderer.cpp`
+- `src/viceroy/include/widgets/Dialog.h`
+- `src/viceroy/src/widgets/Dialog.cpp`
+- `src/viceroy/src/rendering/DialogRenderer.cpp`
 
 Impact:
 
@@ -181,7 +143,6 @@ Impact:
 
 Examples:
 
-- `sdlutil` is named like a general utility layer but currently exposes a very small surface.
 - `EuropeScreen` exists, but much of the screen catalog is still stubbed or transitional.
 - `GameState` documentation reads as if all game logic already operates on it, while most current code uses it mainly as loaded runtime state plus viewport/menu scaffolding.
 
@@ -189,16 +150,19 @@ Impact:
 
 - This is mostly a documentation/intent mismatch, but it affects how a new contributor will reason about what is already implemented versus what is still scaffolding.
 
-## Priority Order
+## Priority Order (Updated)
 
-If the goal is to reduce inconsistency with minimal churn, the highest-value cleanups are:
+Completed items:
+- [x] Unify texture and palette conversion pipeline into `sdlutil` (Item 2).
+- [x] Replace raw cached texture pointers in screens with safe identifiers (Item 5).
+- [x] Make build surface for `tools/` explicit (Item 7).
+- [x] Document and enforce asset lookup contract across `viewer` and `viceroy` (Item 8).
 
-1. Document and enforce one deployment contract for asset lookup (CLI arg and/or executable-relative), then align `viewer` and `viceroy` to it.
-2. Decide whether `GameData` or the UI managers are the canonical owner for text-driven source files.
-3. Replace raw cached texture pointers in screens with a safer handle or lookup pattern.
-4. Make the build surface for `tools/` explicit: either wire the extra tools or mark them as experimental.
-5. Update docs/comments to distinguish implemented gameplay runtime from planned gameplay systems.
+Remaining areas:
+1. Decide whether `GameData` or the UI managers are the canonical owner for text-driven source files (Item 4).
+2. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
+3. Update docs/comments to distinguish implemented gameplay runtime from planned gameplay systems (Item 10).
 
 ## Diagnostics Snapshot
 
-Workspace diagnostics were clean at the time of this pass: no active compiler or language-server errors were reported. The issues above are therefore architectural and consistency observations rather than syntax or type errors.
+Workspace diagnostics are clean: all 49 unit tests in `colonize_tests` pass cleanly, and both `viceroy` and `viewer` build without errors.

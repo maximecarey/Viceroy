@@ -14,6 +14,10 @@ target_include_directories(colonize_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/colonize/include
         ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
         ${PROJECT_SOURCE_DIR}/src/sdlutil/include
 )
 

@@ -2,6 +2,9 @@
 
 #include "GameState.h"
 #include "AssetManager.h"
+#include "MapCameraController.h"
+#include "RoadRenderer.h"
+#include "TerrainBlender.h"
 
 #include "colonize/SpriteSheet.h"
 
@@ -18,10 +21,10 @@ class FontManager;
 
 class MapViewportWidget {
 public:
-    static constexpr int kViewportX = 0;
-    static constexpr int kViewportY = 7;
-    static constexpr int kViewportWidth = 240;
-    static constexpr int kViewportHeight = 193;
+    static constexpr int kViewportX = MapCameraController::kViewportX;
+    static constexpr int kViewportY = MapCameraController::kViewportY;
+    static constexpr int kViewportWidth = MapCameraController::kViewportWidth;
+    static constexpr int kViewportHeight = MapCameraController::kViewportHeight;
 
     MapViewportWidget() = default;
     ~MapViewportWidget();
@@ -51,24 +54,24 @@ public:
     void markMapDirty() { _mapDirty = true; }
 
     bool isShowingHiddenTerrain() const { return _showHiddenTerrain; }
-    SDL_Point getSelectedTile() const { return SDL_Point{_selectedTileX, _selectedTileY}; }
+    SDL_Point getSelectedTile() const { return _camera.getSelectedTile(); }
     void setSelectedTile(int tileX, int tileY) {
-        _selectedTileX = std::clamp(tileX, 0, Colonize::MAP_WIDTH - 1);
-        _selectedTileY = std::clamp(tileY, 0, Colonize::MAP_HEIGHT - 1);
-        resetSelectionBlink();
+        _camera.setSelectedTile(tileX, tileY);
     }
-    SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
-    float getScrollTileX() const { return _scrollTileX; }
-    float getScrollTileY() const { return _scrollTileY; }
-    float getVisibleTilesW() const { return static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize()); }
-    float getVisibleTilesH() const { return static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize()); }
+    SDL_Rect getViewportRect(int screenWidth, int screenHeight) const {
+        return _camera.getViewportRect(screenWidth, screenHeight);
+    }
+    float getScrollTileX() const { return _camera.getScrollTileX(); }
+    float getScrollTileY() const { return _camera.getScrollTileY(); }
+    float getVisibleTilesW() const;
+    float getVisibleTilesH() const;
     int getNativeTileSize() const;
     void clearTextureCaches();
 
-    void resetSelectionBlink();
-    uint32_t getSelectionBlinkBaseTime() const { return _selectionBlinkBaseTime; }
-    bool isSelectionBlinkVisible() const;
-    bool isSelectionBlinkVisible(uint32_t currentTicks) const;
+    void resetSelectionBlink() { _camera.resetSelectionBlink(); }
+    uint32_t getSelectionBlinkBaseTime() const { return _camera.getSelectionBlinkBaseTime(); }
+    bool isSelectionBlinkVisible() const { return _camera.isSelectionBlinkVisible(); }
+    bool isSelectionBlinkVisible(uint32_t currentTicks) const { return _camera.isSelectionBlinkVisible(currentTicks); }
 
     // Unit rendering queries
     int getUnitSpriteIndex(const Colonize::UnitData& unit) const;
@@ -87,6 +90,11 @@ public:
     int getResourceSpriteIndex(int tileX, int tileY) const;
     int getIndianVillageSpriteIndex(uint8_t nation) const;
     int getColonySpriteIndex(uint8_t stockadeLevel) const;
+
+    MapCameraController& getCameraController() { return _camera; }
+    const MapCameraController& getCameraController() const { return _camera; }
+    TerrainBlender& getTerrainBlender() { return _terrainBlender; }
+    const TerrainBlender& getTerrainBlender() const { return _terrainBlender; }
 
 private:
     GameState& gameState();
@@ -113,22 +121,16 @@ private:
 
     GameState* _gameState = nullptr;
     std::string _assetsPath;
-    int _selectedTileX = 0;
-    int _selectedTileY = 0;
-    float _scrollTileX = 0.0f;
-    float _scrollTileY = 0.0f;
-    int _mouseScreenX = 0;
-    int _mouseScreenY = 0;
+    MapCameraController _camera;
+    TerrainBlender _terrainBlender;
+
     std::shared_ptr<const Colonize::SpriteSheet> _terrainSpriteData;
     std::shared_ptr<const Colonize::SpriteSheet> _physSpriteData;
     std::shared_ptr<const Colonize::SpriteSheet> _iconsSpriteData;
     bool _showHiddenTerrain = false;
-    uint32_t _selectionBlinkBaseTime = 0;
 
     SDL_Texture* _masterMapTexture = nullptr;
     bool _mapDirty = true;
-    std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;
-    std::unordered_map<uint64_t, SDL_Texture*> _shorelineTextureCache;
     std::unordered_map<uint32_t, SDL_Texture*> _orderGlyphCache;
 
     struct TileUnitGroup {
