@@ -276,6 +276,19 @@ public:
      */
     int drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
                  SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
+
+    /**
+     * Draw text using virtual 320x200 coordinates.
+     * Automatically scales (vx, vy) to screen coordinates.
+     */
+    int drawTextVirtual(const std::string& text, int vx, int vy,
+                        SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
+
+    /**
+     * Draw text using virtual 320x200 coordinates with explicit renderer.
+     */
+    int drawTextVirtual(SDL_Renderer* renderer, const std::string& text, int vx, int vy,
+                        SDL_Color color, FontType fontType = FontType::Normal, TextAlign align = TextAlign::Left);
     
     /**
      * Draw a menu option with selection highlight using the bound renderer.
@@ -305,6 +318,29 @@ public:
      * @param scaled If true, rect is scaled by getScaleX/getScaleY.
      */
     void drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness = 1, bool scaled = true);
+
+    /**
+     * Draw a sprite from a sprite sheet at virtual 320x200 coordinates.
+     */
+    void drawSprite(const std::string& sheetName, size_t spriteIdx, int vx, int vy);
+    void drawSprite(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
+                    int vx, int vy, float scaleX, float scaleY);
+
+    /**
+     * Draw a sprite scaled to specific virtual width/height at virtual coordinates.
+     */
+    void drawSpriteScaled(const std::string& sheetName, size_t spriteIdx,
+                          int vx, int vy, int vw, int vh);
+    void drawSpriteScaled(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
+                          int vx, int vy, int vw, int vh, float scaleX, float scaleY);
+
+    /**
+     * Draw a sprite with a drop shadow at virtual coordinates.
+     */
+    void drawSpriteShadow(const std::string& sheetName, size_t spriteIdx,
+                          int vx, int vy, int shadowOffsetX = 2);
+    void drawSpriteShadow(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
+                          int vx, int vy, int shadowOffsetX, float scaleX, float scaleY);
 
     /**
      * Tile a sprite from a sprite sheet across a target rectangle.

@@ -53,6 +53,7 @@ add_library(viceroy_lib STATIC
     src/rendering/LabelManager.cpp
     src/rendering/RenderUtils.cpp
     src/rendering/EntityRenderer.cpp
+    src/rendering/TileRenderer.cpp
     src/rendering/TextCache.cpp
     src/Screen.cpp
     src/screens/MainMenuScreen.cpp
@@ -72,6 +73,8 @@ add_library(viceroy_lib STATIC
     src/screens/ClosingCelebrationScreen.cpp
     src/screens/DeclarationSignatureScreen.cpp
     src/screens/KingAudienceScreen.cpp
+    src/screens/ColonyScreen.cpp
+    src/models/Colony.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC
@@ -81,6 +84,7 @@ target_include_directories(viceroy_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include/rendering
     ${CMAKE_CURRENT_SOURCE_DIR}/include/managers
     ${CMAKE_CURRENT_SOURCE_DIR}/include/game
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/models
     ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )
 

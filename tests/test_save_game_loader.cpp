@@ -14,6 +14,8 @@
 #include "DialogRenderer.h"
 #include "screens/GameScreen.h"
 #include "screens/NewGameScreen.h"
+#include "screens/ColonyScreen.h"
+#include "models/Colony.h"
 #include "EntityRenderer.h"
 #include "colonize/TextParser.h"
 #include "colonize/GameData.h"
@@ -1987,6 +1989,859 @@ TEST(test_music_picker_dialog_mappings_and_subdialogs) {
     gameScreen->onExit();
 }
 
+TEST(test_colony_screen_lifecycle_and_cycling) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    // Make Dutch (nation 3) the human player to test multiple colonies cycling (2: New Amsterdam, 4: Fort Orange)
+    result.gameState->setPlayerControl(2, Colonize::PlayerControl::AI);
+    result.gameState->setPlayerControl(3, Colonize::PlayerControl::Human);
+
+    Viceroy::ColonyScreen colonyScreen(result.gameState.get(), 2);
+    assert(colonyScreen.getColonyIndex() == 2);
+    assert(colonyScreen.getPlayerColonyIndices().size() == 2);
+    assert(colonyScreen.getPlayerColonyIndices()[0] == 2);
+    assert(colonyScreen.getPlayerColonyIndices()[1] == 4);
+
+    // Next colony
+    colonyScreen.nextColony();
+    assert(colonyScreen.getColonyIndex() == 4);
+
+    // Loop back to first
+    colonyScreen.nextColony();
+    assert(colonyScreen.getColonyIndex() == 2);
+
+    // Previous colony
+    colonyScreen.previousColony();
+    assert(colonyScreen.getColonyIndex() == 4);
+
+    // Explicit selection
+    colonyScreen.selectColony(2);
+    assert(colonyScreen.getColonyIndex() == 2);
+}
+
+TEST(test_colony_screen_events) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    result.gameState->setPlayerControl(2, Colonize::PlayerControl::AI);
+    result.gameState->setPlayerControl(3, Colonize::PlayerControl::Human);
+
+    Viceroy::ColonyScreen colonyScreen(result.gameState.get(), 2);
+
+    // Escape pops screen
+    SDL_Event escEvent{};
+    escEvent.type = SDL_KEYDOWN;
+    escEvent.key.keysym.sym = SDLK_ESCAPE;
+    assert(colonyScreen.handleEvent(escEvent) == Viceroy::ScreenResult::PopScreen);
+
+    // Return pops screen
+    SDL_Event retEvent{};
+    retEvent.type = SDL_KEYDOWN;
+    retEvent.key.keysym.sym = SDLK_RETURN;
+    assert(colonyScreen.handleEvent(retEvent) == Viceroy::ScreenResult::PopScreen);
+
+    // Right arrow cycles colony
+    SDL_Event rightEvent{};
+    rightEvent.type = SDL_KEYDOWN;
+    rightEvent.key.keysym.sym = SDLK_RIGHT;
+    assert(colonyScreen.handleEvent(rightEvent) == Viceroy::ScreenResult::Continue);
+    assert(colonyScreen.getColonyIndex() == 4);
+
+    // Left arrow cycles back
+    SDL_Event leftEvent{};
+    leftEvent.type = SDL_KEYDOWN;
+    leftEvent.key.keysym.sym = SDLK_LEFT;
+    assert(colonyScreen.handleEvent(leftEvent) == Viceroy::ScreenResult::Continue);
+    assert(colonyScreen.getColonyIndex() == 2);
+
+    // Mouse click on 'E' exit button (x = 310, y = 65 in 320x200 space)
+    SDL_Event eClick{};
+    eClick.type = SDL_MOUSEBUTTONDOWN;
+    eClick.button.button = SDL_BUTTON_LEFT;
+    eClick.button.x = 310;
+    eClick.button.y = 65;
+    assert(colonyScreen.handleEvent(eClick) == Viceroy::ScreenResult::PopScreen);
+
+    // Mouse click on '<' previous arrow button (x = 10, y = 8)
+    SDL_Event prevClick{};
+    prevClick.type = SDL_MOUSEBUTTONDOWN;
+    prevClick.button.button = SDL_BUTTON_LEFT;
+    prevClick.button.x = 10;
+    prevClick.button.y = 8;
+    assert(colonyScreen.handleEvent(prevClick) == Viceroy::ScreenResult::Continue);
+    assert(colonyScreen.getColonyIndex() == 4);
+
+    // Mouse click on '>' next arrow button (x = 308, y = 8)
+    SDL_Event nextClick{};
+    nextClick.type = SDL_MOUSEBUTTONDOWN;
+    nextClick.button.button = SDL_BUTTON_LEFT;
+    nextClick.button.x = 308;
+    nextClick.button.y = 8;
+    assert(colonyScreen.handleEvent(nextClick) == Viceroy::ScreenResult::Continue);
+    assert(colonyScreen.getColonyIndex() == 2);
+
+    // Mouse click on bottom bar (y = 195)
+    SDL_Event bottomClick{};
+    bottomClick.type = SDL_MOUSEBUTTONDOWN;
+    bottomClick.button.button = SDL_BUTTON_LEFT;
+    bottomClick.button.x = 160;
+    bottomClick.button.y = 195;
+    assert(colonyScreen.handleEvent(bottomClick) == Viceroy::ScreenResult::PopScreen);
+}
+
+TEST(test_gamescreen_click_colony_interaction) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    result.gameState->setPlayerControl(2, Colonize::PlayerControl::AI);
+    result.gameState->setPlayerControl(3, Colonize::PlayerControl::Human);
+
+    Viceroy::ScreenManager screenManager;
+    auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(result.gameState));
+    auto* rawGameScreen = gameScreen.get();
+    screenManager.pushScreen(std::move(gameScreen));
+    screenManager.applyPendingTransitions();
+
+    // Open colony screen via openColonyScreen
+    rawGameScreen->openColonyScreen(2);
+    screenManager.applyPendingTransitions();
+
+    // Verify current screen is ColonyScreen
+    Viceroy::Screen* curScreen = screenManager.getCurrentScreen();
+    assert(curScreen != nullptr);
+    auto* colScreen = dynamic_cast<Viceroy::ColonyScreen*>(curScreen);
+    assert(colScreen != nullptr);
+    assert(colScreen->getColonyIndex() == 2);
+
+    // Pop colony screen with Escape
+    SDL_Event escEvent{};
+    escEvent.type = SDL_KEYDOWN;
+    escEvent.key.keysym.sym = SDLK_ESCAPE;
+    screenManager.handleEvent(escEvent);
+    screenManager.applyPendingTransitions();
+
+    assert(screenManager.getCurrentScreen() == rawGameScreen);
+}
+
+TEST(test_colony_screen_render_to_png) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    // Make Spanish (nation 2) human player to select Isabella (colony 5)
+    result.gameState->setPlayerControl(2, Colonize::PlayerControl::Human);
+
+    const auto& colonies = result.gameState->getColonies();
+    int isabellaIdx = -1;
+    for (size_t i = 0; i < colonies.size(); ++i) {
+        if (std::string(colonies[i].name) == "Isabella") {
+            isabellaIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    assert(isabellaIdx == 5);
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto gameData = std::make_shared<Colonize::GameData>();
+    gameData->load(assetsDir);
+
+    Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(renderer);
+    screenManager.setAssetManager(&assetManager);
+    screenManager.setFontManager(fontManager);
+    screenManager.setGameData(gameData);
+    screenManager.setPalette(fontManager->getPalette());
+
+    auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), isabellaIdx);
+    auto* rawScreen = colonyScreen.get();
+
+    // Verify authentic layout queries
+    assert(rawScreen->isCoastalColony(colonies[isabellaIdx]) == true);
+    assert(rawScreen->getBuildingLayoutIndex(isabellaIdx, colonies[isabellaIdx]) == 0);
+    const auto& layout = rawScreen->getBuildingLayout(0);
+    assert(layout.townHall.x == 87 && layout.townHall.y == 12);
+    assert(layout.tobacconistsHouse.x == 56 && layout.tobacconistsHouse.y == 14);
+    assert(layout.weaversHouse.x == 67 && layout.weaversHouse.y == 55);
+    assert(layout.furTradersHouse.x == 96 && layout.furTradersHouse.y == 54);
+    assert(layout.rumDistillersHouse.x == 145 && layout.rumDistillersHouse.y == 16);
+    assert(layout.carpentersShop.x == 15 && layout.carpentersShop.y == 103);
+    assert(layout.blacksmithsHouse.x == 173 && layout.blacksmithsHouse.y == 19);
+    assert(layout.docks.x == 123 && layout.docks.y == 56);
+    assert(layout.fortification.x == 123 && layout.fortification.y == 107);
+
+    // Verify Indian land on SE neighbor [1, 1]
+    uint8_t l2Indian = result.gameState->getTile(2, colonies[isabellaIdx].x + 1, colonies[isabellaIdx].y + 1).full;
+    assert((l2Indian & 0x80) != 0);
+
+    // Verify stationed outside garrison soldier on Isabella tile
+    bool foundStationedSoldier = false;
+    for (const auto& unit : result.gameState->getUnits()) {
+        if (unit.x == colonies[isabellaIdx].x && unit.y == colonies[isabellaIdx].y && unit.type != 0xFF) {
+            foundStationedSoldier = true;
+            assert(unit.type == 1); // Soldier
+            assert(unit.owner == 2); // Spanish
+            break;
+        }
+    }
+    assert(foundStationedSoldier);
+
+    screenManager.pushScreen(std::move(colonyScreen));
+    screenManager.applyPendingTransitions();
+
+    // Render colony screen
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenManager.getCurrentScreen()->render(renderer);
+    SDL_RenderPresent(renderer);
+
+    // Save visual comparison artifact to docs/images/colony_screen.png
+    bool saved = saveSurfaceToPng(surface, "docs/images/colony_screen.png");
+    assert(saved);
+
+    // Verify non-black pixels exist
+    SDL_LockSurface(surface);
+    const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+    int nonBlackPixels = 0;
+    for (int i = 0; i < 320 * 200; ++i) {
+        if ((pixels[i] & 0x00FFFFFF) != 0) {
+            nonBlackPixels++;
+        }
+    }
+    SDL_UnlockSurface(surface);
+    assert(nonBlackPixels > 10000);
+
+    // Test unit selection and focus functionality across screen representations
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::Citizen);
+    assert(rawScreen->getSelectedCitizenIndex() == 0);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::GrassCitizen);
+
+    // 1. Click on worked mini-map North tile (0, -1) -> (248, 33)
+    SDL_Event clickMiniMap{};
+    clickMiniMap.type = SDL_MOUSEBUTTONDOWN;
+    clickMiniMap.button.button = SDL_BUTTON_LEFT;
+    clickMiniMap.button.x = 260;
+    clickMiniMap.button.y = 45;
+    assert(rawScreen->handleEvent(clickMiniMap) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::Citizen);
+    assert(rawScreen->getSelectedCitizenIndex() == 0);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::MiniMapTile);
+
+    // 2. Click on soldier on grass (x = 17, y = 143)
+    SDL_Event clickSoldier{};
+    clickSoldier.type = SDL_MOUSEBUTTONDOWN;
+    clickSoldier.button.button = SDL_BUTTON_LEFT;
+    clickSoldier.button.x = 21;
+    clickSoldier.button.y = 150;
+    assert(rawScreen->handleEvent(clickSoldier) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(rawScreen->getSelectedMilitaryUnitIndex() == 0);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::GrassSoldier);
+    assert(rawScreen->getActiveViewMode() == 1);
+
+    // 3. Click on fortification gate sentry (x = 123 + 34 = 157, y = 107 + 3 = 110)
+    SDL_Event clickSentry{};
+    clickSentry.type = SDL_MOUSEBUTTONDOWN;
+    clickSentry.button.button = SDL_BUTTON_LEFT;
+    clickSentry.button.x = 161;
+    clickSentry.button.y = 119;
+    assert(rawScreen->handleEvent(clickSentry) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::SettlementSentry);
+
+    // 4. Click on military unit in Tab 1 list (x = 212, y = 157)
+    SDL_Event clickMilTab{};
+    clickMilTab.type = SDL_MOUSEBUTTONDOWN;
+    clickMilTab.button.button = SDL_BUTTON_LEFT;
+    clickMilTab.button.x = 216;
+    clickMilTab.button.y = 165;
+    assert(rawScreen->handleEvent(clickMilTab) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(rawScreen->getSelectedMilitaryUnitIndex() == 0);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+    // 5. Click back on working colonist on grass (x = 2, y = 143)
+    SDL_Event clickColonist{};
+    clickColonist.type = SDL_MOUSEBUTTONDOWN;
+    clickColonist.button.button = SDL_BUTTON_LEFT;
+    clickColonist.button.x = 5;
+    clickColonist.button.y = 150;
+    assert(rawScreen->handleEvent(clickColonist) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::Citizen);
+    assert(rawScreen->getSelectedCitizenIndex() == 0);
+    assert(rawScreen->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::GrassCitizen);
+
+    // Test mouse clicks on Exit button and warehouse cargo bins
+    SDL_Event clickExit{};
+    clickExit.type = SDL_MOUSEBUTTONDOWN;
+    clickExit.button.button = SDL_BUTTON_LEFT;
+    clickExit.button.x = 312;
+    clickExit.button.y = 192;
+    assert(rawScreen->handleEvent(clickExit) == Viceroy::ScreenResult::PopScreen);
+
+    SDL_Event clickBin{};
+    clickBin.type = SDL_MOUSEBUTTONDOWN;
+    clickBin.button.button = SDL_BUTTON_LEFT;
+    clickBin.button.x = 42; // Bin 2 (Tobacco)
+    clickBin.button.y = 192;
+    assert(rawScreen->handleEvent(clickBin) == Viceroy::ScreenResult::Continue);
+    assert(rawScreen->getSelectedCargoBin() == 2);
+
+    // Verify scaled rendering at high resolution (1280x800, 4x scaling)
+    SDL_Surface* surface4x = SDL_CreateRGBSurfaceWithFormat(0, 1280, 800, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface4x != nullptr);
+    SDL_Renderer* renderer4x = SDL_CreateSoftwareRenderer(surface4x);
+    assert(renderer4x != nullptr);
+
+    Viceroy::AssetManager assetManager4x;
+    assetManager4x.initialize(renderer4x, assetsDir);
+    assetManager4x.setDefaultPalette(fontManager->getPalette());
+
+    screenManager.setAssetManager(&assetManager4x);
+    screenManager.setRenderer(renderer4x);
+    screenManager.getCurrentScreen()->onEnter();
+
+    SDL_SetRenderDrawColor(renderer4x, 0, 0, 0, 255);
+    SDL_RenderClear(renderer4x);
+    screenManager.getCurrentScreen()->render(renderer4x);
+    SDL_RenderPresent(renderer4x);
+
+    // Verify non-black pixels exist in warehouse stock text area (y = 194 * 4 = 776)
+    SDL_LockSurface(surface4x);
+    const uint32_t* p4x = static_cast<const uint32_t*>(surface4x->pixels);
+    int warehousePixels4x = 0;
+    for (int y = 744; y < 800; ++y) {
+        for (int x = 0; x < 1280; ++x) {
+            if ((p4x[y * 1280 + x] & 0x00FFFFFF) != 0) {
+                warehousePixels4x++;
+            }
+        }
+    }
+    SDL_UnlockSurface(surface4x);
+    assert(warehousePixels4x > 500);
+
+    SDL_DestroyRenderer(renderer4x);
+    SDL_FreeSurface(surface4x);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_inspect_colony_assets) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    if (result.gameState) {
+        for (size_t i = 0; i < result.gameState->getColonies().size(); ++i) {
+            const auto& col = result.gameState->getColonies()[i];
+            std::cout << "Colony " << i << ": " << col.name << " at (" << (int)col.x << ", " << (int)col.y << ")\n";
+            std::cout << "  Nation: " << (int)col.nation << ", Pop: " << (int)col.population << "\n";
+            std::cout << "  Buildings: stockade=" << col.buildings.stockade 
+                      << ", armory=" << col.buildings.armory
+                      << ", docks=" << col.buildings.docks
+                      << ", townHall=" << col.buildings.townHall
+                      << ", schoolhouse=" << col.buildings.schoolhouse
+                      << ", warehouse=" << col.buildings.warehouse
+                      << ", stables=" << col.buildings.stables
+                      << ", customHouse=" << col.buildings.customHouse
+                      << ", printingPress=" << col.buildings.printingPress
+                      << ", weaversHouse=" << col.buildings.weaversHouse
+                      << ", tobacconistsHouse=" << col.buildings.tobacconistsHouse
+                      << ", rumDistillersHouse=" << col.buildings.rumDistillersHouse
+                      << ", furTradersHouse=" << col.buildings.furTradersHouse
+                      << ", carpentersShop=" << col.buildings.carpentersShop
+                      << ", church=" << col.buildings.church
+                      << ", blacksmithsHouse=" << col.buildings.blacksmithsHouse << "\n";
+            std::cout << "  Tiles: ";
+            for (int t = 0; t < 8; ++t) std::cout << (int)col.tiles[t] << " ";
+            std::cout << "\n";
+            std::cout << "  Stock: ";
+            for (int s = 0; s < 16; ++s) std::cout << col.stock[s] << " ";
+            std::cout << "\n";
+
+            if (std::string(col.name) == "Isabella") {
+                // Check surrounding tiles
+                std::cout << "  Surrounding tiles of Isabella:\n";
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        std::cout << "    [" << dx << "," << dy << "]: ";
+                        for (int lay = 0; lay < 4; ++lay) {
+                            const auto tile = result.gameState->getTile(lay, col.x + dx, col.y + dy);
+                            std::cout << "L" << lay << "=0x" << std::hex << (int)tile.full << " ";
+                        }
+                        std::cout << std::dec << "\n";
+                    }
+                }
+
+                // Check units on or near Isabella
+                std::cout << "  Units on Isabella tile (" << (int)col.x << ", " << (int)col.y << "):\n";
+                for (size_t u = 0; u < result.gameState->getUnits().size(); ++u) {
+                    const auto& unit = result.gameState->getUnits()[u];
+                    if (unit.x == col.x && unit.y == col.y) {
+                        std::cout << "    Unit " << u << ": type=" << (int)unit.type << " owner=" << (int)unit.owner
+                                  << " order=" << (int)unit.order << " moves=" << (int)unit.moves << "\n";
+                    }
+                }
+            }
+        }
+    }
+
+    // Inspect sprite sheets and pictures
+    Viceroy::AssetManager assetMgr;
+    SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer* rend = SDL_CreateSoftwareRenderer(surf);
+    assetMgr.initialize(rend, assetsDir);
+
+    auto fontMgr = std::make_shared<Viceroy::FontManager>();
+    fontMgr->setAssetsPath(assetsDir);
+    fontMgr->loadDefaultPalette();
+    if (fontMgr->getPalette()) {
+        assetMgr.setDefaultPalette(fontMgr->getPalette());
+    }
+
+    auto pik = assetMgr.loadPicture("COLONY.PIK");
+    if (pik && pik->texture) {
+        std::cout << "COLONY.PIK: " << pik->width << "x" << pik->height << "\n";
+    }
+    auto bldSS = assetMgr.loadSpriteSheet("BUILDING.SS");
+    if (bldSS && bldSS->data) {
+        assert(bldSS->data->getSpriteCount() == 48);
+    }
+
+    auto iconsSS = assetMgr.loadSpriteSheet("ICONS.SS");
+    if (iconsSS && iconsSS->data) {
+        assert(iconsSS->data->getSpriteCount() >= 120);
+        const auto& s100 = iconsSS->data->getSprite(100);
+        assert(s100.getWidth() == 6 && s100.getHeight() == 16);
+    }
+
+    auto phys0SS = assetMgr.loadSpriteSheet("PHYS0.SS");
+    if (phys0SS && phys0SS->data) {
+        assert(phys0SS->data->getSpriteCount() >= 103);
+    }
+
+    SDL_DestroyRenderer(rend);
+    SDL_FreeSurface(surf);
+}
+
+TEST(test_colony_model_yield_and_turn_production) {
+    // 1. Verify tile index <-> offset mappings
+    assert(Viceroy::Colony::getTileIndexFromOffset(0, -1) == 0);
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, -1) == 1);
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, 0) == 2);
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, 1) == 3);
+    assert(Viceroy::Colony::getTileIndexFromOffset(0, 1) == 4);
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 1) == 5);
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 0) == 6);
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, -1) == 7);
+    assert(Viceroy::Colony::getTileIndexFromOffset(0, 0) == -1);
+
+    int dx = 99, dy = 99;
+    Viceroy::Colony::getOffsetFromTileIndex(0, dx, dy);
+    assert(dx == 0 && dy == -1);
+    Viceroy::Colony::getOffsetFromTileIndex(3, dx, dy);
+    assert(dx == 1 && dy == 1);
+
+    // 2. Load game data and save game
+    const std::string assetsDir = getTestAssetsPath();
+    auto gameData = std::make_shared<Colonize::GameData>();
+    bool dataLoaded = gameData->load(assetsDir);
+    assert(dataLoaded);
+
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+    result.gameState->setGameData(gameData.get());
+
+    // 3. Test Isabella (colony 5)
+    auto* isabellaData = result.gameState->getColony(5);
+    assert(isabellaData != nullptr);
+    assert(std::string(isabellaData->name) == "Isabella");
+
+    Viceroy::Colony isabella(*isabellaData, *result.gameState, gameData.get());
+
+    // Worked North tile (offset 0):
+    // Free colonist working as Silver Miner on Mountain with Silver Deposit
+    assert(isabella.isTileWorked(0));
+    assert(isabella.getWorkerCitizenIndex(0) == 0);
+    auto yieldN = isabella.calculateWorkedTileYield(0);
+    assert(yieldN.count == 3);
+    assert(yieldN.cargo == Colonize::CargoType::Silver);
+    assert(yieldN.spriteIndex == 29);
+
+    // Unworked tiles (offsets 1..7)
+    for (int t = 1; t < 8; ++t) {
+        assert(!isabella.isTileWorked(t));
+        auto unworkedYield = isabella.calculateWorkedTileYield(t);
+        assert(unworkedYield.count == 0);
+    }
+
+    // Center tile yield:
+    // Food = 4, Furs = 3
+    auto centerYields = isabella.calculateCenterTileYield();
+    assert(centerYields.size() == 2);
+    assert(centerYields[0].cargo == Colonize::CargoType::Food);
+    assert(centerYields[0].count == 4);
+    assert(centerYields[0].spriteIndex == 22);
+    assert(centerYields[1].cargo == Colonize::CargoType::Furs);
+    assert(centerYields[1].count == 3);
+    assert(centerYields[1].spriteIndex == 26);
+
+    // Turn production calculation for Isabella:
+    // Food: 4 produced - 2 consumed (pop=1) = +2
+    // Furs: +3
+    // Silver: +3
+    // All other cargos: 0
+    auto deltas = isabella.calculateTurnProduction();
+    assert(deltas[static_cast<int>(Colonize::CargoType::Food)] == 2);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Furs)] == 3);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Silver)] == 3);
+    for (int c = 0; c < 16; ++c) {
+        if (c != 0 && c != 4 && c != 7) {
+            assert(deltas[c] == 0);
+        }
+    }
+
+    // Apply turn production directly and check stock
+    int16_t origFood = isabellaData->stock[0];
+    int16_t origFurs = isabellaData->stock[4];
+    int16_t origSilver = isabellaData->stock[7];
+
+    isabella.applyTurnProduction();
+    assert(isabellaData->stock[0] == origFood + 2);
+    assert(isabellaData->stock[4] == origFurs + 3);
+    assert(isabellaData->stock[7] == origSilver + 3);
+
+    // Test gross food production and warehouse capacity
+    assert(isabella.calculateGrossFoodProduction() == 4);
+    assert(isabella.getWarehouseCapacity() == 100);
+    isabellaData->buildings.warehouse = 1;
+    assert(isabella.getWarehouseCapacity() == 200);
+    isabellaData->buildings.warehouse = 2;
+    assert(isabella.getWarehouseCapacity() == 300);
+    isabellaData->buildings.warehouse = 0;
+
+    // 4. Test Quebec (colony 0):
+    auto* quebecData = result.gameState->getColony(0);
+    assert(quebecData != nullptr);
+    assert(std::string(quebecData->name) == "Quebec");
+    Viceroy::Colony quebec(*quebecData, *result.gameState, gameData.get());
+
+    // Tile 0: Hardy Pioneer working as Ore Miner on Hills with Road -> 4 + 1 (Road) = 5 Ore
+    auto qYield0 = quebec.calculateWorkedTileYield(0);
+    assert(qYield0.cargo == Colonize::CargoType::Ore);
+    assert(qYield0.count == 5);
+
+    // Tile 3: Expert Lumberjack on Hills -> specialist doubles base!
+    auto qYield3 = quebec.calculateWorkedTileYield(3);
+    assert(qYield3.cargo == Colonize::CargoType::Lumber);
+    assert(qYield3.count > 0);
+
+    // Check Quebec turn production deltas: dynamic production of Ore, Lumber, Furs, and 0 Silver
+    auto qDeltas = quebec.calculateTurnProduction();
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Ore)] == 7); // 5 worked tile + 2 center tile
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Lumber)] == 2);
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Furs)] == 4);
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Silver)] == 0);
+
+    // 5. Test GameState advanceTurn updates colony stock
+    int16_t preTurnSilver = isabellaData->stock[7];
+    result.gameState->advanceTurn();
+    assert(isabellaData->stock[7] == preTurnSilver + 3);
+}
+
+TEST(test_colony_dock_units_and_cargo) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(result.gameState != nullptr);
+
+    // 1. Test UnitData cargo item get/set
+    Colonize::UnitData unitTest{};
+    unitTest.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    for (int s = 0; s < 6; ++s) {
+        unitTest.setCargoItem(s, static_cast<uint8_t>((s * 3) & 0x0F));
+    }
+    for (int s = 0; s < 6; ++s) {
+        assert(unitTest.getCargoItem(s) == ((s * 3) & 0x0F));
+    }
+
+    // 2. Select Isabella (Spanish, index 5)
+    result.gameState->setPlayerControl(2, Colonize::PlayerControl::Human);
+    const int isabellaIdx = 5;
+    const auto& isabella = result.gameState->getColonies()[isabellaIdx];
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto gameData = std::make_shared<Colonize::GameData>();
+    gameData->load(assetsDir);
+
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromTextFile(gameData->getLabels());
+    assert(labelManager.getMiscLabel(11) == "No Ships In Port");
+    assert(labelManager.noShipsInPort() == "No Ships In Port");
+    assert(labelManager.getMiscLabel(23) == "Loading");
+    assert(labelManager.loading() == "Loading");
+
+    // Initially, Isabella has 0 ships/wagons in port
+    {
+        auto screenEmpty = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), isabellaIdx);
+        screenEmpty->setRenderer(renderer);
+        screenEmpty->setAssetManager(&assetManager);
+        screenEmpty->setFontManager(fontManager);
+        screenEmpty->setGameData(gameData);
+        screenEmpty->setLabelManager(&labelManager);
+        screenEmpty->onEnter();
+
+        assert(screenEmpty->getLabel("MISC", 11) == "No Ships In Port");
+        assert(screenEmpty->getLabel("MISC", 23) == "Loading");
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        screenEmpty->render(renderer);
+        SDL_RenderPresent(renderer);
+
+        bool savedEmpty = saveSurfaceToPng(surface, "docs/images/colony_empty_dock_test.png");
+        assert(savedEmpty);
+    }
+
+    // Add 6 dock units to Isabella: 1 WagonTrain, 5 Caravels
+    // WagonTrain: 2 slots, slot 0 = 100 Food (type 0), slot 1 = 50 Tobacco (type 2)
+    Colonize::UnitData wagon{};
+    wagon.x = isabella.x;
+    wagon.y = isabella.y;
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    wagon.owner = isabella.nation;
+    wagon.holdsOccupied = 2;
+    wagon.setCargoItem(0, 0); // Food
+    wagon.cargoHold[0] = 100; // 100 = colored icon
+    wagon.setCargoItem(1, 2); // Tobacco
+    wagon.cargoHold[1] = 50;  // 50 = grayed icon
+    result.gameState->getUnits().push_back(wagon);
+
+    for (int i = 0; i < 5; ++i) {
+        Colonize::UnitData caravel{};
+        caravel.x = isabella.x;
+        caravel.y = isabella.y;
+        caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        caravel.owner = isabella.nation;
+        caravel.holdsOccupied = 1;
+        caravel.setCargoItem(0, 4); // Fur
+        caravel.cargoHold[0] = 100;
+        result.gameState->getUnits().push_back(caravel);
+    }
+
+    auto screenWithShips = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), isabellaIdx);
+    screenWithShips->setRenderer(renderer);
+    screenWithShips->setAssetManager(&assetManager);
+    screenWithShips->setFontManager(fontManager);
+    screenWithShips->setGameData(gameData);
+    screenWithShips->setLabelManager(&labelManager);
+    screenWithShips->onEnter();
+
+    // Render with Wagon selected (default index 0)
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenWithShips->render(renderer);
+    SDL_RenderPresent(renderer);
+
+    bool savedWithShips = saveSurfaceToPng(surface, "docs/images/colony_dock_test.png");
+    assert(savedWithShips);
+
+    // Test click on 2nd dock ship (curShipX = 130 + 14 + 1 = 145, Caravel)
+    SDL_Event clickShip2{};
+    clickShip2.type = SDL_MOUSEBUTTONDOWN;
+    clickShip2.button.button = SDL_BUTTON_LEFT;
+    clickShip2.button.x = 150;
+    clickShip2.button.y = 152;
+    assert(screenWithShips->handleEvent(clickShip2) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getSelectedDockUnitIndex() == 1);
+
+    // Test click on 1st mini boat (boatX = 124, boatY = 139) -> index 4
+    SDL_Event clickMiniBoat{};
+    clickMiniBoat.type = SDL_MOUSEBUTTONDOWN;
+    clickMiniBoat.button.button = SDL_BUTTON_LEFT;
+    clickMiniBoat.button.x = 125;
+    clickMiniBoat.button.y = 140;
+    assert(screenWithShips->handleEvent(clickMiniBoat) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getSelectedDockUnitIndex() == 4);
+
+    // Test click on 2nd mini boat (boatX = 128, boatY = 139) -> index 5
+    SDL_Event clickMiniBoat2{};
+    clickMiniBoat2.type = SDL_MOUSEBUTTONDOWN;
+    clickMiniBoat2.button.button = SDL_BUTTON_LEFT;
+    clickMiniBoat2.button.x = 129;
+    clickMiniBoat2.button.y = 140;
+    assert(screenWithShips->handleEvent(clickMiniBoat2) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getSelectedDockUnitIndex() == 5);
+
+    // Render again with mini boat selected
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenWithShips->render(renderer);
+    SDL_RenderPresent(renderer);
+
+    // Test Tab 1 Units Present with primary row and overflow row
+    Colonize::UnitData mil1{};
+    mil1.x = isabella.x; mil1.y = isabella.y; mil1.owner = isabella.nation;
+    mil1.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    mil1.order = 0; // '-'
+    result.gameState->addUnit(mil1);
+
+    Colonize::UnitData mil2{};
+    mil2.x = isabella.x; mil2.y = isabella.y; mil2.owner = isabella.nation;
+    mil2.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    mil2.order = 1; // 'S'
+    result.gameState->addUnit(mil2);
+
+    Colonize::UnitData mil3{};
+    mil3.x = isabella.x; mil3.y = isabella.y; mil3.owner = isabella.nation;
+    mil3.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    mil3.order = 0; // '-'
+    result.gameState->addUnit(mil3);
+
+    Colonize::UnitData mil4{};
+    mil4.x = isabella.x; mil4.y = isabella.y; mil4.owner = isabella.nation;
+    mil4.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    mil4.order = 0; // '-'
+    result.gameState->addUnit(mil4);
+
+    Colonize::UnitData mil5{};
+    mil5.x = isabella.x; mil5.y = isabella.y; mil5.owner = isabella.nation;
+    mil5.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    mil5.order = 0;
+    result.gameState->addUnit(mil5);
+
+    Colonize::UnitData mil6{};
+    mil6.x = isabella.x; mil6.y = isabella.y; mil6.owner = isabella.nation;
+    mil6.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    mil6.order = 0;
+    result.gameState->addUnit(mil6);
+
+    Colonize::UnitData mil7{};
+    mil7.x = isabella.x; mil7.y = isabella.y; mil7.owner = isabella.nation;
+    mil7.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    mil7.order = 0;
+    result.gameState->addUnit(mil7);
+
+    // Switch to Tab 1 (Units Present)
+    screenWithShips->setActiveViewMode(1);
+    screenWithShips->setActiveUnitType(Viceroy::ColonyScreen::ActiveUnitType::MilitaryUnit);
+    screenWithShips->setSelectedMilitaryUnitIndex(0);
+    screenWithShips->setFocusTarget(Viceroy::ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenWithShips->render(renderer);
+    SDL_RenderPresent(renderer);
+
+    bool savedMilTab = saveSurfaceToPng(surface, "docs/images/colony_screen.png");
+    assert(savedMilTab);
+
+    // Test clicking primary row unit 1 (soldier at x = 231)
+    SDL_Event clickMil1{};
+    clickMil1.type = SDL_MOUSEBUTTONDOWN;
+    clickMil1.button.button = SDL_BUTTON_LEFT;
+    clickMil1.button.x = 235;
+    clickMil1.button.y = 165;
+    assert(screenWithShips->handleEvent(clickMil1) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getActiveUnitType() == Viceroy::ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(screenWithShips->getSelectedMilitaryUnitIndex() == 1);
+    assert(screenWithShips->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+    // Test clicking primary row unit 3 (artillery at x = 269)
+    SDL_Event clickMil3{};
+    clickMil3.type = SDL_MOUSEBUTTONDOWN;
+    clickMil3.button.button = SDL_BUTTON_LEFT;
+    clickMil3.button.x = 275;
+    clickMil3.button.y = 165;
+    assert(screenWithShips->handleEvent(clickMil3) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getSelectedMilitaryUnitIndex() == 3);
+
+    // Test clicking overflow row unit 5 (mini scout at x = 212, y = 150)
+    SDL_Event clickMil5{};
+    clickMil5.type = SDL_MOUSEBUTTONDOWN;
+    clickMil5.button.button = SDL_BUTTON_LEFT;
+    clickMil5.button.x = 213;
+    clickMil5.button.y = 153;
+    assert(screenWithShips->handleEvent(clickMil5) == Viceroy::ScreenResult::Continue);
+    assert(screenWithShips->getSelectedMilitaryUnitIndex() == 5);
+    assert(screenWithShips->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_colony_screen_unit_bounding_box) {
+    // 1. Narrow military unit with 2px shadow and order badge (authentic DOS 18x18 cell)
+    SDL_Rect badgeNarrow{222, 165, 7, 9};
+    SDL_Rect rectNarrow = Viceroy::ColonyScreen::calculateUnitBoundingBox(215, 158, 8, 16, true, 2, &badgeNarrow, 1, 1);
+    assert(rectNarrow.x == 212);
+    assert(rectNarrow.y == 157);
+    assert(rectNarrow.w == 18);
+    assert(rectNarrow.h == 18);
+
+    // 2. Settlement sentry with 2px shadow and no order badge (cleanly bounds sprite and shadow)
+    SDL_Rect rectSentry = Viceroy::ColonyScreen::calculateUnitBoundingBox(157, 110, 8, 16, true, 2, nullptr, 1, 1);
+    assert(rectSentry.x == 154);
+    assert(rectSentry.y == 109);
+    assert(rectSentry.w == 12);
+    assert(rectSentry.h == 18);
+
+    // 3. Wide military unit with 2px shadow and order badge
+    SDL_Rect badgeWide{278, 158, 7, 9};
+    SDL_Rect rectWide = Viceroy::ColonyScreen::calculateUnitBoundingBox(271, 158, 14, 16, true, 2, &badgeWide, 0, 1);
+    assert(rectWide.x == 269);
+    assert(rectWide.y == 157);
+    assert(rectWide.w == 16);
+    assert(rectWide.h == 18);
+
+    // 4. Unit without shadow or badge
+    SDL_Rect rectPlain = Viceroy::ColonyScreen::calculateUnitBoundingBox(10, 20, 8, 16, false, 0, nullptr, 1, 1);
+    assert(rectPlain.x == 9);
+    assert(rectPlain.y == 19);
+    assert(rectPlain.w == 10);
+    assert(rectPlain.h == 18);
+
+    // 5. Warehouse selected stock bin rectangle (authentic DOS 20x21 cell at y=179)
+    SDL_Rect bin0Rect = Viceroy::ColonyScreen::getStockBinRect(0);
+    assert(bin0Rect.x == 0);
+    assert(bin0Rect.y == 179);
+    assert(bin0Rect.w == 20);
+    assert(bin0Rect.h == 21);
+
+    SDL_Rect bin1Rect = Viceroy::ColonyScreen::getStockBinRect(1);
+    assert(bin1Rect.x == 19);
+    assert(bin1Rect.y == 179);
+    assert(bin1Rect.w == 20);
+    assert(bin1Rect.h == 21);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -2018,6 +2873,14 @@ void run_save_game_loader_tests() {
     test_in_game_load_save_game_rebinding_and_render_runner r26;
     test_game_state_remove_unit_active_unit_and_transport_chain_runner r27;
     test_music_picker_dialog_mappings_and_subdialogs_runner r28;
+    test_colony_screen_lifecycle_and_cycling_runner r29;
+    test_colony_screen_events_runner r30;
+    test_gamescreen_click_colony_interaction_runner r31;
+    test_colony_screen_render_to_png_runner r32;
+    test_inspect_colony_assets_runner r33;
+    test_colony_model_yield_and_turn_production_runner r34;
+    test_colony_dock_units_and_cargo_runner r35;
+    test_colony_screen_unit_bounding_box_runner r36;
 }
 
 

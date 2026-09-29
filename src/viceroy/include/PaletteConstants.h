@@ -18,6 +18,16 @@ constexpr uint8_t BrownBorder = 136;     // RGB(80, 44, 32) - Dialog mid-brown b
 constexpr uint8_t BrownSelection = 138;  // RGB(60, 32, 24) - Dialog & menu selection bar, inner bevel shadow
 constexpr uint8_t TransparentMask = 255; // RGB(206, 206, 206) - Upper layer sprite transparency mask
 
+// UI elements in ColonyScreen & Views (from VICEROY.PAL)
+constexpr uint8_t SelectionGreen = 10;   // RGB(85, 255, 85) - Worked tile & colonist selection border
+constexpr uint8_t LightBlue = 56;        // RGB(76, 101, 174) - "No Ships In Port" harbor text
+constexpr uint8_t StockBlue = 61;        // RGB(24, 28, 125) - Warehouse stock count (<100)
+constexpr uint8_t StockYellow = 147;     // RGB(255, 226, 44) - Warehouse stock hundred digit (>=100)
+constexpr uint8_t DarkRed = 117;         // RGB(161, 0, 0) - Stock overcapacity
+constexpr uint8_t InactiveBorder = 41;   // RGB(60, 60, 60) - Inactive button border
+constexpr uint8_t CoinGold = 148;        // RGB(226, 194, 40) - Gold coin fill
+constexpr uint8_t CoinShadow = 150;      // RGB(165, 125, 28) - Gold coin shadow
+
 // Mini-Map Widget Palette Indices
 constexpr uint8_t MiniMapBorder = 6;        // RGB(170, 85, 0) #aa5500 - Classic Brown Mini-Map border
 constexpr uint8_t MiniMapViewport = 15;     // RGB(255, 255, 255) #ffffff - Viewport rectangle indicator

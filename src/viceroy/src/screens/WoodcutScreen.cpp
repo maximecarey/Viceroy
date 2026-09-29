@@ -136,10 +136,10 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
     SDL_Color yellow{255, 255, 140, 255};
     
     if (!_title.empty()) {
-        drawText(renderer, _title, 160, 148, white, FontType::Normal, TextAlign::Center);
+        drawText(renderer, _title, originX + static_cast<int>(160 * scale), originY + static_cast<int>(148 * scale), white, FontType::Normal, TextAlign::Center);
     }
     if (!_message.empty()) {
-        drawText(renderer, _message, 160, 165, yellow, FontType::Normal, TextAlign::Center);
+        drawText(renderer, _message, originX + static_cast<int>(160 * scale), originY + static_cast<int>(165 * scale), yellow, FontType::Normal, TextAlign::Center);
     }
 }
 

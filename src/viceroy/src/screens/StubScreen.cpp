@@ -26,17 +26,11 @@ ScreenResult StubScreen::handleEvent(const SDL_Event& event) {
 
 void StubScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-    int screenW = 320, screenH = 200;
-    getScreenSize(screenW, screenH);
     const SDL_Color gold = getColor(80);
     const SDL_Color green = getColor(68);
 
-    drawText(_title, screenW / 2, static_cast<int>(90 * getScaleY()),
-             gold,
-             FontType::Normal, TextAlign::Center);
-    drawText("Press Enter or Escape to return", screenW / 2, static_cast<int>(120 * getScaleY()),
-             green,
-             FontType::Normal, TextAlign::Center);
+    drawTextVirtual(_title, 160, 90, gold, FontType::Normal, TextAlign::Center);
+    drawTextVirtual("Press Enter or Escape to return", 160, 120, green, FontType::Normal, TextAlign::Center);
 }
 
 } // namespace Viceroy

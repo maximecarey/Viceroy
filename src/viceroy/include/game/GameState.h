@@ -7,6 +7,10 @@
 #include <array>
 #include <vector>
 
+namespace Colonize {
+class GameData;
+}
+
 namespace Viceroy {
 
 /**
@@ -69,6 +73,9 @@ public:
      * Advance to the next turn/season.
      */
     void advanceTurn();
+
+    void setGameData(const Colonize::GameData* gameData) { _gameData = gameData; }
+    const Colonize::GameData* getGameData() const { return _gameData; }
     
     // ========================================================================
     // Difficulty
@@ -441,6 +448,7 @@ private:
     Colonize::MapData _map{};
     Colonize::TailData _tail{};
     std::array<Colonize::TradeRouteData, Colonize::MAX_TRADE_ROUTES> _tradeRoutes{};
+    const Colonize::GameData* _gameData = nullptr;
 };
 
 } // namespace Viceroy

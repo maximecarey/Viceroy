@@ -108,6 +108,8 @@ public:
     std::string endOfTurn() const { return getMiscLabel(2); }       // "End of Turn"
     std::string none() const { return getMiscLabel(3); }            // "None"
     std::string expert() const { return getMiscLabel(4); }          // "Expert"
+    std::string noShipsInPort() const { return getMiscLabel(11); }  // "No Ships In Port"
+    std::string loading() const { return getMiscLabel(23); }        // "Loading"
     
 private:
     void parseSection(const Colonize::TextEntry& entry);

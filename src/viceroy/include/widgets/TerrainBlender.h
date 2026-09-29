@@ -35,13 +35,15 @@ public:
     void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                        const GameState& gameState, int tileX, int tileY,
                                        const Colonize::SpriteSheet* physSpriteData,
-                                       const Colonize::SpriteSheet* terrainSpriteData);
+                                       const Colonize::SpriteSheet* terrainSpriteData,
+                                       const SDL_Rect* customDstRect = nullptr);
 
     void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                   const GameState& gameState, int tileX, int tileY,
                                   const CachedSpriteSheet& physTextures,
                                   const Colonize::SpriteSheet* physSpriteData,
-                                  const Colonize::SpriteSheet* terrainSpriteData);
+                                  const Colonize::SpriteSheet* terrainSpriteData,
+                                  const SDL_Rect* customDstRect = nullptr);
 
 private:
     std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;

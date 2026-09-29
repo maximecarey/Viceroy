@@ -1,4 +1,5 @@
 #include "GameState.h"
+#include "models/Colony.h"
 #include <cstring>
 
 namespace Viceroy {
@@ -95,6 +96,11 @@ void GameState::advanceTurn() {
     } else {
         // Spring -> Autumn
         _header.autumn = 1;
+    }
+
+    // Process colony turn production
+    for (auto& col : _colonies) {
+        Colony::applyTurnProduction(col, *this, _gameData);
     }
 }
 

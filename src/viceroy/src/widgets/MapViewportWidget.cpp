@@ -17,6 +17,7 @@
 #include "EntityRenderer.h"
 #include "RoadRenderer.h"
 #include "TerrainBlender.h"
+#include "rendering/TileRenderer.h"
 
 namespace Viceroy {
 
@@ -869,292 +870,23 @@ std::vector<int> MapViewportWidget::getRoadSpriteIndices(int tileX, int tileY) c
 }
 
 int MapViewportWidget::getTerrainTileIndex(uint8_t terrainByte, int tileY) const {
-    if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
-        return 9; // Arctic ice land border
-    }
-
-    const bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    if (isSea) {
-        const int seaType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-        if (seaType == 2) {
-            return 11; // Sea Lane
-        }
-        return 10; // Ocean Water (Arctic Ocean 24 and Open Ocean 25 both use blue water base)
-    }
-
-    int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-    if (baseTile == 1) {
-        const bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) != 0 ||
-                               (terrainByte & Colonize::TerrainFeature::HeavyForest) != 0;
-        if (hasForest) {
-            baseTile = 8;
-        }
-    }
-
-    return std::clamp(baseTile, 0, 11);
+    return TileRenderer::getTerrainTileIndex(terrainByte, tileY);
 }
 
 bool MapViewportWidget::hasFeatureAt(int tileX, int tileY, uint8_t featureMask) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return false;
-    }
-
-    const uint8_t terrainByte = getTerrainByte(tileX, tileY);
-    const bool isWater = (terrainByte & 0x10) != 0 && (terrainByte & 0x08) != 0;
-    if (isWater && featureMask != Colonize::TerrainFeature::River) {
-        return false;
-    }
-
-    if (featureMask == Colonize::TerrainFeature::Mountain) {
-        return (terrainByte & 0xA0) == 0xA0; // Hills (0x20) + Prominent (0x80)
-    }
-
-    if (featureMask == Colonize::TerrainFeature::Hills) {
-        return (terrainByte & 0x20) != 0 && (terrainByte & 0x80) == 0;
-    }
-
-    if (featureMask == Colonize::TerrainFeature::MajorRiver) {
-        return (terrainByte & 0xC0) == 0xC0;
-    }
-
-    if (featureMask == Colonize::TerrainFeature::River) {
-        return (terrainByte & 0x40) != 0;
-    }
-
-    return (terrainByte & featureMask) != 0;
+    return TileRenderer::hasFeatureAt(gameState(), tileX, tileY, featureMask);
 }
 
 std::vector<int> MapViewportWidget::getPhysSpriteIndices(int tileX, int tileY) const {
-    std::vector<int> indices;
-
-    const uint8_t tile = getTerrainByte(tileX, tileY);
-    const bool isWater = (tile & 0x10) != 0 && (tile & 0x08) != 0;
-    if (isWater) {
-        return indices;
-    }
-
-    const int tileType = (tile & Colonize::TerrainFeature::TerrainTypeMask);
-    const bool hasForest = (tile & 0x08) != 0 && (tile & 0x10) == 0;
-    const bool isMountain = (tile & 0xA0) == 0xA0;
-    const bool isHill = (tile & 0x20) != 0 && (tile & 0x80) == 0;
-    const bool isMajorRiver = (tile & 0xC0) == 0xC0;
-    const bool hasRiver = (tile & 0x40) != 0 && !isMajorRiver;
-
-    auto getConnections = [this](int x, int y, uint8_t featureMask) {
-        uint8_t connections = 0;
-        if (hasFeatureAt(x + 1, y, featureMask)) connections |= Colonize::PhysConnection::East;
-        if (hasFeatureAt(x - 1, y, featureMask)) connections |= Colonize::PhysConnection::West;
-        if (hasFeatureAt(x, y + 1, featureMask)) connections |= Colonize::PhysConnection::South;
-        if (hasFeatureAt(x, y - 1, featureMask)) connections |= Colonize::PhysConnection::North;
-        return connections;
-    };
-
-    const bool isDesertWithForest = (tileType == 1) && hasForest;
-    if (hasForest && !isDesertWithForest) {
-        auto hasForestAt = [this](int x, int y) {
-            if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
-                return false;
-            }
-            const uint8_t neighbor = getTerrainByte(x, y);
-            const bool neighborForest = (neighbor & 0x08) != 0 && (neighbor & 0x10) == 0;
-            const bool isDesertCacti = (neighbor & Colonize::TerrainFeature::TerrainTypeMask) == 1 && neighborForest;
-            return neighborForest && !isDesertCacti;
-        };
-
-        uint8_t forestConnections = 0;
-        if (hasForestAt(tileX + 1, tileY)) forestConnections |= Colonize::PhysConnection::East;
-        if (hasForestAt(tileX - 1, tileY)) forestConnections |= Colonize::PhysConnection::West;
-        if (hasForestAt(tileX, tileY + 1)) forestConnections |= Colonize::PhysConnection::South;
-        if (hasForestAt(tileX, tileY - 1)) forestConnections |= Colonize::PhysConnection::North;
-        indices.push_back(Colonize::PhysBase::Forest + forestConnections);
-    }
-
-    if (isMountain) {
-        indices.push_back(Colonize::PhysBase::Mountain + getConnections(tileX, tileY, Colonize::TerrainFeature::Mountain));
-    } else if (isHill) {
-        indices.push_back(Colonize::PhysBase::Hill + getConnections(tileX, tileY, Colonize::TerrainFeature::Hills));
-    }
-
-    if (isMajorRiver) {
-        indices.push_back(Colonize::PhysBase::MajorRiver + getConnections(tileX, tileY, Colonize::TerrainFeature::MajorRiver));
-    } else if (hasRiver) {
-        indices.push_back(Colonize::PhysBase::SmallRiver + getConnections(tileX, tileY, Colonize::TerrainFeature::River));
-    }
-
-    return indices;
+    return TileRenderer::getPhysSpriteIndices(gameState(), tileX, tileY);
 }
 
 int MapViewportWidget::getImprovementSpriteIndex(int tileX, int tileY) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return -1;
-    }
-    const uint8_t l1 = getLayer1Byte(tileX, tileY);
-    const uint8_t l0 = getTerrainByte(tileX, tileY);
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
-    if (isWater) {
-        return -1;
-    }
-
-    const bool isImproved = (l1 & 0x40) != 0; // Plowed/Mined bit is 0x40
-    if (!isImproved) {
-        return -1;
-    }
-
-    const bool isMountain = (l0 & 0xA0) == 0xA0;
-    const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
-    if (isMountain || isHill) {
-        return Colonize::PhysResource::SmallSilver; // Sprite 89 (Mine / Ore)
-    }
-
-    const bool isForest = (l0 & 0x08) != 0 && (l0 & 0x10) == 0;
-    if (!isForest) {
-        return Colonize::PhysMisc::PlowedField; // Sprite 149 (Plowed field)
-    }
-
-    return -1;
+    return TileRenderer::getImprovementSpriteIndex(gameState(), tileX, tileY);
 }
 
 int MapViewportWidget::getResourceSpriteIndex(int tileX, int tileY) const {
-    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
-        return -1;
-    }
-
-    const uint8_t terrainByte = getTerrainByte(tileX, tileY);
-    const uint8_t l1 = getLayer1Byte(tileX, tileY);
-    const uint8_t l2 = gameState().getTile(2, tileX, tileY).full;
-    const bool isWater = (terrainByte & 0x10) != 0 && (terrainByte & 0x08) != 0;
-    const bool isForest = (terrainByte & 0x08) != 0 && (terrainByte & 0x10) == 0;
-    const bool isDepleted = (l1 & 0x04) != 0;
-
-    uint8_t offsetByte = gameState().getTail().unknown[0x264];
-    if (offsetByte == 0) {
-        offsetByte = gameState().getTail().unknown[0x6C];
-    }
-    const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
-    const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
-
-    // 1. Lost City Rumours (only on land)
-    if (!isWater) {
-        static const int rumorPatterns[4][4] = {
-            {2, 19, 96, 113},
-            {36, 53, 70, 87},
-            {10, 27, 104, 121},
-            {44, 61, 78, 95}
-        };
-        const int rVal = (tileX + 64 * lcr + 68 * prime + (tileY / 4) * 12) % 128;
-        const int rowMod = tileY % 4;
-        bool isRumor = false;
-        for (int i = 0; i < 4; ++i) {
-            if (rumorPatterns[rowMod][i] == rVal) {
-                isRumor = true;
-                break;
-            }
-        }
-        if (isRumor) {
-            const uint8_t explorer = (l2 >> 4) & 0x0F;
-            if (explorer == 0x0F) {
-                return Colonize::PhysSpecial::LostCityRumour; // Sprite 103
-            }
-        }
-    }
-
-    // 2. Prime Resources
-    static const int primePatterns[4][8] = {
-        {0, 10, 17, 27, 34, 40, 51, 57},
-        {4, 14, 21, 31, 38, 44, 55, 61},
-        {2, 8, 19, 25, 32, 42, 49, 59},
-        {6, 12, 23, 29, 36, 46, 53, 63}
-    };
-
-    const int rowMod = tileY % 4;
-
-    if (isForest) {
-        const int fVal = (tileX + 4 * prime + (tileY / 4) * 12 + 60) % 64;
-        bool isPrime = false;
-        for (int i = 0; i < 8; ++i) {
-            if (primePatterns[rowMod][i] == fVal) {
-                isPrime = true;
-                break;
-            }
-        }
-        if (isPrime && !isDepleted) {
-            const int baseType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-            switch (baseType) {
-                case 0: return Colonize::PhysResource::Deer;     // Tundra / Boreal (Game)
-                case 1: return Colonize::PhysResource::Oasis;    // Desert / Scrub (Oasis)
-                case 2: return Colonize::PhysResource::Fur;      // Plains / Mixed (Beaver/Fur)
-                case 3: return Colonize::PhysResource::Deer;     // Prairie / Broadleaf (Game)
-                case 4: return Colonize::PhysResource::Pine;     // Grassland / Conifer (Timber/Pine)
-                case 5: return Colonize::PhysResource::Pine;     // Savannah / Tropical (Timber/Pine)
-                case 6: return Colonize::PhysResource::IronOre;  // Marsh / Wetland (Minerals)
-                case 7: return Colonize::PhysResource::IronOre;  // Swamp / Rainforest (Minerals)
-                default: return -1;
-            }
-        }
-    } else {
-        const int uVal = (tileX + 4 * prime + (tileY / 4) * 12) % 64;
-        bool isPrime = false;
-        for (int i = 0; i < 8; ++i) {
-            if (primePatterns[rowMod][i] == uVal) {
-                isPrime = true;
-                break;
-            }
-        }
-        if (isPrime) {
-            if (isWater) {
-                // Ocean / Sea: Fishery only if near land (within 2 tiles) and not depleted
-                if (isDepleted) {
-                    return -1;
-                }
-                bool nearLand = false;
-                for (int dy = -2; dy <= 2 && !nearLand; ++dy) {
-                    for (int dx = -2; dx <= 2; ++dx) {
-                        int nx = tileX + dx;
-                        int ny = tileY + dy;
-                        if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
-                            uint8_t nTerrain = getTerrainByte(nx, ny);
-                            if (!((nTerrain & 0x10) != 0 && (nTerrain & 0x08) != 0)) {
-                                nearLand = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (nearLand) {
-                    return Colonize::PhysResource::Fishery; // Sprite 96
-                }
-                return -1;
-            }
-
-            const bool isMountain = (terrainByte & 0xA0) == 0xA0;
-            const bool isHill = (terrainByte & 0x20) != 0 && (terrainByte & 0x80) == 0;
-            if (isMountain) {
-                return isDepleted ? Colonize::PhysResource::SmallSilver : Colonize::PhysResource::BigSilver;
-            }
-            if (isHill) {
-                return Colonize::PhysResource::IronOre;
-            }
-
-            if (isDepleted) {
-                return -1;
-            }
-
-            const int baseType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-            switch (baseType) {
-                case 0: return Colonize::PhysResource::IronOre;    // Tundra (Minerals)
-                case 1: return Colonize::PhysResource::Oasis;      // Desert (Oasis)
-                case 2: return Colonize::PhysResource::Wheat;      // Plains (Wheat)
-                case 3: return Colonize::PhysResource::Cotton;     // Prairie (Cotton)
-                case 4: return Colonize::PhysResource::Tobacco;    // Grassland (Tobacco)
-                case 5: return Colonize::PhysResource::SugarCane;  // Savannah (Sugar)
-                case 6: return Colonize::PhysResource::IronOre;    // Marsh (Minerals)
-                case 7: return Colonize::PhysResource::IronOre;    // Swamp (Minerals)
-                default: return -1;
-            }
-        }
-    }
-
-    return -1;
+    return TileRenderer::getResourceSpriteIndex(gameState(), tileX, tileY);
 }
 
 int MapViewportWidget::getIndianVillageSpriteIndex(uint8_t nation) const {

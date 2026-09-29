@@ -146,7 +146,8 @@ int TerrainBlender::getNeighborBlendTerrainType(const GameState& gameState, int 
 void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                                    const GameState& gameState, int tileX, int tileY,
                                                    const Colonize::SpriteSheet* physSpriteData,
-                                                   const Colonize::SpriteSheet* terrainSpriteData) {
+                                                   const Colonize::SpriteSheet* terrainSpriteData,
+                                                   const SDL_Rect* customDstRect) {
     if (!physSpriteData || !terrainSpriteData) {
         return;
     }
@@ -181,7 +182,7 @@ void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, Asset
         return;
     }
 
-    SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+    SDL_Rect dstRect = customDstRect ? *customDstRect : SDL_Rect{tileX * 16, tileY * 16, 16, 16};
 
     static constexpr int dx[4] = {0, 1, 0, -1};
     static constexpr int dy[4] = {-1, 0, 1, 0};
@@ -254,7 +255,8 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
                                               const GameState& gameState, int tileX, int tileY,
                                               const CachedSpriteSheet& physTextures,
                                               const Colonize::SpriteSheet* physSpriteData,
-                                              const Colonize::SpriteSheet* terrainSpriteData) {
+                                              const Colonize::SpriteSheet* terrainSpriteData,
+                                              const SDL_Rect* customDstRect) {
     if (!physSpriteData || !terrainSpriteData) {
         return;
     }
@@ -326,12 +328,12 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         return;
     }
 
-    const int screenX = tileX * 16;
-    const int screenY = tileY * 16;
-    constexpr int tileScreenWidth = 16;
-    constexpr int tileScreenHeight = 16;
-    constexpr int halfWidth = 8;
-    constexpr int halfHeight = 8;
+    const int screenX = customDstRect ? customDstRect->x : tileX * 16;
+    const int screenY = customDstRect ? customDstRect->y : tileY * 16;
+    const int tileScreenWidth = customDstRect ? customDstRect->w : 16;
+    const int tileScreenHeight = customDstRect ? customDstRect->h : 16;
+    const int halfWidth = tileScreenWidth / 2;
+    const int halfHeight = tileScreenHeight / 2;
 
     int riverMouthSprite = -1;
     if (hasRiver || hasMajorRiver) {

@@ -95,13 +95,13 @@ public:
     const MapCameraController& getCameraController() const { return _camera; }
     TerrainBlender& getTerrainBlender() { return _terrainBlender; }
     const TerrainBlender& getTerrainBlender() const { return _terrainBlender; }
+    bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;
 
 private:
     GameState& gameState();
     const GameState& gameState() const;
     void clampScroll();
     void syncViewportState();
-    bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;
     bool ensureMapRenderAssetsLoaded(AssetManager& assetManager);
     int getBaseTerrainType(uint8_t terrainByte, int tileY = -1) const;
     int getAssignedLandTileIndex(uint8_t terrainByte, int tileY = -1) const;

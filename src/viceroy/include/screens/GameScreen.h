@@ -73,6 +73,7 @@ public:
     void openPickIndependenceDialog();
     void openPickMilitaryDialog();
     void openPickIndianDialog();
+    void openColonyScreen(int colonyIndex);
 
 private:
     void openGameOptionsDialog();

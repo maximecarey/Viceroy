@@ -160,10 +160,11 @@ void KingAudienceScreen::render(SDL_Renderer* renderer) {
     SDL_Color yellow{255, 255, 140, 255};
     SDL_Color white{255, 255, 255, 255};
     
-    drawText(renderer, line1, 160, 136, yellow, FontType::Normal, TextAlign::Center);
-    drawText(renderer, line2, 160, 154, white, FontType::Normal, TextAlign::Center);
+    int centerX = viewRect.x + static_cast<int>(160 * scaleX);
+    drawText(renderer, line1, centerX, viewRect.y + static_cast<int>(136 * scaleY), yellow, FontType::Normal, TextAlign::Center);
+    drawText(renderer, line2, centerX, viewRect.y + static_cast<int>(154 * scaleY), white, FontType::Normal, TextAlign::Center);
     if (_hasChoice && !line3.empty()) {
-        drawText(renderer, line3, 160, 168, white, FontType::Normal, TextAlign::Center);
+        drawText(renderer, line3, centerX, viewRect.y + static_cast<int>(168 * scaleY), white, FontType::Normal, TextAlign::Center);
     }
 }
 

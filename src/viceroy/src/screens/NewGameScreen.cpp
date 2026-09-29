@@ -140,24 +140,15 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
     // Background picture contains all graphics - just draw selection rectangle
     if (!_dialog || !getLabelManager()) return;
     
-    const float scaleX = getScaleX();
-    const float scaleY = getScaleY();
-    
     // Draw title text
     const SDL_Color textColor = getColor(68);
     const std::string &choose = getLabelManager()->getLabel("MISC", 162);
-    drawText(choose, 
-             static_cast<int>(42 * scaleX), static_cast<int>(16 * scaleY),
-             textColor, Viceroy::FontType::Normal, TextAlign::Left);
+    drawTextVirtual(choose, 42, 16, textColor, Viceroy::FontType::Normal, TextAlign::Left);
     const std::string &difficultyLevel = getLabelManager()->getLabel("MISC", 163);
-    drawText(difficultyLevel, 
-             static_cast<int>(25 * scaleX), static_cast<int>(32 * scaleY),
-             textColor, Viceroy::FontType::Normal, TextAlign::Left);
+    drawTextVirtual(difficultyLevel, 25, 32, textColor, Viceroy::FontType::Normal, TextAlign::Left);
 
     const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
-    drawText(clickHere, 
-             static_cast<int>(14 * scaleX), static_cast<int>(81 * scaleY),
-             textColor, Viceroy::FontType::Tiny, TextAlign::Left);
+    drawTextVirtual(clickHere, 14, 81, textColor, Viceroy::FontType::Tiny, TextAlign::Left);
     
     int selectedIndex = _dialog->getSelectedIndex();
 
@@ -170,20 +161,15 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
         std::transform(difficultyName.begin(), difficultyName.end(), difficultyName.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
         const std::string& description = getLabelManager()->getLabel("MISC", 165 + selectedIndex);
-        SDL_Rect scaled = scaleRect(orig);
         
         drawStrokedRect(orig, color, 1, true);
-        drawText(difficultyName, 
-            scaled.x + static_cast<int>(33 * scaleX), scaled.y + static_cast<int>(40 * scaleY),
+        drawTextVirtual(difficultyName, orig.x + 33, orig.y + 40,
             getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-        drawText(difficultyName, 
-            scaled.x + static_cast<int>(32 * scaleX), scaled.y + static_cast<int>(40 * scaleY),
+        drawTextVirtual(difficultyName, orig.x + 32, orig.y + 40,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
-        drawText(description, 
-            scaled.x + static_cast<int>(33 * scaleX), scaled.y + static_cast<int>(48 * scaleY),
+        drawTextVirtual(description, orig.x + 33, orig.y + 48,
             getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-        drawText(description, 
-            scaled.x + static_cast<int>(32 * scaleX), scaled.y + static_cast<int>(48 * scaleY),
+        drawTextVirtual(description, orig.x + 32, orig.y + 48,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
     }
 }
@@ -273,9 +259,6 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
     // Background picture contains all graphics - just draw selection rectangle
     if (!_dialog || !getLabelManager()) return;
     
-    const float scaleX = getScaleX();
-    const float scaleY = getScaleY();
-    
     int selectedIndex = _dialog->getSelectedIndex();
     
     const auto &options = _dialog->getOptions();
@@ -287,38 +270,27 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
 
         std::string nationName = options[selectedIndex].text + ":";
         const std::string &power = getLabelManager()->getLabel("MISC", 173 + selectedIndex);
-        drawText(nationName, 
-            static_cast<int>((orig.x + 45) * scaleX), static_cast<int>((orig.y+2) * scaleY),
+        drawTextVirtual(nationName, orig.x + 45, orig.y + 2,
             getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-        drawText(nationName, 
-            static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y+2) * scaleY),
+        drawTextVirtual(nationName, orig.x + 44, orig.y + 2,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
     
-        drawText(power,
-            static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y + 75) * scaleY),
+        drawTextVirtual(power, orig.x + 44, orig.y + 75,
             getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-        drawText(power,
-            static_cast<int>((orig.x + 44) * scaleX), static_cast<int>((orig.y + 75) * scaleY),
+        drawTextVirtual(power, orig.x + 44, orig.y + 75,
             color, Viceroy::FontType::Tiny, TextAlign::Center);         
     }
 
     const SDL_Color textColor = getColor(68);
 
     const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
-    drawText(clickHere, 
-             static_cast<int>(8 * scaleX), static_cast<int>(181 * scaleY),
-             textColor, Viceroy::FontType::Tiny, TextAlign::Left);
+    drawTextVirtual(clickHere, 8, 181, textColor, Viceroy::FontType::Tiny, TextAlign::Left);
 
     const std::string &select = getLabelManager()->getLabel("MISC", 170);
     const std::string &europeanPower = getLabelManager()->getLabel("MISC", 171);
 
-    drawText(select, 
-             static_cast<int>(55 * scaleX), static_cast<int>(36 * scaleY),
-             textColor, Viceroy::FontType::Normal, TextAlign::Center);
-
-    drawText(europeanPower, 
-             static_cast<int>(55 * scaleX), static_cast<int>(50 * scaleY),
-             textColor, Viceroy::FontType::Normal, TextAlign::Center);    
+    drawTextVirtual(select, 55, 36, textColor, Viceroy::FontType::Normal, TextAlign::Center);
+    drawTextVirtual(europeanPower, 55, 50, textColor, Viceroy::FontType::Normal, TextAlign::Center);    
 }
 
 // ============================================================================
@@ -528,19 +500,12 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
     setRenderer(renderer);
     if (!getLabelManager()) return;
     // Background picture (CUSTOMIZ.PIK) contains all graphics
-    const float scaleX = getScaleX();
-    const float scaleY = getScaleY();
-    
     const SDL_Color textColor = getColor(68);
     const std::string &customizeWorld = getLabelManager()->getLabel("MISC", 160);
-    drawText(customizeWorld, 
-            static_cast<int>(160 * scaleX), static_cast<int>(4 * scaleY),
-            textColor, Viceroy::FontType::Normal, TextAlign::Center);
+    drawTextVirtual(customizeWorld, 160, 4, textColor, Viceroy::FontType::Normal, TextAlign::Center);
 
     const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
-    drawText(clickHere, 
-             static_cast<int>(160 * scaleX), static_cast<int>(190 * scaleY),
-             textColor, Viceroy::FontType::Tiny, TextAlign::Center);
+    drawTextVirtual(clickHere, 160, 190, textColor, Viceroy::FontType::Tiny, TextAlign::Center);
 
     int columnsX[4] = {10, 86, 161, 237}; // X positions for the 4 options
     int rowsY[3] = {16, 75, 135}; // Y
@@ -568,23 +533,18 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
                 : getColor(68);
 
             SDL_Rect orig = {columnsX[i], rowsY[j], 72, 48};
-            SDL_Rect rect = scaleRect(orig);
             drawStrokedRect(orig, color, 1, true);
 
             auto optionName = getLabelManager()->getLabel("MISC", 144 + i) + ":"; // Get label for each option name
             auto optionValueName = getLabelManager()->getLabel("MISC", 148 + i * 3 + j); // Get label for each option value
 
-            drawText(optionName, 
-                rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(18 * scaleY),
+            drawTextVirtual(optionName, columnsX[i] + 37, rowsY[j] + 18,
                 getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-            drawText(optionName, 
-                rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(18 * scaleY),
+            drawTextVirtual(optionName, columnsX[i] + 36, rowsY[j] + 18,
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
-            drawText(optionValueName, 
-                rect.x + static_cast<int>(37 * scaleX), rect.y + static_cast<int>(26 * scaleY),
+            drawTextVirtual(optionValueName, columnsX[i] + 37, rowsY[j] + 26,
                 getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
-            drawText(optionValueName, 
-                rect.x + static_cast<int>(36 * scaleX), rect.y + static_cast<int>(26 * scaleY),
+            drawTextVirtual(optionValueName, columnsX[i] + 36, rowsY[j] + 26,
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
         }
     }

@@ -25,6 +25,14 @@ SDL_Color EntityRenderer::getPaletteColor(const Colonize::Palette* palette, uint
         case PaletteIndex::BrownHighlight: return SDL_Color{121, 72, 52, 255};
         case PaletteIndex::BrownBorder: return SDL_Color{80, 44, 32, 255};
         case PaletteIndex::BrownSelection: return SDL_Color{60, 32, 24, 255};
+        case PaletteIndex::SelectionGreen: return SDL_Color{85, 255, 85, 255};
+        case PaletteIndex::LightBlue: return SDL_Color{76, 101, 174, 255};
+        case PaletteIndex::StockBlue: return SDL_Color{24, 28, 125, 255};
+        case PaletteIndex::StockYellow: return SDL_Color{255, 226, 44, 255};
+        case PaletteIndex::DarkRed: return SDL_Color{161, 0, 0, 255};
+        case PaletteIndex::InactiveBorder: return SDL_Color{60, 60, 60, 255};
+        case PaletteIndex::CoinGold: return SDL_Color{226, 194, 40, 255};
+        case PaletteIndex::CoinShadow: return SDL_Color{165, 125, 28, 255};
         case PaletteIndex::NationEngland: return SDL_Color{255, 0, 0, 255};
         case PaletteIndex::NationFrance: return SDL_Color{85, 85, 255, 255};
         case PaletteIndex::NationSpain: return SDL_Color{255, 255, 85, 255};

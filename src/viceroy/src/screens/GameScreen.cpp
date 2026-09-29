@@ -1,6 +1,7 @@
 #include "screens/GameScreen.h"
 
 #include "screens/EuropeScreen.h"
+#include "screens/ColonyScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
 
@@ -153,7 +154,44 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
     if (event.type == SDL_MOUSEBUTTONDOWN && isLocalTurn()) {
         if (event.button.button == SDL_BUTTON_LEFT) {
+            int clickedTileX = 0;
+            int clickedTileY = 0;
+            const bool hitMap = _mapViewport.screenPointToMapTile(event.button.x, event.button.y, clickedTileX, clickedTileY);
+
             _mapViewport.handleMouseClick(event.button.x, event.button.y);
+
+            // 1. If clicked on map tile containing a player's colony, open ColonyScreen
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (hitMap && humanNation >= 0) {
+                const auto& colonies = gameState().getColonies();
+                for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+                    if (colonies[i].x == clickedTileX && colonies[i].y == clickedTileY &&
+                        colonies[i].nation == static_cast<uint8_t>(humanNation)) {
+                        openColonyScreen(i);
+                        return ScreenResult::Continue;
+                    }
+                }
+            }
+
+            // 2. If clicked on side panel settlement area when a player's colony is selected
+            const float sx = getScaleX();
+            const float sy = getScaleY();
+            if (sx > 0.0f && sy > 0.0f && humanNation >= 0) {
+                const int vx = static_cast<int>(event.button.x / sx);
+                const int vy = static_cast<int>(event.button.y / sy);
+                if (vx >= 240 && vy >= 70 && vy <= 160) {
+                    SDL_Point selTile = _mapViewport.getSelectedTile();
+                    const auto& colonies = gameState().getColonies();
+                    for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+                        if (colonies[i].x == selTile.x && colonies[i].y == selTile.y &&
+                            colonies[i].nation == static_cast<uint8_t>(humanNation)) {
+                            openColonyScreen(i);
+                            return ScreenResult::Continue;
+                        }
+                    }
+                }
+            }
+
             return ScreenResult::Continue;
         }
         if (event.button.button == SDL_BUTTON_RIGHT) {
@@ -192,6 +230,23 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_F1:
             openRuntimeToolsDialog();
             break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+        case SDLK_c: {
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (humanNation >= 0) {
+                SDL_Point selTile = _mapViewport.getSelectedTile();
+                const auto& colonies = gameState().getColonies();
+                for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+                    if (colonies[i].x == selTile.x && colonies[i].y == selTile.y &&
+                        colonies[i].nation == static_cast<uint8_t>(humanNation)) {
+                        openColonyScreen(i);
+                        return ScreenResult::Continue;
+                    }
+                }
+            }
+            break;
+        }
         default:
             break;
     }
@@ -243,6 +298,11 @@ SDL_Point GameScreen::getFocusTile() const {
 
 void GameScreen::pushStubScreen(const std::string& title) {
     pushScreen(std::make_unique<StubScreen>(title));
+}
+
+void GameScreen::openColonyScreen(int colonyIndex) {
+    if (!_gameState) return;
+    pushScreen(std::make_unique<ColonyScreen>(_gameState.get(), colonyIndex));
 }
 
 void GameScreen::dispatch(const Action& action) {

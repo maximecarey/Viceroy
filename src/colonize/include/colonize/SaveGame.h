@@ -479,6 +479,29 @@ struct UnitData {
             unk05 &= ~0x80;
         }
     }
+
+    uint8_t getCargoItem(int slot) const {
+        switch (slot) {
+            case 0: return cargoItem0;
+            case 1: return cargoItem1;
+            case 2: return cargoItem2;
+            case 3: return cargoItem3;
+            case 4: return cargoItem4;
+            case 5: return cargoItem5;
+            default: return 0;
+        }
+    }
+
+    void setCargoItem(int slot, uint8_t item) {
+        switch (slot) {
+            case 0: cargoItem0 = item & 0x0F; break;
+            case 1: cargoItem1 = item & 0x0F; break;
+            case 2: cargoItem2 = item & 0x0F; break;
+            case 3: cargoItem3 = item & 0x0F; break;
+            case 4: cargoItem4 = item & 0x0F; break;
+            case 5: cargoItem5 = item & 0x0F; break;
+        }
+    }
 };
 static_assert(sizeof(UnitData) == 28, "UnitData must be 28 bytes");
 

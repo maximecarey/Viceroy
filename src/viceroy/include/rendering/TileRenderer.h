@@ -1,0 +1,70 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+#include <cstdint>
+#include <vector>
+#include "colonize/SaveGame.h"
+
+namespace Colonize {
+class SpriteSheet;
+}
+
+namespace Viceroy {
+class AssetManager;
+class GameState;
+class TerrainBlender;
+struct CachedSpriteSheet;
+
+/**
+ * TileRenderer provides reusable queries and multi-pass rendering for map tiles
+ * across the main map viewport, mini-maps, and settlement screens.
+ */
+class TileRenderer {
+public:
+    /**
+     * Determine the base terrain sprite index in TERRAIN.SS based on latitude/type.
+     */
+    static int getTerrainTileIndex(uint8_t terrainByte, int tileY);
+
+    /**
+     * Check if a specific terrain feature flag is active on the given tile.
+     */
+    static bool hasFeatureAt(const GameState& gameState, int tileX, int tileY, uint8_t featureMask);
+
+    /**
+     * Retrieve physical feature sprite indices (hills, mountains, forests, inland rivers).
+     */
+    static std::vector<int> getPhysSpriteIndices(const GameState& gameState, int tileX, int tileY);
+
+    /**
+     * Retrieve tile improvement sprite index (plowed fields, mines), or -1 if none.
+     */
+    static int getImprovementSpriteIndex(const GameState& gameState, int tileX, int tileY);
+
+    /**
+     * Retrieve prime resource bonus icon sprite index (silver, tobacco, game, etc.), or -1 if none.
+     */
+    static int getResourceSpriteIndex(const GameState& gameState, int tileX, int tileY);
+
+    /**
+     * Render a complete terrain tile using the full authentic rendering pipeline:
+     * 1. Base terrain (TERRAIN.SS)
+     * 2. Terrain edge blending (dither masks)
+     * 3. Shorelines & river mouths (cove/corner masks)
+     * 4. Physical features (hills, mountains, forests, rivers from PHYS0.SS)
+     * 5. Improvements & prime natural resources (PHYS0.SS)
+     * 6. Roads (hub + connecting spokes from PHYS0.SS)
+     */
+    static void renderTile(SDL_Renderer* renderer,
+                           AssetManager& assetManager,
+                           const GameState& gameState,
+                           TerrainBlender& terrainBlender,
+                           int tileX, int tileY,
+                           const SDL_Rect& dstRect,
+                           bool renderRoads = true,
+                           bool renderImprovements = true,
+                           bool renderResources = true);
+};
+
+} // namespace Viceroy
+
