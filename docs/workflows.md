@@ -1,5 +1,9 @@
 # Plan: New Game Flow Implementation
 
+> [!NOTE]
+> **Implementation Status: Completed**
+> The multi-phase new game setup flow described in this document is fully implemented in `src/viceroy/include/screens/NewGameScreen.h` and `src/viceroy/src/screens/NewGameScreen.cpp`. `GameState` is located in `src/viceroy/include/game/GameState.h`.
+
 ## Overview
 
 Implement a multi-phase new game setup flow orchestrated by a single `NewGameScreen` class that manages internal sub-screens. The flow collects difficulty, nation, and leader name, then creates a `GameState` for gameplay.

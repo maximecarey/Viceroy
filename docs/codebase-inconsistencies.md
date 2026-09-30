@@ -111,6 +111,7 @@ Status update:
 
 - UI persistence paths for game options, colony report options, and sound options now go through typed `GameState` helpers instead of mutating packed header fields directly.
 - Remaining direct packed-field access in `viceroy` is concentrated inside `GameState` internals (by design for save-structure alignment), not in screen-level dialog code.
+- Domain logic modeling has begun with `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`, `src/viceroy/src/models/Colony.cpp`), which encapsulates authentic worked tile resource yield calculations, center tile yields, turn production deltas, food/cross/bell generation, warehouse capacities, and production application.
 
 ### 7. [RESOLVED] The `tools/` source tree suggests more build products than CMake actually builds
 
@@ -139,16 +140,16 @@ Impact:
 - Rendering behavior is spread between dialog state and dialog rendering.
 - This makes dialogs flexible, but it weakens the separation between model, controller, and renderer responsibilities.
 
-### 10. Some frontend comments and naming imply a more complete framework than currently exists
+### 10. Some frontend comments and naming imply a more complete framework than currently exists (partially resolved)
 
 Examples:
 
-- `EuropeScreen` exists, but much of the screen catalog is still stubbed or transitional.
-- `GameState` documentation reads as if all game logic already operates on it, while most current code uses it mainly as loaded runtime state plus viewport/menu scaffolding.
+- `EuropeScreen` remains a stub, but the rest of the screen catalog is now largely implemented (`ColonyScreen`, `NewGameScreen`, `MainMenuScreen`, `GameScreen`, `OpeningCinematicScreen`, `ClosingCelebrationScreen`, `WoodcutScreen`, `DeclarationSignatureScreen`, `KingAudienceScreen`).
+- `GameState` is increasingly complemented by dedicated domain models (such as `Colony`), though high-level AI turn processing and European trade simulation remain under development.
 
 Impact:
 
-- This is mostly a documentation/intent mismatch, but it affects how a new contributor will reason about what is already implemented versus what is still scaffolding.
+- The gap between documentation and implementation has narrowed considerably. Documentation should continue accurately reflecting the transition from savegame-aligned structs to domain models.
 
 ## Priority Order (Updated)
 
@@ -157,12 +158,14 @@ Completed items:
 - [x] Replace raw cached texture pointers in screens with safe identifiers (Item 5).
 - [x] Make build surface for `tools/` explicit (Item 7).
 - [x] Document and enforce asset lookup contract across `viewer` and `viceroy` (Item 8).
+- [x] Implement Colony domain model for resource yields and turn production deltas (Item 6 advancement).
+- [x] Flesh out core screen implementations: `ColonyScreen`, `NewGameScreen`, `Cinematics`, `Woodcut`, `Declaration`, `Audience` (Item 10 advancement).
 
 Remaining areas:
 1. Decide whether `GameData` or the UI managers are the canonical owner for text-driven source files (Item 4).
 2. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
-3. Update docs/comments to distinguish implemented gameplay runtime from planned gameplay systems (Item 10).
+3. Complete `EuropeScreen` and high-level AI/turn processing simulation models (Item 10).
 
 ## Diagnostics Snapshot
 
-Workspace diagnostics are clean: all 49 unit tests in `colonize_tests` pass cleanly, and both `viceroy` and `viewer` build without errors.
+Workspace diagnostics are clean: all 60 unit tests in `colonize_tests` pass cleanly, and both `viceroy` and `viewer` build without errors.

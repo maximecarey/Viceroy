@@ -1,0 +1,58 @@
+# Viceroy Documentation Index
+
+Welcome to the technical documentation and reference library for **Viceroy**, an engine reimplementation of *Sid Meier's Colonization* (MicroProse, 1994).
+
+---
+
+## Documentation Overview
+
+| Document | Category | Description |
+| :--- | :--- | :--- |
+| [dev-guide.md](dev-guide.md) | Development | System requirements, CMake build options, compilation steps, unit tests, and directory tree. |
+| [architecture-overview.md](architecture-overview.md) | Architecture | Structural decomposition of CMake targets (`libcolonize`, `sdlutil`, `viceroy`, `viewer`), runtime flow, and module boundaries. |
+| [codebase-inconsistencies.md](codebase-inconsistencies.md) | Architecture | Catalog of known design seams, runtime asset expectations, and technical debt notes. |
+| [game-formulas.md](game-formulas.md) | Engine Rules | Exact mathematical formulas and algorithms: colony growth, manufacturing, combat, immigration, taxation, and AI logic. |
+| [game-state.md](game-state.md) | Game Engine | Runtime `GameState` architecture, mirroring binary save files (`SaveGame.h`) for runtime state manipulation. |
+| [game-data-reference.md](game-data-reference.md) | Game Data | Reference for nations, leaders, terrain yields, resources, professions, units, buildings, and Founding Fathers from `GAME.TXT` / `NAMES.TXT`. |
+| [gsound-driver-architecture.md](gsound-driver-architecture.md) | Audio | Ken Lagace's `GSOUND.COL` MIDI driver internals, MZ header layout, sequence bytecode opcodes, and SMF Type 1 conversion. |
+| [music-tracks-reference.md](music-tracks-reference.md) | Audio | Catalog of all 37 soundtrack pieces, national anthems, cinematics, and event fanfares with IDs and byte offsets. |
+| [sound-effects-reference.md](sound-effects-reference.md) | Audio | `COLDIG.BIN` digitized audio format, reverse-engineered driver architecture, and sound effect ID mapping. |
+| [terrain-rendering-spec.md](terrain-rendering-spec.md) | Graphics | Map rendering pipeline, 16-state bitmask autotiling, shoreline transitions, dither blending, and layer ordering. |
+| [PHYS0-sprites.md](PHYS0-sprites.md) | Graphics | Index and layout of the 154 physical terrain feature sprites, resources, hills, mountains, and overlays in `PHYS0.SS`. |
+| [viceroy-disassembly-notes.md](viceroy-disassembly-notes.md) | Reverse Engineering | 16-bit MS-DOS binary disassembly notes for `VICEROY.EXE`, memory segmentation, and routine cross-references. |
+| [plan-new-game-flow.md](plan-new-game-flow.md) | Architecture | Implementation plan and state machine for the multi-phase new game configuration flow. |
+
+---
+
+## Documentation by Topic
+
+### 1. Development & Architecture
+- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suite (`colonize_tests`).
+- **[Architecture Overview](architecture-overview.md)**: How `libcolonize` (standalone static parsing library) interfaces with `sdlutil` and frontend executables (`viceroy` client and `viewer` tool).
+- **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
+
+### 2. Game Rules, Formulas & State
+- **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
+- **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.
+- **[Game Data Reference](game-data-reference.md)**: Data dictionary of all original text table parameters, leader traits, cargo types, and Indian tribes.
+
+### 3. Audio & Music Subsystem
+- **[GSOUND Music Driver Architecture](gsound-driver-architecture.md)**: Reverse-engineered specification of the Ken Lagace driver, bytecode execution virtual machine, channel allocation, and SMF converter.
+- **[Music Tracks Reference](music-tracks-reference.md)**: Track-by-track breakdown of all background music, cinematics, and victory fanfares.
+- **[Sound Effects Reference](sound-effects-reference.md)**: Format specification of `COLDIG.BIN` 8-bit PCM audio samples and dynamic playback mixer.
+
+### 4. Graphics, Maps & Terrain
+- **[Terrain Rendering Specification](terrain-rendering-spec.md)**: Comprehensive specification of tile rendering, corner blending, mountain/hill placement, and river connectivity.
+- **[PHYS0.SS Terrain Feature Sprites](PHYS0-sprites.md)**: Detailed sprite index mapping for physical terrain features and resource markers.
+
+### 5. Reverse Engineering & Binary Analysis
+- **[VICEROY.EXE Disassembly Notes](viceroy-disassembly-notes.md)**: Detailed reverse-engineering notes on the original 16-bit MS-DOS binary routines and memory models.
+- **[Plan: New Game Flow Implementation](plan-new-game-flow.md)**: Design documentation for the new game selection sequence.
+
+---
+
+## Additional Assets & Resources
+
+- `images/`: Visual artifacts, test captures, and rendering verification screenshots.
+- `America-map-indexed.webp`: Visual reference map of the historical America scenario with indexed coordinates.
+- `menu-actions.txt`: Extracted menu command IDs and hotkey mappings from the original executable.

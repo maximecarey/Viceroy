@@ -1,101 +1,29 @@
 # Viceroy
 
-**Viceroy** is a modern, portable, clean-room C++17 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
+**Viceroy** is a modern, portable C++17 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
 
 The project aims to faithfully preserve and modernize the original DOS game experience on contemporary operating systems (Linux, Windows, macOS) with native high-resolution presentation, cross-platform audio mixing, polyphonic General MIDI soundtrack playback, and comprehensive asset parsing tools.
+
+> [!NOTE]
+> **Implementation Methodology & Disclaimer**
+> Viceroy is a re-implementation, but is **not** a clean-room project. Game logic, mechanics, formulas, and internal data structures are analyzed and extracted from decompiled original DOS binaries using AI-assisted reverse engineering. This approach ensures faithful behavioral parity with Brian Reynolds' original design while building an entirely new, readable, and portable C++17 codebase. No proprietary machine code or copyrighted game assets are hosted in or distributed with this repository.
 
 ---
 
 ## Table of Contents
 
-- [Project Architecture](#project-architecture)
-- [System Requirements & Dependencies](#system-requirements--dependencies)
 - [Acquiring Game Assets](#acquiring-game-assets)
-- [Building the Project](#building-the-project)
-  - [CMake Build Options](#cmake-build-options)
-  - [Running Unit Tests](#running-unit-tests)
+- [Quick Start: Build & Run](#quick-start-build--run)
 - [Usage & Configurable Options](#usage--configurable-options)
   - [Running the Game (Viceroy)](#running-the-game-viceroy)
   - [Asset Viewer Tool (Viewer)](#asset-viewer-tool-viewer)
   - [Audio & SoundFont (.sf2) Customization](#audio--soundfont-sf2-customization)
+- [Documentation](#documentation)
 - [Licensing](#licensing)
 - [Acknowledgements & Legal](#acknowledgements--legal)
 
 ---
 
-## Project Architecture
-
-The codebase is organized into modular components:
-
-```
-Viceroy/
-├── src/
-│   ├── colonize/       # libcolonize: Standalone C++17 parser library for DOS asset formats
-│   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
-│   ├── viceroy/        # Main game client executable:
-│   │   ├── widgets/    # UI widgets & map viewport (MapViewportWidget, Camera, Roads, Blending)
-│   │   ├── rendering/  # Renderers, animation compositor, TextCache, and drawing helpers
-│   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
-│   │   ├── game/       # Runtime GameState, actions, and SaveGameLoader
-│   │   └── screens/    # Screen stack (MainMenu, GameScreen, Europe, Woodcuts, Cinematics)
-│   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
-│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio)
-├── tools/              # Diagnostic utilities (font inspectors, sprite diff tools, color checkers)
-├── tests/              # Test suite (parsers, memory safety, screen lifecycle, audio verification)
-├── assets/             # Original DOS game data files (not distributed with this repository)
-└── docs/               # Technical references (sound effects, music tracks, architecture notes)
-```
-
-### Key Libraries and Binaries
-
-- **`libcolonize` (`src/colonize`)**: Independent static library with zero external runtime dependencies. Handles reading and decoding:
-  - **MadsPack containers** (`.PIK`, `.SS`, `.FF`, `.MOV`, `.MP`, `.SAV`)
-  - **Color Palettes** (`.PAL` VGA 256-color palettes)
-  - **Run-Length Encoding (RLE)** and **FAB decompression**
-  - **Text Parsers** (`GAME.TXT`, `LABELS.TXT`)
-  - **Digitized Sound Effects** (`COLDIG.BIN`) with WAV export support
-  - **General MIDI Soundtrack** (`GSOUND.COL`) bytecode sequence parser and Standard MIDI File (`SMF` Type 1) generator
-- **`viceroy` (`src/viceroy`)**: The main game client executable. Provides screen management (Cinematics, Main Menu, Game Viewport, Europe, Woodcuts, King Audience, Declaration of Independence), turn logic, and audio mixing.
-- **`viewer` (`src/viewer`)**: Standalone tool to inspect, browse, and export original sprites, fonts, full-screen pictures, world maps, savegames, digital sound effects, and musical tracks.
-
----
-
-## System Requirements & Dependencies
-
-- **C++ Compiler**: A modern C++17 compliant compiler:
-  - Clang 10+ (macOS Xcode Command Line Tools or Linux)
-  - GCC 9+ (Linux / MinGW)
-  - MSVC 2019+ (Windows)
-- **Build System**: CMake 3.16 or newer
-- **External Libraries**:
-  - **SDL2** (>= 2.0.10): Windowing, input handling, and 2D hardware-accelerated rendering.
-  - **SDL2_mixer** (>= 2.0.4): Multi-channel audio mixing and MIDI streaming.
-  - **PkgConfig**: Recommended on Linux and macOS for library discovery.
-
-### Installing Dependencies
-
-#### macOS (via Homebrew)
-```bash
-brew install cmake sdl2 sdl2_mixer pkg-config
-```
-
-#### Ubuntu / Debian / Linux Mint
-```bash
-sudo apt update
-sudo apt install -y cmake build-essential libsdl2-dev libsdl2-mixer-dev pkg-config
-```
-
-#### Fedora / RHEL
-```bash
-sudo dnf install -y cmake gcc-c++ SDL2-devel SDL2_mixer-devel pkgconf-pkg-config
-```
-
-#### Windows (via vcpkg)
-```cmd
-vcpkg install sdl2:x64-windows sdl2-mixer:x64-windows
-```
-
----
 
 ## Acquiring Game Assets
 
@@ -118,50 +46,21 @@ Required asset files include:
 
 ---
 
-## Building the Project
+## Quick Start: Build & Run
 
-Use standard CMake commands to configure and compile the project:
+Ensure you have CMake 3.16+, a C++17 compiler, and SDL2 / SDL2_mixer installed.
 
 ```bash
-# 1. Create build directory and configure
+# 1. Configure and build Release binaries
 cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
 
-# 2. Compile all targets
-cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+# 2. Run the game (with original assets placed in ./assets/)
+./build/bin/viceroy
 ```
 
-Compiled executables are located in `build/bin/`:
-- `build/bin/viceroy` (Main game)
-- `build/bin/viewer` (Asset inspection tool)
-- `build/bin/colonize_tests` (Test suite)
-- `build/bin/font_inspector`, `build/bin/check_font`, etc. (Diagnostic tools)
-
-### CMake Build Options
-
-Configure specific components by passing options to `cmake -B build`:
-
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `CMAKE_BUILD_TYPE` | `Release` | Build mode (`Debug`, `Release`, `RelWithDebInfo`). |
-| `BUILD_VICEROY` | `ON` | Build the main game client executable (`viceroy`). |
-| `BUILD_VIEWER` | `ON` | Build the standalone asset inspection tool (`viewer`). |
-| `BUILD_TOOLS` | `ON` | Build diagnostic utilities in `tools/`. |
-| `BUILD_TESTS` | `ON` | Build automated test suite (`colonize_tests`). |
-| `ENABLE_SANITIZERS`| `OFF` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`). |
-
-Example enabling sanitizers in debug mode:
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
-cmake --build build
-```
-
-### Running Unit Tests
-
-Run the built-in test suite to verify binary parsers, audio decoders, and screen managers:
-
-```bash
-./build/bin/colonize_tests
-```
+> [!TIP]
+> For complete dependency installation commands (macOS, Ubuntu, Fedora, Windows), full directory architecture, CMake build options, sanitizer flags, and test suite details, see the **[Development Guide](docs/dev-guide.md)**.
 
 ---
 
@@ -229,11 +128,35 @@ When present, the engine automatically loads the SoundFont and routes playback t
 
 ---
 
+## Documentation
+
+Comprehensive technical documentation, architectural specifications, and reverse-engineering notes are located in the [`docs/`](docs/) directory:
+
+| Document | Topic |
+| :--- | :--- |
+| 📖 **[Development Guide](docs/dev-guide.md)** | System requirements, CMake options, build instructions, and unit tests. |
+| 🏛️ **[Architecture Overview](docs/architecture-overview.md)** | Subsystem boundaries, module dependency graphs, and runtime execution flows. |
+| 📐 **[Game Formulas & Engine Rules](docs/game-formulas.md)** | Mathematical formulas, production yields, combat mechanics, and AI rules. |
+| 💾 **[Game State Architecture](docs/game-state.md)** | Runtime `GameState` models and binary save file layouts. |
+| 📜 **[Game Data Reference](docs/game-data-reference.md)** | Unit attributes, terrain types, professions, and Founding Fathers reference. |
+| 🎵 **[GSOUND Driver Architecture](docs/gsound-driver-architecture.md)** | Technical reference for Ken Lagace's MIDI bytecode audio driver. |
+| 🎼 **[Music Tracks Reference](docs/music-tracks-reference.md)** | Track catalog and indices for all 37 original musical pieces. |
+| 🔊 **[Sound Effects Reference](docs/sound-effects-reference.md)** | PCM digitized audio format and sound effect ID catalog. |
+| 🗺️ **[Terrain Rendering Specification](docs/terrain-rendering-spec.md)** | 16-state bitmask autotiling, shoreline transitions, and blending rules. |
+| 🎨 **[PHYS0 Sprites Reference](docs/PHYS0-sprites.md)** | Terrain feature and resource sprite indices in `PHYS0.SS`. |
+| 🔍 **[VICEROY.EXE Disassembly Notes](docs/viceroy-disassembly-notes.md)** | 16-bit DOS disassembly notes and decompiled routine references. |
+| ⚠️ **[Codebase Inconsistencies](docs/codebase-inconsistencies.md)** | Known architectural tensions and technical debt audit. |
+|  **[Game Workflows & State Machines](docs/workflows.md)** | End-to-end lifecycle, colony simulation, turn loop, trade, and dialog workflows. |
+
+For a complete overview and categorized index, see the **[Documentation Index](docs/README.md)**.
+
+---
+
 ## Licensing
 
 The codebase for this project is currently under active development. License attribution is being finalized and will be updated here.
 
-**Important Note**: This repository contains strictly clean-room reimplementation code, tools, and documentation. No copyrighted game code, binary graphics, text strings, audio recordings, or assets belonging to MicroProse or Take-Two Interactive are hosted in or distributed with this repository.
+**Important Note**: This repository contains newly authored reimplementation code, tools, and documentation. While game logic and data structures are extracted from decompilation analysis of the original binaries (assisted by AI), no copyrighted machine code, binary graphics, text strings, audio recordings, or assets belonging to MicroProse or Take-Two Interactive are hosted in or distributed with this repository.
 
 ---
 
