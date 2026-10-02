@@ -1,6 +1,8 @@
 #include "MiniMapWidget.h"
+#include "Screen.h"
 #include "MapViewportWidget.h"
 #include "colonize/Map.h"
+#include "rendering/RenderUtils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,8 +21,19 @@ inline uint32_t colorToRgba32(const SDL_Color& color) {
 
 } // namespace
 
+MiniMapWidget& MiniMapWidget::getDefaultMiniMap() {
+    static MiniMapWidget sDefaultMiniMap(Screen::getDefaultScreen(), MapViewportWidget::getDefaultViewport());
+    return sDefaultMiniMap;
+}
+
+MiniMapWidget::MiniMapWidget(Screen& screen, MapViewportWidget& viewport)
+    : _screen(screen),
+      _viewport(viewport),
+      _pixelBuffer(kInteriorWidth * kInteriorHeight, 0xFF000000) {
+}
+
 MiniMapWidget::MiniMapWidget()
-    : _pixelBuffer(kInteriorWidth * kInteriorHeight, 0xFF000000) {
+    : MiniMapWidget(Screen::getDefaultScreen(), MapViewportWidget::getDefaultViewport()) {
 }
 
 MiniMapWidget::~MiniMapWidget() {
@@ -28,35 +41,6 @@ MiniMapWidget::~MiniMapWidget() {
         SDL_DestroyTexture(_texture);
         _texture = nullptr;
     }
-}
-
-MiniMapWidget::MiniMapWidget(MiniMapWidget&& other) noexcept
-    : _gameState(other._gameState),
-      _texture(other._texture),
-      _dirty(other._dirty),
-      _miniScrollX(other._miniScrollX),
-      _miniScrollY(other._miniScrollY),
-      _pixelBuffer(std::move(other._pixelBuffer)) {
-    other._texture = nullptr;
-    other._gameState = nullptr;
-}
-
-MiniMapWidget& MiniMapWidget::operator=(MiniMapWidget&& other) noexcept {
-    if (this != &other) {
-        if (_texture) {
-            SDL_DestroyTexture(_texture);
-        }
-        _gameState = other._gameState;
-        _texture = other._texture;
-        _dirty = other._dirty;
-        _miniScrollX = other._miniScrollX;
-        _miniScrollY = other._miniScrollY;
-        _pixelBuffer = std::move(other._pixelBuffer);
-
-        other._texture = nullptr;
-        other._gameState = nullptr;
-    }
-    return *this;
 }
 
 void MiniMapWidget::bindGameState(GameState& gameState) {
@@ -146,6 +130,10 @@ void MiniMapWidget::updateTexture(SDL_Renderer* renderer) {
     }
 }
 
+bool MiniMapWidget::handleEvent(const SDL_Event& event) {
+    return handleEvent(event, _screen.getScaleX(), _screen.getScaleY(), _viewport);
+}
+
 bool MiniMapWidget::handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport) {
     if (scaleX <= 0.0f || scaleY <= 0.0f) {
         return false;
@@ -195,6 +183,19 @@ bool MiniMapWidget::handleEvent(const SDL_Event& event, float scaleX, float scal
     }
 
     return false;
+}
+
+void MiniMapWidget::render(SDL_Renderer* renderer) {
+    if (!renderer) {
+        renderer = _screen.getRenderer();
+    }
+    if (!renderer) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    render(renderer, _screen.getScaleX(), _screen.getScaleY(), _viewport);
+#pragma clang diagnostic pop
 }
 
 void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, const MapViewportWidget& viewport) {
@@ -319,11 +320,13 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
         static_cast<int>(std::lround(kVirtualHeight * scaleY))
     };
 
+    const int borderThick = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
+
     const SDL_Rect dstInteriorRect{
-        static_cast<int>(std::lround(kInteriorX * scaleX)),
-        static_cast<int>(std::lround(kInteriorY * scaleY)),
-        static_cast<int>(std::lround(kInteriorWidth * scaleX)),
-        static_cast<int>(std::lround(kInteriorHeight * scaleY))
+        dstOuterRect.x + borderThick,
+        dstOuterRect.y + borderThick,
+        dstOuterRect.w - 2 * borderThick,
+        dstOuterRect.h - 2 * borderThick
     };
 
     // 7. Render mini-map interior texture
@@ -332,22 +335,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
     }
 
     // 8. Render 1px solid border colored #aa5500 (Palette index 6)
-    const int borderThickX = std::max(1, static_cast<int>(std::lround(scaleX)));
-    const int borderThickY = std::max(1, static_cast<int>(std::lround(scaleY)));
-
-    SDL_SetRenderDrawColor(renderer, 170, 85, 0, 255); // #aa5500
-    // Top border
-    SDL_Rect topBorder{dstOuterRect.x, dstOuterRect.y, dstOuterRect.w, borderThickY};
-    SDL_RenderFillRect(renderer, &topBorder);
-    // Bottom border
-    SDL_Rect bottomBorder{dstOuterRect.x, dstOuterRect.y + dstOuterRect.h - borderThickY, dstOuterRect.w, borderThickY};
-    SDL_RenderFillRect(renderer, &bottomBorder);
-    // Left border
-    SDL_Rect leftBorder{dstOuterRect.x, dstOuterRect.y, borderThickX, dstOuterRect.h};
-    SDL_RenderFillRect(renderer, &leftBorder);
-    // Right border
-    SDL_Rect rightBorder{dstOuterRect.x + dstOuterRect.w - borderThickX, dstOuterRect.y, borderThickX, dstOuterRect.h};
-    SDL_RenderFillRect(renderer, &rightBorder);
+    drawStrokedRect(renderer, SDL_Color{170, 85, 0, 255}, borderThick, dstOuterRect);
 
     // 9. Render 1px white viewport indicator rectangle matching current zoom level
     // Clip drawing strictly to the mini-map interior window
@@ -365,20 +353,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
         std::max(1, static_cast<int>(std::lround(vRectH * scaleY)))
     };
 
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255); // White (Palette index 15)
-
-    // Top edge
-    SDL_Rect vpTop{vpIndicatorRect.x, vpIndicatorRect.y, vpIndicatorRect.w, borderThickY};
-    SDL_RenderFillRect(renderer, &vpTop);
-    // Bottom edge
-    SDL_Rect vpBottom{vpIndicatorRect.x, vpIndicatorRect.y + vpIndicatorRect.h - borderThickY, vpIndicatorRect.w, borderThickY};
-    SDL_RenderFillRect(renderer, &vpBottom);
-    // Left edge
-    SDL_Rect vpLeft{vpIndicatorRect.x, vpIndicatorRect.y, borderThickX, vpIndicatorRect.h};
-    SDL_RenderFillRect(renderer, &vpLeft);
-    // Right edge
-    SDL_Rect vpRight{vpIndicatorRect.x + vpIndicatorRect.w - borderThickX, vpIndicatorRect.y, borderThickX, vpIndicatorRect.h};
-    SDL_RenderFillRect(renderer, &vpRight);
+    drawStrokedRect(renderer, SDL_Color{255, 255, 255, 255}, borderThick, vpIndicatorRect);
 
     // Reset clip rect
     SDL_RenderSetClipRect(renderer, nullptr);

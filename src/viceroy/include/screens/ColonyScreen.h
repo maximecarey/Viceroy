@@ -3,6 +3,11 @@
 #include "Screen.h"
 #include "GameState.h"
 #include "widgets/TerrainBlender.h"
+#include "widgets/colony/ColonyTopBarWidget.h"
+#include "widgets/colony/ColonyLotWidget.h"
+#include "widgets/colony/ColonySurroundingsWidget.h"
+#include "widgets/colony/ColonyMiddleSectionWidget.h"
+#include "widgets/colony/ColonyWarehouseWidget.h"
 #include "colonize/SaveGame.h"
 #include <vector>
 #include <string>
@@ -120,6 +125,24 @@ public:
 
     std::string getLabel(const std::string& section, size_t index, const std::string& fallback = "") const;
 
+    // Child widget accessors
+    ColonyTopBarWidget& getTopBarWidget() { return _topBarWidget; }
+    const ColonyTopBarWidget& getTopBarWidget() const { return _topBarWidget; }
+    ColonyLotWidget& getLotWidget() { return _lotWidget; }
+    const ColonyLotWidget& getLotWidget() const { return _lotWidget; }
+    ColonySurroundingsWidget& getSurroundingsWidget() { return _surroundingsWidget; }
+    const ColonySurroundingsWidget& getSurroundingsWidget() const { return _surroundingsWidget; }
+    ColonyMiddleSectionWidget& getMiddleSectionWidget() { return _middleSectionWidget; }
+    const ColonyMiddleSectionWidget& getMiddleSectionWidget() const { return _middleSectionWidget; }
+    ColonyWarehouseWidget& getWarehouseWidget() { return _warehouseWidget; }
+    const ColonyWarehouseWidget& getWarehouseWidget() const { return _warehouseWidget; }
+
+    friend class ColonyTopBarWidget;
+    friend class ColonyLotWidget;
+    friend class ColonySurroundingsWidget;
+    friend class ColonyMiddleSectionWidget;
+    friend class ColonyWarehouseWidget;
+
 private:
     void updatePlayerColonyList();
     void renderTopBar(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
@@ -127,6 +150,7 @@ private:
     void renderSurroundingLandsMiniMap(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderMiddleSection(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderWarehouseBar(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
+    void renderDividers(SDL_Renderer* renderer, float scaleX, float scaleY);
 
     std::string getBuildingName(uint8_t buildingId) const;
     std::string getProfessionName(uint8_t professionId) const;
@@ -139,6 +163,12 @@ private:
     std::string getShipOrWagonName(uint8_t unitType) const;
     bool isShipOrWagon(uint8_t unitType) const;
     void drawMiniBoat(SDL_Renderer* renderer, int vx, int vy, float scaleX, float scaleY);
+
+    ColonyTopBarWidget _topBarWidget;
+    ColonyLotWidget _lotWidget;
+    ColonySurroundingsWidget _surroundingsWidget;
+    ColonyMiddleSectionWidget _middleSectionWidget;
+    ColonyWarehouseWidget _warehouseWidget;
 
     GameState* _gameState = nullptr;
     int _colonyIndex = -1;

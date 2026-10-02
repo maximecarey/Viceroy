@@ -1,7 +1,9 @@
 #include "SidePanelWidget.h"
+#include "Screen.h"
 #include "MapViewportWidget.h"
 #include "RenderedTextTexture.h"
 #include "colonize/GameData.h"
+#include "rendering/RenderUtils.h"
 
 #include <cmath>
 #include <algorithm>
@@ -28,30 +30,18 @@ std::string singularizeTitle(std::string title) {
 
 } // namespace
 
-SidePanelWidget::SidePanelWidget() = default;
+SidePanelWidget::SidePanelWidget(Screen& screen, MapViewportWidget& viewport)
+    : _screen(screen)
+    , _viewport(viewport)
+    , _miniMap(screen, viewport) {
+}
+
+SidePanelWidget::SidePanelWidget()
+    : SidePanelWidget(Screen::getDefaultScreen(), MapViewportWidget::getDefaultViewport()) {
+}
 
 SidePanelWidget::~SidePanelWidget() {
     clearTextureCaches();
-}
-
-SidePanelWidget::SidePanelWidget(SidePanelWidget&& other) noexcept
-    : _gameState(other._gameState),
-      _miniMap(std::move(other._miniMap)),
-      _orderGlyphCache(std::move(other._orderGlyphCache)),
-      _textTextureCache(std::move(other._textTextureCache)) {
-    other._gameState = nullptr;
-}
-
-SidePanelWidget& SidePanelWidget::operator=(SidePanelWidget&& other) noexcept {
-    if (this != &other) {
-        clearTextureCaches();
-        _gameState = other._gameState;
-        _miniMap = std::move(other._miniMap);
-        _orderGlyphCache = std::move(other._orderGlyphCache);
-        _textTextureCache = std::move(other._textTextureCache);
-        other._gameState = nullptr;
-    }
-    return *this;
 }
 
 void SidePanelWidget::bindGameState(GameState& gameState) {
@@ -68,6 +58,10 @@ void SidePanelWidget::clearTextureCaches() {
         }
     }
     _textTextureCache.clear();
+}
+
+bool SidePanelWidget::handleEvent(const SDL_Event& event) {
+    return _miniMap.handleEvent(event);
 }
 
 bool SidePanelWidget::handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport) {
@@ -1041,6 +1035,26 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
     }
 }
 
+void SidePanelWidget::render(SDL_Renderer* renderer) {
+    if (!renderer) {
+        renderer = _screen.getRenderer();
+    }
+    if (!renderer) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    render(renderer,
+           _screen.getAssetManager(),
+           _screen.getFontManager().get(),
+           _screen.getLabelManager(),
+           _screen.getGameData().get(),
+           _viewport,
+           _screen.getScaleX(),
+           _screen.getScaleY());
+#pragma clang diagnostic pop
+}
+
 void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
                              LabelManager* labelManager, const Colonize::GameData* gameData,
                              const MapViewportWidget& viewport,
@@ -1067,8 +1081,7 @@ void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager,
         std::max(1, static_cast<int>(std::lround(scaleX))),
         dividerHeight
     };
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderFillRect(renderer, &dividerRect);
+    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, dividerRect);
 
     // MiniMap Widget
     _miniMap.render(renderer, scaleX, scaleY, viewport);
@@ -1077,8 +1090,7 @@ void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager,
     const int barY = static_cast<int>(std::lround((MiniMapWidget::kVirtualY + MiniMapWidget::kVirtualHeight) * scaleY));
     const int barThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
     const SDL_Rect barRect{panelX, barY, panelWidth, barThickness};
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderFillRect(renderer, &barRect);
+    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, barRect);
 
     const Colonize::Font* tinyFont = fontManager ? fontManager->getFont(FontType::Tiny) : nullptr;
     const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);

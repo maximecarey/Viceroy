@@ -15,6 +15,9 @@ namespace Viceroy {
 
 GameScreen::GameScreen(std::unique_ptr<GameState> gameState)
     : _gameState(std::move(gameState))
+    , _menu(*this)
+    , _mapViewport(*this)
+    , _sidePanel(*this, _mapViewport)
 {
     assert(_gameState && "GameScreen requires a valid GameState");
 }
@@ -52,81 +55,22 @@ void GameScreen::onExit() {
 ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
     if (_activeDialog && getDialogRenderer()) {
-        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
-            auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(*_activeDialog, event.button.x, event.button.y);
-            if (optionIndex.has_value()) {
-                _activeDialog->setSelectedIndex(*optionIndex);
-            }
-            return ScreenResult::Continue;
-        }
-
-        if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
-            if (_activeDialog->getOptions().empty()) {
-                closeActiveDialog();
-                return ScreenResult::Continue;
-            }
-
-            auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(*_activeDialog, event.button.x, event.button.y);
-            if (optionIndex.has_value()) {
-                Dialog* currentDialogPtr = _activeDialog.get();
-                _activeDialog->activateOption(*optionIndex);
-                if (_pendingDialog) {
-                    _activeDialog = std::move(_pendingDialog);
-                } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
-                    closeActiveDialog();
-                }
-            } else if (!getDialogRenderer()->isPointInDialog(*_activeDialog, event.button.x, event.button.y)) {
+        Dialog* currentDialogPtr = _activeDialog.get();
+        auto onDismiss = [this]() {
+            closeActiveDialog();
+        };
+        auto onActivated = [this, currentDialogPtr](int /*optionIndex*/) {
+            if (_pendingDialog) {
+                _activeDialog = std::move(_pendingDialog);
+            } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
                 closeActiveDialog();
             }
-            return ScreenResult::Continue;
-        }
-
-        if (event.type == SDL_KEYDOWN) {
-            switch (event.key.keysym.sym) {
-                case SDLK_ESCAPE:
-                    closeActiveDialog();
-                    return ScreenResult::Continue;
-                case SDLK_RETURN:
-                case SDLK_KP_ENTER:
-                case SDLK_SPACE:
-                    if (_activeDialog->isCheckbox()) {
-                        _activeDialog->activateSelectedOption();
-                        return ScreenResult::Continue;
-                    }
-                    if (!_activeDialog->getOptions().empty()) {
-                        Dialog* currentDialogPtr = _activeDialog.get();
-                        if (_activeDialog->activateSelectedOption()) {
-                            if (_pendingDialog) {
-                                _activeDialog = std::move(_pendingDialog);
-                            } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
-                                closeActiveDialog();
-                            }
-                            return ScreenResult::Continue;
-                        }
-                    }
-                    closeActiveDialog();
-                    return ScreenResult::Continue;
-                case SDLK_UP:
-                    _activeDialog->selectPrevious();
-                    return ScreenResult::Continue;
-                case SDLK_DOWN:
-                    _activeDialog->selectNext();
-                    return ScreenResult::Continue;
-                default:
-                    if (_activeDialog->isCheckbox() &&
-                        event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
-                        char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
-                        _activeDialog->handleHotkey(key);
-                        return ScreenResult::Continue;
-                    }
-                    break;
-            }
-        }
-
+        };
+        handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
         return ScreenResult::Continue;
     }
 
-    auto menuResult = _menu.handleEvent(*this, event);
+    auto menuResult = _menu.handleEvent(event);
     if (menuResult.action.has_value()) {
         dispatch(Action::fromMenu(*menuResult.action));
         updateMenuItemState();
@@ -135,7 +79,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         return ScreenResult::Continue;
     }
 
-    if (isLocalTurn() && _sidePanel.handleEvent(event, getScaleX(), getScaleY(), _mapViewport)) {
+    if (isLocalTurn() && _sidePanel.handleEvent(event)) {
         return ScreenResult::Continue;
     }
 
@@ -271,21 +215,11 @@ void GameScreen::render(SDL_Renderer* renderer) {
     int screenWidth = 320;
     int screenHeight = 200;
     getScreenSize(screenWidth, screenHeight);
-    const float scaleX = getScaleX();
-    const float scaleY = getScaleY();
+    _mapViewport.render(renderer);
+    _sidePanel.render(renderer);
+    _menu.render(renderer);
 
-    if (getAssetManager()) {
-        _mapViewport.render(renderer, *getAssetManager(), getFontManager().get());
-    }
-
-    _sidePanel.render(renderer, getAssetManager(), getFontManager().get(),
-                      getLabelManager(), getGameData().get(), _mapViewport, scaleX, scaleY);
-
-    _menu.render(*this, renderer);
-
-    if (_activeDialog && getDialogRenderer()) {
-        getDialogRenderer()->renderDialog(*_activeDialog);
-    }
+    renderModalDialog(renderer, _activeDialog.get());
 }
 
 bool GameScreen::isLocalTurn() const {

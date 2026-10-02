@@ -9,6 +9,7 @@
 
 namespace Viceroy {
 
+class Screen;
 class MapViewportWidget;
 
 /**
@@ -33,19 +34,30 @@ public:
     static constexpr int kInteriorWidth = 56;
     static constexpr int kInteriorHeight = 39;
 
+    static MiniMapWidget& getDefaultMiniMap();
+
+    MiniMapWidget(Screen& screen, MapViewportWidget& viewport);
     MiniMapWidget();
     ~MiniMapWidget();
 
-    // Non-copyable, movable
+    // Non-copyable
     MiniMapWidget(const MiniMapWidget&) = delete;
     MiniMapWidget& operator=(const MiniMapWidget&) = delete;
-    MiniMapWidget(MiniMapWidget&& other) noexcept;
-    MiniMapWidget& operator=(MiniMapWidget&& other) noexcept;
+
+    Screen& getScreen() const { return _screen; }
+    MapViewportWidget& getViewport() const { return _viewport; }
 
     void bindGameState(GameState& gameState);
     void markDirty() { _dirty = true; }
 
+    bool handleEvent(const SDL_Event& event);
+    void render(SDL_Renderer* renderer = nullptr);
+
+    // Compatibility overloads
+    [[deprecated("Use handleEvent(const SDL_Event&) instead")]]
     bool handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport);
+
+    [[deprecated("Use render(SDL_Renderer*) instead")]]
     void render(SDL_Renderer* renderer, float scaleX, float scaleY, const MapViewportWidget& viewport);
 
     int getMiniScrollX() const { return _miniScrollX; }
@@ -57,6 +69,8 @@ private:
     SDL_Color getCellColor(int tileX, int tileY) const;
     void updateTexture(SDL_Renderer* renderer);
 
+    Screen& _screen;
+    MapViewportWidget& _viewport;
     GameState* _gameState = nullptr;
     SDL_Texture* _texture = nullptr;
     bool _dirty = true;

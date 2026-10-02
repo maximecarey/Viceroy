@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <stack>
 #include <string>
@@ -9,6 +10,7 @@
 #include "FontManager.h"
 #include "LabelManager.h"
 #include "PaletteConstants.h"
+#include "RenderUtils.h"
 #include "TextCache.h"
 #include "SoundManager.h"
 #include "colonize/Palette.h"
@@ -53,6 +55,11 @@ enum class ScreenResult {
 class Screen {
 public:
     virtual ~Screen() = default;
+
+    /**
+     * Get a default/null Screen instance for standalone widget usage.
+     */
+    static Screen& getDefaultScreen();
     
     /**
      * Called when the screen becomes active.
@@ -130,6 +137,26 @@ public:
      */
     DialogRenderer* getDialogRenderer() const { return _dialogRenderer; }
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
+    
+    /**
+     * Handle modal dialog event (mouse click/motion/keyboard selection and activation).
+     * @param event SDL event.
+     * @param dialog Active modal dialog.
+     * @param onDismiss Optional callback invoked when the dialog is dismissed.
+     * @param onActivated Optional callback invoked when an option is activated.
+     * @return True if the event was consumed by the modal dialog.
+     */
+    bool handleModalDialog(const SDL_Event& event, Dialog& dialog,
+                           std::function<void()> onDismiss = nullptr,
+                           std::function<void(int optionIndex)> onActivated = nullptr);
+
+    /**
+     * Render the active modal dialog if present.
+     * @param renderer Active SDL renderer.
+     * @param dialog Pointer to active dialog (can be null).
+     * @param showFrame Whether to render the background and border.
+     */
+    void renderModalDialog(SDL_Renderer* renderer, const Dialog* dialog, bool showFrame = true) const;
     
     /**
      * Get the label manager.
@@ -252,11 +279,7 @@ public:
     /**
      * Text alignment options for rendering.
      */
-    enum class TextAlign {
-        Left,
-        Center,
-        Right
-    };
+    using TextAlign = Viceroy::TextAlign;
     
     /**
      * Draw text using the screen's bound renderer.
@@ -361,26 +384,26 @@ public:
      * @param fontType Font type to use.
      * @return Width in pixels.
      */
-    int measureText(const std::string& text, FontType fontType = FontType::Normal);
+    int measureText(const std::string& text, FontType fontType = FontType::Normal) const;
     
     /**
      * Get line height in screen coordinates.
      * @param fontType Font type to use.
      * @return Height in pixels.
      */
-    int getLineHeight(FontType fontType = FontType::Normal);
+    int getLineHeight(FontType fontType = FontType::Normal) const;
     
     /**
      * Get current screen dimensions.
      */
     void getScreenSize(int& outWidth, int& outHeight) const;
-    void getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight);
+    void getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) const;
     
     /**
      * Get scale factors from original 320x200 resolution.
      */
     void getScaleFactors(float& outScaleX, float& outScaleY) const;
-    void getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY);
+    void getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) const;
 
 protected:
     /**

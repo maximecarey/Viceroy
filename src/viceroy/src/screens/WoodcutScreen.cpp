@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <cassert>
+#include "rendering/RenderUtils.h"
 
 namespace Viceroy {
 
@@ -112,11 +113,8 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
     frameBox.w = static_cast<int>((woodcutW + 8) * scale);
     frameBox.h = static_cast<int>((woodcutH + 8) * scale);
     
-    SDL_SetRenderDrawColor(renderer, 116, 76, 36, 255); // Rich wood brown
-    SDL_RenderFillRect(renderer, &frameBox);
-    
-    SDL_SetRenderDrawColor(renderer, 220, 180, 120, 255); // Gold inner trim
-    SDL_RenderDrawRect(renderer, &frameBox);
+    drawFilledRect(frameBox, SDL_Color{116, 76, 36, 255}, false);
+    drawStrokedRect(frameBox, SDL_Color{220, 180, 120, 255}, 1, false);
     
     // 4. Render the single still woodcut illustration (Sprite 0)
     if (sheet && sheet->getSpriteCount() > 0) {

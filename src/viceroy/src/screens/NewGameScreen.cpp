@@ -365,9 +365,7 @@ SubScreenResult LeaderNameSubScreen::handleSubScreenEvent(const SDL_Event& event
 void LeaderNameSubScreen::render(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "LeaderNameSubScreen::render called with null renderer");
     setRenderer(renderer);
-    if (_dialog && getDialogRenderer()) {
-        getDialogRenderer()->renderDialog(*_dialog, false);
-    }
+    renderModalDialog(renderer, _dialog.get(), false);
 }
 
 // ============================================================================

@@ -18,6 +18,7 @@
 
 namespace Viceroy {
 class FontManager;
+class Screen;
 
 class MapViewportWidget {
 public:
@@ -26,14 +27,17 @@ public:
     static constexpr int kViewportWidth = MapCameraController::kViewportWidth;
     static constexpr int kViewportHeight = MapCameraController::kViewportHeight;
 
-    MapViewportWidget() = default;
+    static MapViewportWidget& getDefaultViewport();
+
+    explicit MapViewportWidget(Screen& screen);
+    MapViewportWidget();
     ~MapViewportWidget();
 
-    // Non-copyable, movable
+    // Non-copyable
     MapViewportWidget(const MapViewportWidget&) = delete;
     MapViewportWidget& operator=(const MapViewportWidget&) = delete;
-    MapViewportWidget(MapViewportWidget&&) noexcept;
-    MapViewportWidget& operator=(MapViewportWidget&&) noexcept;
+
+    Screen& getScreen() const { return _screen; }
 
     void bindGameState(GameState& gameState) { _gameState = &gameState; markMapDirty(); }
     void setAssetsPath(std::string assetsPath) { _assetsPath = std::move(assetsPath); }
@@ -45,6 +49,9 @@ public:
     void handleRightClick(int screenX, int screenY);
     void nudgeScroll(int nativePixelsX, int nativePixelsY);
     void updateAutoScroll(float deltaTime);
+
+    void render(SDL_Renderer* renderer = nullptr);
+    [[deprecated("Use render(SDL_Renderer*) instead")]]
     void render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager = nullptr);
 
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
@@ -119,6 +126,7 @@ private:
     void renderUnits(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager,
                      const SDL_Rect& viewportRect, float scaleX, float scaleY);
 
+    Screen& _screen;
     GameState* _gameState = nullptr;
     std::string _assetsPath;
     MapCameraController _camera;

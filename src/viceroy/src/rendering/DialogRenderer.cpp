@@ -332,42 +332,15 @@ void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
         if (woodTile && woodTile->getSpriteCount() > 0) {
             SDL_Texture* tileTexture = woodTile->getSprite(0);
             if (tileTexture) {
-                int tileW = woodTile->sprites[0].width;
-                int tileH = woodTile->sprites[0].height;
-                
-                // Scale tile dimensions
-                int scaledTileW = scaleX(tileW);
-                int scaledTileH = scaleY(tileH);
-                
-                // Tile the texture across the dialog area
-                for (int ty = y; ty < y + height; ty += scaledTileH) {
-                    for (int tx = x; tx < x + width; tx += scaledTileW) {
-                        SDL_Rect destRect = {
-                            tx, ty,
-                            std::min(scaledTileW, x + width - tx),
-                            std::min(scaledTileH, y + height - ty)
-                        };
-                        // Source rect for clipping at edges
-                        SDL_Rect srcRect = {
-                            0, 0,
-                            std::min(tileW, static_cast<int>((destRect.w * tileW) / scaledTileW)),
-                            std::min(tileH, static_cast<int>((destRect.h * tileH) / scaledTileH))
-                        };
-                        SDL_RenderCopy(_renderer, tileTexture, &srcRect, &destRect);
-                    }
-                }
-                drewBackground = true;
+                SDL_Rect destRect = {x, y, width, height};
+                drewBackground = fillTiledTexture(_renderer, tileTexture, destRect, nullptr, _scaleX, _scaleY);
             }
         }
     }
     
     // Fall back to solid color if wood tile not available
     if (!drewBackground) {
-        SDL_SetRenderDrawColor(_renderer, 
-                               _colors.background.r, _colors.background.g,
-                               _colors.background.b, _colors.background.a);
-        SDL_Rect bgRect = {x, y, width, height};
-        SDL_RenderFillRect(_renderer, &bgRect);
+        drawFilledRect(_renderer, _colors.background, x, y, width, height);
     }
     
     // Draw border
@@ -393,43 +366,21 @@ void DialogRenderer::renderBorder(int x, int y, int width, int height, int thick
     int p3 = std::max(1, scaleX(3));  // 3 native pixels scaled
     
     // Layer 1: Black outline (outermost, 1 native pixel)
-    SDL_SetRenderDrawColor(_renderer, black.r, black.g, black.b, black.a);
-    SDL_Rect topBlack = {x, y, width, p1};
-    SDL_RenderFillRect(_renderer, &topBlack);
-    SDL_Rect bottomBlack = {x, y + height - p1, width, p1};
-    SDL_RenderFillRect(_renderer, &bottomBlack);
-    SDL_Rect leftBlack = {x, y, p1, height};
-    SDL_RenderFillRect(_renderer, &leftBlack);
-    SDL_Rect rightBlack = {x + width - p1, y, p1, height};
-    SDL_RenderFillRect(_renderer, &rightBlack);
+    drawStrokedRect(_renderer, black, p1, x, y, width, height);
     
     // Layer 2: Brown border (1 native pixel inward)
-    SDL_SetRenderDrawColor(_renderer, brown.r, brown.g, brown.b, brown.a);
-    SDL_Rect topBrown = {x + p1, y + p1, width - p2, p1};
-    SDL_RenderFillRect(_renderer, &topBrown);
-    SDL_Rect bottomBrown = {x + p1, y + height - p2, width - p2, p1};
-    SDL_RenderFillRect(_renderer, &bottomBrown);
-    SDL_Rect leftBrown = {x + p1, y + p1, p1, height - p2};
-    SDL_RenderFillRect(_renderer, &leftBrown);
-    SDL_Rect rightBrown = {x + width - p2, y + p1, p1, height - p2};
-    SDL_RenderFillRect(_renderer, &rightBrown);
+    drawStrokedRect(_renderer, brown, p1, x + p1, y + p1, width - p2, height - p2);
     
     // Layer 3: Inner bevel (1 native pixel inward from brown)
     // Top: light brown
-    SDL_SetRenderDrawColor(_renderer, lightBrown.r, lightBrown.g, lightBrown.b, lightBrown.a);
-    SDL_Rect topInner = {x + p2, y + p2, width - p2 - p2, p1};
-    SDL_RenderFillRect(_renderer, &topInner);
+    drawFilledRect(_renderer, lightBrown, x + p2, y + p2, width - 2 * p2, p1);
     // Right: light brown
-    SDL_Rect rightInner = {x + width - p3, y + p2, p1, height - p2 - p2};
-    SDL_RenderFillRect(_renderer, &rightInner);
+    drawFilledRect(_renderer, lightBrown, x + width - p3, y + p2, p1, height - 2 * p2);
     
     // Left: dark brown (start 1 pixel below top-left corner to keep it light)
-    SDL_SetRenderDrawColor(_renderer, darkBrown.r, darkBrown.g, darkBrown.b, darkBrown.a);
-    SDL_Rect leftInner = {x + p2, y + p3, p1, height - p3 - p2};
-    SDL_RenderFillRect(_renderer, &leftInner);
+    drawFilledRect(_renderer, darkBrown, x + p2, y + p3, p1, height - p3 - p2);
     // Bottom: dark brown
-    SDL_Rect bottomInner = {x + p2, y + height - p3, width - p2 - p2, p1};
-    SDL_RenderFillRect(_renderer, &bottomInner);
+    drawFilledRect(_renderer, darkBrown, x + p2, y + height - p3, width - 2 * p2, p1);
 }
 
 void DialogRenderer::renderFormattedLine(const Colonize::FormattedText& line, 
@@ -608,22 +559,8 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
         int boxX = textX - innerPadX;
         int boxY = textY - innerPadTop;
         
-        // Draw 1px green border rectangle
-        SDL_SetRenderDrawColor(_renderer,
-                               _colors.text.r, _colors.text.g,
-                               _colors.text.b, _colors.text.a);
-        // Top
-        SDL_Rect topBorder = {boxX, boxY, inputFieldWidth, borderThickness};
-        SDL_RenderFillRect(_renderer, &topBorder);
-        // Bottom
-        SDL_Rect bottomBorder = {boxX, boxY + inputFieldHeight - borderThickness, inputFieldWidth, borderThickness};
-        SDL_RenderFillRect(_renderer, &bottomBorder);
-        // Left
-        SDL_Rect leftBorder = {boxX, boxY, borderThickness, inputFieldHeight};
-        SDL_RenderFillRect(_renderer, &leftBorder);
-        // Right
-        SDL_Rect rightBorder = {boxX + inputFieldWidth - borderThickness, boxY, borderThickness, inputFieldHeight};
-        SDL_RenderFillRect(_renderer, &rightBorder);
+        // Draw 1px border around input field
+        drawStrokedRect(_renderer, _colors.text, borderThickness, boxX, boxY, inputFieldWidth, inputFieldHeight);
         
         // Render input text inside the box
         if (!option.inputText.empty()) {
@@ -641,11 +578,7 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     
     // Draw selection highlight (full width, 1 pixel padding above text)
     if (selected) {
-        SDL_SetRenderDrawColor(_renderer,
-                               _colors.selected.r, _colors.selected.g,
-                               _colors.selected.b, _colors.selected.a);
-        SDL_Rect highlightRect = {x, y - scaledHighlightPad, width, scaledFontHeight + scaledHighlightPad};
-        SDL_RenderFillRect(_renderer, &highlightRect);
+        drawFilledRect(_renderer, _colors.selected, x, y - scaledHighlightPad, width, scaledFontHeight + scaledHighlightPad);
     }
     
     // Indent text within menu item
@@ -704,13 +637,12 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
                 SDL_Rect spanRect = {px0, py0, px1 - px0, rowHeight};
 
                 if (type == 1) {
-                    SDL_SetRenderDrawColor(_renderer, goldColor.r, goldColor.g, goldColor.b, goldColor.a);
+                    drawFilledRect(_renderer, goldColor, spanRect);
                 } else if (type == 2) {
-                    SDL_SetRenderDrawColor(_renderer, blackColor.r, blackColor.g, blackColor.b, blackColor.a);
+                    drawFilledRect(_renderer, blackColor, spanRect);
                 } else if (type == 3) {
-                    SDL_SetRenderDrawColor(_renderer, highlightColor.r, highlightColor.g, highlightColor.b, highlightColor.a);
+                    drawFilledRect(_renderer, highlightColor, spanRect);
                 }
-                SDL_RenderFillRect(_renderer, &spanRect);
             }
         }
         

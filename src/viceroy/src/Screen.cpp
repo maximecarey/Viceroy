@@ -9,6 +9,18 @@
 
 namespace Viceroy {
 
+namespace {
+class DefaultNullScreen : public Screen {
+public:
+    ScreenResult handleEvent(const SDL_Event&) override { return ScreenResult::Continue; }
+};
+} // namespace
+
+Screen& Screen::getDefaultScreen() {
+    static DefaultNullScreen sDefault;
+    return sDefault;
+}
+
 // ============================================================================
 // Screen implementation
 // ============================================================================
@@ -74,8 +86,7 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
                     int screenW = 320, screenH = 200;
                     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
                     SDL_Rect screenRect = {0, 0, screenW, screenH};
-                    _renderer = renderer;
-                    fillTiledTexture(tile, screenRect);
+                    Viceroy::fillTiledTexture(renderer, tile, screenRect, nullptr, getScaleX(), getScaleY());
                 }
             }
             break;
@@ -120,6 +131,117 @@ const Colonize::TextFile* Screen::getMenuText() const {
     return &_gameData->getMenu();
 }
 
+bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
+                               std::function<void()> onDismiss,
+                               std::function<void(int optionIndex)> onActivated) {
+    if (!_dialogRenderer) {
+        return false;
+    }
+
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
+        if (optionIndex.has_value()) {
+            dialog.setSelectedIndex(*optionIndex);
+        } else {
+            dialog.setSelectedIndex(-1);
+        }
+        return true;
+    }
+
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        if (dialog.getOptions().empty()) {
+            if (onDismiss) {
+                onDismiss();
+            }
+            return true;
+        }
+
+        auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
+        if (optionIndex.has_value()) {
+            dialog.activateOption(*optionIndex);
+            if (onActivated) {
+                onActivated(*optionIndex);
+            }
+        } else if (!_dialogRenderer->isPointInDialog(dialog, event.button.x, event.button.y)) {
+            if (onDismiss) {
+                onDismiss();
+            }
+        }
+        return true;
+    }
+
+    if (event.type == SDL_KEYDOWN) {
+        switch (event.key.keysym.sym) {
+            case SDLK_ESCAPE:
+                if (onDismiss) {
+                    onDismiss();
+                }
+                return true;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+            case SDLK_SPACE: {
+                if (dialog.isCheckbox()) {
+                    dialog.activateSelectedOption();
+                    if (onActivated) {
+                        onActivated(dialog.getSelectedIndex());
+                    }
+                    return true;
+                }
+                if (!dialog.getOptions().empty()) {
+                    int sel = dialog.getSelectedIndex();
+                    if (dialog.activateSelectedOption()) {
+                        if (onActivated) {
+                            onActivated(sel);
+                        }
+                        return true;
+                    }
+                }
+                if (onDismiss) {
+                    onDismiss();
+                }
+                return true;
+            }
+            case SDLK_UP:
+                dialog.selectPrevious();
+                return true;
+            case SDLK_DOWN:
+                dialog.selectNext();
+                return true;
+            default:
+                if (dialog.isCheckbox() &&
+                    event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
+                    char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
+                    if (dialog.handleHotkey(key)) {
+                        if (onActivated) {
+                            onActivated(dialog.getSelectedIndex());
+                        }
+                    }
+                    return true;
+                }
+                if (event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
+                    char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
+                    if (dialog.handleHotkey(key)) {
+                        if (onActivated) {
+                            onActivated(dialog.getSelectedIndex());
+                        }
+                        return true;
+                    }
+                }
+                break;
+        }
+        return true;
+    }
+
+    return true;
+}
+
+void Screen::renderModalDialog(SDL_Renderer* /*renderer*/, const Dialog* dialog, bool showFrame) const {
+    if (dialog && _dialogRenderer) {
+        _dialogRenderer->renderDialog(*dialog, showFrame);
+    }
+}
+
+
 float Screen::getScaleX() const {
     if (_renderer) {
         int screenW = 320, screenH = 200;
@@ -139,21 +261,11 @@ float Screen::getScaleY() const {
 }
 
 SDL_Rect Screen::scaleRect(const SDL_Rect& rect) const {
-    const float sx = getScaleX();
-    const float sy = getScaleY();
-    return SDL_Rect{
-        static_cast<int>(rect.x * sx),
-        static_cast<int>(rect.y * sy),
-        std::max(1, static_cast<int>(rect.w * sx)),
-        std::max(1, static_cast<int>(rect.h * sy))
-    };
+    return Viceroy::scaleRect(rect, getScaleX(), getScaleY());
 }
 
 SDL_Point Screen::scalePoint(int x, int y) const {
-    return SDL_Point{
-        static_cast<int>(x * getScaleX()),
-        static_cast<int>(y * getScaleY())
-    };
+    return Viceroy::scalePoint(x, y, getScaleX(), getScaleY());
 }
 
 SDL_Color Screen::getColor(uint8_t index) const {
@@ -172,8 +284,17 @@ SDL_Color Screen::getColor(uint8_t index) const {
 }
 
 // ============================================================================
-// Text & Geometry Rendering Utilities
+// Text & Geometry Rendering Utilities (Delegated to RenderUtils)
 // ============================================================================
+
+int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
+                     SDL_Color color, FontType fontType, TextAlign align) {
+    SDL_Renderer* r = renderer ? renderer : _renderer;
+    assert(r != nullptr && "Screen::drawText called with null renderer");
+    return Viceroy::drawText(r, _fontManager.get(), _textCache.get(), text, x, y,
+                             color, fontType, align, getScaleX(), getScaleY(),
+                             getColor(PaletteIndex::BrownHighlight), getColor(PaletteIndex::Black));
+}
 
 int Screen::drawText(const std::string& text, int x, int y,
                      SDL_Color color, FontType fontType, TextAlign align) {
@@ -181,95 +302,13 @@ int Screen::drawText(const std::string& text, int x, int y,
     return drawText(_renderer, text, x, y, color, fontType, align);
 }
 
-int Screen::drawText(SDL_Renderer* renderer, const std::string& text, int x, int y,
-                     SDL_Color color, FontType fontType, TextAlign align) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    assert(renderer != nullptr && "Screen::drawText called with null renderer");
-    if (!renderer || !_fontManager || !_fontManager->isReady() || text.empty()) {
-        return 0;
-    }
-    
-    const Colonize::Font* font = _fontManager->getFont(fontType);
-    if (!font) font = _fontManager->getNormalFont();
-    if (!font) return 0;
-    
-    // Get screen size for scaling
-    int screenW, screenH;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
-    float scaleX = static_cast<float>(screenW) / 320.0f;
-    float scaleY = static_cast<float>(screenH) / 200.0f;
-    
-    // Check cache for a pre-rendered texture
-    const CachedTextEntry* cached = nullptr;
-    if (_textCache) {
-        cached = _textCache->find(text, color, fontType, scaleX, scaleY);
-    }
-    
-    if (cached && cached->texture) {
-        // Cache hit - just blit the pre-rendered texture
-        int startX = x;
-        if (align == TextAlign::Center) {
-            startX = x - cached->width / 2;
-        } else if (align == TextAlign::Right) {
-            startX = x - cached->width;
-        }
-        
-        SDL_Rect dstRect = {startX, y, cached->width, cached->height};
-        SDL_RenderCopy(renderer, cached->texture, nullptr, &dstRect);
-        return cached->height;
-    }
-    
-    Colonize::TextRenderOptions renderOptions;
-    renderOptions.textColor = SDLUtil::toRGBA(color);
-    const SDL_Color highlightColor = getColor(PaletteIndex::BrownHighlight);
-    const SDL_Color shadowColor = getColor(PaletteIndex::Black);
-    renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
-    renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
-
-    Colonize::RenderedText renderedText = font->renderText(text, renderOptions);
-    int scaledTextWidth = static_cast<int>(renderedText.width * scaleX);
-    int scaledTextHeight = static_cast<int>(renderedText.height * scaleY);
-
-    if (scaledTextWidth <= 0 || scaledTextHeight <= 0) {
-        return 0;
-    }
-
-    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(renderer, renderedText);
-    
-    if (!texture) {
-        return 0;
-    }
-    
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    
-    // Calculate position with alignment
-    int startX = x;
-    if (align == TextAlign::Center) {
-        startX = x - scaledTextWidth / 2;
-    } else if (align == TextAlign::Right) {
-        startX = x - scaledTextWidth;
-    }
-    
-    SDL_Rect dstRect = {startX, y, scaledTextWidth, scaledTextHeight};
-    SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
-    
-    // Store in cache (cache takes ownership of a new texture copy)
-    if (_textCache) {
-        CachedTextEntry entry;
-        entry.texture = texture;  // Transfer ownership to cache
-        entry.width = scaledTextWidth;
-        entry.height = scaledTextHeight;
-        _textCache->store(text, color, fontType, scaleX, scaleY, std::move(entry));
-    } else {
-        SDL_DestroyTexture(texture);
-    }
-    
-    return scaledTextHeight;
+int Screen::drawTextVirtual(SDL_Renderer* renderer, const std::string& text, int vx, int vy,
+                            SDL_Color color, FontType fontType, TextAlign align) {
+    SDL_Renderer* r = renderer ? renderer : _renderer;
+    assert(r != nullptr && "Screen::drawTextVirtual called with null renderer");
+    return Viceroy::drawTextVirtual(r, _fontManager.get(), _textCache.get(), text, vx, vy,
+                                    color, fontType, align, getScaleX(), getScaleY(),
+                                    getColor(PaletteIndex::BrownHighlight), getColor(PaletteIndex::Black));
 }
 
 int Screen::drawTextVirtual(const std::string& text, int vx, int vy,
@@ -278,20 +317,13 @@ int Screen::drawTextVirtual(const std::string& text, int vx, int vy,
     return drawTextVirtual(_renderer, text, vx, vy, color, fontType, align);
 }
 
-int Screen::drawTextVirtual(SDL_Renderer* renderer, const std::string& text, int vx, int vy,
-                            SDL_Color color, FontType fontType, TextAlign align) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    assert(renderer != nullptr && "Screen::drawTextVirtual called with null renderer");
-    const float sx = getScaleX();
-    const float sy = getScaleY();
-    int screenX = static_cast<int>(std::lround(vx * sx));
-    int screenY = static_cast<int>(std::lround(vy * sy));
-    return drawText(renderer, text, screenX, screenY, color, fontType, align);
+int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
+                       bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
+    SDL_Renderer* r = renderer ? renderer : _renderer;
+    assert(r != nullptr && "Screen::drawOption called with null renderer");
+    return Viceroy::drawOption(r, _fontManager.get(), _textCache.get(), text, x, y, width,
+                               selected, textColor, highlightColor, fontType, getScaleX(), getScaleY(),
+                               getColor(PaletteIndex::BrownHighlight), getColor(PaletteIndex::Black));
 }
 
 int Screen::drawOption(const std::string& text, int x, int y, int width,
@@ -300,100 +332,26 @@ int Screen::drawOption(const std::string& text, int x, int y, int width,
     return drawOption(_renderer, text, x, y, width, selected, textColor, highlightColor, fontType);
 }
 
-int Screen::drawOption(SDL_Renderer* renderer, const std::string& text, int x, int y, int width,
-                       bool selected, SDL_Color textColor, SDL_Color highlightColor, FontType fontType) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    assert(renderer != nullptr && "Screen::drawOption called with null renderer");
-    if (!renderer) return 0;
-
-    int lineHeight = getLineHeight(fontType);
-    float scaleX = getScaleX();
-    float scaleY = getScaleY();
-    
-    if (selected) {
-        SDL_SetRenderDrawColor(renderer, highlightColor.r, highlightColor.g, 
-                               highlightColor.b, highlightColor.a);
-        SDL_Rect highlightRect = {
-            static_cast<int>(x * scaleX),
-            static_cast<int>(y * scaleY),
-            static_cast<int>(width * scaleX),
-            std::max(1, static_cast<int>(lineHeight * scaleY))
-        };
-        SDL_RenderFillRect(renderer, &highlightRect);
-    }
-    
-    int indent = 5;
-    drawText(renderer, text, x + indent, y, textColor, fontType, TextAlign::Left);
-    
-    return lineHeight;
-}
-
 void Screen::drawFilledRect(const SDL_Rect& rect, SDL_Color color, bool scaled) {
     assert(_renderer != nullptr && "Screen::drawFilledRect called without an active renderer");
     if (!_renderer) return;
-    SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
-    SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderFillRect(_renderer, &targetRect);
+    const float sx = scaled ? getScaleX() : 1.0f;
+    const float sy = scaled ? getScaleY() : 1.0f;
+    Viceroy::drawFilledRect(_renderer, color, rect, sx, sy);
 }
 
 void Screen::drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness, bool scaled) {
     assert(_renderer != nullptr && "Screen::drawStrokedRect called without an active renderer");
     if (!_renderer || thickness <= 0) return;
-    SDL_Rect targetRect = scaled ? scaleRect(rect) : rect;
-    int scaledThick = scaled ? std::max(1, static_cast<int>(thickness * std::min(getScaleX(), getScaleY()))) : thickness;
-
-    SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
-    
-    SDL_Rect topRect = {targetRect.x, targetRect.y, targetRect.w, scaledThick};
-    SDL_RenderFillRect(_renderer, &topRect);
-
-    SDL_Rect bottomRect = {targetRect.x, targetRect.y + targetRect.h - scaledThick, targetRect.w, scaledThick};
-    SDL_RenderFillRect(_renderer, &bottomRect);
-
-    if (targetRect.h > scaledThick * 2) {
-        SDL_Rect leftRect = {targetRect.x, targetRect.y + scaledThick, scaledThick, targetRect.h - scaledThick * 2};
-        SDL_RenderFillRect(_renderer, &leftRect);
-
-        SDL_Rect rightRect = {targetRect.x + targetRect.w - scaledThick, targetRect.y + scaledThick, scaledThick, targetRect.h - scaledThick * 2};
-        SDL_RenderFillRect(_renderer, &rightRect);
-    }
+    const float sx = scaled ? getScaleX() : 1.0f;
+    const float sy = scaled ? getScaleY() : 1.0f;
+    Viceroy::drawStrokedRect(_renderer, color, thickness, rect, sx, sy);
 }
 
 void Screen::drawSprite(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
                         int vx, int vy, float scaleX, float scaleY) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    if (!renderer || !_assetManager) return;
-    auto ss = _assetManager->loadSpriteSheet(sheetName);
-    if (!ss || spriteIdx >= ss->getSpriteCount()) return;
-    SDL_Texture* tex = ss->getSprite(spriteIdx);
-    if (!tex) return;
-
-    int sw = 0, sh = 0;
-    if (ss->data && spriteIdx < ss->data->getSpriteCount()) {
-        sw = ss->data->getSprite(spriteIdx).getWidth();
-        sh = ss->data->getSprite(spriteIdx).getHeight();
-    } else {
-        SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
-    }
-    if (sw <= 0 || sh <= 0) return;
-
-    SDL_Rect r{
-        static_cast<int>(std::lround(vx * scaleX)),
-        static_cast<int>(std::lround(vy * scaleY)),
-        static_cast<int>(std::lround(sw * scaleX)),
-        static_cast<int>(std::lround(sh * scaleY))
-    };
-    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    Viceroy::drawSprite(targetRenderer, _assetManager, sheetName, spriteIdx, vx, vy, scaleX, scaleY);
 }
 
 void Screen::drawSprite(const std::string& sheetName, size_t spriteIdx, int vx, int vy) {
@@ -402,25 +360,8 @@ void Screen::drawSprite(const std::string& sheetName, size_t spriteIdx, int vx, 
 
 void Screen::drawSpriteScaled(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
                               int vx, int vy, int vw, int vh, float scaleX, float scaleY) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    if (!renderer || !_assetManager) return;
-    auto ss = _assetManager->loadSpriteSheet(sheetName);
-    if (!ss || spriteIdx >= ss->getSpriteCount()) return;
-    SDL_Texture* tex = ss->getSprite(spriteIdx);
-    if (!tex) return;
-
-    SDL_Rect r{
-        static_cast<int>(std::lround(vx * scaleX)),
-        static_cast<int>(std::lround(vy * scaleY)),
-        static_cast<int>(std::lround(vw * scaleX)),
-        static_cast<int>(std::lround(vh * scaleY))
-    };
-    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    Viceroy::drawSpriteScaled(targetRenderer, _assetManager, sheetName, spriteIdx, vx, vy, vw, vh, scaleX, scaleY);
 }
 
 void Screen::drawSpriteScaled(const std::string& sheetName, size_t spriteIdx, int vx, int vy, int vw, int vh) {
@@ -429,44 +370,8 @@ void Screen::drawSpriteScaled(const std::string& sheetName, size_t spriteIdx, in
 
 void Screen::drawSpriteShadow(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
                               int vx, int vy, int shadowOffsetX, float scaleX, float scaleY) {
-    if (renderer) {
-        _renderer = renderer;
-    }
-    if (!renderer && _renderer) {
-        renderer = _renderer;
-    }
-    if (!renderer || !_assetManager) return;
-    auto ss = _assetManager->loadSpriteSheet(sheetName);
-    if (!ss || spriteIdx >= ss->getSpriteCount()) return;
-    SDL_Texture* tex = ss->getSprite(spriteIdx);
-    if (!tex) return;
-
-    int sw = 0, sh = 0;
-    if (ss->data && spriteIdx < ss->data->getSpriteCount()) {
-        sw = ss->data->getSprite(spriteIdx).getWidth();
-        sh = ss->data->getSprite(spriteIdx).getHeight();
-    } else {
-        SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
-    }
-    if (sw <= 0 || sh <= 0) return;
-
-    SDL_Rect shadowR{
-        static_cast<int>(std::lround((vx - shadowOffsetX) * scaleX)),
-        static_cast<int>(std::lround(vy * scaleY)),
-        static_cast<int>(std::lround(sw * scaleX)),
-        static_cast<int>(std::lround(sh * scaleY))
-    };
-    SDL_SetTextureColorMod(tex, 0, 0, 0);
-    SDL_RenderCopy(renderer, tex, nullptr, &shadowR);
-    SDL_SetTextureColorMod(tex, 255, 255, 255);
-
-    SDL_Rect r{
-        static_cast<int>(std::lround(vx * scaleX)),
-        static_cast<int>(std::lround(vy * scaleY)),
-        static_cast<int>(std::lround(sw * scaleX)),
-        static_cast<int>(std::lround(sh * scaleY))
-    };
-    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    Viceroy::drawSpriteShadow(targetRenderer, _assetManager, sheetName, spriteIdx, vx, vy, shadowOffsetX, scaleX, scaleY);
 }
 
 void Screen::drawSpriteShadow(const std::string& sheetName, size_t spriteIdx, int vx, int vy, int shadowOffsetX) {
@@ -475,70 +380,20 @@ void Screen::drawSpriteShadow(const std::string& sheetName, size_t spriteIdx, in
 
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
     assert(_renderer != nullptr && "Screen::fillTiledTexture called without an active renderer");
-    if (!_renderer || !texture || rect.w <= 0 || rect.h <= 0) return;
-
-    int tileW = 0, tileH = 0;
-    if (srcTile) {
-        tileW = srcTile->w;
-        tileH = srcTile->h;
-    } else {
-        SDL_QueryTexture(texture, nullptr, nullptr, &tileW, &tileH);
-    }
-    if (tileW <= 0 || tileH <= 0) return;
-
-    float sx = getScaleX();
-    float sy = getScaleY();
-    int scaledTileW = std::max(1, static_cast<int>(tileW * sx));
-    int scaledTileH = std::max(1, static_cast<int>(tileH * sy));
-
-    for (int ty = rect.y; ty < rect.y + rect.h; ty += scaledTileH) {
-        for (int tx = rect.x; tx < rect.x + rect.w; tx += scaledTileW) {
-            SDL_Rect dst = {
-                tx, ty,
-                std::min(scaledTileW, rect.x + rect.w - tx),
-                std::min(scaledTileH, rect.y + rect.h - ty)
-            };
-            SDL_Rect src = {
-                srcTile ? srcTile->x : 0,
-                srcTile ? srcTile->y : 0,
-                std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW))),
-                std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)))
-            };
-            SDL_RenderCopy(_renderer, texture, &src, &dst);
-        }
-    }
+    Viceroy::fillTiledTexture(_renderer, texture, rect, srcTile, getScaleX(), getScaleY());
 }
 
 void Screen::fillTiledRect(const SDL_Rect& rect, const std::string& spriteSheetFile, size_t spriteIndex) {
-    if (!_assetManager) return;
-    auto spriteSheet = _assetManager->loadSpriteSheet(spriteSheetFile);
-    if (!spriteSheet) return;
-    SDL_Texture* tile = spriteSheet->getSprite(spriteIndex);
-    if (!tile) return;
-
-    SDL_Rect screenRect = scaleRect(rect);
-    fillTiledTexture(tile, screenRect);
+    assert(_renderer != nullptr && "Screen::fillTiledRect called without an active renderer");
+    Viceroy::fillTiledRect(_renderer, _assetManager, rect, spriteSheetFile, spriteIndex, getScaleX(), getScaleY());
 }
 
-int Screen::measureText(const std::string& text, FontType fontType) {
-    if (!_fontManager || !_fontManager->isReady()) return 0;
-    
-    const Colonize::Font* font = _fontManager->getFont(fontType);
-    if (!font) font = _fontManager->getNormalFont();
-    if (!font) return 0;
-    
-    return font->measureTextWidth(text, 0);
+int Screen::measureText(const std::string& text, FontType fontType) const {
+    return Viceroy::measureText(_fontManager.get(), text, fontType);
 }
 
-int Screen::getLineHeight(FontType fontType) {
-    if (!_fontManager || !_fontManager->isReady()) return 16;  // Default fallback
-    
-    const Colonize::Font* font = _fontManager->getFont(fontType);
-    if (!font) font = _fontManager->getNormalFont();
-    if (!font) return 16;
-    
-    // Note: Returns unscaled height. Caller should scale if needed.
-    return font->getMaxHeight();
+int Screen::getLineHeight(FontType fontType) const {
+    return Viceroy::getLineHeight(_fontManager.get(), fontType);
 }
 
 void Screen::getScreenSize(int& outWidth, int& outHeight) const {
@@ -550,9 +405,8 @@ void Screen::getScreenSize(int& outWidth, int& outHeight) const {
     }
 }
 
-void Screen::getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) {
+void Screen::getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) const {
     if (renderer) {
-        _renderer = renderer;
         SDL_GetRendererOutputSize(renderer, &outWidth, &outHeight);
     } else {
         getScreenSize(outWidth, outHeight);
@@ -564,12 +418,16 @@ void Screen::getScaleFactors(float& outScaleX, float& outScaleY) const {
     outScaleY = getScaleY();
 }
 
-void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) {
+void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) const {
     if (renderer) {
-        _renderer = renderer;
+        int w = 320, h = 200;
+        SDL_GetRendererOutputSize(renderer, &w, &h);
+        outScaleX = w / 320.0f;
+        outScaleY = h / 200.0f;
+    } else {
+        outScaleX = getScaleX();
+        outScaleY = getScaleY();
     }
-    outScaleX = getScaleX();
-    outScaleY = getScaleY();
 }
 
 // ============================================================================

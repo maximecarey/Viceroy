@@ -74,56 +74,16 @@ ScreenResult LoadGameScreen::handleEvent(const SDL_Event& event) {
         return ScreenResult::Continue;
     }
 
-    if (!getDialogRenderer()) {
-        return ScreenResult::Continue;
-    }
+    ScreenResult result = ScreenResult::Continue;
+    auto onDismiss = [&]() {
+        result = ScreenResult::PopScreen;
+    };
+    auto onActivated = [&](int /*optionIndex*/) {
+        result = consumePendingSelection();
+    };
 
-    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
-        auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(
-            *_dialog, event.button.x, event.button.y);
-        if (optionIndex.has_value()) {
-            _dialog->setSelectedIndex(*optionIndex);
-        } else {
-            _dialog->setSelectedIndex(-1);
-        }
-
-        return ScreenResult::Continue;
-    }
-
-    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
-        auto optionIndex = getDialogRenderer()->getOptionIndexAtPoint(
-            *_dialog, event.button.x, event.button.y);
-        if (optionIndex.has_value() && _dialog->activateOption(*optionIndex)) {
-            return consumePendingSelection();
-        }
-
-        return ScreenResult::Continue;
-    }
-
-    if (event.type != SDL_KEYDOWN) {
-        return ScreenResult::Continue;
-    }
-
-    switch (event.key.keysym.sym) {
-        case SDLK_UP:
-            _dialog->selectPrevious();
-            break;
-        case SDLK_DOWN:
-            _dialog->selectNext();
-            break;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            if (_dialog->activateSelectedOption()) {
-                return consumePendingSelection();
-            }
-            break;
-        case SDLK_ESCAPE:
-            return ScreenResult::PopScreen;
-        default:
-            break;
-    }
-
-    return ScreenResult::Continue;
+    handleModalDialog(event, *_dialog, onDismiss, onActivated);
+    return result;
 }
 
 ScreenResult LoadGameScreen::update(float deltaTime) {
@@ -132,10 +92,7 @@ ScreenResult LoadGameScreen::update(float deltaTime) {
 
 void LoadGameScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-
-    if (_dialog && getDialogRenderer()) {
-        getDialogRenderer()->renderDialog(*_dialog, false);
-    }
+    renderModalDialog(renderer, _dialog.get(), false);
 }
 
 } // namespace Viceroy

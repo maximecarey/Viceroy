@@ -1,4 +1,5 @@
 #include "MapViewportWidget.h"
+#include "Screen.h"
 
 #include "colonize/MadsPack.h"
 #include "colonize/Palette.h"
@@ -18,6 +19,7 @@
 #include "RoadRenderer.h"
 #include "TerrainBlender.h"
 #include "rendering/TileRenderer.h"
+#include "rendering/RenderUtils.h"
 
 namespace Viceroy {
 
@@ -42,35 +44,21 @@ const GameState& MapViewportWidget::gameState() const {
     return *_gameState;
 }
 
+MapViewportWidget& MapViewportWidget::getDefaultViewport() {
+    static MapViewportWidget sDefaultViewport(Screen::getDefaultScreen());
+    return sDefaultViewport;
+}
+
+MapViewportWidget::MapViewportWidget(Screen& screen)
+    : _screen(screen) {
+}
+
+MapViewportWidget::MapViewportWidget()
+    : MapViewportWidget(Screen::getDefaultScreen()) {
+}
+
 MapViewportWidget::~MapViewportWidget() {
     clearTextureCaches();
-}
-
-MapViewportWidget::MapViewportWidget(MapViewportWidget&& other) noexcept {
-    *this = std::move(other);
-}
-
-MapViewportWidget& MapViewportWidget::operator=(MapViewportWidget&& other) noexcept {
-    if (this != &other) {
-        clearTextureCaches();
-        _gameState = other._gameState;
-        _assetsPath = std::move(other._assetsPath);
-        _camera = std::move(other._camera);
-        _terrainBlender = std::move(other._terrainBlender);
-        _terrainSpriteData = std::move(other._terrainSpriteData);
-        _physSpriteData = std::move(other._physSpriteData);
-        _iconsSpriteData = std::move(other._iconsSpriteData);
-        _showHiddenTerrain = other._showHiddenTerrain;
-        _masterMapTexture = other._masterMapTexture;
-        _mapDirty = other._mapDirty;
-        _orderGlyphCache = std::move(other._orderGlyphCache);
-        _tileGroups = std::move(other._tileGroups);
-        _colonyTileIndices = std::move(other._colonyTileIndices);
-
-        other._masterMapTexture = nullptr;
-        other._gameState = nullptr;
-    }
-    return *this;
 }
 
 void MapViewportWidget::clearTextureCaches() {
@@ -628,9 +616,8 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
         // Highly zoomed out: render simple nation-colored dot
         if (nativeTileSize < 8) {
-            SDL_SetRenderDrawColor(renderer, nationColor.r, nationColor.g, nationColor.b, 255);
             SDL_Rect r{screenX0, screenY0, cellW, cellH};
-            SDL_RenderFillRect(renderer, &r);
+            drawFilledRect(renderer, nationColor, r);
             continue;
         }
 
@@ -646,6 +633,20 @@ int MapViewportWidget::getUnitShadowOffsetX(float zoomFactor, float scaleX) cons
 
 SDL_Point MapViewportWidget::getUnitBadgeNativeOffset(const Colonize::UnitData& unit, int spriteW) const {
     return EntityRenderer::getUnitBadgeNativeOffset(unit, spriteW);
+}
+
+void MapViewportWidget::render(SDL_Renderer* renderer) {
+    if (!renderer) {
+        renderer = _screen.getRenderer();
+    }
+    if (!renderer) {
+        return;
+    }
+    AssetManager* assetManager = _screen.getAssetManager();
+    if (!assetManager) {
+        return;
+    }
+    render(renderer, *assetManager, _screen.getFontManager().get());
 }
 
 void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager) {
@@ -687,8 +688,7 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
         srcRect.h = (Colonize::MAP_HEIGHT * 16) - srcRect.y;
     }
 
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderFillRect(renderer, &viewportRect);
+    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, viewportRect);
     SDL_RenderSetClipRect(renderer, &viewportRect);
 
     SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
@@ -732,20 +732,16 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
             const auto c = pal->getColor(PaletteIndex::White);
             selectionColor = SDL_Color{c.r, c.g, c.b, 255};
         }
-        SDL_SetRenderDrawColor(renderer, selectionColor.r, selectionColor.g, selectionColor.b, selectionColor.a);
         const int thickness = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
-        for (int i = 0; i < thickness; ++i) {
-            SDL_Rect r{selectionRect.x + i, selectionRect.y + i, selectionRect.w - 2 * i, selectionRect.h - 2 * i};
-            SDL_RenderDrawRect(renderer, &r);
-        }
+        drawStrokedRect(renderer, selectionColor, thickness, selectionRect);
     }
 
     // Restore clip rect
     SDL_RenderSetClipRect(renderer, nullptr);
 
     // Redraw screen border frame
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderDrawRect(renderer, &viewportRect);
+    const int frameThickness = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
+    drawStrokedRect(renderer, SDL_Color{0, 0, 0, 255}, frameThickness, viewportRect);
 }
 
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {

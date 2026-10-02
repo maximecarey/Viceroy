@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include <cstdio>
 #include <cassert>
+#include "rendering/RenderUtils.h"
 
 namespace Viceroy {
 
@@ -133,10 +134,8 @@ void KingAudienceScreen::render(SDL_Renderer* renderer) {
     dialogBox.h = static_cast<int>(60 * scaleY);
     
     // Dark brown panel with gold border
-    SDL_SetRenderDrawColor(renderer, 48, 28, 16, 235);
-    SDL_RenderFillRect(renderer, &dialogBox);
-    SDL_SetRenderDrawColor(renderer, 212, 175, 55, 255);
-    SDL_RenderDrawRect(renderer, &dialogBox);
+    drawFilledRect(dialogBox, SDL_Color{48, 28, 16, 235}, false);
+    drawStrokedRect(dialogBox, SDL_Color{212, 175, 55, 255}, 1, false);
     
     // Format dialogue text based on audience reason
     std::string line1, line2, line3;

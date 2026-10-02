@@ -2019,6 +2019,13 @@ TEST(test_colony_screen_lifecycle_and_cycling) {
     // Explicit selection
     colonyScreen.selectColony(2);
     assert(colonyScreen.getColonyIndex() == 2);
+
+    // Verify 1:1 decomposed child widgets are accessible
+    [[maybe_unused]] auto& topBar = colonyScreen.getTopBarWidget();
+    [[maybe_unused]] auto& lot = colonyScreen.getLotWidget();
+    [[maybe_unused]] auto& surroundings = colonyScreen.getSurroundingsWidget();
+    [[maybe_unused]] auto& middleSection = colonyScreen.getMiddleSectionWidget();
+    [[maybe_unused]] auto& warehouse = colonyScreen.getWarehouseWidget();
 }
 
 TEST(test_colony_screen_events) {

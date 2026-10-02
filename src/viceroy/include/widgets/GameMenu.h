@@ -40,12 +40,16 @@ struct MenuEventResult {
 
 class GameMenu {
 public:
+    explicit GameMenu(Screen& screen);
+
     void initialize(const Colonize::TextFile& menuText);
+    Screen& getScreen() const { return _screen; }
+
     bool isOpen() const { return _openSectionIndex >= 0; }
     void close();
 
-    void render(Screen& screen, SDL_Renderer* renderer) const;
-    MenuEventResult handleEvent(Screen& screen, const SDL_Event& event);
+    void render(SDL_Renderer* renderer = nullptr) const;
+    MenuEventResult handleEvent(const SDL_Event& event);
 
 private:
     struct SectionLayout {
@@ -57,11 +61,18 @@ private:
     };
 
     void openSection(int index);
-    int findSectionAtPoint(Screen& screen, int x, int y) const;
-    int findItemAtPoint(Screen& screen, int x, int y) const;
+    int findSectionAtPoint(int x, int y) const;
+    int findItemAtPoint(int x, int y) const;
     std::optional<ActionId> handleHotkey(char key);
-    std::vector<SectionLayout> calculateLayouts(Screen& screen) const;
+    std::vector<SectionLayout> calculateLayouts() const;
+    void drawMenuLabel(SDL_Renderer* renderer,
+                       const Colonize::FormattedText& formatted,
+                       int x,
+                       int y,
+                       SDL_Color textColor,
+                       SDL_Color hotkeyColor) const;
 
+    Screen& _screen;
     std::vector<MenuSection> _sections;
     int _openSectionIndex = -1;
     int _selectedItemIndex = -1;

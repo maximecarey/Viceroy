@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "AssetManager.h"
+#include "RenderUtils.h"
 #include "Screen.h"
 
 namespace Viceroy {
@@ -42,44 +43,6 @@ std::vector<char> extractHotkeys(const Colonize::FormattedText& text) {
         hotkeys.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(rawText[index + 1]))));
     }
     return hotkeys;
-}
-
-void drawMenuLabel(Screen& screen,
-                   const Colonize::FormattedText& formatted,
-                   int x,
-                   int y,
-                   SDL_Color textColor,
-                   SDL_Color hotkeyColor) {
-    const float scaleX = screen.getScaleX();
-
-    int cursorX = x;
-    for (const auto& span : formatted.spans) {
-        if (span.text.empty()) {
-            continue;
-        }
-
-        std::string currentSegment;
-        auto flushSegment = [&](SDL_Color color) {
-            if (!currentSegment.empty()) {
-                screen.drawText(currentSegment, cursorX, y, color, kMenuFont);
-                cursorX += static_cast<int>(screen.measureText(currentSegment, kMenuFont) * scaleX);
-                currentSegment.clear();
-            }
-        };
-
-        for (size_t index = 0; index < span.text.size(); ++index) {
-            char c = span.text[index];
-            if (c == '~' && index + 1 < span.text.size()) {
-                flushSegment(textColor);
-                index++;
-                currentSegment.push_back(span.text[index]);
-                flushSegment(hotkeyColor);
-            } else {
-                currentSegment.push_back(c);
-            }
-        }
-        flushSegment(textColor);
-    }
 }
 
 ActionId actionForPath(const std::string& section, const std::string& item) {
@@ -164,6 +127,10 @@ ActionId actionForPath(const std::string& section, const std::string& item) {
 
 } // namespace
 
+GameMenu::GameMenu(Screen& screen)
+    : _screen(screen) {
+}
+
 void GameMenu::initialize(const Colonize::TextFile& menuText) {
     _sections.clear();
     close();
@@ -204,18 +171,18 @@ void GameMenu::close() {
     _pressedItemIndex = -1;
 }
 
-std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) const {
+std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts() const {
     std::vector<SectionLayout> layouts;
     layouts.reserve(_sections.size());
 
-    const float scaleX = screen.getScaleX();
-    const float scaleY = screen.getScaleY();
+    const float scaleX = _screen.getScaleX();
+    const float scaleY = _screen.getScaleY();
 
     const int textY = static_cast<int>(kBarTextY * scaleY);
     const int leftIndent = static_cast<int>(kLeftIndent * scaleX);
     const int sectionGap = static_cast<int>(kSectionGap * scaleX);
     const int pediaX = static_cast<int>(kPediaX * scaleX);
-    const int lineHeight = static_cast<int>(screen.getLineHeight(kMenuFont) * scaleY);
+    const int lineHeight = static_cast<int>(_screen.getLineHeight(kMenuFont) * scaleY);
     const int barBottom = textY + lineHeight;
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
     const int underlineY = barBottom;
@@ -229,7 +196,7 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
     int currentX = leftIndent;
     for (size_t i = 0; i < _sections.size(); ++i) {
         const auto& section = _sections[i];
-        const int labelWidth = static_cast<int>(screen.measureText(section.label, kMenuFont) * scaleX);
+        const int labelWidth = static_cast<int>(_screen.measureText(section.label, kMenuFont) * scaleX);
 
         SectionLayout layout;
         layout.labelX = (section.name == "PEDIA") ? pediaX : currentX;
@@ -244,7 +211,7 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
         if (static_cast<int>(i) == _openSectionIndex) {
             int maxItemWidth = 0;
             for (const auto& item : section.items) {
-                maxItemWidth = std::max(maxItemWidth, static_cast<int>(screen.measureText(item.label, kMenuFont) * scaleX));
+                maxItemWidth = std::max(maxItemWidth, static_cast<int>(_screen.measureText(item.label, kMenuFont) * scaleX));
             }
 
             const int itemWidth = maxItemWidth + entryPadX * 2;
@@ -275,61 +242,100 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts(Screen& screen) 
     return layouts;
 }
 
-void GameMenu::render(Screen& screen, SDL_Renderer* renderer) const {
+void GameMenu::drawMenuLabel(SDL_Renderer* renderer,
+                             const Colonize::FormattedText& formatted,
+                             int x,
+                             int y,
+                             SDL_Color textColor,
+                             SDL_Color hotkeyColor) const {
+    const float scaleX = _screen.getScaleX();
+    int cursorX = x;
+    for (const auto& span : formatted.spans) {
+        if (span.text.empty()) {
+            continue;
+        }
+
+        std::string currentSegment;
+        auto flushSegment = [&](SDL_Color color) {
+            if (!currentSegment.empty()) {
+                _screen.drawText(renderer, currentSegment, cursorX, y, color, kMenuFont, TextAlign::Left);
+                cursorX += static_cast<int>(_screen.measureText(currentSegment, kMenuFont) * scaleX);
+                currentSegment.clear();
+            }
+        };
+
+        for (size_t index = 0; index < span.text.size(); ++index) {
+            char c = span.text[index];
+            if (c == '~' && index + 1 < span.text.size()) {
+                flushSegment(textColor);
+                index++;
+                currentSegment.push_back(span.text[index]);
+                flushSegment(hotkeyColor);
+            } else {
+                currentSegment.push_back(c);
+            }
+        }
+        flushSegment(textColor);
+    }
+}
+
+void GameMenu::render(SDL_Renderer* renderer) const {
+    if (!renderer) {
+        renderer = _screen.getRenderer();
+    }
+    if (!renderer) {
+        return;
+    }
+
     int screenW = 0;
     int screenH = 0;
-    screen.getScreenSize(renderer, screenW, screenH);
-    auto layouts = calculateLayouts(screen);
+    _screen.getScreenSize(renderer, screenW, screenH);
+    auto layouts = calculateLayouts();
 
-    const float scaleX = screen.getScaleX();
-    const float scaleY = screen.getScaleY();
+    const float scaleX = _screen.getScaleX();
+    const float scaleY = _screen.getScaleY();
 
     const int entryPadX = static_cast<int>(kDropEntryPadX * scaleX);
     const int entryPadY = static_cast<int>(kDropEntryPadY * scaleY);
-    const int underlineY = static_cast<int>((kBarTextY + screen.getLineHeight(kMenuFont)) * scaleY);
+    const int underlineY = static_cast<int>((kBarTextY + _screen.getLineHeight(kMenuFont)) * scaleY);
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
 
-    const SDL_Color menuBorder = screen.getColor(PaletteIndex::Black);
-    const SDL_Color menuText = screen.getColor(PaletteIndex::TextGreen);
-    const SDL_Color menuHotkey = screen.getColor(PaletteIndex::GoldEmphasis);
-    const SDL_Color menuSelected = screen.getColor(PaletteIndex::BrownSelection);
-    const SDL_Color menuDisabled = screen.getColor(PaletteIndex::TextDisabled);
+    const SDL_Color menuBorder = _screen.getColor(PaletteIndex::Black);
+    const SDL_Color menuText = _screen.getColor(PaletteIndex::TextGreen);
+    const SDL_Color menuHotkey = _screen.getColor(PaletteIndex::GoldEmphasis);
+    const SDL_Color menuSelected = _screen.getColor(PaletteIndex::BrownSelection);
+    const SDL_Color menuDisabled = _screen.getColor(PaletteIndex::TextDisabled);
 
     SDL_Rect underlineRect{0, underlineY, screenW, lineThickness};
-    screen.drawFilledRect(underlineRect, menuBorder, false);
+    drawFilledRect(renderer, menuBorder, underlineRect);
 
     for (size_t i = 0; i < _sections.size(); ++i) {
         const auto& section = _sections[i];
         const auto& layout = layouts[i];
 
         if (static_cast<int>(i) == _openSectionIndex) {
-            screen.drawFilledRect(layout.rect, menuSelected, false);
+            drawFilledRect(renderer, menuSelected, layout.rect);
         }
 
-        drawMenuLabel(screen, section.formattedLabel, layout.labelX, layout.labelY, menuText, menuHotkey);
+        drawMenuLabel(renderer, section.formattedLabel, layout.labelX, layout.labelY, menuText, menuHotkey);
 
         if (static_cast<int>(i) != _openSectionIndex) {
             continue;
         }
 
-        if (screen.getAssetManager()) {
-            auto woodTile = screen.getAssetManager()->loadSpriteSheet("WOODTILE.SS");
-            if (woodTile) {
-                screen.fillTiledTexture(woodTile->getSprite(0), layout.dropdownRect);
-            }
-        }
-        screen.drawStrokedRect(layout.dropdownRect, menuBorder, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), false);
+        fillTiledRect(renderer, _screen.getAssetManager(), layout.dropdownRect, "WOODTILE.SS", 0, scaleX, scaleY, false);
+        drawStrokedRect(renderer, menuBorder, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), layout.dropdownRect);
 
         for (size_t itemIndex = 0; itemIndex < section.items.size(); ++itemIndex) {
             const auto& item = section.items[itemIndex];
             const auto& itemRect = layout.itemRects[itemIndex];
 
             if (static_cast<int>(itemIndex) == _selectedItemIndex || static_cast<int>(itemIndex) == _pressedItemIndex) {
-                screen.drawFilledRect(itemRect, menuSelected, false);
+                drawFilledRect(renderer, menuSelected, itemRect);
             }
 
             drawMenuLabel(
-                screen,
+                renderer,
                 item.formattedLabel,
                 itemRect.x + entryPadX,
                 itemRect.y + entryPadY,
@@ -350,8 +356,8 @@ void GameMenu::openSection(int index) {
     _pressedItemIndex = -1;
 }
 
-int GameMenu::findSectionAtPoint(Screen& screen, int x, int y) const {
-    const auto layouts = calculateLayouts(screen);
+int GameMenu::findSectionAtPoint(int x, int y) const {
+    const auto layouts = calculateLayouts();
     SDL_Point point{x, y};
     for (size_t i = 0; i < layouts.size(); ++i) {
         if (SDL_PointInRect(&point, &layouts[i].rect)) {
@@ -361,12 +367,12 @@ int GameMenu::findSectionAtPoint(Screen& screen, int x, int y) const {
     return -1;
 }
 
-int GameMenu::findItemAtPoint(Screen& screen, int x, int y) const {
+int GameMenu::findItemAtPoint(int x, int y) const {
     if (_openSectionIndex < 0) {
         return -1;
     }
 
-    const auto layouts = calculateLayouts(screen);
+    const auto layouts = calculateLayouts();
     if (_openSectionIndex >= static_cast<int>(layouts.size())) {
         return -1;
     }
@@ -403,11 +409,11 @@ std::optional<ActionId> GameMenu::handleHotkey(char key) {
     return std::nullopt;
 }
 
-MenuEventResult GameMenu::handleEvent(Screen& screen, const SDL_Event& event) {
+MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
     MenuEventResult result;
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
-        const int sectionIndex = findSectionAtPoint(screen, event.button.x, event.button.y);
+        const int sectionIndex = findSectionAtPoint(event.button.x, event.button.y);
         if (sectionIndex == 0 && isOpen()) {
             close();
             result.consumed = true;
@@ -421,7 +427,7 @@ MenuEventResult GameMenu::handleEvent(Screen& screen, const SDL_Event& event) {
             return result;
         }
 
-        const int itemIndex = findItemAtPoint(screen, event.button.x, event.button.y);
+        const int itemIndex = findItemAtPoint(event.button.x, event.button.y);
         if (itemIndex >= 0) {
             _selectedItemIndex = itemIndex;
             _pressedItemIndex = itemIndex;
@@ -437,7 +443,7 @@ MenuEventResult GameMenu::handleEvent(Screen& screen, const SDL_Event& event) {
     }
 
     if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
-        const int itemIndex = findItemAtPoint(screen, event.button.x, event.button.y);
+        const int itemIndex = findItemAtPoint(event.button.x, event.button.y);
         if (_openSectionIndex >= 0 && itemIndex >= 0 && itemIndex == _pressedItemIndex) {
             const auto& item = _sections[_openSectionIndex].items[itemIndex];
             result.consumed = true;
@@ -453,14 +459,14 @@ MenuEventResult GameMenu::handleEvent(Screen& screen, const SDL_Event& event) {
     }
 
     if (event.type == SDL_MOUSEMOTION && isOpen()) {
-        const int sectionIndex = findSectionAtPoint(screen, event.motion.x, event.motion.y);
+        const int sectionIndex = findSectionAtPoint(event.motion.x, event.motion.y);
         if (sectionIndex >= 0) {
             openSection(sectionIndex);
             result.consumed = true;
             return result;
         }
 
-        const int itemIndex = findItemAtPoint(screen, event.motion.x, event.motion.y);
+        const int itemIndex = findItemAtPoint(event.motion.x, event.motion.y);
         if (itemIndex >= 0) {
             _selectedItemIndex = itemIndex;
             result.consumed = true;

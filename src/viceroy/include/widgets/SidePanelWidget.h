@@ -24,6 +24,7 @@ struct CachedPanelText {
     int height = 0;
 };
 
+class Screen;
 class MapViewportWidget;
 
 /**
@@ -47,14 +48,16 @@ public:
     static constexpr int kVirtualHeight = 193;
     static constexpr int kVirtualDividerThickness = 1;
 
+    SidePanelWidget(Screen& screen, MapViewportWidget& viewport);
     SidePanelWidget();
     ~SidePanelWidget();
 
-    // Non-copyable, movable
+    // Non-copyable
     SidePanelWidget(const SidePanelWidget&) = delete;
     SidePanelWidget& operator=(const SidePanelWidget&) = delete;
-    SidePanelWidget(SidePanelWidget&& other) noexcept;
-    SidePanelWidget& operator=(SidePanelWidget&& other) noexcept;
+
+    Screen& getScreen() const { return _screen; }
+    MapViewportWidget& getViewport() const { return _viewport; }
 
     void bindGameState(GameState& gameState);
     void markDirty() { _miniMap.markDirty(); }
@@ -63,7 +66,14 @@ public:
     MiniMapWidget& getMiniMap() { return _miniMap; }
     const MiniMapWidget& getMiniMap() const { return _miniMap; }
 
+    bool handleEvent(const SDL_Event& event);
+    void render(SDL_Renderer* renderer = nullptr);
+
+    // Compatibility overloads
+    [[deprecated("Use handleEvent(const SDL_Event&) instead")]]
     bool handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport);
+
+    [[deprecated("Use render(SDL_Renderer*) instead")]]
     void render(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
                 LabelManager* labelManager, const Colonize::GameData* gameData,
                 const MapViewportWidget& viewport, float scaleX, float scaleY);
@@ -109,6 +119,8 @@ private:
     void drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font, const std::string& text,
                        int virtualX, int virtualY, SDL_Color color, float scaleX, float scaleY);
 
+    Screen& _screen;
+    MapViewportWidget& _viewport;
     GameState* _gameState = nullptr;
     MiniMapWidget _miniMap;
 

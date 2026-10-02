@@ -1,19 +1,61 @@
 #include "RenderUtils.h"
 
 #include <algorithm>
+#include <cassert>
+#include <cmath>
+
+#include "AssetManager.h"
+#include "FontManager.h"
+#include "RenderedTextTexture.h"
+#include "TextCache.h"
+#include "colonize/Font.h"
 
 namespace Viceroy {
+
+// ============================================================================
+// Rectangle & Primitive Drawing
+// ============================================================================
+
+bool drawFilledRect(SDL_Renderer* renderer,
+                    SDL_Color color,
+                    int x, int y, int width, int height,
+                    float scaleX,
+                    float scaleY) {
+    if (!renderer || width <= 0 || height <= 0) {
+        return false;
+    }
+
+    const int scaledX = static_cast<int>(x * scaleX);
+    const int scaledY = static_cast<int>(y * scaleY);
+    const int scaledW = std::max(1, static_cast<int>(width * scaleX));
+    const int scaledH = std::max(1, static_cast<int>(height * scaleY));
+
+    SDL_Rect r{scaledX, scaledY, scaledW, scaledH};
+    Uint8 prevR = 0, prevG = 0, prevB = 0, prevA = 0;
+    SDL_GetRenderDrawColor(renderer, &prevR, &prevG, &prevB, &prevA);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRect(renderer, &r);
+    SDL_SetRenderDrawColor(renderer, prevR, prevG, prevB, prevA);
+    return true;
+}
+
+bool drawFilledRect(SDL_Renderer* renderer,
+                    SDL_Color color,
+                    const SDL_Rect& rect,
+                    float scaleX,
+                    float scaleY) {
+    return drawFilledRect(renderer, color, rect.x, rect.y, rect.w, rect.h, scaleX, scaleY);
+}
 
 bool drawStrokedRect(SDL_Renderer* renderer,
                      SDL_Color color,
                      int strokeWidth,
-                     int x,
-                     int y,
+                     int x, int y,
                      int width,
                      int height,
                      float scaleX,
                      float scaleY) {
-    if (!renderer || width <= 0 || height <= 0) {
+    if (!renderer || width <= 0 || height <= 0 || strokeWidth <= 0) {
         return false;
     }
 
@@ -51,6 +93,350 @@ bool drawStrokedRect(SDL_Renderer* renderer,
 
     SDL_SetRenderDrawColor(renderer, prevR, prevG, prevB, prevA);
     return true;
+}
+
+bool drawStrokedRect(SDL_Renderer* renderer,
+                     SDL_Color color,
+                     int strokeWidth,
+                     const SDL_Rect& rect,
+                     float scaleX,
+                     float scaleY) {
+    return drawStrokedRect(renderer, color, strokeWidth, rect.x, rect.y, rect.w, rect.h, scaleX, scaleY);
+}
+
+// ============================================================================
+// Texture & Pattern Tiling
+// ============================================================================
+
+bool fillTiledTexture(SDL_Renderer* renderer,
+                      SDL_Texture* texture,
+                      const SDL_Rect& destRect,
+                      const SDL_Rect* srcTile,
+                      float scaleX,
+                      float scaleY) {
+    if (!renderer || !texture || destRect.w <= 0 || destRect.h <= 0) {
+        return false;
+    }
+
+    int tileW = 0, tileH = 0;
+    if (srcTile) {
+        tileW = srcTile->w;
+        tileH = srcTile->h;
+    } else {
+        SDL_QueryTexture(texture, nullptr, nullptr, &tileW, &tileH);
+    }
+    if (tileW <= 0 || tileH <= 0) {
+        return false;
+    }
+
+    const int scaledTileW = std::max(1, static_cast<int>(tileW * scaleX));
+    const int scaledTileH = std::max(1, static_cast<int>(tileH * scaleY));
+
+    for (int ty = destRect.y; ty < destRect.y + destRect.h; ty += scaledTileH) {
+        for (int tx = destRect.x; tx < destRect.x + destRect.w; tx += scaledTileW) {
+            SDL_Rect dst = {
+                tx, ty,
+                std::min(scaledTileW, destRect.x + destRect.w - tx),
+                std::min(scaledTileH, destRect.y + destRect.h - ty)
+            };
+            SDL_Rect src = {
+                srcTile ? srcTile->x : 0,
+                srcTile ? srcTile->y : 0,
+                std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW))),
+                std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)))
+            };
+            SDL_RenderCopy(renderer, texture, &src, &dst);
+        }
+    }
+    return true;
+}
+
+bool fillTiledRect(SDL_Renderer* renderer,
+                   AssetManager* assetManager,
+                   const SDL_Rect& destRect,
+                   const std::string& spriteSheetFile,
+                   size_t spriteIndex,
+                   float scaleX,
+                   float scaleY,
+                   bool scaled) {
+    if (!renderer || !assetManager || destRect.w <= 0 || destRect.h <= 0) {
+        return false;
+    }
+    auto ss = assetManager->loadSpriteSheet(spriteSheetFile);
+    if (!ss || spriteIndex >= ss->getSpriteCount()) {
+        return false;
+    }
+    SDL_Texture* tile = ss->getSprite(spriteIndex);
+    if (!tile) {
+        return false;
+    }
+
+    SDL_Rect screenRect = scaled ? SDL_Rect{
+        static_cast<int>(destRect.x * scaleX),
+        static_cast<int>(destRect.y * scaleY),
+        std::max(1, static_cast<int>(destRect.w * scaleX)),
+        std::max(1, static_cast<int>(destRect.h * scaleY))
+    } : destRect;
+    return fillTiledTexture(renderer, tile, screenRect, nullptr, scaleX, scaleY);
+}
+
+// ============================================================================
+// Sprite Drawing
+// ============================================================================
+
+bool drawSprite(SDL_Renderer* renderer,
+                AssetManager* assetManager,
+                const std::string& sheetName,
+                size_t spriteIdx,
+                int vx, int vy,
+                float scaleX,
+                float scaleY) {
+    if (!renderer || !assetManager) return false;
+    auto ss = assetManager->loadSpriteSheet(sheetName);
+    if (!ss || spriteIdx >= ss->getSpriteCount()) return false;
+    SDL_Texture* tex = ss->getSprite(spriteIdx);
+    if (!tex) return false;
+
+    int sw = 0, sh = 0;
+    if (ss->data && spriteIdx < ss->data->getSpriteCount()) {
+        sw = ss->data->getSprite(spriteIdx).getWidth();
+        sh = ss->data->getSprite(spriteIdx).getHeight();
+    } else {
+        SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
+    }
+    if (sw <= 0 || sh <= 0) return false;
+
+    SDL_Rect r{
+        static_cast<int>(std::lround(vx * scaleX)),
+        static_cast<int>(std::lround(vy * scaleY)),
+        static_cast<int>(std::lround(sw * scaleX)),
+        static_cast<int>(std::lround(sh * scaleY))
+    };
+    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    return true;
+}
+
+bool drawSpriteScaled(SDL_Renderer* renderer,
+                      AssetManager* assetManager,
+                      const std::string& sheetName,
+                      size_t spriteIdx,
+                      int vx, int vy,
+                      int vw, int vh,
+                      float scaleX,
+                      float scaleY) {
+    if (!renderer || !assetManager) return false;
+    auto ss = assetManager->loadSpriteSheet(sheetName);
+    if (!ss || spriteIdx >= ss->getSpriteCount()) return false;
+    SDL_Texture* tex = ss->getSprite(spriteIdx);
+    if (!tex) return false;
+
+    SDL_Rect r{
+        static_cast<int>(std::lround(vx * scaleX)),
+        static_cast<int>(std::lround(vy * scaleY)),
+        static_cast<int>(std::lround(vw * scaleX)),
+        static_cast<int>(std::lround(vh * scaleY))
+    };
+    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    return true;
+}
+
+bool drawSpriteShadow(SDL_Renderer* renderer,
+                      AssetManager* assetManager,
+                      const std::string& sheetName,
+                      size_t spriteIdx,
+                      int vx, int vy,
+                      int shadowOffsetX,
+                      float scaleX,
+                      float scaleY) {
+    if (!renderer || !assetManager) return false;
+    auto ss = assetManager->loadSpriteSheet(sheetName);
+    if (!ss || spriteIdx >= ss->getSpriteCount()) return false;
+    SDL_Texture* tex = ss->getSprite(spriteIdx);
+    if (!tex) return false;
+
+    int sw = 0, sh = 0;
+    if (ss->data && spriteIdx < ss->data->getSpriteCount()) {
+        sw = ss->data->getSprite(spriteIdx).getWidth();
+        sh = ss->data->getSprite(spriteIdx).getHeight();
+    } else {
+        SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
+    }
+    if (sw <= 0 || sh <= 0) return false;
+
+    SDL_Rect shadowR{
+        static_cast<int>(std::lround((vx - shadowOffsetX) * scaleX)),
+        static_cast<int>(std::lround(vy * scaleY)),
+        static_cast<int>(std::lround(sw * scaleX)),
+        static_cast<int>(std::lround(sh * scaleY))
+    };
+    SDL_SetTextureColorMod(tex, 0, 0, 0);
+    SDL_RenderCopy(renderer, tex, nullptr, &shadowR);
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+
+    SDL_Rect r{
+        static_cast<int>(std::lround(vx * scaleX)),
+        static_cast<int>(std::lround(vy * scaleY)),
+        static_cast<int>(std::lround(sw * scaleX)),
+        static_cast<int>(std::lround(sh * scaleY))
+    };
+    SDL_RenderCopy(renderer, tex, nullptr, &r);
+    return true;
+}
+
+// ============================================================================
+// Text Rendering & Measurement
+// ============================================================================
+
+int measureText(const FontManager* fontManager,
+                const std::string& text,
+                FontType fontType) {
+    if (!fontManager || !fontManager->isReady() || text.empty()) return 0;
+
+    const Colonize::Font* font = fontManager->getFont(fontType);
+    if (!font) font = fontManager->getNormalFont();
+    if (!font) return 0;
+
+    return font->measureTextWidth(text, 0);
+}
+
+int getLineHeight(const FontManager* fontManager,
+                  FontType fontType) {
+    if (!fontManager || !fontManager->isReady()) return 16;
+
+    const Colonize::Font* font = fontManager->getFont(fontType);
+    if (!font) font = fontManager->getNormalFont();
+    if (!font) return 16;
+
+    return font->getMaxHeight();
+}
+
+int drawText(SDL_Renderer* renderer,
+             FontManager* fontManager,
+             TextCache* textCache,
+             const std::string& text,
+             int x, int y,
+             SDL_Color color,
+             FontType fontType,
+             TextAlign align,
+             float scaleX,
+             float scaleY,
+             SDL_Color highlightColor,
+             SDL_Color shadowColor) {
+    if (!renderer || !fontManager || !fontManager->isReady() || text.empty()) {
+        return 0;
+    }
+
+    const Colonize::Font* font = fontManager->getFont(fontType);
+    if (!font) font = fontManager->getNormalFont();
+    if (!font) return 0;
+
+    // Check cache for a pre-rendered texture
+    const CachedTextEntry* cached = nullptr;
+    if (textCache) {
+        cached = textCache->find(text, color, fontType, scaleX, scaleY);
+    }
+
+    if (cached && cached->texture) {
+        int startX = x;
+        if (align == TextAlign::Center) {
+            startX = x - cached->width / 2;
+        } else if (align == TextAlign::Right) {
+            startX = x - cached->width;
+        }
+
+        SDL_Rect dstRect = {startX, y, cached->width, cached->height};
+        SDL_RenderCopy(renderer, cached->texture, nullptr, &dstRect);
+        return cached->height;
+    }
+
+    Colonize::TextRenderOptions renderOptions;
+    renderOptions.textColor = SDLUtil::toRGBA(color);
+    renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
+    renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
+
+    Colonize::RenderedText renderedText = font->renderText(text, renderOptions);
+    int scaledTextWidth = static_cast<int>(renderedText.width * scaleX);
+    int scaledTextHeight = static_cast<int>(renderedText.height * scaleY);
+
+    if (scaledTextWidth <= 0 || scaledTextHeight <= 0) {
+        return 0;
+    }
+
+    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(renderer, renderedText);
+    if (!texture) {
+        return 0;
+    }
+
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+
+    int startX = x;
+    if (align == TextAlign::Center) {
+        startX = x - scaledTextWidth / 2;
+    } else if (align == TextAlign::Right) {
+        startX = x - scaledTextWidth;
+    }
+
+    SDL_Rect dstRect = {startX, y, scaledTextWidth, scaledTextHeight};
+    SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+
+    if (textCache) {
+        CachedTextEntry entry;
+        entry.texture = texture;
+        entry.width = scaledTextWidth;
+        entry.height = scaledTextHeight;
+        textCache->store(text, color, fontType, scaleX, scaleY, std::move(entry));
+    } else {
+        SDL_DestroyTexture(texture);
+    }
+
+    return scaledTextHeight;
+}
+
+int drawTextVirtual(SDL_Renderer* renderer,
+                    FontManager* fontManager,
+                    TextCache* textCache,
+                    const std::string& text,
+                    int vx, int vy,
+                    SDL_Color color,
+                    FontType fontType,
+                    TextAlign align,
+                    float scaleX,
+                    float scaleY,
+                    SDL_Color highlightColor,
+                    SDL_Color shadowColor) {
+    int screenX = static_cast<int>(std::lround(vx * scaleX));
+    int screenY = static_cast<int>(std::lround(vy * scaleY));
+    return drawText(renderer, fontManager, textCache, text, screenX, screenY,
+                    color, fontType, align, scaleX, scaleY, highlightColor, shadowColor);
+}
+
+int drawOption(SDL_Renderer* renderer,
+               FontManager* fontManager,
+               TextCache* textCache,
+               const std::string& text,
+               int x, int y, int width,
+               bool selected,
+               SDL_Color textColor,
+               SDL_Color highlightColor,
+               FontType fontType,
+               float scaleX,
+               float scaleY,
+               SDL_Color textHighlightColor,
+               SDL_Color textShadowColor) {
+    if (!renderer) return 0;
+    int lineHeight = getLineHeight(fontManager, fontType);
+
+    if (selected) {
+        drawFilledRect(renderer, highlightColor, x, y, width, lineHeight, scaleX, scaleY);
+    }
+
+    int indent = 5;
+    int screenX = static_cast<int>((x + indent) * scaleX);
+    int screenY = static_cast<int>(y * scaleY);
+    drawText(renderer, fontManager, textCache, text, screenX, screenY, textColor,
+             fontType, TextAlign::Left, scaleX, scaleY, textHighlightColor, textShadowColor);
+
+    return lineHeight;
 }
 
 } // namespace Viceroy

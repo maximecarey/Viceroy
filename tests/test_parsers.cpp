@@ -21,8 +21,14 @@
 #include "Screen.h"
 #include "DialogRenderer.h"
 #include "PaletteConstants.h"
+#include "RenderUtils.h"
 #include "TextureUtils.h"
 #include "TextCache.h"
+#include "widgets/GameMenu.h"
+#include "widgets/MapViewportWidget.h"
+#include "widgets/SidePanelWidget.h"
+#include "widgets/MiniMapWidget.h"
+#include "colonize/TextParser.h"
 
 int gTestsRun = 0;
 int gTestsPassed = 0;
@@ -890,6 +896,199 @@ TEST(test_indexed_pixels_lut_and_transparency) {
     SDL_FreeSurface(surface);
 }
 
+class MockTestScreen : public Viceroy::Screen {
+public:
+    Viceroy::ScreenResult handleEvent(const SDL_Event&) override {
+        return Viceroy::ScreenResult::Continue;
+    }
+};
+
+TEST(test_render_utils_and_screen_draw_delegation) {
+    // 1. Coordinate scaling helpers
+    SDL_Rect origRect{10, 20, 30, 40};
+    SDL_Rect scaledR = Viceroy::scaleRect(origRect, 2.0f, 3.0f);
+    assert(scaledR.x == 20 && scaledR.y == 60 && scaledR.w == 60 && scaledR.h == 120);
+
+    SDL_Point scaledP = Viceroy::scalePoint(15, 25, 2.0f, 4.0f);
+    assert(scaledP.x == 30 && scaledP.y == 100);
+
+    // 2. Error handling on null/invalid inputs
+    SDL_Color red{255, 0, 0, 255};
+    assert(!Viceroy::drawFilledRect(nullptr, red, 0, 0, 10, 10));
+    assert(!Viceroy::drawFilledRect(nullptr, red, origRect));
+    assert(!Viceroy::drawStrokedRect(nullptr, red, 1, 0, 0, 10, 10));
+    assert(!Viceroy::drawStrokedRect(nullptr, red, 1, origRect));
+    assert(!Viceroy::fillTiledTexture(nullptr, nullptr, origRect));
+    assert(!Viceroy::fillTiledRect(nullptr, nullptr, origRect));
+    assert(!Viceroy::fillTiledRect(nullptr, nullptr, origRect, "WOODTILE.SS", 0, 1.0f, 1.0f, false));
+    assert(!Viceroy::drawSprite(nullptr, nullptr, "TEST.SS", 0, 0, 0));
+    assert(!Viceroy::drawSpriteScaled(nullptr, nullptr, "TEST.SS", 0, 0, 0, 10, 10));
+    assert(!Viceroy::drawSpriteShadow(nullptr, nullptr, "TEST.SS", 0, 0, 0, 2));
+
+    // 3. Drawing on software SDL_Renderer
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    // Clear to black
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+
+    // Test drawFilledRect
+    bool filledOk = Viceroy::drawFilledRect(renderer, red, 10, 10, 20, 20);
+    assert(filledOk);
+
+    // Test drawStrokedRect (green border, stroke 2)
+    SDL_Color green{0, 255, 0, 255};
+    bool strokedOk = Viceroy::drawStrokedRect(renderer, green, 2, 40, 40, 20, 20);
+    assert(strokedOk);
+
+    // 4. Test Screen delegator convenience functions
+    MockTestScreen mockScreen;
+    mockScreen.setRenderer(renderer);
+
+    SDL_Rect mockRect = mockScreen.scaleRect(SDL_Rect{5, 5, 10, 10});
+    assert(mockRect.w > 0 && mockRect.h > 0);
+
+    SDL_Color blue{0, 0, 255, 255};
+    mockScreen.drawFilledRect(SDL_Rect{0, 0, 5, 5}, blue, false);
+    mockScreen.drawStrokedRect(SDL_Rect{0, 20, 8, 8}, green, 1, false);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_game_menu_lifecycle_and_dynamic_scaling) {
+    MockTestScreen mockScreen;
+    Viceroy::GameMenu menu(mockScreen);
+    assert(&menu.getScreen() == &mockScreen);
+
+    // Parse simple menu text
+    std::string menuData =
+        "@GAME\n"
+        "~Game\n"
+        " $Game Options\n"
+        " $Exit to DOS\n"
+        "@VIEW\n"
+        "~View\n"
+        " $Zoom In   Z\n"
+        "@END\n";
+
+    Colonize::TextParser parser;
+    Colonize::TextFile tf = parser.parse(menuData);
+    menu.initialize(tf);
+
+    assert(!menu.isOpen());
+
+    // Software renderer at 320x200 (scale 1.0, 1.0)
+    SDL_Surface* surface1 = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface1 != nullptr);
+    SDL_Renderer* renderer1 = SDL_CreateSoftwareRenderer(surface1);
+    assert(renderer1 != nullptr);
+    mockScreen.setRenderer(renderer1);
+
+    assert(mockScreen.getScaleX() == 1.0f);
+    assert(mockScreen.getScaleY() == 1.0f);
+
+    // Hotkey 'g' opens the GAME section
+    SDL_Event keyEvent{};
+    keyEvent.type = SDL_KEYDOWN;
+    keyEvent.key.keysym.sym = SDLK_g;
+    auto res = menu.handleEvent(keyEvent);
+    assert(res.consumed);
+    assert(menu.isOpen());
+
+    // Render at scale 1.0
+    menu.render(renderer1);
+
+    // Now test dynamic scaling on the fly!
+    // Change screen renderer to 640x400 (scale 2.0, 2.0)
+    SDL_Surface* surface2 = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface2 != nullptr);
+    SDL_Renderer* renderer2 = SDL_CreateSoftwareRenderer(surface2);
+    assert(renderer2 != nullptr);
+    mockScreen.setRenderer(renderer2);
+
+    assert(mockScreen.getScaleX() == 2.0f);
+    assert(mockScreen.getScaleY() == 2.0f);
+
+    // Menu dynamically adapts to the new scale on the fly without re-initialization!
+    menu.render(renderer2);
+
+    // Escape closes menu
+    SDL_Event escEvent{};
+    escEvent.type = SDL_KEYDOWN;
+    escEvent.key.keysym.sym = SDLK_ESCAPE;
+    auto escRes = menu.handleEvent(escEvent);
+    assert(escRes.consumed);
+    assert(!menu.isOpen());
+
+    SDL_DestroyRenderer(renderer1);
+    SDL_FreeSurface(surface1);
+    SDL_DestroyRenderer(renderer2);
+    SDL_FreeSurface(surface2);
+}
+
+TEST(test_widget_hierarchy_and_dynamic_parent_binding) {
+    MockTestScreen mockScreen;
+    Viceroy::MapViewportWidget viewport(mockScreen);
+    Viceroy::SidePanelWidget sidePanel(mockScreen, viewport);
+    Viceroy::GameState gameState;
+    viewport.bindGameState(gameState);
+    sidePanel.bindGameState(gameState);
+
+    assert(&viewport.getScreen() == &mockScreen);
+    assert(&sidePanel.getScreen() == &mockScreen);
+    assert(&sidePanel.getViewport() == &viewport);
+    assert(&sidePanel.getMiniMap().getScreen() == &mockScreen);
+    assert(&sidePanel.getMiniMap().getViewport() == &viewport);
+
+    // 1. Dynamic scaling test on the fly: 320x200 (scale 1.0)
+    SDL_Surface* surface1 = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface1 != nullptr);
+    SDL_Renderer* renderer1 = SDL_CreateSoftwareRenderer(surface1);
+    assert(renderer1 != nullptr);
+    mockScreen.setRenderer(renderer1);
+
+    assert(mockScreen.getScaleX() == 1.0f);
+    assert(mockScreen.getScaleY() == 1.0f);
+
+    // Event handling without passing scale/viewport
+    SDL_Event clickOutside{};
+    clickOutside.type = SDL_MOUSEBUTTONDOWN;
+    clickOutside.button.button = SDL_BUTTON_LEFT;
+    clickOutside.button.x = 10;
+    clickOutside.button.y = 10;
+    bool handled = sidePanel.handleEvent(clickOutside);
+    assert(!handled);
+
+    // 2. 640x400 (scale 2.0) - dynamic on the fly
+    SDL_Surface* surface2 = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface2 != nullptr);
+    SDL_Renderer* renderer2 = SDL_CreateSoftwareRenderer(surface2);
+    assert(renderer2 != nullptr);
+    mockScreen.setRenderer(renderer2);
+
+    assert(mockScreen.getScaleX() == 2.0f);
+    assert(mockScreen.getScaleY() == 2.0f);
+
+    // Mini-map click inside bounds at 2x:
+    // Virtual X=252..308, Y=9..48 -> Screen X=504..616, Y=18..96
+    SDL_Event clickMiniMap{};
+    clickMiniMap.type = SDL_MOUSEBUTTONDOWN;
+    clickMiniMap.button.button = SDL_BUTTON_LEFT;
+    clickMiniMap.button.x = 510;
+    clickMiniMap.button.y = 25;
+    bool miniMapHandled = sidePanel.handleEvent(clickMiniMap);
+    assert(miniMapHandled);
+
+    SDL_DestroyRenderer(renderer1);
+    SDL_FreeSurface(surface1);
+    SDL_DestroyRenderer(renderer2);
+    SDL_FreeSurface(surface2);
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -915,6 +1114,9 @@ int main() {
     test_font_cached_glyphs_runner r16;
     test_text_cache_transparent_lookup_runner r17;
     test_indexed_pixels_lut_and_transparency_runner r18;
+    test_render_utils_and_screen_draw_delegation_runner r19;
+    test_game_menu_lifecycle_and_dynamic_scaling_runner r20;
+    test_widget_hierarchy_and_dynamic_parent_binding_runner r21;
 
     run_save_game_loader_tests();
 

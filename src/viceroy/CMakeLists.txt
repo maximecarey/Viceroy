@@ -48,6 +48,11 @@ add_library(viceroy_lib STATIC
     src/widgets/TerrainBlender.cpp
     src/widgets/MiniMapWidget.cpp
     src/widgets/SidePanelWidget.cpp
+    src/widgets/colony/ColonyTopBarWidget.cpp
+    src/widgets/colony/ColonyWarehouseWidget.cpp
+    src/widgets/colony/ColonyLotWidget.cpp
+    src/widgets/colony/ColonySurroundingsWidget.cpp
+    src/widgets/colony/ColonyMiddleSectionWidget.cpp
     src/managers/AssetManager.cpp
     src/managers/SoundManager.cpp
     src/rendering/LabelManager.cpp

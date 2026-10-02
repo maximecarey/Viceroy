@@ -7,6 +7,7 @@
 #include "Dialog.h"
 #include "FontManager.h"
 #include "PaletteConstants.h"
+#include "RenderUtils.h"
 #include "colonize/Font.h"
 #include "colonize/Palette.h"
 
@@ -14,15 +15,6 @@ namespace Viceroy {
 
 // Forward declarations
 class AssetManager;
-
-/**
- * Text alignment options.
- */
-enum class TextAlign {
-    Left,
-    Center,
-    Right
-};
 
 /**
  * Color scheme for dialog rendering.
