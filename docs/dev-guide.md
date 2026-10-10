@@ -189,10 +189,33 @@ When `BUILD_TOOLS=ON` is enabled, several diagnostic tools are compiled into `bu
 
 ---
 
+---
+
+## Development Conventions & Design Rules
+
+To preserve architectural consistency and fidelity with original game resources, all development must adhere to the following rules:
+
+1. **Palette Colors Only:**
+   - All colors used in the UI, dialogs, borders, text, and graphics must come from the 256-color palette (`VICEROY.PAL`, `PaletteConstants.h`, `PaletteIndex`, `Screen::getColor(PaletteIndex)`, or `ScreenManager` global palette).
+   - Never hardcode arbitrary RGB/RGBA literals in UI or rendering code.
+2. **Zero Hardcoded Game Parameters & Strings:**
+   - All gameplay parameters (tile yields, unit attributes, costs, building data, cargo economics, leader traits, difficulty settings) must be loaded dynamically from `NAMES.TXT` via [`Colonize::GameData`](../src/colonize/include/colonize/GameData.h).
+   - All dialog messages, button labels, event texts, and Colonizopedia articles must be retrieved dynamically from `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, and `PEDIA.TXT` via `GameData` / `TextParser`.
+   - Never hardcode game stats or user-facing strings into C++ source files.
+3. **Living Documentation:**
+   - Whenever mechanics, rules, or architectural decisions are added or modified, update all relevant documents under `docs/` (`docs/gameplay-mechanics-epics-stories.md`, `docs/architecture-overview.md`, `docs/dev-guide.md`, `docs/game-formulas.md`, `docs/README.md`) immediately.
+4. **Documentation vs. Temporary Artifacts Policy:**
+   - The `docs/` folder is reserved strictly for permanent technical documentation, architecture specifications, and engine guides.
+   - `walkthrough.md` files, progress logs, scratch scripts, and temporary visual captures/images generated for walkthroughs, validation, or manual testing must always be stored in a temporary folder (such as the agent artifact directory or `scratch/`), never inside the `docs/` folder.
+   - All generated images and test captures must be PNG format (`.png`), never BMP (`.bmp`), for VS Code markdown preview compatibility.
+
+---
+
 ## Related Documentation
 
 For deeper details on individual subsystems, see:
-- [Architecture Overview](architecture-overview.md) — Subsystem relationships and runtime flow
+- [Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md) — Comprehensive work breakdown and game mechanism specifications
+- [Architecture Overview](architecture-overview.md) — Subsystem relationships, module boundaries, and runtime flow
 - [Codebase Inconsistencies](codebase-inconsistencies.md) — Technical debt and architectural tensions
 - [Game State Documentation](game-state.md) — Runtime state and save game structure
 - [Terrain Rendering Spec](terrain-rendering-spec.md) — Map viewer tile composition and bitmask autotiling

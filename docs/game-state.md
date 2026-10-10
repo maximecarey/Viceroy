@@ -4,12 +4,18 @@
 
 The runtime `GameState` class represents the complete state of a running Colonization game. It mirrors the save file structure from `SaveGame.h` but is designed for runtime manipulation during gameplay.
 
-UI note: palette/color ownership is now a separate runtime concern handled by `ScreenManager` (global palette access via palette index to `SDL_Color`) and is intentionally orthogonal to `GameState`.
+> [!IMPORTANT]
+> **Separation of Mutable State and Static Game Assets (Zero Hardcoding)**
+> `GameState` stores **only mutable session state** (player possessions, colony structures present, unit locations, current cargo counts, diplomacy standings, fog of war).
+> - All static game rules, unit combat statistics, movement points, terrain yields, building construction costs, tool requirements, market price drift tables, and text strings **must never be duplicated or hardcoded** in `GameState`.
+> - Gameplay services query static parameters dynamically through `Colonize::GameData` and `Colonize::TextParser`.
+> - See [Gameplay Mechanics, Epics & Stories](file:///Users/maxime/Projects/Viceroy/docs/gameplay-mechanics-epics-stories.md) for full architecture detailing the relationship between `GameState`, `GameData`, and Domain Simulation Services.
+> - Palette/color ownership is handled by `ScreenManager` (`getColor(PaletteIndex)`) using indices from `PaletteConstants.h` and `VICEROY.PAL`.
 
 The save file format and the runtime state are intentionally aligned so that:
 - Loading a save file populates `GameState` directly
 - Saving writes `GameState` back to the binary format
-- All game logic operates on `GameState`
+- Domain services mutate `GameState` while evaluating rules from `GameData`
 
 ## API Coverage Status
 

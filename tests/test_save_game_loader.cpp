@@ -3,6 +3,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <filesystem>
 
 #include "SaveGameLoader.h"
 #include "GameState.h"
@@ -34,10 +35,19 @@
 #pragma clang diagnostic pop
 #endif
 
+static std::string getTestArtifactPath(const std::string& filename) {
+    std::filesystem::path dir = std::filesystem::temp_directory_path() / "viceroy_test_artifacts";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return (dir / filename).string();
+}
+
 static bool saveSurfaceToPng(SDL_Surface* surface, const std::string& path) {
     if (!surface) return false;
     SDL_Surface* converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
     if (!converted) return false;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     int res = stbi_write_png(path.c_str(), converted->w, converted->h, 4, converted->pixels, converted->pitch);
     SDL_FreeSurface(converted);
     return res != 0;
@@ -1360,8 +1370,8 @@ TEST(test_entity_renderer_colony_village_and_units) {
 
     SDL_RenderPresent(renderer);
 
-    // Save visual comparison artifact to docs/images/unit_badge_offsets.png
-    saveSurfaceToPng(surface, "docs/images/unit_badge_offsets.png");
+    // Save visual comparison artifact to temporary directory
+    saveSurfaceToPng(surface, getTestArtifactPath("unit_badge_offsets.png"));
 
     // Verify non-black pixels exist and specific badge coordinates
     SDL_LockSurface(surface);
@@ -2218,8 +2228,8 @@ TEST(test_colony_screen_render_to_png) {
     screenManager.getCurrentScreen()->render(renderer);
     SDL_RenderPresent(renderer);
 
-    // Save visual comparison artifact to docs/images/colony_screen.png
-    bool saved = saveSurfaceToPng(surface, "docs/images/colony_screen.png");
+    // Save visual comparison artifact to temporary directory
+    bool saved = saveSurfaceToPng(surface, getTestArtifactPath("colony_screen.png"));
     assert(saved);
 
     // Verify non-black pixels exist
@@ -2633,7 +2643,7 @@ TEST(test_colony_dock_units_and_cargo) {
         screenEmpty->render(renderer);
         SDL_RenderPresent(renderer);
 
-        bool savedEmpty = saveSurfaceToPng(surface, "docs/images/colony_empty_dock_test.png");
+        bool savedEmpty = saveSurfaceToPng(surface, getTestArtifactPath("colony_empty_dock_test.png"));
         assert(savedEmpty);
     }
 
@@ -2677,7 +2687,7 @@ TEST(test_colony_dock_units_and_cargo) {
     screenWithShips->render(renderer);
     SDL_RenderPresent(renderer);
 
-    bool savedWithShips = saveSurfaceToPng(surface, "docs/images/colony_dock_test.png");
+    bool savedWithShips = saveSurfaceToPng(surface, getTestArtifactPath("colony_dock_test.png"));
     assert(savedWithShips);
 
     // Test click on 2nd dock ship (curShipX = 130 + 14 + 1 = 145, Caravel)
@@ -2767,7 +2777,7 @@ TEST(test_colony_dock_units_and_cargo) {
     screenWithShips->render(renderer);
     SDL_RenderPresent(renderer);
 
-    bool savedMilTab = saveSurfaceToPng(surface, "docs/images/colony_screen.png");
+    bool savedMilTab = saveSurfaceToPng(surface, getTestArtifactPath("colony_screen.png"));
     assert(savedMilTab);
 
     // Test clicking primary row unit 1 (soldier at x = 231)

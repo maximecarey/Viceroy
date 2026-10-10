@@ -4,6 +4,17 @@ Welcome to the technical documentation and reference library for **Viceroy**, an
 
 ---
 
+## Core Engine Rules & Architectural Principles
+
+All development on Viceroy must adhere to three core principles:
+
+1. **Palette Colors Policy**: All colors across the user interface, dialogs, map tiles, and entity rendering must be taken directly from the 256-color palette (`VICEROY.PAL` / `PaletteConstants.h` / `PaletteIndex`). Never hardcode ad-hoc RGB/RGBA values.
+2. **Data-Driven Architecture & Zero Hardcoding Policy**: All numerical gameplay parameters, yields, unit statistics, costs, formulas, cargo market tables, and all UI text/dialogs/labels must be loaded dynamically from the original game assets (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`) via `Colonize::GameData`. Never hardcode gameplay attributes or strings in C++ source files.
+3. **Living Documentation**: All technical specifications, formulas, and architecture guides under `docs/` must be synchronized immediately whenever rules, mechanics, or implementations are modified.
+
+---
+
+
 ## Documentation Overview
 
 | Document | Category | Description |
@@ -12,6 +23,7 @@ Welcome to the technical documentation and reference library for **Viceroy**, an
 | [architecture-overview.md](architecture-overview.md) | Architecture | Structural decomposition of CMake targets (`libcolonize`, `sdlutil`, `viceroy`, `viewer`), runtime flow, and module boundaries. |
 | [codebase-inconsistencies.md](codebase-inconsistencies.md) | Architecture | Catalog of known design seams, runtime asset expectations, and technical debt notes. |
 | [game-formulas.md](game-formulas.md) | Engine Rules | Exact mathematical formulas and algorithms: colony growth, manufacturing, combat, immigration, taxation, and AI logic. |
+| [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas requiring work, 12 Epics, User Stories, and phased schedule. |
 | [game-state.md](game-state.md) | Game Engine | Runtime `GameState` architecture, mirroring binary save files (`SaveGame.h`) for runtime state manipulation. |
 | [game-data-reference.md](game-data-reference.md) | Game Data | Reference for nations, leaders, terrain yields, resources, professions, units, buildings, and Founding Fathers from `GAME.TXT` / `NAMES.TXT`. |
 | [gsound-driver-architecture.md](gsound-driver-architecture.md) | Audio | Ken Lagace's `GSOUND.COL` MIDI driver internals, MZ header layout, sequence bytecode opcodes, and SMF Type 1 conversion. |
@@ -20,7 +32,7 @@ Welcome to the technical documentation and reference library for **Viceroy**, an
 | [terrain-rendering-spec.md](terrain-rendering-spec.md) | Graphics | Map rendering pipeline, 16-state bitmask autotiling, shoreline transitions, dither blending, and layer ordering. |
 | [PHYS0-sprites.md](PHYS0-sprites.md) | Graphics | Index and layout of the 154 physical terrain feature sprites, resources, hills, mountains, and overlays in `PHYS0.SS`. |
 | [viceroy-disassembly-notes.md](viceroy-disassembly-notes.md) | Reverse Engineering | 16-bit MS-DOS binary disassembly notes for `VICEROY.EXE`, memory segmentation, and routine cross-references. |
-| [plan-new-game-flow.md](plan-new-game-flow.md) | Architecture | Implementation plan and state machine for the multi-phase new game configuration flow. |
+| [workflows.md](workflows.md) | Architecture | Implementation plan and state machine for the multi-phase new game configuration flow. |
 
 ---
 
@@ -32,6 +44,7 @@ Welcome to the technical documentation and reference library for **Viceroy**, an
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
+- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of remaining gameplay work across 12 Epics, user stories with acceptance criteria, and phased implementation schedule.
 - **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
 - **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.
 - **[Game Data Reference](game-data-reference.md)**: Data dictionary of all original text table parameters, leader traits, cargo types, and Indian tribes.
@@ -53,6 +66,5 @@ Welcome to the technical documentation and reference library for **Viceroy**, an
 
 ## Additional Assets & Resources
 
-- `images/`: Visual artifacts, test captures, and rendering verification screenshots.
 - `America-map-indexed.webp`: Visual reference map of the historical America scenario with indexed coordinates.
 - `menu-actions.txt`: Extracted menu command IDs and hotkey mappings from the original executable.

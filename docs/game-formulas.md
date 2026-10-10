@@ -1,6 +1,11 @@
 # Sid Meier's Colonization (1994) — Complete Game Formulas & Engine Rules Reference
 
-This document provides the definitive mathematical formulas, algorithms, threshold curves, and exact numerical constants required to faithfully re-implement the original *Colonization* (1994) game engine in **CColonize**.
+This document provides the definitive mathematical formulas, algorithms, threshold curves, and numerical rules required to faithfully re-implement the original *Colonization* (1994) game engine in **Viceroy**.
+
+> [!IMPORTANT]
+> **Data-Driven Implementation Policy:**
+> While this reference document details the canonical engine formulas, all input coefficients (base terrain yields, building costs, unit movement and combat ratings, commodity pricing, leader traits) **must be queried dynamically at runtime from original game assets (`NAMES.TXT`, `GAME.TXT`, `PEDIA.TXT`) via [`Colonize::GameData`](../src/colonize/include/colonize/GameData.h)**. Never hardcode these values into C++ logic.
+> For the actionable work breakdown and user stories, see [Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md).
 
 ---
 

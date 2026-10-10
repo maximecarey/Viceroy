@@ -276,6 +276,28 @@ These are the cleanest places to extend the architecture as it exists today:
 - Extend `GameData` when more `NAMES.TXT`-style sections are needed
 - Add new viewer modes by implementing a strategy in `src/viewer/include/strategies/`
 
+## Core Design Principles
+
+### 1. Palette-Driven Color Rendering
+All colors used across the user interface, widgets, dialogs, borders, text, and graphics must originate from the 256-color VGA palette (`VICEROY.PAL` / `PaletteConstants.h` / `ScreenManager` global palette). Never introduce hardcoded ad-hoc RGB/RGBA values in application code.
+
+### 2. Data-Driven Architecture (Zero Hardcoding Policy)
+All gameplay parameters, entity statistics, costs, formulas, text strings, and dialogs must be dynamically loaded from the original game assets (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`) via `Colonize::GameData` and `Colonize::TextParser`:
+- **Tile production & yields:** `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`)
+- **Building productions & prerequisites:** `NAMES.TXT` (`@BUILDING`)
+- **Unit production & attributes:** `NAMES.TXT` (`@UNIT`)
+- **Commodity economics:** `NAMES.TXT` (`@CARGO`)
+- **Professions & skill training:** `NAMES.TXT` (`@PROFESSION`)
+- **Dialogs, alerts & notifications:** `GAME.TXT` and `LABELS.TXT`
+- **Encyclopedia articles:** `PEDIA.TXT`
+
+Tables in documentation and manuals serve as validation and unit test baselines, not hardcoded source constants.
+
+### 3. Living Documentation Policy
+Whenever project rules, architectural guidelines, or game mechanisms are added or modified, all relevant documents under `docs/` must be updated immediately to prevent stale documentation.
+
+---
+
 ## Architectural Notes
 
 The project maintains a clear separation between binary decoding and presentation:

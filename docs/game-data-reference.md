@@ -2,7 +2,18 @@
 
 This document provides a comprehensive reference for all game data in Sid Meier's Colonization (1994). All data is sourced from the original game's text files.
 
+> [!IMPORTANT]
+> **Data-Driven Architecture & Zero Hardcoding Policy**
+> All values, numerical parameters, yields, unit statistics, costs, and text labels detailed in this reference are defined in the original game assets (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`).
+> - **Never hardcode these values in C++ source files**.
+> - At runtime, all gameplay systems, models, formulas, and UI widgets must query these values dynamically through `Colonize::GameData` and `Colonize::TextParser`.
+> - The tables below serve as an engineering reference and validation baseline for verifying runtime parsing against original game assets.
+>
+> **Palette Colors Policy**
+> All UI colors and text styles (including `@COLORS` from `NAMES.TXT`) must be rendered using indices from the authentic 256-color palette (`VICEROY.PAL` / `PaletteConstants.h` / `PaletteIndex`), never ad-hoc RGB literals.
+
 ---
+
 
 ## Table of Contents
 

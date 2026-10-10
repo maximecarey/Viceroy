@@ -1,0 +1,19 @@
+# Agent Guidelines & Project Rules
+
+## Documentation vs. Temporary Artifacts Policy
+- **docs/ Directory Sanctity**: The `docs/` folder is reserved strictly for permanent technical documentation, architecture specifications, engine rules, data references, and roadmaps.
+- **Temporary Artifacts & Walkthroughs**: `walkthrough.md` files, progress summaries, scratch notes, and temporary images/screenshots generated for walkthroughs, validation, or manual testing **must always be stored in a temporary folder** (such as the agent artifact directory `<appDataDir>/brain/<conversation-id>/` or `scratch/`), **never inside the `docs/` folder**.
+- **Image Format**: All generated images, screenshots, test captures, and visual comparisons for walkthroughs and artifacts **must always be in PNG format** (`.png`), never BMP (`.bmp`), for VS Code markdown preview compatibility.
+
+## Palette Colors Policy
+- **Palette-Driven Rendering**: All colors used across the user interface, widgets, dialogs, borders, text, map tiles, and entity rendering **must always be taken directly from the 256-color game palette** (`VICEROY.PAL`, `PaletteConstants.h`, `PaletteIndex`, `Screen::getColor(PaletteIndex)`, and `ScreenManager` global palette).
+- **No Hardcoded Colors**: Never hardcode arbitrary ad-hoc RGB/RGBA values (such as `SDL_Color{...}`) in UI, widget, or rendering code when a corresponding palette index exists in `PaletteIndex` or `VICEROY.PAL`.
+- **Text Color Mappings**: UI colors defined in `NAMES.TXT @COLORS` must be mapped to palette indices via `PaletteConstants.h`.
+
+## Data-Driven Architecture & Zero Hardcoding Policy
+- **Game Parameter Queries**: All game numerical constants, tile yields, movement costs, combat attributes, building construction costs, tool requirements, population prerequisites, cargo economic parameters (prices, drift floors/ceilings, burden, volatility), and leader traits **must be loaded dynamically from the original game assets** (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`) via `Colonize::GameData` and `Colonize::TextParser`.
+- **No Hardcoded Gameplay Values**: Never hardcode gameplay attributes, production costs, specialist bonuses, or limits in C++ source files when they are specified in the game resource files.
+- **No Hardcoded Text Strings**: All user-facing strings, button labels, dialog prompts, Chieftain speeches, King messages, warning banners, report headers, menu paths, and Colonizopedia articles **must be retrieved dynamically from `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, or `PEDIA.TXT`**. Never hardcode user-facing strings or menu paths in code.
+
+## Documentation Integrity & Living Specifications
+- **Synchronized Documentation**: Whenever project rules, architectural guidelines, game mechanics, or data flows are defined or modified, all relevant technical documents under `docs/` (`docs/architecture-overview.md`, `docs/dev-guide.md`, `docs/game-formulas.md`, `docs/game-state.md`, `docs/gameplay-mechanics-epics-stories.md`, `docs/README.md`, `docs/index.md`) **must be updated immediately** to maintain complete consistency across the codebase.

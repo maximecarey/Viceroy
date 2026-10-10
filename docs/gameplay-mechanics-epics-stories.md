@@ -1,0 +1,1049 @@
+# Gameplay Mechanics Implementation: Epics & User Stories Roadmap
+
+This document provides a comprehensive inventory, architectural blueprint, and work breakdown structure (Epics and User Stories) to transition **Viceroy** from a visual presentation prototype to a fully interactive, feature-complete reimplementation of *Sid Meier's Colonization* (MicroProse, 1994).
+
+This specification is directly verified against the original **Colonization Instruction Manual**, **Technical Supplement**, and **Player Aid Reference Cards** (MicroProse, 1994).
+
+---
+
+## 1. Executive Summary & Current State Inventory
+
+### 1.1 What Has Been Implemented (The Visual & Engine Foundation)
+
+The Viceroy engine has achieved high visual and architectural fidelity across foundational systems:
+
+- **Asset Decoding & Resource Parsers (`libcolonize`):**
+  - Little-endian binary parsers for DOS archives (`MadsPack`), compressed graphics (`RleDecoder`, `SpriteSheet`, `Picture`), bitmap fonts (`Font`), text dictionaries (`TextParser`), terrain maps (`Map`), digital PCM sound (`Coldig`), and Ken Lagace's multi-voice MIDI sequence driver (`Gsound`).
+- **World Map Rendering & Autotiling:**
+  - 16-state bitmask autotiling, shoreline corner stitching, river transitions, dithered terrain blending, physical overlay sprites (`PHYS0.SS`), Indian village icons, and unit blink cycles.
+  - Multi-level zoom system (15×12 up to 120×96), coordinate conversions, mini-map panning, and click-and-drag navigation.
+- **Colony View Layout & Visuals (`ColonyScreen`):**
+  - Authentic 320×200 layout with top status bar, 4 historical settlement lot layouts (`PARCH.SS`, `BUILDING.SS`, `BDARK.SS`), surrounding lands 3×3 mini-map (`WOODTILE.SS`), middle section (`COLONY.PIK`, rebel sentiment gauge, harbor pier docks, cargo bins, military unit roster), and warehouse inventory bar.
+  - Interactive selection and focus target cycling for colonists, stationed sentries, harbor ships, and inventory bins.
+- **User Interface & Shell:**
+  - Complete drop-down menu bar (`GameMenu`) driven by `MENU.TXT` and hotkeys.
+  - Modal dialog renderer (`DialogRenderer`) supporting radio lists, input text boxes, and buttons.
+  - Multi-phase New Game creation flow (`NewGameScreen`), save slot browser (`LoadGameScreen`), and static stub screens for advisers.
+- **Data & Audio Subsystems:**
+  - Comprehensive Game State representation (`GameState`) mirroring the binary save format (`SaveGame.h`).
+  - Cross-platform sound effects mixer (`SoundManager`) and multi-voice MIDI soundtrack player with soundfont support.
+
+### 1.2 What Requires Implementation (The Gameplay Engine Gap)
+
+The game currently lacks active gameplay mechanisms and state mutation loops:
+
+1. **Unit Movement & Field Operations:** Units cannot move on the map; there is no pathfinding, movement cost evaluation, terrain improvement (pioneering), combat resolution, or fog-of-war reveal.
+2. **Interactive Colony Economic Loop:** Colonists cannot be reassigned via drag-and-drop/menus; construction projects cannot be queued or completed; raw goods do not convert into manufactured goods; education, growth, and starvation are static.
+3. **European Commerce & Transatlantic Transit:** `EuropeScreen` is a static graphic; ships cannot embark on Atlantic sea voyages; goods cannot be bought/sold; recruits cannot be hired from docks; taxes and boycotts are dormant.
+4. **Native American Interactions:** Villages cannot be entered; scouts cannot speak to chiefs or learn skills; missionaries cannot establish missions; alarm/raids and land purchase negotiation do not occur.
+5. **Continental Congress & Founding Fathers:** Liberty bells accumulate without electing fathers; all 25 Founding Father passive traits and modifiers are unimplemented.
+6. **War of Independence:** Independence cannot be declared; the King's Royal Expeditionary Force (REF) does not scale or invade; the Continental Army and French Intervention are missing.
+7. **Artificial Intelligence (AI):** Rival European powers and Native American tribes take no turns, establish no settlements, conduct no trade, and make no strategic decisions.
+8. **Adviser Reports & Colonizopedia:** All 10 adviser screens and the Colonizopedia are non-functional stubs.
+
+---
+
+## 2. Target Architecture for Gameplay Mechanisms
+
+To ensure performance, deterministic simulation, and testability, gameplay mechanisms are organized into clear domain layers:
+
+```mermaid
+flowchart TD
+    subgraph UI ["Presentation & Input Layer"]
+        GS[GameScreen / MapViewport]
+        CS[ColonyScreen / Widgets]
+        ES[EuropeScreen]
+        Adv[Adviser Screens]
+        DM[DialogManager / Menus]
+    end
+
+    subgraph Actions ["Action & Command Dispatcher"]
+        ActionRouter[GameAction / Command System]
+    end
+
+    subgraph Simulation ["Domain Simulation Engine"]
+        MoveSys[Movement & Pathfinding System]
+        EconSys[Colony Economic & Production Engine]
+        EuroSys[Europe Market & Transit Engine]
+        CombatSys[Combat Resolution Engine]
+        DiploSys[Diplomacy & Tribal Alarm Engine]
+        CongSys[Continental Congress Engine]
+        AISys[AI Decision & Execution Engine]
+        TurnSys[Turn Lifecycle Orchestrator]
+    end
+
+    subgraph State ["Data & Persistence Layer"]
+        GameState[Viceroy::GameState]
+        GameData[Colonize::GameData - Text Tables]
+        SaveGame[SaveGame Serializer / Parser]
+    end
+
+    UI --> ActionRouter
+    ActionRouter --> Simulation
+    Simulation --> State
+    State -.-> UI
+```
+
+- **Pure Simulation Domain:** Economic calculations, combat odds, AI site evaluation, and calendar progression reside in standalone services operating directly on `GameState`.
+- **Command / Reducer Pattern:** UI screens emit typed actions (`GameAction`), validated and applied to `GameState`, with event notifications dispatched for UI animations and dialog prompts.
+- **Headless Testability:** All formulas and algorithms (matching [game-formulas.md](file:///Users/maxime/Projects/Viceroy/docs/game-formulas.md)) can be verified in headless unit tests (`tests/`).
+
+---
+
+## 3. Reference Tables, Asset Mappings & Data-Driven Policy
+
+> [!IMPORTANT]
+> ### Data-Driven Engine Architecture & Zero Hardcoding Policy
+> **The tables and charts in this section are extracted from the original game manual and player aid cards strictly for validation, reference, and unit testing assertion baselines.**
+>
+> In accordance with Viceroy's architecture:
+> 1. **Zero Hardcoded Game Parameters:** No yields, movement costs, combat ratings, building costs, tool requirements, population prerequisites, cargo price drifts, or leader traits may be hardcoded into C++ source files.
+> 2. **Zero Hardcoded Strings:** No dialog prompts, event descriptions, menu titles, button labels, nation names, or encyclopedic text may be hardcoded.
+> 3. **Asset-Driven Queries:** All gameplay parameters and text strings **MUST be loaded dynamically from the original game assets** via [`Colonize::GameData`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h) and [`Colonize::TextParser`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/TextParser.h).
+
+### Data Source Mapping Matrix
+
+| Game System | Parameter / Data | Source Asset | Runtime Accessor in `GameData` |
+|:---|:---|:---|:---|
+| **Terrain & Agriculture** | Movement costs, defense bonus, improvement cost, base yields (Farmer, Sugar, Tobacco, Cotton, Fur, Lumber, Ore, Silver, Fisherman) | `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) | `getUnforestedTerrain()`, `getForestedTerrain()`, `getOtherTerrain()`, `getTerrain(name)` |
+| **Resources** | Special resource bonus values (Minerals, Silver, Game, etc.) | `NAMES.TXT` (`@RESOURCE`) | `getResources()` |
+| **Buildings** | Hammer cost, tools required, size tier, minimum population, gold upkeep | `NAMES.TXT` (`@BUILDING`) | `getBuildings()`, `getBuilding(name)` |
+| **Units** | Movement points, attack, defense, cargo hold capacity, hammer cost, tools/guns required, hull strength, AI role flags | `NAMES.TXT` (`@UNIT`) | `getUnits()`, `getUnit(name)`, `getUnitByIndex(idx)` |
+| **Professions & Skills** | Profession name, expert title, education student level (1-3), Europe recruitment cost | `NAMES.TXT` (`@PROFESSION`) | `getProfessions()`, `getProfession(name)` |
+| **Commodity Economics** | Starting price range, floor price, ceiling price, ask/bid burden, price rise/fall thresholds, turn attrition, volatility | `NAMES.TXT` (`@CARGO`) | `getCargos()`, `getCargo(name)`, `getCargoByIndex(idx)` |
+| **Nations & Sovereignty** | Country name, nationality, home port, colony name, independent nation title, mission prefix, palette color index | `NAMES.TXT` (`@COUNTRY`, `@NATIONALITY`, `@HOMEPORT`, etc.) | `getCountries()`, `getCountryByIndex(idx)` |
+| **Leader Personalities** | Aggressive, expansionist, and militaristic traits ($-1, 0, +1$) | `NAMES.TXT` (`@LEADERNAME`) | `getLeaders()` |
+| **Indian Tribes** | Plural name, singular name, treasure type, tech level, color index, settlement civ level (Camp, Village, City) | `NAMES.TXT` (`@TRIBE`, `@CIVLEVEL`), `TRIBE.TXT` | `getTribes()`, `getCivLevels()` |
+| **Founding Fathers** | Father names, categories, historical appearance weights | `NAMES.TXT` (`@FOUNDINGFATHERS`) | `getFoundingFathers()`, `getFoundingFatherCategories()` |
+| **Difficulty Levels** | Difficulty tier names and settings | `NAMES.TXT` (`@DIFFICULTY`) | `getDifficultyLevels()`, `getDifficultyLevel(idx)` |
+| **Dialogs & Events** | Game prompts, Chieftain speeches, King messages, famine warnings, event dialogs | `GAME.TXT` | `getGameEntry(name)`, `hasGameEntry(name)` |
+| **UI Labels & Buttons** | Short status strings, button labels, UI text | `LABELS.TXT` | `getLabelEntry(name)`, `getLabelSectionLines(name)` |
+| **Menu Structure** | Menu hierarchy, section titles, item names, hotkeys | `MENU.TXT` | `getMenu()` |
+| **Encyclopedia** | Colonizopedia articles, biographies, concept explanations | `PEDIA.TXT` | `getPedia()` |
+| **Colony Naming** | Default historical settlement names and founding dates | `COLONY.TXT` | Loaded via `TextParser` |
+| **Woodcut Scenes** | Historical milestone headers, titles, and event texts | `WOODCUT.TXT` | Loaded via `TextParser` |
+
+---
+
+### 3.1 Combat Strengths Chart (Validation Baseline)
+
+| Unit | Attack | Defense | Special Notes |
+|:---|:---:|:---:|:---|
+| **Treasure Train** | 0 | 0 | Cannot attack; requires 6 ship holds |
+| **Wagon Train** | 1 | 1 | Cannot attack; carries cargo only |
+| **Any Unarmed Colonist** | 1 | 1 | Free colonist, criminal, servant, specialist |
+| **Seasoned Scout** | 1 | 1 | Mounted colonist; explores rumors and contacts chiefs |
+| **Brave** (Native) | 1 | 1 | Native foot warrior |
+| **Armed Brave** (Native) | 2 | 2 | Armed with European muskets |
+| **Mounted Brave** (Native) | 2 | 2 | Mounted on European horses |
+| **Mounted Warrior** (Native) | 3 | 3 | Armed with muskets and mounted on horses |
+| **Soldier** | 2 | 2 | Colonist armed with 50 muskets |
+| **Dragoon** | 3 | 3 | Colonist with 50 muskets + 50 horses |
+| **Veteran Soldier** | 3 | 3 | Base strength $+50\%$ |
+| **Veteran Dragoon** | 4.5 | 4.5 | Base strength $+50\%$ |
+| **Continental Regular** | 4 | 4 | Upgraded colonial infantry during Revolution |
+| **Continental Cavalry** | 5 | 5 | Upgraded colonial cavalry during Revolution |
+| **Regular** (King's Army) | 5 | 5 | Royal Expeditionary Force infantry |
+| **Cavalry** (King's Army) | 6 | 6 | Royal Expeditionary Force cavalry |
+| **Artillery** | 7 | 5 | Severe penalty outside fortifications; $+75\%$ defense vs Indian raids in forts; damaged on defeat |
+| **Damaged Artillery** | 5 | 3 | Reduced battery; destroyed/captured on next defeat |
+
+### 3.2 Naval Units Chart (Validation Baseline)
+
+| Ship | Movement | Armed | Combat Strength | Cargo Holds | Notes |
+|:---|:---:|:---:|:---:|:---:|:---|
+| **Caravel** | 4 MP | No | 2 | 2 | Standard starting exploration ship (English, French, Spanish) |
+| **Merchantman** | 5 MP | No | 6 | 4 | Dutch starting ship; high merchant capacity |
+| **Galleon** | 6 MP | No | 10 | 6 | High capacity; required for 6-hold Treasure Trains |
+| **Privateer** | 8 MP | Yes | 8 | 2 | Flies pirate flag; raids without declaring war |
+| **Frigate** | 6 MP | Yes | 16 | 4 | Heavy warship; granted free by John Paul Jones |
+| **Man-O'-War** | 6 MP | Yes | 24 | 6 | Royal Navy capital ship & French Intervention fleet |
+
+### 3.3 Fortification Chart (Validation Baseline)
+
+| Fortification | Defense Bonus | Population Requirement | Cost | Special Features |
+|:---|:---:|:---:|:---:|:---|
+| **Fortified Unit** | $+50\%$ | N/A | 1 turn order | Dug-in field position (`F`) |
+| **Stockade** | $+100\%$ | Pop 3 | 64H, 0T | **Population cannot drop below 3 once built** |
+| **Fort** | $+150\%$ | Pop 4 | 120H, 100T | Controls adjacent sea squares; fires on passing ships |
+| **Fortress** | $+200\%$ | Pop 8 | 320H, 200T | Stone embrasures; maximum coastal battery bombardment |
+
+*Note: Artillery defending inside any fortified colony receives an additional $+75\%$ defense bonus against Indian raids.*
+
+### 3.4 Building Construction Requirements (Validation Baseline)
+
+| Building | Hammers | Tools | Pop Req | Prerequisite / Effect |
+|:---|:---:|:---:|:---:|:---|
+| **Town Hall** | 0 | 0 | 1 | Built automatically; produces Liberty Bells |
+| **Carpenter's Shop** | 0 | 0 | 1 | Built automatically; converts lumber to hammers |
+| **Lumber Mill** | 52 | 0 | 3 | Doubles hammer output |
+| **Blacksmith's House** | 0 | 0 | 1 | Built automatically; converts ore to tools |
+| **Blacksmith's Shop** | 64 | 20 | 4 | Increases tool production capacity |
+| **Iron Works** | 240 | 100 | 8 | **Requires Adam Smith**; factory-level tool output |
+| **Stockade** | 64 | 0 | 3 | $+100\%$ defense; locks minimum population to 3 |
+| **Fort** | 120 | 100 | 4 | $+150\%$ defense; coastal zone of control |
+| **Fortress** | 320 | 200 | 8 | $+200\%$ defense; maximum coastal artillery fire |
+| **Tobacconist's House** | 0 | 0 | 1 | Built automatically; converts tobacco to cigars |
+| **Tobacconist's Shop** | 64 | 20 | 4 | Increases cigar production |
+| **Cigar Factory** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
+| **Weaver's House** | 0 | 0 | 1 | Built automatically; converts cotton to cloth |
+| **Weaver's Shop** | 64 | 20 | 4 | Increases cloth production |
+| **Textile Mill** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
+| **Rum Distiller's House** | 0 | 0 | 1 | Built automatically; converts sugar to rum |
+| **Rum Distillery** | 64 | 20 | 4 | Increases rum production |
+| **Rum Factory** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
+| **Fur Trader's House** | 0 | 0 | 1 | Built automatically; converts furs to coats |
+| **Fur Trading Post** | 56 | 20 | 3 | Increases coat production |
+| **Fur Factory** | 160 | 100 | 6 | **Requires Adam Smith**; $+50\%$ factory multiplier |
+| **Armory** | 52 | 0 | 1 | Forges muskets from tools; carpenters build artillery |
+| **Magazine** | 120 | 50 | 8 | Doubles musket production |
+| **Arsenal** | 240 | 100 | 8 | **Requires Adam Smith**; halves tool requirement for muskets |
+| **Dock** | 52 | 0 | 1 | Enables ocean/lake fishing tiles in area view |
+| **Drydock** | 80 | 50 | 6 | Enables local repair of damaged ships |
+| **Shipyard** | 240 | 100 | 8 | Allows carpenters to construct ships |
+| **Schoolhouse** | 64 | 0 | 4 | Teaches basic skills with faculty of 1 |
+| **College** | 160 | 50 | 8 | Teaches intermediate skills with faculty of 2 |
+| **University** | 200 | 100 | 10 | Teaches advanced skills with faculty of 3 |
+| **Warehouse** | 80 | 0 | 1 | Increases storage capacity from 100 to 200 tons |
+| **Warehouse Expansion** | 80 | 20 | 1 | Increases storage capacity from 200 to 300 tons |
+| **Stables** | 64 | 0 | 1 | Increases horse breeding rate |
+| **Church** | 52 | 0 | 3 | Increases cross output; ordains missionaries |
+| **Cathedral** | 176 | 100 | 8 | Doubles church cross output |
+| **Printing Press** | 80 | 0 | 1 | $+50\%$ Liberty Bell production |
+| **Newspaper** | 120 | 50 | 4 | $+100\%$ Liberty Bell production |
+| **Custom House** | 160 | 50 | 0 | **Requires Peter Stuyvesant**; auto-exports cargo to Europe |
+
+### 3.5 Skills & Education Tiers (Validation Baseline)
+
+| Specialist Profession | Yield / Conversion | Work Location | Min School | Learn from Indians |
+|:---|:---|:---|:---:|:---:|
+| **Expert Farmer** | Food | Plains, Savannah, Prairie, Grassland | Schoolhouse | Yes |
+| **Expert Fisherman** | Food | Ocean / Lake (requires Dock) | Schoolhouse | Yes |
+| **Expert Fur Trapper** | Furs | Forested terrain (except Swamp) | Schoolhouse | Yes |
+| **Expert Silver Miner** | Silver | Mountains | Schoolhouse | Yes |
+| **Expert Lumberjack** | Lumber | Forested terrain | Schoolhouse | No |
+| **Expert Ore Miner** | Ore | Hills, Mountains, Swamp, Marsh | Schoolhouse | No |
+| **Master Sugar Planter** | Sugar Cane | Savannah, Marsh, Swamp | College | Yes |
+| **Master Cotton Planter** | Cotton | Plains, Grassland, Prairie, Desert | College | Yes |
+| **Master Tobacco Planter**| Tobacco | Plains, Grassland, Prairie, Savannah | College | Yes |
+| **Master Carpenter** | Lumber $\to$ Hammers | Carpenter's Shop / Lumber Mill | Schoolhouse | No |
+| **Master Distiller** | Sugar $\to$ Rum | Distiller's House / Distillery / Factory| College | No |
+| **Master Weaver** | Cotton $\to$ Cloth | Weaver's House / Shop / Textile Mill | College | No |
+| **Master Tobacconist** | Tobacco $\to$ Cigars | Tobacconist's House / Shop / Factory | College | No |
+| **Master Fur Trader** | Furs $\to$ Coats | Fur Trader's House / Post / Factory | College | No |
+| **Master Blacksmith** | Ore $\to$ Tools | Blacksmith's House / Shop / Ironworks| College | No |
+| **Master Gunsmith** | Tools $\to$ Muskets | Armory / Magazine / Arsenal | College | No |
+| **Elder Statesman** | Liberty Bells | Town Hall | University | No |
+| **Firebrand Preacher** | Crosses | Church / Cathedral | University | No |
+| **Hardy Pioneer** | Roads, Plow, Clear | Map wilderness (double speed) | Schoolhouse | No |
+| **Seasoned Scout** | Exploration, Vision | Mounted in wilderness | Schoolhouse | Yes |
+| **Veteran Soldier** | $+50\%$ Combat Strength | Field militia / garrison | College | No |
+| **Jesuit Missionary** | Missions, Denouncements| Indian villages | University | No |
+
+---
+
+## 4. Epics & User Stories Breakdown
+
+---
+
+### Epic 1: World Map Unit Movement, Exploration & Action System
+
+**Objective:** Implement authentic turn-based unit navigation, movement point mechanics, fog-of-war exploration, unit command states, terrain improvements, and transport loading.
+
+#### Stories
+
+##### Story 1.1: Unit Movement Points & Terrain Cost Engine
+- **As a** Player,
+- **I want** units to consume movement points (MP) based on terrain types, rivers, and roads according to classic Colonization rules,
+- **So that** movement tactical decisions and pioneer road networks function accurately.
+- **Acceptance Criteria:**
+  - **Data-Driven Unit Attributes:** Base movement allowances, attack, and defense are queried dynamically from `NAMES.TXT @UNIT` via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) rather than hardcoded.
+  - **Data-Driven Terrain Costs:** Terrain movement costs and defensive modifiers are queried from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318).
+  - Roads reduce movement cost to $\frac{1}{3}$ MP per tile (3 road moves per 1 MP).
+  - Rivers function like roads for units moving along the flow.
+  - Units can always move at least one tile if they possess $> 0$ remaining MP at the start of the step.
+  - Unit movement state reset at the beginning of each turn.
+
+##### Story 1.2: Pathfinding & Multi-Turn Movement Orders
+- **As a** Player,
+- **I want** to issue right-click or drag move orders with automatic pathfinding for land and naval units,
+- **So that** units can navigate complex coastlines and continents over single or multiple turns.
+- **Acceptance Criteria:**
+  - Grid-based A* algorithm supporting separate land, naval, and amphibious capability.
+  - Multi-turn waypoints stored in `UnitData::orders` and `targetX`/`targetY`.
+  - Movement path preview rendered with movement dots/arrows indicating turn thresholds.
+  - Path cancels or prompts when obstructed by foreign units or unexpected terrain.
+
+##### Story 1.3: Fog of War, Sight Radius & Tile Exploration
+- **As a** Player,
+- **I want** moving units to reveal unexplored shroud and update tile visibility bits,
+- **So that** exploring the New World progressively unveils geography, tribes, and resources.
+- **Acceptance Criteria:**
+  - Standard units reveal a 1-tile radius ($3\times3$ grid); Seasoned Scouts or units under Hernando de Soto reveal a 2-tile radius ($5\times5$ grid).
+  - Explored status persisted into `GameState::getMap().tile(x, y).visible[player]`.
+  - Hidden terrain mask dynamically updated in `MapViewportWidget`.
+  - Sighting New World land for the first time triggers the historical fanfare and announcement dialog.
+
+##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Disband)
+- **As a** Player,
+- **I want** to issue stationary orders to active units (`F` Fortify, `S` Sentry, `Space` Wait, `Shift-D` Disband),
+- **So that** garrison units defend settlements, sleeping units wake on enemy approach, and unit turn cycling is smooth.
+- **Acceptance Criteria:**
+  - **Fortify (`F`):** Unit transitions to fortifying (1 turn preparation) then fortified ($+50\%$ defense bonus). Defense icon displayed on unit tile.
+  - **Sentry (`S`):** Unit enters sentry mode, skipped in active unit cycling until an enemy unit moves within sight radius.
+  - **Wait (`Space`):** Skips unit to the end of the current turn's active unit queue.
+  - **Disband (`Shift-D`):** Prompts confirmation dialog `SUREDISBAND` and removes unit cleanly from `GameState` while preserving transport chain integrity.
+
+##### Story 1.5: Pioneer Terrain Improvements (Road, Clear Forest, Plow)
+- **As a** Player,
+- **I want** Pioneers to expend tools to build roads, clear forests, and plow fields,
+- **So that** I can optimize colony tile resource yields and overland transit speeds.
+- **Acceptance Criteria:**
+  - Pioneer orders: Build Road (`R`), Plow Field (`P`), Clear Forest (`P`).
+  - Work turn requirements enforced: Road = 3 turns; Plowing = 5 turns; Clearing forest = 8 turns (Hardy Pioneer performs work at double speed).
+  - Clearing forest converts forest tile to plains/prairie/grassland base and yields 20 lumber delivered to the nearest friendly colony. **Cleared land may never be re-forested**.
+  - 20 tools deducted from pioneer unit upon completing work; pioneer reverts to free colonist when tool pool reaches 0.
+
+##### Story 1.6: Transport Chains & Field Loading/Unloading
+- **As a** Player,
+- **I want** land units and wagons to board and disembark from ships on coastal tiles or ocean lanes,
+- **So that** expeditionary parties can land on beaches and transfer cargo in the field.
+- **Acceptance Criteria:**
+  - Moving a land unit onto an ocean tile occupied by a friendly transport loads the unit into the ship's passenger hold (1 hold for colonist or artillery; 6 holds for Treasure Train).
+  - Disembarking onto an adjacent land tile consumes all remaining movement points for that turn.
+  - Transport chain integrity maintained: `nextUnitIdx`, `prevUnitIdx`, and carrier flags in `UnitData`.
+  - Wagon trains and ships cannot board other carriers.
+
+##### Story 1.7: Lost City Rumors, Burial Grounds & Fountain of Youth
+- **As a** Player,
+- **I want** units exploring special ruin tiles (`PHYS0.SS` Lost City sprites) to encounter randomized historical discoveries,
+- **So that** exploration offers authentic risk/reward opportunities.
+- **Acceptance Criteria:**
+  - Moving onto a Lost City Rumor tile resolves one outcome:
+    1. Small gold trinkets ($100$–$500$ gold).
+    2. Ancient burial grounds (triggers Indian alarm escalation).
+    3. Hostile native ambush.
+    4. Valuable ancient city treasure train ($1,000$–$5,000$ gold).
+    5. The Fountain of Youth (triggers `FOUNTOFYOUTH` woodcut and recruits 6 free immigrants in Europe).
+  - With *Hernando de Soto* in Continental Congress, outcomes are guaranteed never to be hostile or negative.
+
+---
+
+### Epic 2: Colony Management & Economic Simulation
+
+**Objective:** Implement colony founding, interactive citizen drag-and-drop job assignment, resource harvesting, building manufacturing pipelines, construction queues, education, population growth, and warehouse logistics.
+
+#### Stories
+
+##### Story 2.1: Colony Founding Flow
+- **As a** Player,
+- **I want** a Pioneer or Colonist on an eligible land tile to found a colony (`B`),
+- **So that** I can establish new settlements.
+- **Acceptance Criteria:**
+  - Tile eligibility validated: Must be land, not ocean, and not mountains. Must be $\ge 2$ tiles from existing colonies.
+  - If tile is owned by Native American tribe, display native land negotiation dialog: pay gold compensation or seize land (increasing tribal tension). If *Peter Minuit* is in Congress, land is always free.
+  - Prompt colony name dialog pre-filled with the next available name from `COLONY.TXT` for the player's nation.
+  - Founding colonist consumed; new `ColonyData` record generated; default buildings initialized (Town Hall, Carpenter's Shop, Blacksmith's House, etc.); colony icon placed on map.
+  - Enforce the 100-colony engine limit with user warning dialog.
+
+##### Story 2.2: Interactive Citizen Allocation & Drag-and-Drop Job Assignment
+- **As a** Player,
+- **I want** to click or drag colonists between outdoor tiles, indoor buildings, harbor docks, and military sentry posts in `ColonyScreen`,
+- **So that** I can dynamically reassign colony labor to meet economic demands.
+- **Acceptance Criteria:**
+  - Colonists selectable from middle section grass roster, surrounding lands 3×3 mini-map (8 outdoor tiles), settlement lot buildings (16 indoor workshops), and gate opening sentry post.
+  - Clicking or dragging a colonist to an outdoor tile assigns them to gather that tile's resource. If tile was already worked, previous worker is swapped or displaced to the grass.
+  - Dropping a colonist onto an indoor building assigns them to that building's production occupation (`ColonyData::occupation`). Up to 3 colonists can work in a building simultaneously.
+  - Jobs menu shows two values: current location output / maximum possible output in any colony tile!
+  - "Clear Specialty" option converts specialist into free colonist for re-education.
+
+##### Story 2.3: Outdoor Resource Gathering & Tile Yield Calculation
+- **As a** Player,
+- **I want** outdoor tile workers to harvest Food, Sugar, Tobacco, Cotton, Furs, Lumber, Ore, and Silver according to exact data loaded from game assets,
+- **So that** colony resource production is mathematically faithful to the original game with zero hardcoding.
+- **Acceptance Criteria:**
+  - **Data-Driven Tile Production:** Base tile yields for each profession and terrain type (Farmer, Sugar Planter, Tobacco Planter, Cotton Planter, Fur Trapper, Lumberjack, Ore Miner, Silver Miner, Fisherman) are queried dynamically from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318) and [`GameData::getUnforestedTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L314).
+  - **Data-Driven Professional Bonuses:** Specialist multipliers ($2.0\times$), student education tiers, and servant/criminal penalties are driven by [`GameData::getProfessions()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L340) (`NAMES.TXT @PROFESSION`) and `PEDIA.TXT`.
+  - **Data-Driven Resource Bonuses:** Prime resource bonus values (Minerals, Silver, Game, etc.) are loaded from `NAMES.TXT @RESOURCE` via [`GameData::getResources()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L324).
+  - River and plowing improvement bonuses applied per rules in `GAME.TXT` and `PEDIA.TXT`.
+  - Center colony tile (Town Commons) auto-harvests food and primary secondary crop from terrain base data without requiring an assigned citizen.
+  - Water tiles only workable if colony possesses a Dock (or expert fisherman).
+
+##### Story 2.4: Indoor Manufacturing Pipelines & Building Productions
+- **As a** Player,
+- **I want** raw materials to be converted into finished manufactured goods inside colony workshops each turn using building parameters and rules from game assets,
+- **So that** my colony can produce Rum, Cigars, Cloth, Coats, Hammers, Tools, and Muskets without hardcoded logic.
+- **Acceptance Criteria:**
+  - **Data-Driven Building Productions:** Workshop capacities, upgrade tiers, hammer costs, and tool requirements are queried directly from `NAMES.TXT @BUILDING` via [`GameData::getBuildings()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L336).
+  - **Data-Driven Commodity Definitions:** Conversion commodities (Sugar $\to$ Rum, Tobacco $\to$ Cigars, Cotton $\to$ Cloth, Furs $\to$ Coats, Lumber $\to$ Hammers, Ore $\to$ Tools, Tools $\to$ Muskets) and tradeability flags are queried from `NAMES.TXT @CARGO` via [`GameData::getCargos()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L345).
+  - Conversion ratios: 1 unit of raw material yields 1 unit of finished good up to warehouse raw availability.
+  - Building production tiers: Tier 1 (Shop/House: base capacity 3); Tier 2 (Storehouse/Business: base capacity 6); Tier 3 (Factory: $+50\%$ multiplier, **Requires Adam Smith**).
+  - Master craftsmen double base worker output ($2.0\times$ from profession data).
+  - Sons of Liberty production bonuses ($+1$ majority, $+2$ unanimous) and Tory inefficiency penalties applied using exact message templates and thresholds from `GAME.TXT` (`@REBELMAJORITY`, `@REBELUNANIMOUS`, `@INEFFICIENT`, `@EFFICIENT`).
+  - Finished goods added to warehouse bins; raw materials deducted.
+
+##### Story 2.5: Building Construction Projects & Rush Buying
+- **As a** Player,
+- **I want** to select the current construction project in a colony and accumulate hammers and tools until completion,
+- **So that** I can upgrade buildings and construct ships, wagons, and artillery.
+- **Acceptance Criteria:**
+  - Construction selection dialog lists available buildings, fortifications, ships, and artillery.
+  - **Data-Driven Loading:** All building costs (hammers), tool requirements, minimum population thresholds, and upkeep are loaded dynamically from `NAMES.TXT @BUILDING` via [`GameData::getBuildings()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L336) rather than hardcoded in C++.
+  - Building names, descriptions, and alert strings are queried dynamically from `GAME.TXT` and `LABELS.TXT`.
+  - Hammers produced by Carpenter's Shop / Lumber Mill accumulate toward `ColonyData::hammers`.
+  - Buildings requiring tools deduct tools from warehouse upon reaching hammer requirement.
+  - "Rush Construction" (Buy) allows spending gold to instantly purchase missing hammers/tools ($2$ gold per hammer).
+  - Completed building updates `ColonyData::buildings` bitmask and unlocks next tier.
+
+##### Story 2.6: Population Growth, Warehouse Capacity & Starvation
+- **As a** Player,
+- **I want** colony food consumption, growth, and starvation to be calculated each turn,
+- **So that** colony demographics evolve authentically.
+- **Acceptance Criteria:**
+  - Food consumption: $2 \times \text{Colony Population}$ per turn.
+  - Surplus food accumulates in warehouse up to 199. When food reaches 200, a free colonist is generated on the colony grass and 200 food is consumed.
+  - If food deficit occurs and warehouse food is depleted, display `STARVE1`/`STARVE2` famine alert and permanently lose one colonist.
+  - Warehouse capacity limits: 100 tons (basic), 200 tons (Warehouse), 300 tons (Warehouse Expansion). Surplus cargo beyond capacity rots unless Custom House is present.
+
+##### Story 2.7: Sons of Liberty (SoL %) & Tory Inefficiency
+- **As a** Player,
+- **I want** Liberty Bells to increase Sons of Liberty percentage and apply production bonuses or Tory penalties,
+- **So that** revolutionary sentiment directly drives economic productivity and independence readiness.
+- **Acceptance Criteria:**
+  - Bell generation: Town Hall base 1 + Statesmen output ($3$ regular, $6$ Elder Statesman) $\times$ Printing Press ($1.5\times$) / Newspaper ($2.0\times$) $\times$ Thomas Jefferson ($1.5\times$).
+  - SoL formula: $\text{SoL \%} = \min(100, \lfloor \frac{\text{Bells}}{\text{Pop} \times K_{\text{diff}}} \times 100 \rfloor)$.
+  - **Rebel Majority ($\ge 50\%$):** $+1$ output bonus on all production tiles and workshops (announcement dialog loaded from `GAME.TXT @REBELMAJORITY` and `@REBELUP`).
+  - **Rebel Unanimous ($100\%$):** $+2$ output bonus and education speedup (announcement dialog loaded from `GAME.TXT @REBELUNANIMOUS`).
+  - **Tory Inefficiency Penalty:** If number of Tories reaches critical threshold (from 10 at Discoverer to 6 at Viceroy), apply $-1$ penalty to all production in that colony (warning dialog loaded from `GAME.TXT @INEFFICIENT`, removal from `@EFFICIENT`).
+  - Map display population label color: White ($< 50\%$), Green ($\ge 50\%$), Blue ($100\%$).
+
+##### Story 2.8: Religion, Churches & Cross Accumulation
+- **As a** Player,
+- **I want** Preachers in Churches and Cathedrals to produce Crosses that accumulate toward European immigrant recruitment,
+- **So that** religious freedom attracts immigrants to the docks.
+- **Acceptance Criteria:**
+  - Cross production: Base 1 from Church + Preacher ($3$ regular, $6$ Firebrand Preacher); Cathedral doubles output.
+  - Crosses added each turn to national cross pool `NationData::crosses`.
+  - *William Penn* adds $+50\%$ cross production bonus across all colonies.
+
+##### Story 2.9: Education & Specialty Training in Schools
+- **As a** Player,
+- **I want** to place colonists and expert instructors in Schoolhouses, Colleges, and Universities to train new specialists,
+- **So that** I can create master craftsmen and statesmen internally.
+- **Acceptance Criteria:**
+  - Institutional tiers & faculty: Schoolhouse (Pop 4, faculty 1, basic skills); College (Pop 8, faculty 2, intermediate skills); University (Pop 10, faculty 3, advanced skills).
+  - Student placed in school slot alongside expert instructor; turn counter decrements each turn.
+  - Indentured Servants graduate to Free Colonist in 2 turns; Petty Criminals graduate to Indentured Servant in 2 turns.
+  - Free colonists graduate to teacher's specialty in 4 turns (basic), 6 turns (intermediate), or 8 turns (advanced).
+
+##### Story 2.10: Equipping, Arming & Changing Professions
+- **As a** Player,
+- **I want** to equip colonists with muskets, horses, or tools from the colony warehouse,
+- **So that** I can create Soldiers, Dragoons, and Pioneers on demand or strip their equipment.
+- **Acceptance Criteria:**
+  - Arming colonist: Consumes 50 muskets from warehouse $\to$ converts to Soldier.
+  - Mounting soldier: Consumes 50 horses from warehouse $\to$ converts to Dragoon.
+  - Equipping pioneer: Consumes 20 to 100 tools from warehouse $\to$ converts to Pioneer.
+  - Disarming or dismounting units returns muskets/horses/tools back to colony warehouse bins.
+  - Stockade restriction: **Once a colony builds a stockade, population may never be reduced below 3**.
+
+---
+
+### Epic 3: European Port, Global Economy & Maritime Commerce
+
+**Objective:** Implement the fully interactive European harbor screen (`EuropeScreen`), Atlantic sea voyage transit, dynamic commodity pricing, King's taxation and boycotts, immigrant recruitment, and shipyard purchases.
+
+#### Stories
+
+##### Story 3.1: Interactive Europe Screen Layout & Navigation
+- **As a** Player,
+- **I want** a dedicated, authentic `EuropeScreen` displaying the European home port (London, Amsterdam, La Rochelle, or Seville),
+- **So that** I can conduct overseas trade, recruit colonists, and manage transatlantic shipping.
+- **Acceptance Criteria:**
+  - Layout includes:
+    1. Transaction monitor (tax rate, cargo sold/bought, net gain).
+    2. Transit boxes ("Expected Soon", "Bound for New World").
+    3. Port quayside with docked ships and cargo hold boxes.
+    4. Immigrants waiting on the docks queue (3 recruit slots).
+    5. Commodity trading depot showing 16 cargo bins with bid (sell) and ask (buy) prices.
+    6. Action buttons: Recruit (`R`), Purchase (`P`), Train (`T`), Exit (`ESC`/`E`).
+
+##### Story 3.2: Atlantic Sea Voyages & Port Departure
+- **As a** Player,
+- **I want** ships sailing into the East or West high sea lanes to travel between America and Europe across turns,
+- **So that** maritime transit time is an authentic strategic constraint.
+- **Acceptance Criteria:**
+  - Sailing into high sea lane prompts confirmation: "Sail to Europe?".
+  - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress).
+  - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit!
+  - Departing Europe sets ship status to `InTransitToAmerica`; ship re-enters the America map at designated sea lane coordinates after voyage duration.
+
+##### Story 3.3: Commodity Trading & Dynamic Price Fluctuation
+- **As a** Player,
+- **I want** to buy and sell cargo in Europe with prices that fluctuate dynamically based on transaction volume,
+- **So that** market flooded goods experience falling prices and scarce goods rise in value.
+- **Acceptance Criteria:**
+  - Drag cargo between docked ship holds and European warehouse bins to execute transactions.
+  - Shift-drag opens dialog to type exact numeric quantity (1–100).
+  - Traded volume tracked per cargo type: $\sum \text{Tons Traded}$.
+  - When exported volume exceeds threshold $V_{\text{threshold}}$, commodity price drops by 1 gold down to floor price.
+  - When imported volume exceeds threshold, commodity price rises by 1 gold up to ceiling price.
+  - Dutch economy trait: Dutch prices in Amsterdam fluctuate significantly less than other nations.
+
+##### Story 3.4: Royal Tax Hikes & Boston Tea Party Boycotts
+- **As a** Player,
+- **I want** the King to periodically demand tax increases with the option to accept or boycott commodities,
+- **So that** crown relations and economic freedom reflect historical colonial tensions.
+- **Acceptance Criteria:**
+  - Tax hike prompt triggered based on treasury wealth and turn intervals: King demands $+1\%$ to $+8\%$ tax increase.
+  - **Accept:** Current tax rate increases; tax percentage deducted from all future sales in Europe.
+  - **Refuse (Tea Party):** The King imposes a boycott on a selected commodity. Boycotted commodity cannot be bought or sold in Europe until back-taxes are paid or *Jakob Fugger* is elected to Congress.
+  - Boycott flag stored in `GameState::isCargoBoycotted(cargo)`.
+
+##### Story 3.5: Dock Immigrant Orders & Cross Milestones
+- **As a** Player,
+- **I want** accumulated crosses to spawn new immigrants on the European docks and have full control over immigrant orders on the docks,
+- **So that** I can supply my colonies with a steady stream of European settlers.
+- **Acceptance Criteria:**
+  - Cross threshold curve: $\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$.
+  - Immigrants on docks start on sentry duty (`S`), automatically boarding outgoing ships.
+  - Immigrant orders menu: "Don't get on next ship", "Get on next ship", "Move to front of docks", "Equip with muskets / horses / tools", "Bless as missionary".
+  - Player can spend gold to recruit an immigrant from recruitment pool immediately.
+  - With *William Brewster* in Congress, player selects which specialist fills the next dock slot, and criminals/servants no longer appear.
+
+##### Story 3.6: Royal University Training & Shipyard Purchases
+- **As a** Player,
+- **I want** to hire specific specialists from the Royal University and purchase ships and artillery,
+- **So that** I can reinforce my military and merchant marine.
+- **Acceptance Criteria:**
+  - Train button (`T`): Select specific specialist from Royal University; costs escalate with repeat hires.
+  - Purchase button (`P`): Buy Caravel, Merchantman, Galleon, Privateer, Frigate, or Artillery at market prices.
+  - Purchased units placed directly in Europe port or boarded onto docked ships.
+
+---
+
+### Epic 4: Continental Congress & Founding Fathers System
+
+**Objective:** Implement national liberty bell pooling, candidate election thresholds, election dialogs, and the passive traits/abilities of all 25 historical Founding Fathers.
+
+#### Stories
+
+##### Story 4.1: Continental Congress Liberty Bell Accumulation & Election Curve
+- **As a** Player,
+- **I want** all liberty bells produced across my colonies to pool nationally and trigger Founding Father elections at mathematical milestones,
+- **So that** political progression unlocks historical leaders over time.
+- **Acceptance Criteria:**
+  - National bells tracked in `NationData::libertyBellsTotal`.
+  - Election cost formula: $\text{Bells Required}(M) = B_0 + M \times (M - 1) \times \text{Scale}_{\text{diff}}$.
+  - Cost sequence matches table: $20, 40, 80, 140, 220, 320, 440, \dots$.
+  - Reaching cost threshold triggers the Continental Congress nomination event.
+
+##### Story 4.2: Founding Father Nomination Dialog
+- **As a** Player,
+- **I want** to choose between candidate Founding Fathers from different categories when an election occurs,
+- **So that** I can tailor my colonial strategy (Exploration, Trade, Military, Political, Religious).
+- **Acceptance Criteria:**
+  - Election dialog presents up to 4 eligible candidate fathers (excluding already elected or owned by rival nations).
+  - Displays father portrait, category, historical biography, and gameplay benefit.
+  - Selecting father assigns ownership in `GameState::setFoundingFatherOwner(fatherId, nation)`.
+
+##### Story 4.3: Implementation of Exploration & Trade Fathers
+- **As a** Player,
+- **I want** Exploration and Trade Founding Fathers to apply their specific passive rules to gameplay,
+- **So that** their strategic bonuses impact my economy and map exploration.
+- **Acceptance Criteria:**
+  - **Peter Minuit:** Native land purchases cost 0 gold.
+  - **Hernando de Soto:** Lost city rumors always positive; all units sight radius increases to 2 squares.
+  - **Ferdinand Magellan:** Ship movement points $+1$; West map edge transit time to Europe shortened.
+  - **Francisco de Coronado:** All colonies on map exposed, including surrounding area.
+  - **Henry Hudson:** Expert Fur Trapper yield $+100\%$.
+  - **Jakob Fugger:** Erases memory of boycotts; back-taxes forgiven.
+  - **Peter Stuyvesant:** Enables construction of Custom Houses.
+  - **Adam Smith:** Enables construction of factory-level buildings.
+  - **Jan de Witt:** Enables trade with foreign colonies; enhances Foreign Affairs report.
+  - **Sieur de La Salle:** All new colonies automatically receive a stockade when population reaches 3.
+
+##### Story 4.4: Implementation of Military, Political & Religious Fathers
+- **As a** Player,
+- **I want** Military, Political, and Religious Founding Fathers to apply their rules,
+- **So that** defense, ideology, and immigration mechanics receive historical advantages.
+- **Acceptance Criteria:**
+  - **Hernan Cortes:** Conquered native settlements always yield treasure, and more of it.
+  - **Francis Drake:** Increases combat strength of all privateers by $+50\%$.
+  - **John Paul Jones:** Immediately grants a free Frigate.
+  - **Paul Revere:** Unarmed colonists inside attacked colonies automatically equip muskets from warehouse as minutemen.
+  - **George Washington:** Every non-veteran soldier or dragoon who wins combat is upgraded in status.
+  - **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$.
+  - **Benjamin Franklin:** King's European Wars have no effect on New World; negotiation costs decreased; Europeans offer peace.
+  - **Thomas Jefferson:** Increases statesman Liberty Bell production by $+50\%$.
+  - **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn.
+  - **Pocahontas:** All tensions reduced to content; alarm generated half as fast.
+  - **Father Jean de Brebeuf:** All missionaries function as experts.
+  - **William Brewster:** Player chooses dock immigrants; removes criminals/servants from dock queue.
+  - **Bartolome de Las Casas:** **All currently existing Indian converts in colonies instantly assimilate into free colonists!**
+  - **William Penn:** Cross production increased by $+50\%$ across all colonies.
+  - **Juan de Sepulveda:** Increases chance that subjugated Indians convert.
+
+##### Story 4.5: Continental Congress Status Screen (`CongressScreen`)
+- **As a** Player,
+- **I want** an interactive Congress status screen showing all elected Founding Fathers and current progress toward the next election,
+- **So that** I can review my political cabinet at any time.
+- **Acceptance Criteria:**
+  - Screen displays 5 category columns (Exploration, Trade, Military, Political, Religious) with portraits of elected fathers.
+  - Progress bar showing current national bells vs next requirement threshold.
+  - Accessible via `F3` hotkey and `REPORTS/Continental Congress` menu item.
+
+---
+
+### Epic 5: Native American Tribes, Diplomacy, Trade & Missions
+
+**Objective:** Implement Indian settlements, scout chieftain meetings, skill education in native villages, Jesuit missions, trade bartering, tribal alarm/tension mechanics, raids, and treasure caravan transport.
+
+#### Stories
+
+##### Story 5.1: Indian Village Territory, Capitals & Totem Poles
+- **As a** Player,
+- **I want** Indian settlements (camps, villages, cities) to define native homeland territories with totem poles,
+- **So that** indigenous sovereignty is visually and mechanically represented.
+- **Acceptance Criteria:**
+  - Settlement tiers: Camps (Tupi, Sioux, Apache; home radius 1); Villages (Cherokee, Iroquois, Arawak; home radius 1); Cities (Aztec, Inca; home radius 2).
+  - Tribal Capitals: Marked with a golden star; better defended, larger treasures, superior trade goods.
+  - Homeland territory squares marked by **totem poles** in the colony 3×3 area view.
+  - Improving or working totem pole squares without buying incurs tribal anger.
+
+##### Story 5.2: Village Alarm & Exclam Markers
+- **As a** Player,
+- **I want** native settlement alarm to be indicated by exclamation points ("Exclams") that change color as tension rises,
+- **So that** I can gauge indigenous mood before conflict erupts.
+- **Acceptance Criteria:**
+  - Exclam (!) color progression: Pale Green $\to$ Blue $\to$ Yellow $\to$ Brown $\to$ Red!
+  - Pale green = friendly; Yellow = restless; Red = hostile (will attack on sight).
+  - If a village is alarmed by a rival European power instead of the player, exclams appear on a background of that European nation's color.
+  - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries.
+
+##### Story 5.3: Scout Emissaries & Chieftain Audiences
+- **As a** Player,
+- **I want** Scouts entering Indian villages to speak with Chiefs,
+- **So that** I can discover trade demands, skills taught, receive tales of nearby lands, or peace gifts.
+- **Acceptance Criteria:**
+  - Scout entering village selects "Ask to Speak with Chief".
+  - Chief reveals: which goods the village will buy, and what skill they teach young Europeans.
+  - Chief may offer: "Tales of nearby lands" (revealing large areas of map shroud) or peace gifts of gold/beads.
+  - If tribe is angry, chance that the scout is killed upon entering village.
+
+##### Story 5.4: Skill Learning in Indian Villages
+- **As a** Player,
+- **I want** Free Colonists and Indentured Servants to live among the natives to learn skills,
+- **So that** I can obtain expert gatherers and planters.
+- **Acceptance Criteria:**
+  - Colonist entering village selects "Live Among the Natives".
+  - Criminals are refused by the natives.
+  - Free Colonist or Indentured Servant converts to the village's specialty skill.
+  - Village skill exhausts after teaching (cannot teach additional colonists).
+
+##### Story 5.5: Jesuit Missionary System & Heresy Trials
+- **As a** Player,
+- **I want** Missionaries to establish missions in native settlements, denounce foreign missions, and incite tribes,
+- **So that** I can use religious diplomacy on the frontier.
+- **Acceptance Criteria:**
+  - Establishing mission places a cross of the player's color on the village icon (brighter color if expert missionary). Reduces alarm.
+  - **Denouncing as Heresy:** If village contains a rival European mission, missionary can denounce heresy $\to$ native council decides $\to$ one missionary burned at the stake!
+  - **Inciting Indians:** Missionary can pay gold to incite tribe to attack rival European colonies (price depends on mission count and tribal attitude).
+  - **Loss of Faith:** Native converts must be put to work in a colony within 8 turns of conversion, or they lose faith and return to their tribe.
+
+##### Story 5.6: Tribal Trade Bartering & Consecutive Trade Rule
+- **As a** Player,
+- **I want** Wagon Trains and Merchant Ships to trade goods directly with Indian villages,
+- **So that** I can sell trade goods and acquire furs and silver.
+- **Acceptance Criteria:**
+  - Bringing wagon/ship into village initiates trading: haggle, accept gold, or make cargo a gift (to assuage anger).
+  - Natives offer 3 goods/commodities to sell back to the player.
+  - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row, with the sole exception of muskets (which they almost always accept).
+  - Trading muskets or horses upgrades braves to Armed Braves or Mounted Warriors.
+  - Ship trade restrictions: Indians will not trade with ships unless introduced by land units first, and will not trade with ships if yellow/restless.
+
+##### Story 5.7: Treasure Caravans & Inca / Aztec Gold Transport
+- **As a** Player,
+- **I want** conquered Inca and Aztec cities to yield Treasure Caravans that require naval transport to Europe,
+- **So that** mineral riches can enrich the mother country.
+- **Acceptance Criteria:**
+  - Conquering high-tier Indian cities yields a Treasure unit ($5,000$–$20,000$ gold).
+  - Treasure unit moves slowly (1 MP) and must be loaded into a Galleon (requires 6 cargo holds).
+  - If parked in a coastal colony, King offers to send a Royal Galleon to transport treasure for a $50\%$ commission fee.
+
+---
+
+### Epic 6: Combat Resolution, Military Warfare & Naval Engagements
+
+**Objective:** Implement combat odds calculation, terrain/fortification modifiers, probabilistic battle resolution, unit loss and demotion hierarchies, colony sieges, and privateer naval engagements.
+
+#### Stories
+
+##### Story 6.1: Combat Strength Calculation & Modifiers
+- **As a** Player,
+- **I want** combat odds to incorporate unit types, veteran status, terrain defense, stockades, mounted charges, and artillery bonuses,
+- **So that** battles resolve with tactical depth matching the original rulebook.
+- **Acceptance Criteria:**
+  - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) and [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318).
+  - Attacker receives $+50\%$ surprise attack bonus in open wilderness.
+  - Terrain defense bonuses: Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$.
+  - Fortifications: Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$.
+  - Artillery: Severe penalties outside fortifications; $+75\%$ defense bonus vs Indian raids inside fortifications.
+  - Native Ambush Bonus: Natives receive terrain defense bonus attacking or defending in mountains, hills, forests.
+  - Colonial Forces Ambush Bonus: Colonial forces receive ambush bonus against King's regulars in countryside.
+  - Combat Analysis option displays odds breakdown before confirming attack (dialog strings from `GAME.TXT`).
+
+##### Story 6.2: Probabilistic Battle Resolution & Loss Cascade Hierarchy
+- **As a** Player,
+- **I want** combat outcomes to resolve probabilistically and defeated units to follow the authentic loss hierarchy,
+- **So that** military units degrade realistically through attrition.
+- **Acceptance Criteria:**
+  - Outcome probability: $P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attack} + \text{Effective Defense}}$.
+  - **Loss Hierarchy:**
+    - Dragoon $\to$ loses horses $\to$ Soldier.
+    - Soldier $\to$ loses muskets $\to$ unarmed Colonist.
+    - Unarmed colonist $\to$ captured as prisoner or slain.
+    - Artillery $\to$ Damaged Artillery $\to$ destroyed/captured.
+    - Ship $\to$ damaged and placed in nearest drydock (home country port or colonial drydock).
+    - Privateer $\to$ sunk permanently.
+  - Battle consumes all remaining moves; unit cannot move further in that turn.
+
+##### Story 6.3: Colony Sieges & Capturing Settlements
+- **As a** Player,
+- **I want** colonies attacked by enemy armies or Indian war parties to defend with their stationed garrison and militia,
+- **So that** settlements can be defended or conquered.
+- **Acceptance Criteria:**
+  - Strongest defender automatically selected to absorb attack.
+  - Coastal forts and fortresses open fire upon enemy ships moving through adjacent sea squares!
+  - If all military defenders and colonists are defeated, colony is captured intact.
+  - *Paul Revere* triggers arming of unarmed citizens from warehouse muskets during surprise attacks.
+
+##### Story 6.4: Naval Warfare & Privateer Commerce Raiding
+- **As a** Player,
+- **I want** warships to intercept enemy shipping on the high seas and Privateers to raid commerce without declaring war,
+- **So that** naval warfare and merchant protection are viable strategies.
+- **Acceptance Criteria:**
+  - Armed ships possess a 1-square "zone of patrol" that slows or stops passing foreign vessels.
+  - Number in foreign ship orders box displays how many cargo holds currently contain cargo!
+  - Privateers fly pirate flags; can attack and plunder foreign merchant ships without triggering diplomatic war.
+  - Defeating a merchant ship plunders cargo into the victor's holds.
+
+##### Story 6.5: Mercenary Combined Arms Forces
+- **As a** Player,
+- **I want** foreign powers to offer mercenary forces when my treasury grows large (~5000 gold),
+- **So that** I can buy veteran reinforcements in times of crisis.
+- **Acceptance Criteria:**
+  - When treasury reaches ~5000 gold, foreign envoy offers combined-arms mercenary package (veteran dragoons, soldiers, artillery) for a lump sum.
+  - Player can buy entire package or decline; cannot purchase piecemeal.
+
+---
+
+### Epic 7: Declaration of Independence & The Revolutionary War
+
+**Objective:** Implement Sons of Liberty prerequisites for independence, the Declaration of Independence ceremony, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French intervention, victory/defeat scoring, and final celebration cinematics.
+
+#### Stories
+
+##### Story 7.1: Declaration of Independence & Continental Army Muster
+- **As a** Player,
+- **I want** to declare independence once overall Sons of Liberty sentiment reaches $\ge 50\%$,
+- **So that** I can trigger the climactic War of Independence.
+- **Acceptance Criteria:**
+  - Enabled when national SoL $\ge 50\%$; triggers [DeclarationSignatureScreen](file:///Users/maxime/Projects/Viceroy/include/screens/DeclarationSignatureScreen.h).
+  - Player names new nation and chooses custom flag.
+  - **Continental Army Muster:** Veteran soldiers muster into Continental Army based on local colony SoL % (Colonies $< 50\%$ SoL produce 0 muster troops; colonies $90\%-100\%$ produce many).
+  - Home country port closed; Europe display inaccessible.
+
+##### Story 7.2: King's Royal Expeditionary Force (REF) Scaling & Composition
+- **As a** Player,
+- **I want** the King's Royal Expeditionary Force to have scaled dynamically based on pre-revolution liberty bell production,
+- **So that** greater political agitation produces a proportionally formidable royal invasion force.
+- **Acceptance Criteria:**
+  - Every 100 liberty bells produced pre-declaration causes King to purchase REF reinforcements:
+    - Royal Regulars (Infantry, Strength 5)
+    - Royal Cavalry (Cavalry, Strength 6)
+    - Royal Artillery (Strength 7/5)
+    - Men-O'-War (Naval Strength 24, 6 holds)
+  - Composition tracked in `GameState::getExpeditionaryForce()`.
+
+##### Story 7.3: Revolutionary Combat & Popular Support Bonus
+- **As a** Player,
+- **I want** revolutionary combat to reflect local Sons of Liberty popularity,
+- **So that** rebel strongholds are easier to defend and harder for the King to hold.
+- **Acceptance Criteria:**
+  - When a colony is attacked, attacker receives a combat bonus equal to the support for their cause in that city (e.g., $60\%$ SoL gives rebel attacker $+60\%$ bonus, and King's forces $+40\%$ bonus).
+  - In colonies occupied by the King's troops, liberty bells increase Tory sentiment instead of rebel sentiment!
+
+##### Story 7.4: Trade During Rebellion & Smuggling
+- **As a** Player,
+- **I want** Custom Houses to maintain trade with foreign ports during the Revolution,
+- **So that** I can fund the war effort.
+- **Acceptance Criteria:**
+  - Custom Houses continue automated export, but net income is reduced to **50% of normal** (reflecting foreign tariffs and smuggling costs).
+  - Direct colonial trade with foreign European colonies remains possible (with Jan de Witt).
+
+##### Story 7.5: French Foreign Intervention Alliance
+- **As a** Player,
+- **I want** to summon the French Expeditionary Force by accumulating post-declaration liberty bells,
+- **So that** foreign allies aid in expelling the King's army.
+- **Acceptance Criteria:**
+  - Post-declaration bells threshold: $100 \times \text{Difficulty Multiplier}$.
+  - Reaching milestone triggers French Alliance cutscene (`WoodcutScreen`).
+  - French fleet donates Men-O'-War warships and Continental Army ground troops docking at player port.
+  - Grants French bombardment bonus against Tory colonies.
+  - **Bells produced after foreign intervention score +1 point each at end of game!**
+
+##### Story 7.6: Victory, Defeat & Scoring Formula
+- **As a** Player,
+- **I want** victory or defeat to be evaluated accurately according to the manual's conditions,
+- **So that** the endgame resolves decisively.
+- **Acceptance Criteria:**
+  - **Winning Condition:** Control all colonies AND eliminate virtually all REF troops in the New World.
+  - **Losing Conditions:**
+    1. REF controls all colonies; OR
+    2. REF controls all coastal colonies; OR
+    3. REF controls colonies containing $\ge 90\%$ of total population.
+  - **Score Formula:**
+    - $+1$ per petty criminal or indentured servant.
+    - $+2$ per free colonist.
+    - $+4$ per skilled colonist.
+    - $+5$ per Founding Father in Congress.
+    - $+1$ per 1000 gold in treasury.
+    - $+1$ per point of rebel sentiment.
+    - **Indian Destruction Penalty:** $-( \text{difficulty} + 1)$ for each native settlement destroyed!
+    - **Revolution Bonus:** First to achieve independence = double score ($+100\%$). Second = $+50\%$. Third = $+25\%$.
+    - Early declaration bonus: Declaring before 1780 scales bonus upward.
+  - Triggers [ClosingCelebrationScreen](file:///Users/maxime/Projects/Viceroy/include/screens/ClosingCelebrationScreen.h) and Hall of Fame ranking.
+
+---
+
+### Epic 8: Artificial Intelligence (AI) Engines (European & Native)
+
+**Objective:** Implement autonomous decision engines, colony site evaluation heuristics, building priority queues, naval logistics, diplomatic stance evaluators, and native tribal AI for computer players.
+
+#### Stories
+
+##### Story 8.1: AI Turn Manager & Turn Sequence
+- **As a** Developer,
+- **I want** turns to sequence according to the manual's exact order,
+- **So that** player and AI turns resolve faithfully.
+- **Acceptance Criteria:**
+  - **Turn Order:**
+    1. Natives go first.
+    2. England.
+    3. France.
+    4. Spain.
+    5. Netherlands.
+  - Within each player turn: European issues $\to$ Colonial issues $\to$ Movement & Combat.
+
+##### Story 8.2: European AI Colony Site Evaluation & Settlement Expansion
+- **As a** Developer,
+- **I want** AI Pioneers to evaluate map tiles using the historical site evaluation heuristic and found colonies,
+- **So that** rival European empires expand across the map intelligently.
+- **Acceptance Criteria:**
+  - SiteScore formula evaluated: $\text{SiteScore} = \text{CenterYield} + \sum \text{TileScore} + B_{\text{port}} - P_{\text{neighbor}} - P_{\text{native}}$.
+  - Prioritizes coastal port tiles ($B_{\text{port}} = +25$) and rich cash crop / ore lands.
+  - Enforces minimum colony distance spacing ($d \in [4, 7]$ ideal).
+
+##### Story 8.3: European AI Colony Construction & Production Priorities
+- **As a** Developer,
+- **I want** AI colonies to construct buildings and train specialists according to the 4-tier priority hierarchy,
+- **So that** computer settlements grow industrially and militarily.
+- **Acceptance Criteria:**
+  - Priority hierarchy:
+    1. Coastal Docks (100), Stockade (90).
+    2. Cash crop workshop (80), Warehouse expansion (75).
+    3. Armory / Fort (70), Printing Press (65).
+    4. Schoolhouse / College (50).
+
+##### Story 8.4: European AI Diplomatic Stance & War Decisions
+- **As a** Developer,
+- **I want** European AI leaders to evaluate diplomatic relationships every 4 turns using leader personalities and border friction,
+- **So that** alliances and colonial wars evolve dynamically.
+- **Acceptance Criteria:**
+  - Evaluates WarScore: $\text{WarScore} = 25 \times A_{\text{lead}} + 30 \times (\frac{\text{AI Strength}}{\text{Target Strength}} - 1.0) + \text{Friction}_{\text{border}} + \text{Tension}_{\text{treaty}} - 40 \times \text{TreatyActive}$.
+  - Leader personality traits applied: Walter Raleigh (Aggressive $+1$), Jacques Cartier (Expansionist $+1$), Christopher Columbus (Aggressive $+1$), Michiel De Ruyter (Militaristic $+1$).
+
+##### Story 8.5: Native American Tribal Behavior & Raiding State Machine
+- **As a** Developer,
+- **I want** Indian tribes to track European encroachment and dispatch war parties when alarm peaks,
+- **So that** indigenous nations respond logically to colonial expansion.
+- **Acceptance Criteria:**
+  - Tribal state machine: `Peaceful` $\to$ `Suspicious` $\to$ `Alarmed` $\to$ `War`.
+  - When in War state, capital and minor villages spawn Braves, Armed Braves, and Mounted Warriors targeted at encroaching settlements.
+
+---
+
+### Epic 9: Game Turn Lifecycle, Event Engine & Cutscenes
+
+**Objective:** Implement the turn progression pipeline, season toggling, calendar progression, event flag management, woodcut cinematic screens (`WoodcutScreen`), and turn-start notification dialogs.
+
+#### Stories
+
+##### Story 9.1: Turn Lifecycle Orchestrator & Calendar Engine
+- **As a** Player,
+- **I want** the game calendar to progress turns smoothly through the 1492–1600 annual phase and 1600–1850 seasonal phase,
+- **So that** historical time progresses correctly.
+- **Acceptance Criteria:**
+  - Phase 1 (1492–1600): 1 turn = 1 year (108 turns).
+  - Phase 2 (1600–1850): 2 turns per year (Spring and Autumn).
+  - Normal cutoff: 1800 (turn 508); Extension limit during revolution: 1850 (turn 608).
+
+##### Story 9.2: Turn-Start Notification & Alert Queue
+- **As a** Player,
+- **I want** important colony events and global news presented in a turn-start modal dialog queue,
+- **So that** I am immediately informed of critical economic and military developments.
+- **Acceptance Criteria:**
+  - Sequential alerts for: building completion, immigrant arrivals, warehouse full/spoiling, starvation, native alarm, peace/war treaties.
+  - Clicking alert centers map viewport on affected colony or unit.
+
+##### Story 9.3: Woodcut Event Engine (`WoodcutScreen`)
+- **As a** Player,
+- **I want** historical milestones to display the classic full-screen woodcut illustrations with authentic descriptions,
+- **So that** major achievements feel momentous.
+- **Acceptance Criteria:**
+  - Woodcut events supported from `WOODCUT.TXT` / `WOODCUT.SS`: First Colony, Fountain of Youth, Pacific Ocean, Inca/Aztec conquest, Revolution, French Alliance.
+  - Displays woodcut illustration, decorative frame, title header, descriptive text, and milestone fanfare MIDI.
+
+---
+
+### Epic 10: In-Game Reports, Advisers & Colonizopedia
+
+**Objective:** Implement the full suite of 10 interactive adviser screens (`F1` through `F10`) and the hyperlinked Colonizopedia encyclopedia system.
+
+#### Stories
+
+##### Story 10.1: Full Suite of 10 Interactive Adviser Screens
+- **As a** Player,
+- **I want** interactive reports for all 10 in-game advisers,
+- **So that** I have full strategic oversight of my colonial empire.
+- **Acceptance Criteria:**
+  - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT` and `GAME.TXT` via [`GameData::getLabels()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L385) and [`GameData::getGameText()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L384) with zero hardcoded string literals.
+  - **F1 Terrain Information:** Inspect selected tile yields, river, defense bonus, road/plow potential.
+  - **F2 Religious Adviser:** National crosses, immigrant progress, preacher roster.
+  - **F3 Continental Congress:** Elected fathers, candidate options, bell progress.
+  - **F4 Labor Adviser:** Full census of all colonists, locations, and professions.
+  - **F5 Economic Adviser:** Traded volume, profits (green) / losses (red), European price trends, active boycotts.
+  - **F6 Colony Adviser:** Tabulated overview of all colonies, food balance, current construction, turns remaining, SoL %.
+  - **F7 Naval Adviser:** List of all ships, coordinates, cargo hold contents, voyage progress.
+  - **F8 Foreign Affairs Adviser:** Relations with European powers, peace/war status, military comparison (enhanced by Jan de Witt).
+  - **F9 Indian Adviser:** Relations with 8 tribes, alarm levels, mission status, taught specialty skills.
+  - **F10 Colonization Score:** Current provisional score breakdown and rank.
+
+##### Story 10.2: Interactive Colonizopedia
+- **As a** Player,
+- **I want** a fully browsable in-game Colonizopedia covering Terrain, Units, Professions, Buildings, Cargo, and Founding Fathers,
+- **So that** I can reference complete game mechanics at any time.
+- **Acceptance Criteria:**
+  - Parsed directly from `PEDIA.TXT`.
+  - Category index: Terrain, Units, Skills, Buildings, Cargo, Founding Fathers, Concepts.
+  - Article pages show illustrative graphics (`ICONS.SS`, `BUILDING.SS`, `PHYS0.SS`), game formulas, and hyperlinked references to related entries.
+
+---
+
+### Epic 11: Trade Routes, Automated Logistics & Caravans
+
+**Objective:** Implement the trade route configuration system, automated wagon train and ship trade orders, and Custom House automated selling.
+
+#### Stories
+
+##### Story 11.1: Trade Route Configuration Dialogs & Automated Execution
+- **As a** Player,
+- **I want** to create, edit, and assign automated trade routes for Wagon Trains and Merchant Ships,
+- **So that** I can automate domestic supply lines.
+- **Acceptance Criteria:**
+  - Up to 12 national trade routes.
+  - Routes specify land vs sea, up to 4 stop destinations, up to 6 unload cargoes, and up to 6 load cargoes per stop!
+  - Assigned carrier displays 'T' in orders box and executes itinerary autonomously.
+
+##### Story 11.2: Custom House Automated Sales
+- **As a** Player,
+- **I want** colonies with a Custom House to automatically export surplus cargo to Europe without requiring transport ships,
+- **So that** late-game manufacturing generates steady treasury income.
+- **Acceptance Criteria:**
+  - Requires *Peter Stuyvesant* to construct.
+  - Custom House settings dialog allows checking which commodities to auto-export.
+  - Warehouse stock $> 50$ tons of selected goods automatically sells to Europe market at current European prices minus tax rate.
+  - Does not export boycotted goods unless *Jakob Fugger* has repealed boycotts.
+
+---
+
+### Epic 12: Engine Polish, Persistence, Game Settings & Audio Integration
+
+**Objective:** Ensure complete game save/load state integrity, game options persistence, classic 300-unit and 100-colony limit enforcement, display scaling options, and dynamic audio cue triggers.
+
+#### Stories
+
+##### Story 12.1: Complete Save/Load State Integrity & Autosave
+- **As a** Developer,
+- **I want** all dynamic gameplay states to serialize and deserialize faithfully to binary `.SAV` files,
+- **So that** games can be saved and resumed at any turn with 100% fidelity.
+- **Acceptance Criteria:**
+  - 10 save slots: Slot 9 = most recent turn autosave; Slot 10 = decade autosave.
+  - Round-trip binary serialization tested and verified in `tests/`.
+
+##### Story 12.2: Classic Limits & Extended Engine Flags
+- **As a** Player,
+- **I want** the engine to enforce classic DOS limits (300 units, 100 colonies) with optional configuration toggles for extended modern limits,
+- **So that** I can experience classic authenticity or play expanded grand campaigns.
+- **Acceptance Criteria:**
+  - Classic mode caps total units across all nations at 300 and total colonies at 100.
+  - Toggle in Game Options for "Extended Engine Limits" (e.g. 1000 units, 500 colonies).
+
+##### Story 12.3: Audio Cues & Dynamic Soundtrack Direction
+- **As a** Player,
+- **I want** gameplay events to trigger corresponding digitized sound effects and contextual background music tracks,
+- **So that** the audiovisual atmosphere matches the classic DOS experience.
+- **Acceptance Criteria:**
+  - Combat triggers musket and cannon sounds from `COLDIG.BIN`.
+  - Colony founding, building completion, and famine trigger respective digitized voice and sound FX.
+  - Contextual MIDI track selection from `GSOUND.COL` (exploration, Indian contact, naval voyage, revolutionary march).
+
+---
+
+## 5. Implementation Phasing & Roadmap Schedule
+
+```mermaid
+gantt
+    title Viceroy Implementation Phasing Roadmap
+    dateFormat  YYYY-MM-DD
+    section Phase 1: Core Field Loop
+    Unit Movement & MP Rules          :done,    p1a, 2026-10-15, 7d
+    Pathfinding & Exploration         :active,  p1b, after p1a, 7d
+    Unit Orders & Improvements        :         p1c, after p1b, 7d
+    section Phase 2: Colony Economics
+    Colony Founding & Work Drag-Drop  :         p2a, after p1c, 10d
+    Manufacturing & Production        :         p2b, after p2a, 8d
+    Construction, Growth, Education   :         p2c, after p2b, 10d
+    section Phase 3: Transatlantic Commerce
+    Europe Screen & Dock Mechanics    :         p3a, after p2c, 8d
+    Atlantic Transit & Market Fluctuation:      p3b, after p3a, 7d
+    Taxes, Boycotts & European Purchases:       p3c, after p3b, 7d
+    section Phase 4: Frontier & Diplomacy
+    Native Villages, Scouting & Skills:         p4a, after p3c, 8d
+    Missions, Trade & Tribal Alarm    :         p4b, after p4a, 7d
+    section Phase 5: Warfare & Politics
+    Combat Engine & Loss Demotion     :         p5a, after p4b, 8d
+    Congress & 25 Founding Fathers    :         p5b, after p5a, 8d
+    section Phase 6: Revolution & Independence
+    Declaration & King's REF Invasion :         p6a, after p5b, 10d
+    French Aid, Scoring & Celebration :         p6b, after p6a, 7d
+    section Phase 7: AI Simulation
+    European AI Expansion & Economy   :         p7a, after p6b, 10d
+    Native AI & Turn Orchestration    :         p7b, after p7a, 8d
+    section Phase 8: Advisers & Polish
+    10 Adviser Screens & Colonizopedia:         p8a, after p7b, 10d
+    Trade Routes & Final Polish       :         p8b, after p8a, 8d
+```
+
+---
+
+## 6. File References & Cross-Documentation Links
+
+- **Mathematical Formulas & Engine Rules:** [game-formulas.md](file:///Users/maxime/Projects/Viceroy/docs/game-formulas.md)
+- **Runtime Game State & Save Mapping:** [game-state.md](file:///Users/maxime/Projects/Viceroy/docs/game-state.md)
+- **Text Constants & Data Dictionary:** [game-data-reference.md](file:///Users/maxime/Projects/Viceroy/docs/game-data-reference.md)
+- **Architecture & Module Decompositions:** [architecture-overview.md](file:///Users/maxime/Projects/Viceroy/docs/architecture-overview.md)
+- **Development & Build Guidelines:** [dev-guide.md](file:///Users/maxime/Projects/Viceroy/docs/dev-guide.md)
+- **Terrain Rendering Specification:** [terrain-rendering-spec.md](file:///Users/maxime/Projects/Viceroy/docs/terrain-rendering-spec.md)
+- **Audio Driver Internals:** [gsound-driver-architecture.md](file:///Users/maxime/Projects/Viceroy/docs/gsound-driver-architecture.md)

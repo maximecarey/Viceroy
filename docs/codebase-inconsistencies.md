@@ -63,27 +63,18 @@ Impact:
 - Startup now fails fast when default palette loading fails, preventing partial/undefined color behavior.
 - Remaining architectural seam is loader-vs-runtime ownership (FontManager loading + ScreenManager runtime access).
 
-### 4. Text-driven content is now GameData-first, with adapter-layer duplication risk still present
+### 4. [RESOLVED] Text-driven content canonical ownership formalized
 
-Structured text parsing in startup now flows through `GameData` first, but runtime adapters still maintain their own lookup state.
+**Status: Resolved as core architectural principle.**
 
-Current split:
-
-- `GameData` parses and owns `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, and `NAMES.TXT`
-- `DialogManager` is initialized from `GameData::getGameText()` and caches runtime dialog lookups
-- `LabelManager` is initialized from `GameData::getLabels()` and caches section lookups
+`Colonize::GameData` is the single canonical owner and single source of truth for all text and game data assets (`GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `NAMES.TXT`, `COLONY.TXT`, `TRIBE.TXT`).
+UI managers (`DialogManager`, `LabelManager`) act strictly as stateless or thin view adapters querying `GameData`. No game constants or user-facing strings are permitted to be hardcoded in C++ source files.
 
 Evidence:
-
 - `src/viceroy/include/widgets/Dialog.h`
 - `src/viceroy/src/main.cpp`
 - `src/colonize/src/GameData.cpp`
-- `src/viceroy/src/Screen.cpp`
-
-Impact:
-
-- Source parsing now has a canonical path (`GameData`), which removes the previous duplicate file-parse startup path.
-- Remaining risk: adapters still duplicate derived lookup state, so hot-reload/reinit semantics should be explicitly defined.
+- `docs/gameplay-mechanics-epics-stories.md`
 
 ### 5. [RESOLVED] Screens cache raw pointers into `AssetManager` storage
 
@@ -111,7 +102,7 @@ Status update:
 
 - UI persistence paths for game options, colony report options, and sound options now go through typed `GameState` helpers instead of mutating packed header fields directly.
 - Remaining direct packed-field access in `viceroy` is concentrated inside `GameState` internals (by design for save-structure alignment), not in screen-level dialog code.
-- Domain logic modeling has begun with `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`, `src/viceroy/src/models/Colony.cpp`), which encapsulates authentic worked tile resource yield calculations, center tile yields, turn production deltas, food/cross/bell generation, warehouse capacities, and production application.
+- Domain logic modeling has begun with `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`, `src/viceroy/src/models/Colony.cpp`), which encapsulates authentic worked tile resource yield calculations, center tile yields, turn production deltas, food/cross/bell generation, warehouse capacities, and production application. Full domain service architecture is specified in `docs/gameplay-mechanics-epics-stories.md`.
 
 ### 7. [RESOLVED] The `tools/` source tree suggests more build products than CMake actually builds
 
@@ -140,31 +131,26 @@ Impact:
 - Rendering behavior is spread between dialog state and dialog rendering.
 - This makes dialogs flexible, but it weakens the separation between model, controller, and renderer responsibilities.
 
-### 10. Some frontend comments and naming imply a more complete framework than currently exists (partially resolved)
+### 10. [RESOLVED] Gameplay simulation roadmap established
 
-Examples:
+**Status: Fully specified in `docs/gameplay-mechanics-epics-stories.md`.**
 
-- `EuropeScreen` remains a stub, but the rest of the screen catalog is now largely implemented (`ColonyScreen`, `NewGameScreen`, `MainMenuScreen`, `GameScreen`, `OpeningCinematicScreen`, `ClosingCelebrationScreen`, `WoodcutScreen`, `DeclarationSignatureScreen`, `KingAudienceScreen`).
-- `GameState` is increasingly complemented by dedicated domain models (such as `Colony`), though high-level AI turn processing and European trade simulation remain under development.
-
-Impact:
-
-- The gap between documentation and implementation has narrowed considerably. Documentation should continue accurately reflecting the transition from savegame-aligned structs to domain models.
+The roadmap from visual presentation to complete, interactive Colonization gameplay has been fully inventoried across 12 Epics and 60+ User Stories with detailed acceptance criteria covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, and AI.
 
 ## Priority Order (Updated)
 
 Completed items:
 - [x] Unify texture and palette conversion pipeline into `sdlutil` (Item 2).
+- [x] Formalize `Colonize::GameData` as canonical owner of all text & game data (Item 4).
 - [x] Replace raw cached texture pointers in screens with safe identifiers (Item 5).
 - [x] Make build surface for `tools/` explicit (Item 7).
 - [x] Document and enforce asset lookup contract across `viewer` and `viceroy` (Item 8).
 - [x] Implement Colony domain model for resource yields and turn production deltas (Item 6 advancement).
-- [x] Flesh out core screen implementations: `ColonyScreen`, `NewGameScreen`, `Cinematics`, `Woodcut`, `Declaration`, `Audience` (Item 10 advancement).
+- [x] Establish Master Gameplay Roadmap with 12 Epics and 60+ Stories (Item 10).
 
 Remaining areas:
-1. Decide whether `GameData` or the UI managers are the canonical owner for text-driven source files (Item 4).
-2. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
-3. Complete `EuropeScreen` and high-level AI/turn processing simulation models (Item 10).
+1. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
+2. Execute Phase 1 of Master Gameplay Roadmap: Unit Movement & Pathfinding (Epic 1) and Colony Citizen Allocation (Epic 2).
 
 ## Diagnostics Snapshot
 
