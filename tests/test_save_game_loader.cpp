@@ -16,10 +16,15 @@
 #include "screens/GameScreen.h"
 #include "screens/NewGameScreen.h"
 #include "screens/ColonyScreen.h"
+#include "screens/LoadGameScreen.h"
 #include "models/Colony.h"
 #include "EntityRenderer.h"
 #include "colonize/TextParser.h"
 #include "colonize/GameData.h"
+#include "colonize/PhysSprites.h"
+#include "game/UnitSelectionDialog.h"
+#include "game/MovementSystem.h"
+#include "game/UnitActionSystem.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -965,7 +970,15 @@ TEST(test_unit_mouse_click_selection_and_cycle) {
 
     // In COLONY00.SAV, human nation is Spain (owner 2).
     // Unit 2 is a Spanish Caravel at (48, 34).
-    // Unit 92 (Soldier) and Unit 97 (Dragoon) are also at (48, 34).
+    // Unit 92 (Soldier) and Unit 97 (Dragoon) are aboard the Caravel.
+    // Add a second Spanish ship at (48, 34) to test cycling between multiple pieces while carried cargo is skipped.
+    Colonize::UnitData secondShip{};
+    secondShip.x = 48;
+    secondShip.y = 34;
+    secondShip.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman);
+    secondShip.owner = 2;
+    int ship2Idx = result.gameState->addUnit(secondShip);
+
     viewport.centerOnTile(48, 34);
 
     int screenW = 320, screenH = 200;
@@ -2859,6 +2872,336 @@ TEST(test_colony_screen_unit_bounding_box) {
     assert(bin1Rect.h == 21);
 }
 
+TEST(test_fog_of_war_sprite_and_edge_blending) {
+    // 1. Verify sprite index constants (1-indexed 149 is 0-indexed 148)
+    assert(Colonize::PhysMisc::FogOfWar == 148);
+    assert(Colonize::PhysMisc::PlowedField == 149);
+
+    std::string assetsDir = getTestAssetsPath();
+    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(res.gameState != nullptr);
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto phys = assetManager.loadSpriteSheet("PHYS0.SS");
+    assert(phys != nullptr);
+    assert(phys->getSprite(Colonize::PhysMisc::FogOfWar) != nullptr);
+
+    auto terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
+    assert(terrain != nullptr);
+
+    // 2. Test TerrainBlender getBlendTexture
+    Viceroy::TerrainBlender blender;
+    for (int dir = 0; dir < 4; ++dir) {
+        int maskSprite = Colonize::PhysSpecial::BlendNorth + dir;
+        SDL_Texture* tex = blender.getBlendTexture(renderer, assetManager, 10 /* Ocean */, maskSprite,
+                                                  phys->data.get(), terrain->data.get());
+        assert(tex != nullptr);
+    }
+
+    // 3. Render viewport with FoW active
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(*res.gameState);
+    viewport.initialize();
+    viewport.centerOnTile(16, 34);
+    viewport.render(renderer, assetManager, fontManager.get());
+    SDL_RenderPresent(renderer);
+
+    // Verify non-zero pixels rendered
+    SDL_LockSurface(surface);
+    const uint32_t* pixels = static_cast<const uint32_t*>(surface->pixels);
+    int nonZero = 0;
+    for (int i = 0; i < 320 * 200; ++i) {
+        if (pixels[i] != 0) nonZero++;
+    }
+    SDL_UnlockSurface(surface);
+    assert(nonZero > 10000);
+
+    blender.clearCache();
+    viewport.clearTextureCaches();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_render_load_and_message_boxes_to_png) {
+    std::string assetsDir = getTestAssetsPath();
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    auto gameData = std::make_shared<Colonize::GameData>();
+    gameData->load(assetsDir);
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromTextFile(gameData->getLabels());
+
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameData->getGameText());
+
+    Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+    dialogRenderer.setPalette(fontManager->getPalette());
+    dialogRenderer.setFontManager(fontManager);
+    dialogRenderer.setAssetManager(&assetManager);
+
+    Viceroy::SoundManager soundManager;
+
+    // 1. Render LoadGameScreen
+    {
+        auto loadScreen = std::make_unique<Viceroy::LoadGameScreen>();
+        loadScreen->setRenderer(renderer);
+        loadScreen->setDialogManager(&dialogManager);
+        loadScreen->setDialogRenderer(&dialogRenderer);
+        loadScreen->setLabelManager(&labelManager);
+        loadScreen->setAssetManager(&assetManager);
+        loadScreen->setSoundManager(&soundManager);
+        loadScreen->setGameData(gameData);
+        loadScreen->setFontManager(fontManager);
+        loadScreen->setPalette(fontManager->getPalette());
+        loadScreen->setAssetsPath(assetsDir);
+        loadScreen->onEnter();
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        loadScreen->render(renderer);
+        SDL_RenderPresent(renderer);
+        saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_loadgame_screen.png");
+    }
+
+    // 2. Render GameScreen with rumor dialog
+    {
+        auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+        assert(res.gameState != nullptr);
+        auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
+        gameScreen->setRenderer(renderer);
+        gameScreen->setDialogManager(&dialogManager);
+        gameScreen->setDialogRenderer(&dialogRenderer);
+        gameScreen->setLabelManager(&labelManager);
+        gameScreen->setAssetManager(&assetManager);
+        gameScreen->setSoundManager(&soundManager);
+        gameScreen->setGameData(gameData);
+        gameScreen->setFontManager(fontManager);
+        gameScreen->setPalette(fontManager->getPalette());
+        gameScreen->setAssetsPath(assetsDir);
+        gameScreen->onEnter();
+
+        auto dialog = dialogManager.createDialog("LOSTCITY1");
+        assert(dialog != nullptr);
+        dialog->setPortraitAsset("MSS3.SS");
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        gameScreen->render(renderer);
+        dialogRenderer.renderDialog(*dialog, true);
+        SDL_RenderPresent(renderer);
+        saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_rumor_screen.png");
+    }
+
+    // 3. Render GameScreen with Tile Unit Selection dialog
+    {
+        auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+        assert(res.gameState != nullptr);
+        auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
+        gameScreen->setRenderer(renderer);
+        gameScreen->setDialogManager(&dialogManager);
+        gameScreen->setDialogRenderer(&dialogRenderer);
+        gameScreen->setLabelManager(&labelManager);
+        gameScreen->setAssetManager(&assetManager);
+        gameScreen->setSoundManager(&soundManager);
+        gameScreen->setGameData(gameData);
+        gameScreen->setFontManager(fontManager);
+        gameScreen->setPalette(fontManager->getPalette());
+        gameScreen->setAssetsPath(assetsDir);
+        gameScreen->onEnter();
+
+        // Prepare units: Caravel, Sentry Soldier aboard, and Dragoons
+        std::vector<int> unitIndices;
+        int activeIdx = gameScreen->getGameState()->getActiveUnitIndex();
+        if (activeIdx >= 0) {
+            unitIndices.push_back(activeIdx);
+        }
+        // Add additional units for demonstration
+        Colonize::UnitData uSoldier{};
+        uSoldier.owner = 2; // Spain
+        uSoldier.type = 1;  // Soldier
+        uSoldier.profession = 8; // Fisherman
+        uSoldier.order = Viceroy::UnitActionSystem::kOrderSentry;
+        int sIdx = gameScreen->getGameState()->addUnit(uSoldier);
+        unitIndices.push_back(sIdx);
+
+        Colonize::UnitData uDragoon{};
+        uDragoon.owner = 2; // Spain
+        uDragoon.type = 4;  // Dragoons
+        uDragoon.profession = 21; // Soldier
+        uDragoon.order = Viceroy::UnitActionSystem::kOrderFortify;
+        int dIdx = gameScreen->getGameState()->addUnit(uDragoon);
+        unitIndices.push_back(dIdx);
+
+        auto dialog = Viceroy::createTileUnitSelectionDialog(dialogManager, *gameScreen->getGameState(), gameData.get(), unitIndices, activeIdx, fontManager->getNormalFont());
+        assert(dialog != nullptr);
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        gameScreen->render(renderer);
+        dialogRenderer.renderDialog(*dialog, true);
+        SDL_RenderPresent(renderer);
+        saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_unit_selection_dialog.png");
+    }
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_tile_unit_selection_dialog) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto gameData = std::make_shared<Colonize::GameData>();
+    gameData->load(assetsDir);
+
+    // 1. Verify formatTileUnitName
+    // Spanish Dragoons (Soldier)
+    Colonize::UnitData u1{};
+    u1.owner = 2; // Spanish
+    u1.type = 4;  // Dragoons
+    u1.profession = 21; // Soldier
+    assert(Viceroy::formatTileUnitName(u1, gameData.get()) == "Spanish Dragoons (Soldier)");
+
+    // Spanish Soldier (Fisherman)
+    Colonize::UnitData u2{};
+    u2.owner = 2; // Spanish
+    u2.type = 1;  // Soldier
+    u2.profession = 8; // Fisherman
+    assert(Viceroy::formatTileUnitName(u2, gameData.get()) == "Spanish Soldier (Fisherman)");
+
+    // Spanish Caravel (naval, no profession)
+    Colonize::UnitData u3{};
+    u3.owner = 2; // Spanish
+    u3.type = 13; // Caravel
+    u3.profession = 0;
+    assert(Viceroy::formatTileUnitName(u3, gameData.get()) == "Spanish Caravel");
+
+    // English Merchantman
+    Colonize::UnitData u4{};
+    u4.owner = 0; // English
+    u4.type = 14; // Merchantman
+    assert(Viceroy::formatTileUnitName(u4, gameData.get()) == "English Merchantman");
+
+    // Dutch Colonist (Farmer)
+    Colonize::UnitData u5{};
+    u5.owner = 3; // Dutch
+    u5.type = 0;  // Colonist
+    u5.profession = 0; // Farmer
+    assert(Viceroy::formatTileUnitName(u5, gameData.get()) == "Dutch Colonist (Farmer)");
+
+    // 2. Verify getPlayerUnitsAtTile and sortUnitsForTileSelection
+    Viceroy::GameState state;
+    state.setPlayerControl(2, Colonize::PlayerControl::Human);
+
+    // u3: Spanish Caravel at (15, 20)
+    u3.x = 15; u3.y = 20;
+    int shipIdx = state.addUnit(u3);
+
+    // u2: Spanish Soldier (Fisherman) at (15, 20) in sentry aboard Caravel
+    u2.x = 15; u2.y = 20;
+    u2.order = Viceroy::UnitActionSystem::kOrderSentry;
+    int soldierIdx = state.addUnit(u2);
+    Viceroy::MovementSystem::boardUnitOntoShip(state, *gameData, soldierIdx, shipIdx);
+
+    // u1: Spanish Dragoon (Soldier) at (15, 20)
+    u1.x = 15; u1.y = 20;
+    int dragoonIdx = state.addUnit(u1);
+
+    auto unitsAtTile = Viceroy::getPlayerUnitsAtTile(state, 2, 15, 20);
+    assert(unitsAtTile.size() == 3);
+
+    // Sorting: Ship first, carried soldier next, dragoon last
+    auto sorted = Viceroy::sortUnitsForTileSelection(state, gameData.get(), unitsAtTile);
+    assert(sorted.size() == 3);
+    assert(sorted[0] == shipIdx);
+    assert(sorted[1] == soldierIdx);
+    assert(sorted[2] == dragoonIdx);
+
+    // 3. Verify createTileUnitSelectionDialog
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameData->getGameText());
+
+    state.setActiveUnitIndex(shipIdx);
+    auto dialog = Viceroy::createTileUnitSelectionDialog(dialogManager, state, gameData.get(), unitsAtTile, shipIdx);
+    assert(dialog != nullptr);
+    assert(dialog->getOptions().size() == 3);
+    assert(dialog->getOptions()[0].text == "Spanish Caravel");
+    assert(dialog->getOptions()[0].unitIcon.has_value());
+    assert(dialog->getOptions()[0].isActiveUnit == true); // Active unit!
+    assert(dialog->getOptions()[1].text == "Spanish Soldier (Fisherman)");
+    assert(dialog->getOptions()[1].unitIcon.has_value());
+    assert(dialog->getOptions()[1].isActiveUnit == false);
+    assert(dialog->getOptions()[2].text == "Spanish Dragoons (Soldier)");
+    assert(dialog->getOptions()[2].unitIcon.has_value());
+    assert(dialog->getOptions()[2].isActiveUnit == false);
+
+    // 4. Verify clicking a unit with an active order clears order and keeps dialog open,
+    // while clicking a unit without active order activates it and allows dialog to close.
+    dialog->setOptionActivatedCallback([&state, sorted](Viceroy::Dialog& dlg, int selectedOption) {
+        if (selectedOption >= 0 && selectedOption < static_cast<int>(sorted.size())) {
+            const int chosenUnit = sorted[selectedOption];
+            auto* u = state.getUnit(chosenUnit);
+            if (u && u->order != Viceroy::UnitActionSystem::kOrderNone) {
+                u->order = Viceroy::UnitActionSystem::kOrderNone;
+                u->turnsWorked = 0;
+                if (selectedOption < static_cast<int>(dlg.getOptions().size())) {
+                    if (dlg.getOptions()[selectedOption].unitIcon.has_value()) {
+                        dlg.getOptions()[selectedOption].unitIcon->order = Viceroy::UnitActionSystem::kOrderNone;
+                    }
+                }
+                dlg.keepOpen();
+                return;
+            }
+
+            state.setActiveUnitIndex(chosenUnit);
+        }
+    });
+
+    // Option 1: Soldier on Sentry
+    assert(state.getUnit(soldierIdx)->order == Viceroy::UnitActionSystem::kOrderSentry);
+    dialog->activateOption(1);
+    // Order should be cleared and dialog kept open
+    assert(state.getUnit(soldierIdx)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(dialog->getOptions()[1].unitIcon->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(dialog->shouldKeepOpen() == true);
+    assert(state.getActiveUnitIndex() == shipIdx); // active unit was not changed!
+
+    // Option 1 again: now that order is None, clicking activates the unit and allows dialog to close
+    dialog->activateOption(1);
+    assert(dialog->shouldKeepOpen() == false);
+    assert(state.getActiveUnitIndex() == soldierIdx); // now Soldier is active!
+
+    // Option 0: Ship (which has order None), clicking activates the ship and allows dialog to close
+    dialog->activateOption(0);
+    assert(dialog->shouldKeepOpen() == false);
+    assert(state.getActiveUnitIndex() == shipIdx);
+}
+
 void run_save_game_loader_tests() {
     test_load_save_game_valid_file_runner r1;
     test_load_save_game_nonexistent_file_runner r2;
@@ -2898,6 +3241,9 @@ void run_save_game_loader_tests() {
     test_colony_model_yield_and_turn_production_runner r34;
     test_colony_dock_units_and_cargo_runner r35;
     test_colony_screen_unit_bounding_box_runner r36;
+    test_fog_of_war_sprite_and_edge_blending_runner r37;
+    test_tile_unit_selection_dialog_runner r_tile_units;
+    test_render_load_and_message_boxes_to_png_runner r38;
 }
 
 

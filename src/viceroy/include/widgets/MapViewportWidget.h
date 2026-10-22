@@ -104,6 +104,17 @@ public:
     const TerrainBlender& getTerrainBlender() const { return _terrainBlender; }
     bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;
 
+    void setAnimatingUnit(int unitIndex, float tileX, float tileY) {
+        _animatingUnitIdx = unitIndex;
+        _animatingUnitTileX = tileX;
+        _animatingUnitTileY = tileY;
+    }
+    void clearAnimatingUnit() {
+        _animatingUnitIdx = -1;
+    }
+    bool isUnitAnimating() const { return _animatingUnitIdx >= 0; }
+    int getAnimatingUnitIndex() const { return _animatingUnitIdx; }
+
 private:
     GameState& gameState();
     const GameState& gameState() const;
@@ -120,6 +131,7 @@ private:
     void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
     void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY);
     void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, const CachedSpriteSheet& physTextures);
+    void renderFogOfWarBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, uint8_t playerMask);
     void renderIndianVillagesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
     void renderColoniesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
     void renderColonyLabels(SDL_Renderer* renderer, FontManager* fontManager, const SDL_Rect& viewportRect, float scaleX, float scaleY);
@@ -148,6 +160,10 @@ private:
     };
     std::unordered_map<int, TileUnitGroup> _tileGroups;
     std::unordered_set<int> _colonyTileIndices;
+
+    int _animatingUnitIdx = -1;
+    float _animatingUnitTileX = 0.0f;
+    float _animatingUnitTileY = 0.0f;
 };
 
 } // namespace Viceroy

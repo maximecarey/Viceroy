@@ -210,14 +210,50 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `x`, `y` | uint8_t | Position on map |
 | `type` | UnitType | Unit type (0-22) |
 | `owner` | uint8_t (4 bits) | Owner nation (0-3 European, 4-11 Indian) |
-| `moves` | uint8_t | Movement points remaining this turn |
+| `moves` | uint8_t | Accumulated movement sub-points spent this turn ($0$ = fresh turn / unmoved; $S_{\text{max}} = \text{baseMovement} \times 3$; moves remaining = $\max(0, S_{\text{max}} - \text{moves})$) |
 | `order` | UnitOrder | Current order |
 | `holdsOccupied` | uint8_t | Cargo slots used (0-6 for ships) |
 | `cargoItem[0-5]` | uint8_t (4 bits each) | Cargo type in each hold |
 | `cargoHold[6]` | uint8_t[] | Quantity in each hold |
 | `turnsWorked` | uint8_t | Turns spent on current task |
 | `profession` | Profession | Innate profession (or treasure value × 100) |
-| `transportChain` | TransportChain | Linked list for units aboard transports |
+| `transportChain` | TransportChain | Linked list (`prevUnitIdx`, `nextUnitIdx`, carrier flags) for units aboard transports |
+
+#### Unit Orders (`NAMES.TXT @ORDERS`)
+
+| Order ID | Name | Hotkey | Description & State Transition |
+| :---: | :--- | :---: | :--- |
+| `0` | **No Orders** | — | Unit is active and ready to receive commands |
+| `1` | **Sentry** | `S` | Unit rests, waking only when an enemy approaches within sight radius |
+| `5` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn) |
+| `6` | **Fortified** | — | Unit defense rating increased by $+50\%$; displays defense fort icon |
+| `7` | **Build Road** | `R` | Pioneer works on road improvement ($3$ turns required, $20$ tools consumed) |
+| `8` | **Plow Field / Clear Forest** | `P` | Pioneer works on plow ($5$ turns) or forest clear ($8$ turns, yields 20 lumber) |
+
+#### Transport Chains & Hold Management
+Transports maintain an intrusive doubly-linked list of passengers and cargo (`transportChain`):
+- `prevUnitIdx`: Index of the preceding unit in the chain (carrier or previous passenger/cargo), or `-1` (`0xFFFF`) if free/unboarded.
+- `nextUnitIdx`: Index of the next unit in the chain (carrier or next passenger/cargo), or `-1` at list termination.
+- **Bidirectional Traversal**: In original DOS save files and runtime state, the chain can originate from either `nextUnitIdx` or `prevUnitIdx` on the carrier. `MovementSystem::getContainedUnits` traverses the intrusive list bidirectionally (BFS) without crossing into other naval units/carriers.
+- **Direct Carrier Resolution**: `MovementSystem::getCarrierUnitIndex` directly traverses the unit's `transportChain` to locate the parent naval transport, supporting multi-passenger chains regardless of transient coordinate updates, falling back to same-tile matching for unlinked sentry units.
+- **Map Viewport Rendering & Active Passenger Flashing**: Units contained within a carrier (`getCarrierUnitIndex >= 0`) are suppressed from standalone map piece rendering in `MapViewportWidget::renderUnits` unless the carried unit is currently the active unit (`activeUnitIndex`). When any unit is active on a tile (including a passenger aboard a boat), no other units are drawn on that tile; only the active unit flashes on and off against the terrain (the boat is not drawn while the passenger is active). Carried units without active status are excluded from direct map click cycling.
+- **Multi-Ship Co-Location**: When multiple ships share the same map or port tile, each ship strictly retains only the passenger units linked to its distinct transport chain. Units belonging to Ship A will not move with Ship B, and vice-versa.
+- **Sentry Units on Transports**: Boarded land units typically have `order = kOrderSentry` (`1`) and share the carrier ship's coordinates `(x, y)`. When a ship moves via `MovementSystem::executeMove` or multi-step GoTo drag-orders, all contained units are translated synchronously to the destination tile `(toX, toY)` without consuming their movement points.
+- **Awake Passenger Turn Cycling**: When a passenger unit aboard a ship has its orders cleared (`order = kOrderNone`), it becomes movable (`isUnitMovable == true`) and participates in standard turn cycling (`focusNextMovableUnit`), allowing it to be played and active during the player's turn.
+- **End-of-Turn Auto-Sentry**: At turn advance (`UnitActionSystem::advanceTurnUnits`), any unit aboard a carrier ship that remains without orders (`kOrderNone`) automatically transitions to sentry (`kOrderSentry`).
+- **Colony Entry Awakening**: When a carrier ship enters a friendly colony tile (`MovementSystem::executeMove`), all sentry units aboard automatically lose their orders (`order = kOrderNone`), have their moves reset to `0` so they are fully refreshed, and will be played/cycled during that turn.
+- **Orders Restrictions at Sea**: The only order that can be assigned to a unit aboard a boat on a water tile (at sea) is Sentry (`kOrderSentry`). Orders such as Fortify, Build Road, Plow, Colony, or GoTo are forbidden while aboard a ship at sea.
+- **Boat-to-Boat Transfer**: A unit aboard a carrier ship can move directly onto an adjacent friendly carrier ship with available capacity. The unit is unlinked from the old carrier's transport chain and linked into the new ship's transport chain.
+- **Multi-Unit Tile Selection Dialog**: Clicking on a map cell containing multiple player units (including carrier transports with sentry units aboard) opens a modal selection dialog (`UnitSelectionDialog`):
+  - **Tile-Sized Icons**: Each entry displays a 16x16 native tile-sized unit icon on the left, complete with drop shadow, nationality badge, and orders glyph ('S', 'F', '-', etc.).
+  - **Text Formatting**: Formatted dynamically as `{Country} {Unit type} ({Colonist profession})` (e.g., `Spanish Dragoons (Soldier)`, `Spanish Soldier (Fisherman)`, or `Spanish Caravel`).
+  - **Active Unit Indicator**: The active unit's tile icon is framed by a 1-pixel border in palette white (`PaletteIndex::White`).
+  - **Hierarchical Ordering**: Transports are sorted first, immediately followed by the passenger units aboard them, followed by ground units.
+  - **Clearing Active Orders**: Clicking on a unit that has an active order (e.g. Sentry 'S', Fortify 'F', Plow 'P', Road 'R', GoTo 'G') clears the order to `kOrderNone`, resets its moves to 0 (so it will be played and active), and updates its displayed orders badge to '-' while keeping the message box open.
+  - **Unit Activation**: Clicking on a unit that has no active order activates it, closes the message box, and centers the viewport if required.
+- **Save Game State Lifecycle**: When loading saves via `GameScreenDialogs`, `GameState::setGameData` is bound immediately upon transfer to ensure carrier lookups, unit movement rules, and viewport rendering have full access to unit definitions.
+- **Boarding Sources**: Units may board ships via field movement onto a transport's tile, dock interactions in `ColonyScreen`, or initial savegame/Europe placement.
+- **Disembarkation**: Disembarkation unlinks the unit from the transport chain, decrements carrier `holdsOccupied`, resets unit order to `kOrderNone` (`0`), and exhausts remaining movement points ($S \leftarrow 0$).
 
 #### Unit Location States
 
@@ -397,8 +433,8 @@ The Treasure unit type (10) is special:
 | State | Description | Tracked By |
 |-------|-------------|------------|
 | **Active** | Currently selected unit | `header.activeUnit` |
-| **Awaiting Orders** | No orders, turn not ended | `order == None`, `moves > 0` |
-| **Turn Complete** | Has moved or ordered | `moves == 0` or `order != None` |
+| **Awaiting Orders** | No orders, turn not ended | `order == None`, `moves < maxSubPoints` |
+| **Turn Complete** | Has moved or ordered | `moves >= maxSubPoints` or `order != None` |
 | **In Combat** | Attacking/defending | Transient, not persisted |
 | **Learning** | Colonist in Indian village | `order == LiveInVillage` |
 | **Training** | Unit being trained in school | Tracked in colony data |
@@ -526,8 +562,8 @@ The map consists of 4 layers of tile data.
 |-------|---------|
 | 0 | Base terrain + forest + water + physical features |
 | 1 | Improvements (roads `0x10`, plowed fields `0x20`, colony worked radius) |
-| 2 | Fog of War / Exploration bitmask per nation (Bit 0: English, Bit 1: French, Bit 2: Spanish, Bit 3: Dutch, Bits 4–7: Indian tribes) |
-| 3 | Indian territorial region / ownership zone ID |
+| 2 | Regional territory & Indian tribal ownership zone ID (`(l2 >> 4) & 0x0F`: 0–3 European, 4–11 Indian, 15 Wilderness) |
+| 3 | Fog of War / Exploration bitmask per nation (Upper nibble: European powers via `0x10 << playerNation`: Bit 4: English, Bit 5: French, Bit 6: Spanish, Bit 7: Dutch; Lower nibble: Native American trail/exploration) |
 
 #### MapTile Union (Layer 0)
 

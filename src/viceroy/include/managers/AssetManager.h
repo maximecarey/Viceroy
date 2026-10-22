@@ -58,6 +58,9 @@ struct CachedSpriteSheet {
     
     size_t getSpriteCount() const { return sprites.size(); }
     const Colonize::SpriteSheet* getSpriteData() const { return data.get(); }
+    int getOverlapY() const { return data ? data->getOverlapY() : 0; }
+    int getAlignment() const { return data ? data->getAlignment() : 1; }
+    int getOverlapX() const { return data ? data->getOverlapX() : 0; }
 };
 
 /**

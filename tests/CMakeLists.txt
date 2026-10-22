@@ -24,3 +24,30 @@ target_include_directories(colonize_tests
 
 add_test(NAME colonize_parsers_test COMMAND colonize_tests)
 set_tests_properties(colonize_parsers_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
+add_executable(movement_tests
+    test_movement_system.cpp
+)
+
+target_link_libraries(movement_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(movement_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME movement_system_test COMMAND movement_tests)
+set_tests_properties(movement_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+

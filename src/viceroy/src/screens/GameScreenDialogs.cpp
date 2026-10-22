@@ -1,5 +1,8 @@
 #include "screens/GameScreen.h"
 #include "managers/SoundManager.h"
+#include "UnitActionSystem.h"
+#include "game/MovementSystem.h"
+#include "game/UnitSelectionDialog.h"
 
 #include <array>
 #include <cstdlib>
@@ -195,6 +198,18 @@ void GameScreen::openFindColonyDialog() {
 }
 
 void GameScreen::openBuildColonyDialog() {
+    const int active = gameState().getActiveUnitIndex();
+    if (active >= 0) {
+        const auto* u = gameState().getUnit(active);
+        const auto* gd = getGameData().get();
+        if (u && gd) {
+            const bool onBoat = (MovementSystem::getCarrierUnitIndex(gameState(), *gd, active) >= 0);
+            const bool atSea = MovementSystem::isWaterTile(gameState(), u->x, u->y);
+            if (onBoat && atSea) {
+                return;
+            }
+        }
+    }
     openDialogByName(kColonyDialog);
 }
 
@@ -335,6 +350,9 @@ void GameScreen::closeActiveDialog() {
         if (_pendingLoadedGameState) {
             _gameState = std::move(_pendingLoadedGameState);
             _pendingLoadedGameState.reset();
+            if (_gameState && getGameData()) {
+                _gameState->setGameData(getGameData().get());
+            }
             _mapViewport.bindGameState(*_gameState);
             _mapViewport.clearTextureCaches();
             _mapViewport.initialize();
@@ -513,6 +531,9 @@ void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
 
     if (loadResult.status == LoadSaveGameStatus::Success) {
         _pendingLoadedGameState = std::move(loadResult.gameState);
+        if (_pendingLoadedGameState && getGameData()) {
+            _pendingLoadedGameState->setGameData(getGameData().get());
+        }
     } else {
         _pendingLoadedGameState.reset();
     }
@@ -579,6 +600,154 @@ void GameScreen::onTradeDeleteDialogActivated(Dialog& dialog, int optionIndex) {
 
 void GameScreen::onSureDisbandDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+    if (optionIndex == 0) {
+        const int active = gameState().getActiveUnitIndex();
+        if (active >= 0) {
+            UnitActionSystem::disbandUnit(gameState(), active);
+            focusNextMovableUnit();
+        }
+    }
+}
+
+void GameScreen::presentRumorDialog(const RumorResolution& rumor) {
+    if (!getDialogManager()) {
+        return;
+    }
+
+    auto dialog = getDialogManager()->createDialog(rumor.dialogName);
+    if (!dialog) {
+        DialogSpec fallbackSpec;
+        fallbackSpec.name = rumor.dialogName;
+        fallbackSpec.lines = { rumor.description };
+        fallbackSpec.width = 190;
+        dialog = getDialogManager()->createDialog(fallbackSpec);
+    }
+    if (!dialog) {
+        return;
+    }
+
+    dialog->useSmallFont(false);
+    dialog->setPortraitAsset(rumor.advisorAsset);
+
+    const std::string goldStr = std::to_string(rumor.goldAmount);
+    dialog->setPlaceholder("%NUMBER0$", goldStr);
+    dialog->setPlaceholder("%NUMBER0", goldStr);
+    dialog->setPlaceholder("%NUMBER1$", goldStr);
+    dialog->setPlaceholder("%NUMBER1", goldStr);
+
+    if (!rumor.tribeName.empty()) {
+        dialog->setPlaceholder("%STRING0", rumor.tribeName);
+        dialog->setPlaceholder("%STRING1", rumor.tribeName);
+    }
+    if (!rumor.nationName.empty()) {
+        dialog->setPlaceholder("%STRING0", rumor.nationName);
+        dialog->setPlaceholder("%STRING1", rumor.nationName);
+    }
+
+    if (rumor.soundEffectId > 0 && getSoundManager()) {
+        getSoundManager()->playMusic(static_cast<Colonize::MusicId>(rumor.soundEffectId), false);
+    }
+
+    if (rumor.type == RumorOutcomeType::BurialMounds) {
+        dialog->setOptionActivatedCallback([this, rumor](Dialog&, int optionIndex) {
+            if (optionIndex == 0) {
+                // "Let us search for treasure!"
+                ExplorationSystem::escalateIndianAlarm(gameState(), rumor.nation, 30, rumor.tileX, rumor.tileY);
+                RumorResolution mutatedRumor = rumor;
+                ExplorationSystem::applyBurialOutcome(gameState(), *getGameData(), mutatedRumor);
+                presentBurialDialog(mutatedRumor);
+            } else {
+                // "Stay clear of those!"
+                closeActiveDialog();
+            }
+        });
+    } else if (rumor.type == RumorOutcomeType::SacredBurialAmbush) {
+        // Pre-create secondary burial dialog and queue as _pendingDialog
+        auto secondaryDlg = getDialogManager()->createDialog(rumor.secondaryDialogName);
+        if (secondaryDlg) {
+            secondaryDlg->useSmallFont(false);
+            secondaryDlg->setPortraitAsset(rumor.advisorAsset);
+            const std::string secGoldStr = std::to_string(rumor.secondaryGoldAmount);
+            secondaryDlg->setPlaceholder("%NUMBER0$", secGoldStr);
+            secondaryDlg->setPlaceholder("%NUMBER0", secGoldStr);
+            secondaryDlg->setPlaceholder("%NUMBER1$", secGoldStr);
+            secondaryDlg->setPlaceholder("%NUMBER1", secGoldStr);
+            _pendingDialog = std::move(secondaryDlg);
+        }
+    }
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentBurialDialog(const RumorResolution& rumor) {
+    if (!getDialogManager() || rumor.secondaryDialogName.empty()) {
+        return;
+    }
+
+    auto dialog = getDialogManager()->createDialog(rumor.secondaryDialogName);
+    if (!dialog) {
+        return;
+    }
+
+    dialog->useSmallFont(false);
+    dialog->setPortraitAsset(rumor.advisorAsset);
+
+    const std::string goldStr = std::to_string(rumor.secondaryGoldAmount);
+    dialog->setPlaceholder("%NUMBER0$", goldStr);
+    dialog->setPlaceholder("%NUMBER0", goldStr);
+    dialog->setPlaceholder("%NUMBER1$", goldStr);
+    dialog->setPlaceholder("%NUMBER1", goldStr);
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices) {
+    if (!getDialogManager() || unitIndices.empty()) {
+        return;
+    }
+
+    const auto* font = getFontManager() ? getFontManager()->getNormalFont() : nullptr;
+    const auto* gd = getGameData() ? getGameData().get() : nullptr;
+    auto dialog = createTileUnitSelectionDialog(
+        *getDialogManager(),
+        gameState(),
+        gd,
+        unitIndices,
+        gameState().getActiveUnitIndex(),
+        font
+    );
+    if (!dialog) {
+        return;
+    }
+
+    const auto sortedIndices = sortUnitsForTileSelection(gameState(), gd, unitIndices);
+    dialog->setOptionActivatedCallback([this, sortedIndices, tileX, tileY](Dialog& dlg, int selectedOption) {
+        if (selectedOption >= 0 && selectedOption < static_cast<int>(sortedIndices.size())) {
+            const int chosenUnit = sortedIndices[selectedOption];
+            auto* u = gameState().getUnit(chosenUnit);
+            if (u && u->order != UnitActionSystem::kOrderNone) {
+                // Clear the active order and keep the dialog open
+                u->order = UnitActionSystem::kOrderNone;
+                u->turnsWorked = 0;
+                u->moves = 0;
+                if (selectedOption < static_cast<int>(dlg.getOptions().size())) {
+                    if (dlg.getOptions()[selectedOption].unitIcon.has_value()) {
+                        dlg.getOptions()[selectedOption].unitIcon->order = UnitActionSystem::kOrderNone;
+                    }
+                }
+                dlg.keepOpen();
+                updateMenuItemState();
+                return;
+            }
+
+            // Unit has no active order: activate it and close dialog
+            gameState().setActiveUnitIndex(chosenUnit);
+            _mapViewport.setSelectedTile(tileX, tileY);
+            updateMenuItemState();
+        }
+    });
+
+    _activeDialog = std::move(dialog);
 }
 
 } // namespace Viceroy

@@ -1,4 +1,5 @@
 #include "TerrainBlender.h"
+#include "rendering/TileRenderer.h"
 
 #include "GameState.h"
 #include "AssetManager.h"
@@ -172,16 +173,6 @@ void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, Asset
         return;
     }
 
-    const Colonize::Palette* terrainPalette = nullptr;
-    if (terrainSpriteData->hasPalette()) {
-        terrainPalette = &terrainSpriteData->getPalette();
-    } else if (assetManager.getDefaultPalette()) {
-        terrainPalette = assetManager.getDefaultPalette().get();
-    }
-    if (!terrainPalette) {
-        return;
-    }
-
     SDL_Rect dstRect = customDstRect ? *customDstRect : SDL_Rect{tileX * 16, tileY * 16, 16, 16};
 
     static constexpr int dx[4] = {0, 1, 0, -1};
@@ -197,54 +188,116 @@ void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, Asset
 
         const int neighborTileIndex = (neighborType == 9) ? 9 : neighborType;
         const int maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + dir;
-        if (neighborTileIndex < 0 || neighborTileIndex >= static_cast<int>(terrainSpriteData->getSpriteCount()) ||
-            maskSpriteIndex < 0 || maskSpriteIndex >= static_cast<int>(physSpriteData->getSpriteCount())) {
-            continue;
+
+        SDL_Texture* texture = getBlendTexture(renderer, assetManager, neighborTileIndex, maskSpriteIndex,
+                                               physSpriteData, terrainSpriteData);
+        if (texture) {
+            SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }
+    }
+}
 
-        const uint64_t key = (static_cast<uint64_t>(neighborTileIndex) << 32) |
-                             (static_cast<uint64_t>(maskSpriteIndex) << 16) |
-                             static_cast<uint64_t>(centerType);
+SDL_Texture* TerrainBlender::getBlendTexture(SDL_Renderer* renderer, AssetManager& assetManager,
+                                             int neighborTileIndex, int maskSpriteIndex,
+                                             const Colonize::SpriteSheet* physSpriteData,
+                                             const Colonize::SpriteSheet* terrainSpriteData) {
+    if (!physSpriteData || !terrainSpriteData) {
+        return nullptr;
+    }
+    if (neighborTileIndex < 0 || neighborTileIndex >= static_cast<int>(terrainSpriteData->getSpriteCount()) ||
+        maskSpriteIndex < 0 || maskSpriteIndex >= static_cast<int>(physSpriteData->getSpriteCount())) {
+        return nullptr;
+    }
 
-        SDL_Texture* texture = nullptr;
-        auto it = _blendTextureCache.find(key);
-        if (it != _blendTextureCache.end()) {
-            texture = it->second;
-        } else {
-            const auto& maskSprite = physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
-            const auto& terrainSprite = terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
-            const auto& maskPixels = maskSprite.getPixels();
-            const auto& terrainPixels = terrainSprite.getPixels();
-            const int width = maskSprite.getWidth();
-            const int height = maskSprite.getHeight();
+    const uint64_t key = (static_cast<uint64_t>(neighborTileIndex) << 16) |
+                         static_cast<uint64_t>(maskSpriteIndex);
 
-            SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
-                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
-            if (surface) {
-                uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
-                const int pitch = surface->pitch;
-                for (int py = 0; py < height; ++py) {
-                    uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
-                    for (int px = 0; px < width; ++px) {
-                        const size_t index = static_cast<size_t>(py * width + px);
-                        if (index >= maskPixels.size() || index >= terrainPixels.size()) {
-                            break;
-                        }
-                        const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
-                        const auto color = terrainPalette->getColor(terrainPixels[index]);
-                        row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
-                    }
+    auto it = _blendTextureCache.find(key);
+    if (it != _blendTextureCache.end()) {
+        return it->second;
+    }
+
+    const Colonize::Palette* terrainPalette = nullptr;
+    if (terrainSpriteData->hasPalette()) {
+        terrainPalette = &terrainSpriteData->getPalette();
+    } else if (assetManager.getDefaultPalette()) {
+        terrainPalette = assetManager.getDefaultPalette().get();
+    }
+    if (!terrainPalette) {
+        return nullptr;
+    }
+
+    const auto& maskSprite = physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
+    const auto& terrainSprite = terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
+    const auto& maskPixels = maskSprite.getPixels();
+    const auto& terrainPixels = terrainSprite.getPixels();
+    const int width = maskSprite.getWidth();
+    const int height = maskSprite.getHeight();
+
+    SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
+        0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+    if (surface) {
+        uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
+        const int pitch = surface->pitch;
+        for (int py = 0; py < height; ++py) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(surfaceBytes + py * pitch);
+            for (int px = 0; px < width; ++px) {
+                const size_t index = static_cast<size_t>(py * width + px);
+                if (index >= maskPixels.size() || index >= terrainPixels.size()) {
+                    break;
                 }
-
-                texture = SDL_CreateTextureFromSurface(renderer, surface);
-                SDL_FreeSurface(surface);
-                if (texture) {
-                    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                    _blendTextureCache[key] = texture;
-                }
+                const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
+                const auto color = terrainPalette->getColor(terrainPixels[index]);
+                row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
             }
         }
 
+        SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_FreeSurface(surface);
+        if (texture) {
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            _blendTextureCache[key] = texture;
+            return texture;
+        }
+    }
+    return nullptr;
+}
+
+void TerrainBlender::renderFogOfWarBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                    const GameState& gameState, int tileX, int tileY,
+                                                    uint8_t playerMask,
+                                                    const Colonize::SpriteSheet* physSpriteData,
+                                                    const Colonize::SpriteSheet* terrainSpriteData,
+                                                    const SDL_Rect* customDstRect) {
+    if (!physSpriteData || !terrainSpriteData) {
+        return;
+    }
+
+    SDL_Rect dstRect = customDstRect ? *customDstRect : SDL_Rect{tileX * 16, tileY * 16, 16, 16};
+
+    static constexpr int dx[4] = {0, 1, 0, -1};
+    static constexpr int dy[4] = {-1, 0, 1, 0};
+
+    for (int dir = 0; dir < 4; ++dir) {
+        const int neighborX = tileX + dx[dir];
+        const int neighborY = tileY + dy[dir];
+        if (neighborX < 0 || neighborX >= Colonize::MAP_WIDTH ||
+            neighborY < 0 || neighborY >= Colonize::MAP_HEIGHT) {
+            continue;
+        }
+
+        const uint8_t neighborVis = gameState.getTile(3, neighborX, neighborY).full;
+        if ((neighborVis & playerMask) == 0) {
+            continue; // Neighbor is in Fog of War: do not blend
+        }
+
+        // Neighbor is visible: blend neighbor's terrain onto this Fog of War edge
+        const uint8_t neighborTerrain = gameState.getTile(0, neighborX, neighborY).full;
+        const int neighborTileIndex = TileRenderer::getTerrainTileIndex(neighborTerrain, neighborY);
+        const int maskSpriteIndex = Colonize::PhysSpecial::BlendNorth + dir;
+
+        SDL_Texture* texture = getBlendTexture(renderer, assetManager, neighborTileIndex, maskSpriteIndex,
+                                               physSpriteData, terrainSpriteData);
         if (texture) {
             SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
         }

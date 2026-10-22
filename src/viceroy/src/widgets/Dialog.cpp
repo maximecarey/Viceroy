@@ -73,6 +73,7 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _smallFont = spec.smallFont;
     _isCheckbox = spec.checkbox;
     _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME");
+    _portraitAsset = spec.portraitAsset;
     _placeholders = spec.placeholders;
 
     _lines.clear();
@@ -97,6 +98,10 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         opt.hotkey = optSpec.hotkey.has_value() 
             ? static_cast<char>(std::tolower(static_cast<unsigned char>(*optSpec.hotkey))) 
             : parsedHotkey;
+
+        opt.unitIcon = optSpec.unitIcon;
+        opt.isActiveUnit = optSpec.isActiveUnit;
+        opt.unitIndex = optSpec.unitIndex;
 
         if (opt.isInputField) {
             _hasInputField = true;
@@ -231,6 +236,8 @@ bool Dialog::activateOption(int index) {
     if (_isCheckbox) {
         toggleCurrentCheckbox();
     }
+
+    _keepOpen = false;
 
     if (_optionActivatedCallback) {
         _optionActivatedCallback(*this, _selectedIndex);

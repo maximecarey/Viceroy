@@ -11,6 +11,10 @@
 #include "colonize/Font.h"
 #include "colonize/Palette.h"
 
+namespace Colonize {
+class GameData;
+}
+
 namespace Viceroy {
 
 // Forward declarations
@@ -87,6 +91,12 @@ public:
      * @param assetManager Pointer to the asset manager.
      */
     void setAssetManager(AssetManager* assetManager);
+
+    /**
+     * Set the game data for resolving unit/country names and order glyphs.
+     */
+    void setGameData(const Colonize::GameData* gameData) { _gameData = gameData; }
+    const Colonize::GameData* getGameData() const { return _gameData; }
     
     /**
      * Update screen dimensions (e.g., on window resize).
@@ -132,7 +142,6 @@ public:
      */
     bool isReady() const { return _fontManager && _fontManager->isReady(); }
     
-private:
     struct DialogLayout {
         int dialogX = 0;
         int dialogY = 0;
@@ -147,7 +156,16 @@ private:
         int scaledFontHeight = 0;
         int scaledLineSpacing = 0;
         int scaledOptionSpacing = 0;
+        int portraitX = 0;
+        int portraitY = 0;
+        int portraitWidth = 0;
+        int portraitHeight = 0;
+        bool hasPortrait = false;
     };
+
+    DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
+
+private:
 
     // Text rendering
     void renderText(const std::string& text, int x, int y, 
@@ -176,7 +194,6 @@ private:
     // Calculate dimensions
     int calculateTextWidth(const std::string& text, const Colonize::Font& font);
     int calculateDialogHeight(const Dialog& dialog, int width) const;
-    DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
     std::vector<SDL_Rect> calculateOptionRects(const Dialog& dialog, const Colonize::Font& font,
                                                const DialogLayout& layout) const;
@@ -192,6 +209,10 @@ private:
     
     // Asset manager for loading textures
     AssetManager* _assetManager = nullptr;
+    const Colonize::GameData* _gameData = nullptr;
+    
+    // Order badge glyph cache for unit options
+    mutable std::unordered_map<uint32_t, SDL_Texture*> _orderGlyphCache;
     
     // Character texture cache: key is (char, fontPtr, colorRGBA)
     std::unordered_map<uint64_t, CharacterTexture> _charCache;

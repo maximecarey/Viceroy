@@ -255,22 +255,231 @@ At periodic intervals (governed by turn count and gold in treasury):
 
 ## 10. Unit Movement & Pathfinding Rules
 
-### Movement Points (MP)
-- Free Colonist / Foot Specialist: $1$ MP
-- Pioneer: $1$ MP
-- Scout / Dragoon (Mounted): $3$ MP (or $4$ MP with *Hernando de Soto*)
-- Wagon Train: $2$ MP
-- Caravel / Merchantman: $4$ – $6$ MP
-- Privateer / Frigate / Man-O'-War: $6$ – $8$ MP
+### 10.1 Sub-Points Movement Engine & Fractional Thirds
+Colonization evaluates movement using an internal integer sub-points system where $1\text{ MP} = 3\text{ sub-points}$:
 
-### Terrain MP Costs
-- Plains, Prairie, Grassland, Savannah, Tundra, Desert: $1$ MP
-- Forest (all variants): $2$ MP
-- Hills: $2$ MP
-- Mountains: $3$ MP
-- Swamp, Marsh: $2$ MP
-- Road: $\frac{1}{3}$ MP per tile (any unit can move 3 road tiles per 1 MP).
-- River: Following river flow costs $\frac{1}{3}$ MP (same as road if *Magellan* or canoe).
+$$S_{\text{max}} = \text{Movement Allowance} \times 3$$
+
+In memory and in saved games (`COLONY*.SAV`), each unit's `moves` record (byte 5 of the 28-byte unit structure) stores **accumulated sub-points spent** during the current turn:
+$$S_{\text{spent}} \in [0, S_{\text{max}}]$$
+
+At the beginning of each turn, each unit's spent sub-points are reset to zero:
+$$S_{\text{spent}} \leftarrow 0$$
+
+Remaining sub-points and remaining Movement Points are computed dynamically:
+$$S_{\text{rem}} = \max(0, S_{\text{max}} - S_{\text{spent}})$$
+$$\text{MP}_{\text{rem}} = \frac{S_{\text{rem}}}{3}$$
+
+When rendered in the side panel (`SidePanelWidget`):
+- If $S_{\text{rem}} \pmod 3 = 0$: formatted as an integer $\frac{S_{\text{rem}}}{3}$ (e.g. `Moves: 3`).
+- If $S_{\text{rem}} > 3$ and $S_{\text{rem}} \pmod 3 \neq 0$: formatted as mixed fractional thirds $\lfloor \frac{S_{\text{rem}}}{3} \rfloor \text{ } (S_{\text{rem}} \pmod 3)/3$ (e.g. `Moves: 1 2/3`).
+- If $0 < S_{\text{rem}} < 3$: formatted as fractional thirds $(S_{\text{rem}} \pmod 3)/3$ (e.g. `Moves: 2/3`).
+- If $S_{\text{rem}} = 0$: formatted as `Moves: 0`.
+
+#### Dynamic Terrain Costs
+Movement costs in sub-points are dynamically queried from `GameData` (`NAMES.TXT @UNFORESTED`, `@FORESTED`, `@OTHER`):
+
+$$C(u, t_{\text{from}}, t_{\text{to}}) = \begin{cases}
+1, & \text{if both } t_{\text{from}} \text{ and } t_{\text{to}} \text{ have Roads, or unit travels along river} \\
+C_{\text{terrain}}(t_{\text{to}}) \times 3, & \text{otherwise}
+\end{cases}$$
+
+Where base terrain MP costs queried from assets:
+- Plains, Prairie, Grassland, Savannah, Tundra, Desert: $1$ MP ($3$ sub-points)
+- Forest (all variants): $2$ MP ($6$ sub-points)
+- Hills: $2$ MP ($6$ sub-points)
+- Mountains: $3$ MP ($9$ sub-points)
+- Swamp, Marsh: $2$ MP ($6$ sub-points)
+- Road: $\frac{1}{3}$ MP ($1$ sub-point)
+- Minor/Major River: $\frac{1}{3}$ MP ($1$ sub-point) along river course
+
+#### Guaranteed 1-Step Rule
+If a unit possesses $S > 0$ sub-points at the start of a move into an adjacent passable tile, the move is always permitted, even if the destination terrain cost exceeds remaining sub-points ($C > S$). In this case, all remaining sub-points are expended:
+
+$$S \leftarrow \max(0, S - C)$$
+
+#### Passability Constraints
+- **Naval Units:** Passable only on Ocean, Sea Lane, Lake, or friendly coastal colony harbors.
+- **Land Units:** Passable on land tiles (including mountains, hills, plains, forests). Cannot enter open water unless boarding a friendly naval transport occupying the target tile.
+- **Wagon Trains:** Impassable on Mountains unless the mountain tile has a completed Road improvement.
+
+---
+
+### 10.2 A* Pathfinding Engine
+The pathfinding engine implements an 8-directional A* search on the $58 \times 72$ map grid.
+
+- **Movement Cost ($g(n)$):** Evaluates terrain sub-point costs dynamically via `MovementSystem::calculateMovementCost`.
+- **Heuristic ($h(n)$):** Uses the Octile Distance heuristic:
+  $$h(n) = \max(\Delta x, \Delta y) + (\sqrt{2} - 1)\min(\Delta x, \Delta y)$$
+- **Multi-Turn Traversal:** Estimated turns for a path $\mathcal{P} = \langle v_0, v_1, \dots, v_k \rangle$:
+  $$\text{Turns} = \left\lceil \frac{\sum_{i=1}^k C(v_{i-1}, v_i)}{S_{\text{max}}} \right\rceil$$
+
+---
+
+### 10.3 Fog of War & Sight Radius
+Fog of war is maintained on Layer 3 of the map grid as a bitmask in the upper nibble where bit $p = (0\text{x}10 \ll \text{nation})$ indicates visibility for European nation $p \in [0, 3]$ (English: bit 4 `0x10`, French: bit 5 `0x20`, Spanish: bit 6 `0x40`, Dutch: bit 7 `0x80`).
+
+#### Sight Radius Determination
+$$R_{\text{sight}}(u) = \begin{cases}
+2 \text{ tiles } (5 \times 5 \text{ bounding box}), & \text{if } u \text{ is Scout / Seasoned Scout or owner has } \textit{Hernando de Soto} \\
+1 \text{ tile } (3 \times 3 \text{ bounding box}), & \text{for standard units and ships}
+\end{cases}$$
+
+Upon unit positioning or step completion, all tiles within $R_{\text{sight}}$ are tagged into the Layer 3 bitmask. The first sighting of a New World land tile by a European player triggers the `discoveryOfTheNewWorld` state event and fanfare.
+
+#### Fog of War Shroud & Edge Blending Pipeline
+Unexplored tiles for the human player (`(vis & (0x10 << humanNation)) == 0`) are rendered on the map viewport using the authentic DOS visual pipeline (Pass 8):
+1. **Base FoW Tile Rendering:** Each shrouded tile is drawn using sprite 148 (1-indexed 149) of `PHYS0.SS` (`PhysMisc::FogOfWar`), which provides the authentic deep ocean shroud pattern over a solid black backing.
+2. **One-Way Biome Edge Blending:** For each orthogonal neighbor ($\text{dir} \in \{\text{North, East, South, West}\}$):
+   - If the neighbor tile is revealed/explored (`(neighborVis & playerMask) != 0`), the neighbor's base terrain biome (`TileRenderer::getTerrainTileIndex`) is blended onto the edge of the Fog of War tile using the directional dither masks from `PHYS0.SS` (`PhysSpecial::BlendNorth`..`BlendWest`, indices 104–107).
+   - **One-Way Blending Rule:** No fog of war is ever blended onto the opposing visible tile; visible tiles retain crisp, unobstructed boundaries while the surrounding shroud smoothly incorporates adjacent terrain.
+
+---
+
+### 10.4 Pioneer Terrain Improvements
+Pioneers (colonists equipped with 100 Tools) perform overland engineering improvements according to strict work turn quotas:
+
+| Improvement | Order Key | Work Turns Required ($T_{\text{req}}$) | Tools Deducted | Outcome |
+| :--- | :---: | :---: | :---: | :--- |
+| **Build Road** | `R` | $3$ turns | $20$ tools | Sets Layer 1 road bitmask (`0x10`); connects colony road network |
+| **Plow Field** | `P` | $5$ turns | $20$ tools | Sets Layer 1 plow bitmask (`0x20`); $+1$ Food / Cash crop tile yield |
+| **Clear Forest** | `P` | $8$ turns | $20$ tools | Converts forest tile to unforested base; delivers $20$ Lumber to nearest colony; **land cannot be re-forested** |
+
+- **Hardy Pioneer Bonus:** Units with innate `Profession::HardyPioneer` complete improvements at double speed ($T_{\text{req}} \leftarrow \lceil T_{\text{req}} / 2 \rceil$).
+- **Tool Depletion:** Upon completing work, $20$ tools are deducted from the unit's tool pool. When tools reach $0$, the unit reverts to a Free Colonist (`UnitType::Colonist`).
+
+---
+
+### 10.5 Transport Chains & Field Operations
+- **Cargo / Passenger Holds:**
+  - Caravel / Privateer: $2$ holds
+  - Merchantman / Frigate: $4$ holds
+  - Galleon / Man-O-War: $6$ holds
+  - Wagon Train: $2$ holds
+- **Transport Chain Traversal:**
+  Transports maintain an intrusive doubly-linked list (`nextUnitIdx`, `prevUnitIdx`). Traversal uses bidirectional breadth-first search starting from the carrier, never traversing across another naval unit.
+- **Boarding:**
+  - **Field Move:** Moving a land unit onto an adjacent ocean tile containing a friendly naval transport with open holds loads the passenger (`unit->order = kOrderSentry`, `holdsOccupied` increments, linked into `transportChain`).
+  - **Colony / Port:** In `ColonyScreen`, selecting a military unit and clicking a docked ship loads the unit into the ship's hold.
+- **Synchronous Passenger Movement:**
+  When a naval transport moves via `MovementSystem::executeMove` or multi-turn GoTo drag movement, all contained units (`getContainedUnits`) are moved synchronously to the destination `(toX, toY)` with their movement points preserved ($S_{\text{passenger}} \leftarrow S_{\text{passenger}}$).
+- **Map Viewport Rendering & Selection Suppression:**
+  Units aboard a carrier (`MovementSystem::getCarrierUnitIndex(state, unitIndex) >= 0`) are suppressed from standalone map piece rendering in `MapViewportWidget::renderUnits` and are excluded from map mouse-click selection/cycling (`handleMouseClick`).
+- **Multi-Ship Co-Location:**
+  When multiple friendly ships occupy the same tile, each ship strictly moves only the units associated with its own transport chain. Sentry units belonging to one ship will not be moved by or transferred to another ship.
+- **Disembarkation:**
+  Disembarking onto an adjacent land tile or into a colony unlinks the unit from the transport chain, decrements `holdsOccupied`, sets `order = kOrderNone`, and exhausts remaining movement points ($S \leftarrow 0$).
+
+---
+
+### 10.6 Lost City Rumors & Historical Discoveries
+Lost City Rumors appear on land tiles where the pseudo-random seed equation evaluates to one of the canonical rumor patterns:
+
+$$r(x, y) = \left( x + 64 \cdot \text{lcr} + 68 \cdot \text{prime} + \left\lfloor \frac{y}{4} \right\rfloor \cdot 12 \right) \pmod{128}$$
+
+Matching against pattern $[2, 19, 96, 113]$ corresponding to $y \pmod 4$.
+
+#### Exploration Resolution Table
+Upon entering an unvisited rumor tile (Layer 2 nibble $= 0x0F$), the exploration advisor presents the outcome using authentic `GAME.TXT` dialog boxes, the authentic exploration advisor portrait (`MSS3.SS`, a $149\times95$ fur trapper figure holding a musket horizontally), and sound effects:
+
+| Outcome Code | Dialog Name | Description & Gameplay Effects | Sound Track | Placeholders / Artifacts |
+| :---: | :--- | :--- | :---: | :--- |
+| **1** | `@LOSTCITY1` | **Fountain of Youth**: European docks swell with religious pilgrims and immigrants (adds 6 free immigrants). | `55` (`0x37`) | Fountain of Youth fanfare |
+| **2** | `@LOSTCITY2` | **Seven Cities of Cibola**: Massive treasure cache ($1,000$–$5,000$ gold). Spawns a loaded Treasure Train unit on the tile. | `60` (`0x3c`) | `%NUMBER1$` (Gold amount) |
+| **3** | `@LOSTCITY3` | **Ruins of Lost Civilization**: Modest ancient treasure ($100$–$500$ gold) deposited directly into national treasury. | — | `%NUMBER0$` (Gold amount) |
+| **4** | `@LOSTCITY4` | **Indian Burial Mounds (Choice)**: Prompts 2 options: Option 0 "Let us search for treasure!" (escalates Indian alarm massively, then resolves burial outcome), Option 1 "Stay clear of those!" (nothing happens). | `51` (`0x33`) | Follow-up `@BURIAL1..3` on Option 0 |
+| **5** | `@LOSTCITY5` | **Unit Vanished**: Exploring unit disappears without a trace (unit removed from game state). | — | Unit eliminated |
+| **6** | `@LOSTCITY6` | **Nothing But Rumors**: False lead; unit survives unharmed with zero treasure found. | — | None |
+| **7** | `@LOSTCITY7` | **Friendly Chief Gift**: Friendly native chief presents a gift of trinkets and beads ($50$–$200$ gold into treasury). | — | `%NUMBER0$` (Gold amount) |
+| **8** | `@LOSTCITY8` | **Holy Shrines Trespass**: Unit loots sacred shrines ($100$–$300$ gold into treasury), slightly increasing local tribal alarm. | — | `%NUMBER0$` (Gold amount) |
+| **9** | `@LOSTCITY9` | **Colony Survivors**: Discovers desperate survivors from a failed former colony; spawns a new free Colonist unit. | — | New Colonist unit |
+| **10** | `@SCREWED` | **Sacred Burial Ambush (No Choice)**: Unit inadvertently plunders sacred burial mounds. Immediately escalates Indian alarm and chains to burial resolution. | `51` (`0x33`) | Follow-up `@BURIAL1..3` |
+
+#### Burial Ground Follow-Up Outcomes
+When searching burial mounds (`@LOSTCITY4` Option 0 or `@SCREWED`), a secondary outcome dialog is triggered:
+
+| Dialog Name | Title & Outcome | Gameplay Effects | Placeholders |
+| :--- | :--- | :--- | :--- |
+| `@BURIAL1` | **Cold and Empty** | No treasure found within the burial mounds. | None |
+| `@BURIAL2` | **Small Trinkets** | Minor funerary trinkets found ($100$–$500$ gold into treasury). | `%NUMBER0$` (Gold amount) |
+| `@BURIAL3` | **Incredible Treasure** | Massive treasure discovered ($1,000$–$3,000$ gold); spawns a Treasure Train unit on the tile. | `%NUMBER1$` (Gold amount) |
+
+#### Hernando de Soto Immunity
+When *Hernando de Soto* is elected to the Continental Congress:
+- All negative outcomes (`@LOSTCITY4`, `@LOSTCITY5`, `@LOSTCITY8`, `@SCREWED`) are completely eliminated from the random selection pool.
+- Explorations always resolve to positive discoveries (Fountain of Youth, Cibola treasure, ruins gold, friendly gifts, or colony survivors).
+#### Advisor & Portrait Dialog Layout Positioning Math
+In `VICEROY.EXE` (`0x6D1AE`–`0x6D320`), advisor and portrait layouts are determined by metadata stored in the sprite asset header (`animHeader` / MadsPack Item 0, words 7–9: `overlapY`, `alignment`, `overlapX`). Dialog frames are rendered first, and portraits are rendered on top, overlapping the upper boundary of the message box.
+
+##### Vertical Positioning & Overlap Formula
+Dialog frames maintain standard vertical centering on the $320 \times 200$ screen:
+$$y_{\text{dialog}} = \left\lfloor \frac{200 - \text{height}_{\text{dialog}}}{2} \right\rfloor$$
+Portraits are anchored directly above the dialog frame overlapping its upper edge:
+$$y_{\text{portrait}} = y_{\text{dialog}} - \left(\text{height}_{\text{sprite}} - \text{overlapY}\right)$$
+If $y_{\text{portrait}} < 2$ (portrait would clip the top screen border), both components are shifted down by $\Delta y = 2 - y_{\text{portrait}}$:
+$$y_{\text{portrait}} \gets 2, \quad y_{\text{dialog}} \gets y_{\text{dialog}} + \Delta y$$
+
+##### Horizontal Alignment & Overlap Formulas
+Standard dialog frames center horizontally: $x_{\text{dialog}} = \lfloor \frac{320 - \text{width}_{\text{dialog}}}{2} \rfloor$.
+- **Left-Aligned (`alignment = 0`, e.g., Naval Advisor `MSS0.SS`):**
+  $$x_{\text{portrait}} = x_{\text{dialog}} - \text{overlapX}$$
+  If $x_{\text{portrait}} < 2$, shift both right by $\Delta x = 2 - x_{\text{portrait}}$.
+
+- **Centered (`alignment = 1`, e.g., Foreign `MSS2.SS`, Exploration `MSS3.SS`, Religious `MSS4.SS`, Colony `MSS5.SS`):**
+  $$x_{\text{portrait}} = \left\lfloor \frac{320 - \text{width}_{\text{sprite}}}{2} \right\rfloor$$
+
+- **Right-Aligned (`alignment = 2`, e.g., Military Advisor `MSS1.SS`, English Mayor `MYR0.SS`):**
+  $$x_{\text{portrait}} = x_{\text{dialog}} + \text{width}_{\text{dialog}} - \text{width}_{\text{sprite}} + \text{overlapX}$$
+  If $x_{\text{portrait}} + \text{width}_{\text{sprite}} > 318$, shift both left by $\Delta x = (x_{\text{portrait}} + \text{width}_{\text{sprite}}) - 318$.
+
+##### Advisor Layout Parameters Reference Table
+| Asset | Figure Description | Sprite Size | Alignment | $\text{overlapX}$ | $\text{overlapY}$ | Horizontal Visual Placement |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| `MSS0.SS` | Naval Advisor (Admiralty Uniform) | $75 \times 91$ | `0` (Left) | $71\text{ px}$ | $20\text{ px}$ | Overlaps left side of dialog box |
+| `MSS1.SS` | Military Advisor (Soldier with Musket) | $72 \times 139$ | `2` (Right) | $55\text{ px}$ | $62\text{ px}$ | Overlaps right side of dialog box |
+| `MSS2.SS` | Foreign Advisor (Desk Writing) | $122 \times 84$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
+| `MSS3.SS` | Exploration Advisor (Fur Trapper with Musket) | $149 \times 95$ | `1` (Center) | $0\text{ px}$ | $8\text{ px}$ | Centered horizontally above dialog box |
+| `MSS4.SS` | Religious Advisor (Priest with Crucifix) | $93 \times 59$ | `1` (Center) | $0\text{ px}$ | $7\text{ px}$ | Centered horizontally above dialog box |
+| `MSS5.SS` | Colony / Labor Advisor (Puritan Woman) | $60 \times 68$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
+| `MYR0.SS` | English Mayor | $96 \times 93$ | `2` (Right) | $87\text{ px}$ | $36\text{ px}$ | Overlaps right side of dialog box |
+| `MYR1.SS` | French Mayor | $67 \times 85$ | `1` (Center) | $0\text{ px}$ | $7\text{ px}$ | Centered horizontally above dialog box |
+| `MYR2.SS` | Spanish Mayor | $74 \times 73$ | `1` (Center) | $0\text{ px}$ | $13\text{ px}$ | Centered horizontally above dialog box |
+| `MYR3.SS` | Dutch Mayor | $74 \times 68$ | `1` (Center) | $0\text{ px}$ | $12\text{ px}$ | Centered horizontally above dialog box |
+
+---
+
+### 10.7 Unit Movement Animation Pacing & Interpolation
+
+Movement of active units between adjacent map tiles $(x_0, y_0) \to (x_1, y_1)$ follows a two-phase state machine: **Translation** followed by **Inter-Step Pause**.
+
+#### Authentic MS-DOS Timer Architecture
+In `VICEROY.EXE` (`FUN_1a0d_01d7` / `FUN_1bf4_000e`), the engine reprograms 8253/8254 PIT Channel 0 with divisor 1960 (`0x07A8`):
+$$f_{\text{PIT}} = \frac{1,193,182\text{ Hz}}{1,960} \approx 608.766\text{ Hz} \quad (\tau_{\text{tick}} \approx 1.64267\text{ ms})$$
+
+Animation step pacing is driven by timer tick increments:
+- **Standard Frame Increment:** $+20\text{ ticks}$ (`0x0014`) $\implies \Delta t_{\text{step}} = 20 \times 1.64267\text{ ms} = 32.85\text{ ms}$. Units slide pixel by pixel across the 16 pixels of the $16\times16$ tile:
+  $$T_{\text{trans, standard}} = 16 \times 32.85\text{ ms} \approx 525.6\text{ ms} \approx 0.500\text{ s}$$
+- **Fast Piece Slide Increment:** Enabled via bit 2 of `gameOptions` (`@GAMEOPTIONS` option 2), piece translation steps in 2-pixel strides (8 steps) or with halved delay:
+  $$T_{\text{trans, fast}} = 8 \times 32.85\text{ ms} \approx 262.8\text{ ms} \approx 0.250\text{ s}$$
+
+#### Translation Duration
+$$T_{\text{trans}} = \begin{cases} 
+0.250\text{ s } (250\text{ ms}), & \text{if "Fast piece slide" option is enabled} \\
+0.500\text{ s } (500\text{ ms}), & \text{standard default}
+\end{cases}$$
+
+During the translation phase ($0 \le t \le T_{\text{trans}}$), the unit's floating-point tile coordinates $(x(t), y(t))$ are linearly interpolated:
+$$\alpha(t) = \min\left(1.0, \frac{t}{T_{\text{trans}}}\right)$$
+$$x(t) = x_0 + (x_1 - x_0) \cdot \alpha(t)$$
+$$y(t) = y_0 + (y_1 - y_0) \cdot \alpha(t)$$
+
+#### Inter-Step Pause
+Upon reaching $\alpha(t) = 1.0$, the move is executed in `GameState` (movement points consumed, fog of war revealed, Lost City rumors triggered). The unit then enters the pause phase, derived from 120 timer ticks (`0x0078`):
+$$T_{\text{pause}} = 120 \times 1.64267\text{ ms} = 197.12\text{ ms} \approx 0.200\text{ s } (200\text{ ms})$$
+
+- If remaining movement points exist and further path steps remain (e.g. multi-step GoTo order), the next tile translation initiates after $T_{\text{pause}}$ expires.
+- If no moves remain or the destination is reached, the animation completes and normal unit cycling resumes.
+- All pacing constants are defined centrally in [`MovementAnimationConstants.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementAnimationConstants.h).
 
 ---
 

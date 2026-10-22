@@ -3,6 +3,7 @@
 #include "MapViewportWidget.h"
 #include "colonize/Map.h"
 #include "rendering/RenderUtils.h"
+#include "game/FogOfWarSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -281,25 +282,32 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
 
             SDL_Color color;
             if (tileX >= 0 && tileX < mapWidth && tileY >= 0 && tileY < mapHeight) {
-                const int tileIdx = tileY * mapWidth + tileX;
+                const int humanNation = _gameState->getHumanPlayerIndex();
+                const bool isVisible = (humanNation < 0) || FogOfWarSystem::isTileVisible(*_gameState, humanNation, tileX, tileY);
 
-                // Priority 1: European Colonies
-                if (colonyGrid[tileIdx] >= 0) {
-                    const int nation = colonyGrid[tileIdx] & 0x03;
-                    color = nationColors[nation];
-                }
-                // Priority 2: Indian Villages
-                else if (villageGrid[tileIdx]) {
-                    color = SDL_Color{255, 255, 255, 255}; // White village dot (Palette index 15)
-                }
-                // Priority 3: Active / Standing Units
-                else if (unitGrid[tileIdx] >= 0) {
-                    const int nation = unitGrid[tileIdx] & 0x03;
-                    color = nationColors[nation];
-                }
-                // Priority 4: Base Terrain & Features
-                else {
-                    color = getCellColor(tileX, tileY);
+                if (!isVisible) {
+                    color = SDL_Color{0, 0, 0, 255};
+                } else {
+                    const int tileIdx = tileY * mapWidth + tileX;
+
+                    // Priority 1: European Colonies
+                    if (colonyGrid[tileIdx] >= 0) {
+                        const int nation = colonyGrid[tileIdx] & 0x03;
+                        color = nationColors[nation];
+                    }
+                    // Priority 2: Indian Villages
+                    else if (villageGrid[tileIdx]) {
+                        color = SDL_Color{255, 255, 255, 255}; // White village dot (Palette index 15)
+                    }
+                    // Priority 3: Active / Standing Units
+                    else if (unitGrid[tileIdx] >= 0) {
+                        const int nation = unitGrid[tileIdx] & 0x03;
+                        color = nationColors[nation];
+                    }
+                    // Priority 4: Base Terrain & Features
+                    else {
+                        color = getCellColor(tileX, tileY);
+                    }
                 }
             } else {
                 color = SDL_Color{0, 0, 0, 255};

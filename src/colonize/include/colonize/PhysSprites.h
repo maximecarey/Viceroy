@@ -292,7 +292,8 @@ namespace PhysRiverMouth {
 // ============================================================================
 
 namespace PhysMisc {
-    constexpr int Ocean             = 148;  // Ocean
+    constexpr int Ocean             = 148;  // Ocean (1-indexed 149)
+    constexpr int FogOfWar          = 148;  // Fog of War shroud (1-indexed 149)
     constexpr int PlowedField       = 149;  // Plowed field
     
     // 16x16 shoreline cove tiles - water pocket surrounded by land on 3 sides

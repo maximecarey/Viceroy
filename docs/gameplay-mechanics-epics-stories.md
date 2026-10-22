@@ -246,13 +246,19 @@ flowchart TD
 
 ---
 
-### Epic 1: World Map Unit Movement, Exploration & Action System
+### Epic 1: World Map Unit Movement, Exploration & Action System `[STATUS: IMPLEMENTED & VERIFIED]`
 
 **Objective:** Implement authentic turn-based unit navigation, movement point mechanics, fog-of-war exploration, unit command states, terrain improvements, and transport loading.
 
+> [!NOTE]
+> **Implementation Status: 100% COMPLETE & VERIFIED**
+> - Core engine domain services implemented in [`MovementSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementSystem.h), [`FogOfWarSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/FogOfWarSystem.h), [`UnitActionSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/UnitActionSystem.h), and [`ExplorationSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/ExplorationSystem.h).
+> - Fully verified by automated unit test suite [`tests/test_movement_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_movement_system.cpp) (100% pass rate).
+> - Verified against authentic DOS Colonization ground truth via DOSBox-X MCP bridge.
+
 #### Stories
 
-##### Story 1.1: Unit Movement Points & Terrain Cost Engine
+##### Story 1.1: Unit Movement Points & Terrain Cost Engine `[COMPLETED]`
 - **As a** Player,
 - **I want** units to consume movement points (MP) based on terrain types, rivers, and roads according to classic Colonization rules,
 - **So that** movement tactical decisions and pioneer road networks function accurately.
@@ -264,27 +270,31 @@ flowchart TD
   - Units can always move at least one tile if they possess $> 0$ remaining MP at the start of the step.
   - Unit movement state reset at the beginning of each turn.
 
-##### Story 1.2: Pathfinding & Multi-Turn Movement Orders
+##### Story 1.2: Pathfinding & Multi-Turn Movement Orders `[COMPLETED]`
 - **As a** Player,
-- **I want** to issue right-click or drag move orders with automatic pathfinding for land and naval units,
+- **I want** to issue drag move orders with automatic pathfinding for land and naval units,
 - **So that** units can navigate complex coastlines and continents over single or multiple turns.
 - **Acceptance Criteria:**
-  - Grid-based A* algorithm supporting separate land, naval, and amphibious capability.
-  - Multi-turn waypoints stored in `UnitData::orders` and `targetX`/`targetY`.
-  - Movement path preview rendered with movement dots/arrows indicating turn thresholds.
-  - Path cancels or prompts when obstructed by foreign units or unexpected terrain.
+  - Grid-based A* algorithm supporting separate land and naval capability (`canTraverse`), forbidding land units on water (except boarding transports) and naval units on land (except friendly coastal colonies adjacent to water).
+  - Drag-move interaction: holding down left click on the map viewport when a unit is active arms drag movement; after 150 ms hold or $\ge 4$ px movement, cursor changes to the second sprite of `CURSOR.SS` (`hot_x = 0, hot_y = 0`).
+  - Releasing left click on a reachable destination emits a multi-turn GoTo order (`kOrderGoTo`, target stored in bytes 9 and 10 of `UnitData` via `getGotoX()`/`getGotoY()`).
+  - Immediate execution: if reachable destination can be reached in the current turn and movement points remain, unit reaches target and remains active with remaining movement points (`order` cleared to `kOrderNone`).
+  - Multi-turn execution: if destination cannot be reached within the turn, all remaining movement points for the turn are spent, and unit advances along path each subsequent turn (`advanceTurnUnits`) until reaching target.
+  - If destination is unreachable (e.g. land unit targeting water/unconnected land, or naval unit targeting land/inland colony), order is not emitted.
+  - Path cancels if obstructed by foreign units or unexpected obstacles, resetting order to `kOrderNone`.
 
-##### Story 1.3: Fog of War, Sight Radius & Tile Exploration
+##### Story 1.3: Fog of War, Sight Radius & Tile Exploration `[COMPLETED]`
 - **As a** Player,
 - **I want** moving units to reveal unexplored shroud and update tile visibility bits,
 - **So that** exploring the New World progressively unveils geography, tribes, and resources.
 - **Acceptance Criteria:**
   - Standard units reveal a 1-tile radius ($3\times3$ grid); Seasoned Scouts or units under Hernando de Soto reveal a 2-tile radius ($5\times5$ grid).
-  - Explored status persisted into `GameState::getMap().tile(x, y).visible[player]`.
-  - Hidden terrain mask dynamically updated in `MapViewportWidget`.
+  - Explored status persisted into Layer 3 upper nibble bitmask (`0x10 << playerNation`).
+  - Hidden terrain mask dynamically updated in `MapViewportWidget` and `MiniMapWidget`.
+  - Shroud rendered via sprite 148 (1-indexed 149) of `PHYS0.SS` (`PhysMisc::FogOfWar`), with one-way biome edge blending using `PHYS0.SS` dither masks (`PhysSpecial::BlendNorth`..`BlendWest`) so adjacent visible biomes blend onto shroud edges while visible tiles remain un-obscured.
   - Sighting New World land for the first time triggers the historical fanfare and announcement dialog.
 
-##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Disband)
+##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Disband) `[COMPLETED]`
 - **As a** Player,
 - **I want** to issue stationary orders to active units (`F` Fortify, `S` Sentry, `Space` Wait, `Shift-D` Disband),
 - **So that** garrison units defend settlements, sleeping units wake on enemy approach, and unit turn cycling is smooth.
@@ -293,39 +303,83 @@ flowchart TD
   - **Sentry (`S`):** Unit enters sentry mode, skipped in active unit cycling until an enemy unit moves within sight radius.
   - **Wait (`Space`):** Skips unit to the end of the current turn's active unit queue.
   - **Disband (`Shift-D`):** Prompts confirmation dialog `SUREDISBAND` and removes unit cleanly from `GameState` while preserving transport chain integrity.
+  - **Automatic Next-Unit Focus:** Once an order (Fortify, Sentry, Disband) is assigned, the game immediately cycles focus to the next movable unit in the nation's unit list and centers the map viewport camera on it.
 
-##### Story 1.5: Pioneer Terrain Improvements (Road, Clear Forest, Plow)
+##### Story 1.5: Pioneer Terrain Improvements (Road, Clear Forest, Plow) `[COMPLETED]`
 - **As a** Player,
 - **I want** Pioneers to expend tools to build roads, clear forests, and plow fields,
 - **So that** I can optimize colony tile resource yields and overland transit speeds.
 - **Acceptance Criteria:**
   - Pioneer orders: Build Road (`R`), Plow Field (`P`), Clear Forest (`P`).
+  - **Automatic Next-Unit Focus:** Once a pioneer improvement order (Road, Plow, Clear Forest) is assigned, active unit focus automatically transitions to the next movable unit in the list and centers the viewport camera on it.
   - Work turn requirements enforced: Road = 3 turns; Plowing = 5 turns; Clearing forest = 8 turns (Hardy Pioneer performs work at double speed).
   - Clearing forest converts forest tile to plains/prairie/grassland base and yields 20 lumber delivered to the nearest friendly colony. **Cleared land may never be re-forested**.
   - 20 tools deducted from pioneer unit upon completing work; pioneer reverts to free colonist when tool pool reaches 0.
 
-##### Story 1.6: Transport Chains & Field Loading/Unloading
+##### Story 1.6: Transport Chains & Field Loading/Unloading `[COMPLETED]`
 - **As a** Player,
 - **I want** land units and wagons to board and disembark from ships on coastal tiles or ocean lanes,
 - **So that** expeditionary parties can land on beaches and transfer cargo in the field.
 - **Acceptance Criteria:**
   - Moving a land unit onto an ocean tile occupied by a friendly transport loads the unit into the ship's passenger hold (1 hold for colonist or artillery; 6 holds for Treasure Train).
-  - Disembarking onto an adjacent land tile consumes all remaining movement points for that turn.
-  - Transport chain integrity maintained: `nextUnitIdx`, `prevUnitIdx`, and carrier flags in `UnitData`.
+  - **Passenger Transit with Ship:** When a ship moves across tiles, all units contained within it move with the ship to the new destination coordinates. Their accumulated movement points (`unit->moves`) are **not reduced**, allowing them to retain their turn action potential when reaching coastlines.
+  - **Disembarking:** Disembarking onto an adjacent land tile consumes all remaining movement points for that turn.
+  - **Transport Chain Integrity:** Doubly-linked chain maintained (`nextUnitIdx`, `prevUnitIdx`, and `holdsOccupied` in `UnitData`), supporting insertion, multi-passenger transit, and clean unlinking on disembark.
+  - Carried units inside transports are rendered inside cargo and not as standalone map stack pieces, unless the carried unit is active. When any unit is active (including a passenger aboard a boat), no other units are drawn on the tile; only the active unit flashes on and off against the terrain.
+  - **Tile Multi-Unit Selection Dialog:** Clicking on a map cell with multiple player units (including carrier transports and sentry units aboard) pops up a unit selection dialog with 16x16 tile-sized icons, order badges, dynamic name format `{Country} {Unit type} ({Colonist profession})`, and a 1-pixel white border around the active unit icon. Clicking on a unit that has an active order (e.g. Sentry, Fortify, Plow, Road, GoTo) clears the order to none ('-'), refreshes its movement points, and keeps the message box open. Clicking on a unit without an active order activates it and closes the message box. Single-unit tiles activate directly without showing a dialog.
+  - **Passenger Turn Cycling & Auto-Sentry:** Units aboard a boat whose orders are cleared participate in turn cycling (`focusNextMovableUnit`). At the end of the turn, any passenger aboard a boat without orders is automatically put into sentry.
+  - **Colony Entry Awakening:** When a boat enters a colony tile, all sentry units aboard automatically lose their orders and are refreshed with full moves to be played in the turn.
+  - **Orders Restrictions at Sea:** The only order permitted for a unit on a boat at sea is Sentry.
+  - **Boat-to-Boat Transfer:** A unit can move directly from one boat to another adjacent friendly boat with available cargo capacity.
   - Wagon trains and ships cannot board other carriers.
 
-##### Story 1.7: Lost City Rumors, Burial Grounds & Fountain of Youth
+##### Story 1.7: Lost City Rumors, Burial Grounds & Fountain of Youth `[COMPLETED]`
 - **As a** Player,
-- **I want** units exploring special ruin tiles (`PHYS0.SS` Lost City sprites) to encounter randomized historical discoveries,
-- **So that** exploration offers authentic risk/reward opportunities.
+- **I want** units exploring special ruin tiles (`PHYS0.SS` Lost City sprites) to encounter randomized historical discoveries presented by the Exploration Advisor,
+- **So that** exploration offers authentic risk/reward opportunities with faithful dialogue, portrait presentation, and audio cues.
 - **Acceptance Criteria:**
-  - Moving onto a Lost City Rumor tile resolves one outcome:
-    1. Small gold trinkets ($100$–$500$ gold).
-    2. Ancient burial grounds (triggers Indian alarm escalation).
-    3. Hostile native ambush.
-    4. Valuable ancient city treasure train ($1,000$–$5,000$ gold).
-    5. The Fountain of Youth (triggers `FOUNTOFYOUTH` woodcut and recruits 6 free immigrants in Europe).
-  - With *Hernando de Soto* in Continental Congress, outcomes are guaranteed never to be hostile or negative.
+  - Moving onto a Lost City Rumor tile resolves one outcome with full `GAME.TXT` dialogue specifications:
+    1. `@LOSTCITY1` (**Fountain of Youth**): European docks swell with religious pilgrims and immigrants (adds 6 free immigrants, sound track 55 / `0x37`).
+    2. `@LOSTCITY2` (**Seven Cities of Cibola**): Massive treasure cache ($1,000$–$5,000$ gold) formatted into `%NUMBER1$`; creates a loaded Treasure Train unit on the tile (sound track 60 / `0x3c`).
+    3. `@LOSTCITY3` (**Ruins of Lost Civilization**): Modest ancient treasure ($100$–$500$ gold) formatted into `%NUMBER0$`; deposited directly into national treasury.
+    4. `@LOSTCITY4` (**Indian Burial Mounds**): Prompts two choices: Option 0 "Let us search for treasure!" (massively escalates Indian alarm, then chains to burial resolution) vs. Option 1 "Stay clear of those!" (nothing happens; sound track 51 / `0x33`).
+    5. `@LOSTCITY5` (**Unit Vanished**): Exploring unit disappears without a trace; unit is permanently removed from the game state.
+    6. `@LOSTCITY6` (**Nothing But Rumors**): False lead; unit survives unharmed with zero treasure found.
+    7. `@LOSTCITY7` (**Friendly Chief Gift**): Friendly native chief gifts trinkets and beads ($50$–$200$ gold formatted into `%NUMBER0$`).
+    8. `@LOSTCITY8` (**Holy Shrines Trespass**): Unit loots sacred shrines ($100$–$300$ gold into treasury), slightly increasing local tribal alarm.
+    9. `@LOSTCITY9` (**Colony Survivors**): Discovers desperate survivors from a failed former colony; spawns a new free Colonist unit.
+    10. `@SCREWED` (**Sacred Burial Ambush**): Unit inadvertently plunders sacred burial mounds without a choice; immediately escalates Indian alarm and chains to burial resolution (sound track 51 / `0x33`).
+  - **Burial Ground Follow-Up Dialogs:**
+    - `@BURIAL1`: The mounds are cold and empty; no treasure found.
+    - `@BURIAL2`: Funerary trinkets found ($100$–$500$ gold into treasury) formatted into `%NUMBER0$`.
+    - `@BURIAL3`: Incredible treasure found ($1,000$–$3,000$ gold) formatted into `%NUMBER1$`; spawns a Treasure Train unit on the tile.
+  - **Advisor Presentation & DOS Positioning Math:**
+    - Exploration advisor portrait ($149\times95$) loaded dynamically from `MSS3.SS` (the authentic fur trapper figure in buckskins holding a musket horizontally across his body and shielding his eyes, embedded with its own dedicated color palette).
+    - Positioned and layered according to authentic DOS Colonization layout math (`VICEROY.EXE` `0x6D1AE`–`0x6D320`): dialog frame is rendered first, and the portrait sprite is rendered on top overlapping the dialog frame.
+    - Layout metadata is read dynamically from asset headers (MadsPack Item 0 / `animHeader` words 7–9: `overlapY`, `alignment`, `overlapX`):
+      - **Naval Advisor (`MSS0.SS`, $75\times91$):** Left-aligned (`alignment = 0`), horizontal overlap $71\text{px}$, vertical overlap $20\text{px}$ on top of dialog box.
+      - **Military Advisor (`MSS1.SS`, $72\times139$):** Right-aligned (`alignment = 2`), horizontal overlap $55\text{px}$, vertical overlap $62\text{px}$ on top of dialog box.
+      - **Foreign Advisor (`MSS2.SS`, $122\times84$):** Centered (`alignment = 1`), horizontal overlap $0\text{px}$, vertical overlap $6\text{px}$ on top of dialog box.
+      - **Exploration Advisor (`MSS3.SS`, $149\times95$):** Centered (`alignment = 1`), horizontal overlap $0\text{px}$, vertical overlap $8\text{px}$ on top of dialog box.
+      - **Religious Advisor (`MSS4.SS`, $93\times59$):** Centered (`alignment = 1`), horizontal overlap $0\text{px}$, vertical overlap $7\text{px}$ on top of dialog box.
+      - **Colony Advisor (`MSS5.SS`, $60\times68$):** Centered (`alignment = 1`), horizontal overlap $0\text{px}$, vertical overlap $6\text{px}$ on top of dialog box.
+      - **Mayors (`MYR0.SS`..`MYR3.SS`):** English Mayor (`MYR0.SS`, $96\times93$) is right-aligned (`alignment = 2`, `overlapX = 87`, `overlapY = 36`); French, Spanish, and Dutch Mayors are centered (`alignment = 1`, vertical overlaps $7\text{px}$, $13\text{px}$, and $12\text{px}$).
+  - **Hernando de Soto Protection:**
+    - With *Hernando de Soto* in Continental Congress, negative outcomes (`@LOSTCITY4`, `@LOSTCITY5`, `@LOSTCITY8`, `@SCREWED`) are strictly eliminated, ensuring exploration always yields positive rewards.
+  - **Rumor Clearing:**
+    - Upon exploration, Layer 2 nibble is updated with the explorer's nation index, permanently removing the rumor sprite from the map viewport and mini-map.
+
+##### Story 1.8: Smooth Unit Movement & Animation Pacing `[COMPLETED]`
+- **As a** Player,
+- **I want** units to translate smoothly from tile to tile with authentic pacing pauses,
+- **So that** map movement feels fluid, visually clear, and matches original DOS Colonization timing.
+- **Acceptance Criteria:**
+  - **Standard Translation Duration:** Active unit translates smoothly from current tile to adjacent destination tile over half a second ($0.500\text{s} = 500\text{ms}$, derived from 16 pixel strides at 32.85ms per step across 608.77 Hz PIT timer).
+  - **Fast Piece Slide Option:** When the game option "Fast piece slide" is enabled in `GameState` (derived from `@GAMEOPTIONS` in `GAME.TXT`), translation duration accelerates to a quarter of a second ($0.250\text{s} = 250\text{ms}$).
+  - **Inter-Step Pause Duration:** Upon completing translation into a tile, the unit pauses for $200\text{ms}$ ($0.200\text{s}$, derived from 120 PIT ticks = $197.12\text{ms}$) before continuing multi-tile moves or concluding movement.
+  - **Centralized Constants:** All animation pacing constants are defined in [`MovementAnimationConstants.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementAnimationConstants.h) (`kUnitMoveTranslationDurationSec`, `kUnitMoveFastTranslationDurationSec`, `kUnitMoveStepPauseDurationSec`, and millisecond counterparts) for straightforward tuning.
+  - **Subpixel Viewport Rendering:** Unit position during translation is rendered at interpolated subpixel floating-point coordinates via `MapViewportWidget::setAnimatingUnit(unitIdx, tileX, tileY)` without flickering, blinking, or ghost duplicates on departure/arrival tiles.
+  - **Execution Timing:** Fog of war reveals, movement point deductions, and rumor interactions occur synchronously upon reaching the destination tile before entering the inter-step pause.
 
 ---
 

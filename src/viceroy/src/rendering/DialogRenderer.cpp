@@ -1,6 +1,8 @@
 #include "DialogRenderer.h"
 #include "AssetManager.h"
+#include "EntityRenderer.h"
 #include "RenderedTextTexture.h"
+#include "colonize/GameData.h"
 #include <algorithm>
 #include <cassert>
 
@@ -34,6 +36,7 @@ DialogRenderer::DialogRenderer(SDL_Renderer* renderer, int screenWidth, int scre
 
 DialogRenderer::~DialogRenderer() {
     clearCharCache();
+    EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
 }
 
 void DialogRenderer::clearCharCache() {
@@ -127,6 +130,65 @@ DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog&
         layout.dialogY = (_screenHeight - layout.dialogHeight) / 2;
     }
 
+    int dialogX = dialog.getX().has_value() ? dialog.getX().value() : (ORIGINAL_WIDTH - origWidth) / 2;
+    int dialogY = dialog.getY().has_value() ? dialog.getY().value() : (ORIGINAL_HEIGHT - origHeight) / 2;
+
+    if (!dialog.getPortraitAsset().empty()) {
+        int pw = 149;
+        int ph = 95;
+        int overlapY = 8;
+        int alignment = 1; // 0 = Left, 1 = Center, 2 = Right
+        int overlapX = 0;
+        if (_assetManager) {
+            auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
+            if (sheet && sheet->getSpriteCount() > 0) {
+                if (sheet->sprites[0].width > 0) pw = sheet->sprites[0].width;
+                if (sheet->sprites[0].height > 0) ph = sheet->sprites[0].height;
+                overlapY = sheet->getOverlapY();
+                alignment = sheet->getAlignment();
+                overlapX = sheet->getOverlapX();
+            }
+        }
+
+        // Standard dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
+        // with portrait anchored above it overlapping by overlapY pixels
+        int portraitY = dialogY - (ph - overlapY);
+        if (portraitY < 2) {
+            int shift = 2 - portraitY;
+            portraitY += shift;
+            dialogY += shift;
+        }
+
+        int portraitX = 0;
+        if (alignment == 0) { // Left-aligned portrait (e.g. Naval Advisor MSS0.SS)
+            portraitX = dialogX - overlapX;
+            if (portraitX < 2) {
+                int shift = 2 - portraitX;
+                portraitX += shift;
+                dialogX += shift;
+            }
+        } else if (alignment == 2) { // Right-aligned portrait (e.g. Military Advisor MSS1.SS, Mayor MYR0.SS)
+            portraitX = dialogX + origWidth - pw + overlapX;
+            if (portraitX + pw > ORIGINAL_WIDTH - 2) {
+                int shift = (portraitX + pw) - (ORIGINAL_WIDTH - 2);
+                portraitX -= shift;
+                dialogX -= shift;
+            }
+        } else { // Centered portrait (alignment == 1)
+            portraitX = (ORIGINAL_WIDTH - pw) / 2;
+        }
+
+        layout.dialogX = scaleX(dialogX);
+        layout.dialogY = scaleY(dialogY);
+        layout.portraitX = scaleX(portraitX);
+        layout.portraitY = scaleY(portraitY);
+        layout.portraitWidth = scaleX(pw);
+        layout.portraitHeight = scaleY(ph);
+        layout.hasPortrait = true;
+    } else {
+        layout.hasPortrait = false;
+    }
+
     int scaledTextPadding = scaleX(TEXT_PADDING);
     int scaledMenuPadding = scaleX(MENU_PADDING);
 
@@ -187,13 +249,16 @@ std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
 
     for (const auto& option : getRenderableOptions(dialog)) {
         int optionHeight = layout.scaledFontHeight;
+        if (option.unitIcon.has_value()) {
+            optionHeight = std::max(optionHeight, scaleY(16));
+        }
         if (option.isInputField) {
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
         }
 
         int top = option.isInputField ? contentY : (contentY - scaleY(MENU_HIGHLIGHT_PAD));
-        int height = option.isInputField ? optionHeight : (layout.scaledFontHeight + scaleY(MENU_HIGHLIGHT_PAD));
+        int height = option.isInputField ? optionHeight : (optionHeight + scaleY(MENU_HIGHLIGHT_PAD));
         optionRects.push_back(SDL_Rect{layout.menuX, top, layout.menuWidth, height});
         contentY += optionHeight + layout.scaledOptionSpacing;
     }
@@ -217,10 +282,22 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
                                   ? *tinyFont 
                                   : (normalFont ? *normalFont : *tinyFont);
     DialogLayout layout = calculateDialogLayout(dialog, font);
-    
-    // Render dialog background
+
+    // 1. Render dialog background
     if(showFrame) {
         renderDialogBox(layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight);
+    }
+
+    // 2. Render portrait on top of dialog box so it authentically overlaps
+    if (layout.hasPortrait && _assetManager) {
+        auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
+        if (sheet && sheet->getSpriteCount() > 0) {
+            SDL_Texture* tex = sheet->getSprite(0);
+            if (tex) {
+                SDL_Rect dest = { layout.portraitX, layout.portraitY, layout.portraitWidth, layout.portraitHeight };
+                SDL_RenderCopy(_renderer, tex, nullptr, &dest);
+            }
+        }
     }
 
     int contentY = layout.contentY;
@@ -262,6 +339,9 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
         renderOption(options[i], layout.menuX, contentY, layout.menuWidth,
                      isSelected, dialog.isCheckbox(), font);
         int optionHeight = layout.scaledFontHeight;
+        if (options[i].unitIcon.has_value()) {
+            optionHeight = std::max(optionHeight, scaleY(16));
+        }
         if (options[i].isInputField) {
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
             optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
@@ -318,7 +398,16 @@ bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int scre
     DialogLayout layout = calculateDialogLayout(dialog, font);
     SDL_Point point{screenX, screenY};
     SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
-    return SDL_PointInRect(&point, &dialogRect);
+    if (SDL_PointInRect(&point, &dialogRect)) {
+        return true;
+    }
+    if (layout.hasPortrait) {
+        SDL_Rect portraitRect{layout.portraitX, layout.portraitY, layout.portraitWidth, layout.portraitHeight};
+        if (SDL_PointInRect(&point, &portraitRect)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
@@ -537,6 +626,9 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
                                    bool selected, bool isCheckbox, const Colonize::Font& font) {
     // Scale dimensions
     int scaledFontHeight = scaleY(font.getMaxHeight());
+    int scaledOptionHeight = option.unitIcon.has_value()
+        ? std::max(scaledFontHeight, scaleY(16))
+        : scaledFontHeight;
     int scaledCheckboxWidth = scaleX(CHECKBOX_SIZE);
     int scaledCheckboxHeight = scaleY(CHECKBOX_SIZE);
     int scaledCheckboxIndent = scaleX(CHECKBOX_INDENT);
@@ -578,14 +670,38 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     
     // Draw selection highlight (full width, 1 pixel padding above text)
     if (selected) {
-        drawFilledRect(_renderer, _colors.selected, x, y - scaledHighlightPad, width, scaledFontHeight + scaledHighlightPad);
+        drawFilledRect(_renderer, _colors.selected, x, y - scaledHighlightPad, width, scaledOptionHeight + scaledHighlightPad);
     }
     
     // Indent text within menu item
     int textX = x + scaledMenuTextIndent;
-    
-    // Draw checkbox if needed
-    if (isCheckbox) {
+
+    if (option.unitIcon.has_value()) {
+        int iconScreenX = x + scaleX(2);
+        int iconScreenY = y + (scaledOptionHeight - scaleY(16)) / 2;
+        int iconScreenW = scaleX(16);
+        int iconScreenH = scaleY(16);
+
+        if (_assetManager) {
+            auto icons = _assetManager->loadSpriteSheet("ICONS.SS");
+            const Colonize::Font* tinyFont = _fontManager ? _fontManager->getTinyFont() : nullptr;
+            if (icons && tinyFont) {
+                EntityRenderer::renderUnitComposite(_renderer, *icons, tinyFont, _orderGlyphCache,
+                                                    *option.unitIcon, iconScreenX, iconScreenY,
+                                                    1.0f, _scaleX, _scaleY, false, _palette.get(), _gameData);
+            }
+        }
+
+        // The active unit is surrounded by a white rectangle
+        if (option.isActiveUnit) {
+            const SDL_Color whiteColor = colorFromPaletteIndex(_palette, PaletteIndex::White);
+            const int borderThickness = std::max(1, scaleX(1));
+            drawStrokedRect(_renderer, whiteColor, borderThickness,
+                            iconScreenX, iconScreenY, iconScreenW, iconScreenH);
+        }
+
+        textX = iconScreenX + iconScreenW + scaleX(4);
+    } else if (isCheckbox) {
         int checkboxX = x + scaledCheckboxIndent;
         int checkboxY = y + (scaledFontHeight - scaledCheckboxHeight) / 2;
         
@@ -654,10 +770,8 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     
     // Handle hotkey highlighting
     std::string displayText = option.text;
-    
-    // For now, render the whole text in one color
-    // TODO: Highlight the hotkey character differently
-    renderText(displayText, textX, y, font, textColor, TextAlign::Left, &_colors.hotkey);
+    int textY = y + (scaledOptionHeight - scaledFontHeight) / 2;
+    renderText(displayText, textX, textY, font, textColor, TextAlign::Left, &_colors.hotkey);
 }
 
 int DialogRenderer::calculateTextWidth(const std::string& text, const Colonize::Font& font) {
@@ -723,6 +837,9 @@ int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const
             bool isInputField = !option.text.empty() &&
                                 option.text.find_first_not_of('_') == std::string::npos;
             int optionHeight = fontHeight;
+            if (option.unitIcon.has_value()) {
+                optionHeight = std::max(optionHeight, 16);
+            }
             if (isInputField) {
                 optionHeight += (INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA) + INPUT_FIELD_PADDING;
             }

@@ -502,6 +502,13 @@ struct UnitData {
             case 5: cargoItem5 = item & 0x0F; break;
         }
     }
+
+    uint8_t getGotoX() const { return unk08[0]; }
+    uint8_t getGotoY() const { return unk08[1]; }
+    void setGotoTarget(uint8_t gx, uint8_t gy) {
+        unk08[0] = gx;
+        unk08[1] = gy;
+    }
 };
 static_assert(sizeof(UnitData) == 28, "UnitData must be 28 bytes");
 

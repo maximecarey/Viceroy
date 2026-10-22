@@ -45,6 +45,18 @@ public:
                                   const Colonize::SpriteSheet* terrainSpriteData,
                                   const SDL_Rect* customDstRect = nullptr);
 
+    void renderFogOfWarBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                        const GameState& gameState, int tileX, int tileY,
+                                        uint8_t playerMask,
+                                        const Colonize::SpriteSheet* physSpriteData,
+                                        const Colonize::SpriteSheet* terrainSpriteData,
+                                        const SDL_Rect* customDstRect = nullptr);
+
+    SDL_Texture* getBlendTexture(SDL_Renderer* renderer, AssetManager& assetManager,
+                                 int neighborTileIndex, int maskSpriteIndex,
+                                 const Colonize::SpriteSheet* physSpriteData,
+                                 const Colonize::SpriteSheet* terrainSpriteData);
+
 private:
     std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;
     std::unordered_map<uint64_t, SDL_Texture*> _shorelineTextureCache;

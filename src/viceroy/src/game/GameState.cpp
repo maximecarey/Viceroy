@@ -1,5 +1,7 @@
 #include "GameState.h"
 #include "models/Colony.h"
+#include "UnitActionSystem.h"
+#include "colonize/Map.h"
 #include <cstring>
 
 namespace Viceroy {
@@ -101,6 +103,11 @@ void GameState::advanceTurn() {
     // Process colony turn production
     for (auto& col : _colonies) {
         Colony::applyTurnProduction(col, *this, _gameData);
+    }
+
+    // Process unit turn advancement (movement reset, pioneer work, fortify)
+    if (_gameData) {
+        UnitActionSystem::advanceTurnUnits(*this, *_gameData);
     }
 }
 
@@ -587,9 +594,7 @@ void GameState::initializeNations(Colonize::Difficulty difficulty) {
 void GameState::generateEmptyOceanMap() {
     // Fill all tiles with ocean (water flag set)
     Colonize::MapTile oceanTile;
-    oceanTile.full = 0;
-    oceanTile.water = 1;
-    oceanTile.tile = 1; // Ocean type
+    oceanTile.full = Colonize::TerrainFeature::Sea | 0x01; // Ocean type
     
     for (int layer = 0; layer < 4; layer++) {
         for (int i = 0; i < Colonize::MAP_SIZE; i++) {

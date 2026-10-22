@@ -20,6 +20,9 @@
 #include "TerrainBlender.h"
 #include "rendering/TileRenderer.h"
 #include "rendering/RenderUtils.h"
+#include "game/FogOfWarSystem.h"
+#include "game/UnitActionSystem.h"
+#include "game/MovementSystem.h"
 
 namespace Viceroy {
 
@@ -122,11 +125,21 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
         // Select / cycle through player's units at this tile
         const int humanNation = gameState().getHumanPlayerIndex();
         if (humanNation >= 0) {
+            const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
             std::vector<int> playerUnitsAtTile;
             const auto& units = gameState().getUnits();
             for (int i = 0; i < static_cast<int>(units.size()); ++i) {
                 const auto& u = units[i];
                 if (u.type != 0xFF && u.x == tileX && u.y == tileY && u.owner == static_cast<uint8_t>(humanNation)) {
+                    if (gd) {
+                        if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
+                            continue;
+                        }
+                    } else {
+                        if (MovementSystem::getCarrierUnitIndex(gameState(), i) >= 0) {
+                            continue;
+                        }
+                    }
                     playerUnitsAtTile.push_back(i);
                 }
             }
@@ -140,6 +153,10 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
                     }
                 }
                 gameState().setActiveUnitIndex(nextUnit);
+                auto* selUnit = gameState().getUnit(nextUnit);
+                if (selUnit && selUnit->order == UnitActionSystem::kOrderGoTo) {
+                    selUnit->order = UnitActionSystem::kOrderNone;
+                }
             } else {
                 gameState().setActiveUnitIndex(-1);
             }
@@ -313,6 +330,29 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         renderColoniesToMaster(renderer, *icons);
     }
 
+    // 8. Render Fog of War Shroud if not displaying hidden terrain
+    if (!_showHiddenTerrain) {
+        const int humanNation = gameState().getHumanPlayerIndex();
+        if (humanNation >= 0) {
+            const uint8_t playerMask = static_cast<uint8_t>(0x10 << humanNation);
+            SDL_Texture* fowSprite = phys ? phys->getSprite(static_cast<size_t>(Colonize::PhysMisc::FogOfWar)) : nullptr;
+            for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+                for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+                    const uint8_t vis = gameState().getTile(3, tileX, tileY).full;
+                    if ((vis & playerMask) == 0) {
+                        SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+                        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                        SDL_RenderFillRect(renderer, &dstRect);
+                        if (fowSprite) {
+                            SDL_RenderCopy(renderer, fowSprite, nullptr, &dstRect);
+                        }
+                        renderFogOfWarBlendingToMaster(renderer, assetManager, tileX, tileY, playerMask);
+                    }
+                }
+            }
+        }
+    }
+
     SDL_SetRenderTarget(renderer, prevTarget);
     _mapDirty = false;
 }
@@ -372,6 +412,12 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
 
     for (const auto& col : gameState().getColonies()) {
         if (col.x < startTileX || col.x >= endTileX || col.y < startTileY || col.y >= endTileY) {
+            continue;
+        }
+
+        const int humanNation = gameState().getHumanPlayerIndex();
+        if (!_showHiddenTerrain && humanNation >= 0 &&
+            !FogOfWarSystem::isTileVisible(gameState(), humanNation, col.x, col.y)) {
             continue;
         }
 
@@ -540,7 +586,30 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         if (u.type == 0xFF || u.x >= Colonize::MAP_WIDTH || u.y >= Colonize::MAP_HEIGHT) {
             continue;
         }
+        if (i == _animatingUnitIdx) {
+            continue; // Rendered separately below at animated float tile coordinates
+        }
         if (u.x < startTileX || u.x >= endTileX || u.y < startTileY || u.y >= endTileY) {
+            continue;
+        }
+
+        // Units carried inside transports are not rendered as standalone map pieces, unless active
+        if (i != activeUnitIdx) {
+            const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
+            if (gd) {
+                if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
+                    continue;
+                }
+            } else {
+                if (MovementSystem::getCarrierUnitIndex(gameState(), i) >= 0) {
+                    continue;
+                }
+            }
+        }
+
+        const int humanNation = gameState().getHumanPlayerIndex();
+        if (!_showHiddenTerrain && humanNation >= 0 && u.owner != humanNation &&
+            !FogOfWarSystem::isTileVisible(gameState(), humanNation, u.x, u.y)) {
             continue;
         }
 
@@ -596,11 +665,6 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
             continue;
         }
 
-        // Active unit blinks on and off
-        if (group.hasActiveUnit && !blinkVisible) {
-            continue;
-        }
-
         const int tileX = tileIdx % Colonize::MAP_WIDTH;
         const int tileY = tileIdx / Colonize::MAP_WIDTH;
 
@@ -610,6 +674,11 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         const int screenY1 = getScreenY(static_cast<float>(tileY + 1));
         const int cellW = screenX1 - screenX0;
         const int cellH = screenY1 - screenY0;
+
+        // Active unit blinks on and off. When a unit is active, no other units are drawn on the tile.
+        if (group.hasActiveUnit && !blinkVisible) {
+            continue;
+        }
 
         const auto& unit = units[group.topUnitIdx];
         const SDL_Color nationColor = getUnitNationColor(unit);
@@ -624,6 +693,29 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
                                             unit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
                                             group.unitCount > 1, assetManager.getDefaultPalette().get());
+    }
+
+    // Render smooth animating unit at floating interpolated tile coordinates
+    if (_animatingUnitIdx >= 0 && _animatingUnitIdx < static_cast<int>(units.size())) {
+        const auto& animUnit = units[_animatingUnitIdx];
+        if (animUnit.type != 0xFF) {
+            const int screenX0 = getScreenX(_animatingUnitTileX);
+            const int screenY0 = getScreenY(_animatingUnitTileY);
+            const int screenX1 = getScreenX(_animatingUnitTileX + 1.0f);
+            const int screenY1 = getScreenY(_animatingUnitTileY + 1.0f);
+            const int cellW = screenX1 - screenX0;
+            const int cellH = screenY1 - screenY0;
+
+            if (nativeTileSize < 8) {
+                const SDL_Color nationColor = getUnitNationColor(animUnit);
+                SDL_Rect r{screenX0, screenY0, cellW, cellH};
+                drawFilledRect(renderer, nationColor, r);
+            } else {
+                EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
+                                                    animUnit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
+                                                    false, assetManager.getDefaultPalette().get());
+            }
+        }
     }
 }
 
@@ -688,7 +780,12 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
         srcRect.h = (Colonize::MAP_HEIGHT * 16) - srcRect.y;
     }
 
-    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, viewportRect);
+    SDL_Color blackColor{0, 0, 0, 255};
+    if (const auto pal = assetManager.getDefaultPalette()) {
+        const auto c = pal->getColor(PaletteIndex::Black);
+        blackColor = SDL_Color{c.r, c.g, c.b, 255};
+    }
+    drawFilledRect(renderer, blackColor, viewportRect);
     SDL_RenderSetClipRect(renderer, &viewportRect);
 
     SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
@@ -738,10 +835,6 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     // Restore clip rect
     SDL_RenderSetClipRect(renderer, nullptr);
-
-    // Redraw screen border frame
-    const int frameThickness = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
-    drawStrokedRect(renderer, SDL_Color{0, 0, 0, 255}, frameThickness, viewportRect);
 }
 
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {
@@ -904,6 +997,12 @@ void MapViewportWidget::renderShorelinesToMaster(SDL_Renderer* renderer, AssetMa
                                                  const CachedSpriteSheet& physTextures) {
     _terrainBlender.renderShorelinesToMaster(renderer, assetManager, gameState(), tileX, tileY,
                                              physTextures, _physSpriteData.get(), _terrainSpriteData.get());
+}
+
+void MapViewportWidget::renderFogOfWarBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                       int tileX, int tileY, uint8_t playerMask) {
+    _terrainBlender.renderFogOfWarBlendingToMaster(renderer, assetManager, gameState(), tileX, tileY,
+                                                   playerMask, _physSpriteData.get(), _terrainSpriteData.get());
 }
 
 } // namespace Viceroy

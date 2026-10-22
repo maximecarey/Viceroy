@@ -28,6 +28,7 @@
 #include "widgets/MapViewportWidget.h"
 #include "widgets/SidePanelWidget.h"
 #include "widgets/MiniMapWidget.h"
+#include "game/SaveGameLoader.h"
 #include "colonize/TextParser.h"
 
 int gTestsRun = 0;
@@ -1089,14 +1090,169 @@ TEST(test_widget_hierarchy_and_dynamic_parent_binding) {
     SDL_FreeSurface(surface2);
 }
 
+TEST(test_advisor_sprite_headers) {
+    // 1. Verify exact layout metadata loaded from asset headers (data-driven)
+    {
+        Colonize::MadsPack pack0("assets/MSS0.SS");
+        Colonize::SpriteSheet sheet0(pack0);
+        assert(sheet0.getAlignment() == 0); // Naval: Left
+        assert(sheet0.getOverlapY() == 20);
+        assert(sheet0.getOverlapX() == 71);
+
+        Colonize::MadsPack pack1("assets/MSS1.SS");
+        Colonize::SpriteSheet sheet1(pack1);
+        assert(sheet1.getAlignment() == 2); // Military: Right
+        assert(sheet1.getOverlapY() == 62);
+        assert(sheet1.getOverlapX() == 55);
+
+        Colonize::MadsPack pack2("assets/MSS2.SS");
+        Colonize::SpriteSheet sheet2(pack2);
+        assert(sheet2.getAlignment() == 1); // Foreign: Center
+        assert(sheet2.getOverlapY() == 6);
+        assert(sheet2.getOverlapX() == 0);
+
+        Colonize::MadsPack pack3("assets/MSS3.SS");
+        Colonize::SpriteSheet sheet3(pack3);
+        assert(sheet3.getAlignment() == 1); // Exploration: Center
+        assert(sheet3.getOverlapY() == 8);
+        assert(sheet3.getOverlapX() == 0);
+
+        Colonize::MadsPack pack4("assets/MSS4.SS");
+        Colonize::SpriteSheet sheet4(pack4);
+        assert(sheet4.getAlignment() == 1); // Religious: Center
+        assert(sheet4.getOverlapY() == 7);
+        assert(sheet4.getOverlapX() == 0);
+
+        Colonize::MadsPack pack5("assets/MSS5.SS");
+        Colonize::SpriteSheet sheet5(pack5);
+        assert(sheet5.getAlignment() == 1); // Colony: Center
+        assert(sheet5.getOverlapY() == 6);
+        assert(sheet5.getOverlapX() == 0);
+
+        // Mayors
+        Colonize::MadsPack myr0("assets/MYR0.SS");
+        Colonize::SpriteSheet smyr0(myr0);
+        assert(smyr0.getAlignment() == 2); // English Mayor: Right
+        assert(smyr0.getOverlapY() == 36);
+        assert(smyr0.getOverlapX() == 87);
+
+        Colonize::MadsPack myr1("assets/MYR1.SS");
+        Colonize::SpriteSheet smyr1(myr1);
+        assert(smyr1.getAlignment() == 1); // French Mayor: Center
+        assert(smyr1.getOverlapY() == 7);
+        assert(smyr1.getOverlapX() == 0);
+    }
+}
+
+TEST(test_dialog_layout_positioning) {
+    if (SDL_Init(SDL_INIT_VIDEO) == 0) {
+        SDL_Window* testWin = SDL_CreateWindow("Test", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 640, 400, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+        if (testWin) {
+            int winW = 0, winH = 0;
+            SDL_GetWindowSize(testWin, &winW, &winH);
+            SDL_Renderer* testRend = SDL_CreateRenderer(testWin, -1, SDL_RENDERER_ACCELERATED);
+            if (testRend) {
+                int rendW = 0, rendH = 0;
+                SDL_GetRendererOutputSize(testRend, &rendW, &rendH);
+                std::cout << "\n>>> REAL SDL WINDOW: winSize=(" << winW << "x" << winH << ") rendererOutputSize=(" << rendW << "x" << rendH << ") <<<\n";
+                SDL_DestroyRenderer(testRend);
+            }
+            SDL_DestroyWindow(testWin);
+        }
+    }
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath("assets/");
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, "assets/");
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+    dialogRenderer.setFontManager(fontManager);
+    dialogRenderer.setPalette(fontManager->getPalette());
+    dialogRenderer.setAssetManager(&assetManager);
+
+    Colonize::TextParser parser;
+    auto gameText = parser.parseFile("assets/GAME.TXT");
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameText);
+
+    // 1. Check LOADGAME dialog
+    std::vector<Viceroy::SaveSlotInfo> slots;
+    for (int i = 0; i < 5; ++i) {
+        Viceroy::SaveSlotInfo info;
+        info.slotNumber = i;
+        info.optionText = "Slot " + std::to_string(i);
+        slots.push_back(info);
+    }
+    auto loadDialog = Viceroy::createLoadGameDialog(dialogManager, slots);
+    assert(loadDialog != nullptr);
+    assert(loadDialog->getWidth().value_or(0) == 190);
+    assert(!loadDialog->getX().has_value());
+    assert(!loadDialog->getY().has_value());
+
+    const auto* normalFont = fontManager->getNormalFont();
+    const auto* tinyFont = fontManager->getTinyFont();
+    assert(normalFont && tinyFont);
+
+    auto loadLayout = dialogRenderer.calculateDialogLayout(*loadDialog, *tinyFont);
+    // Vertically centered in 400px screen (and within wood plaque)
+    int expectedLoadY = (400 - loadLayout.dialogHeight) / 2;
+    assert(std::abs(loadLayout.dialogY - expectedLoadY) <= 1);
+    // Horizontally centered
+    int expectedLoadX = (640 - loadLayout.dialogWidth) / 2;
+    assert(std::abs(loadLayout.dialogX - expectedLoadX) <= 1);
+
+    // 2. Check LOSTCITY1 with centered portrait (MSS3.SS)
+    auto lostCityDialog = dialogManager.createDialog("LOSTCITY1");
+    assert(lostCityDialog != nullptr);
+    lostCityDialog->setPortraitAsset("MSS3.SS");
+
+    auto rumorLayout = dialogRenderer.calculateDialogLayout(*lostCityDialog, *normalFont);
+    assert(rumorLayout.hasPortrait);
+    // Dialog box is centered (with portrait anchored above it)
+    assert(rumorLayout.dialogY >= 160 && rumorLayout.dialogY <= 200);
+    // Portrait is above dialog
+    assert(rumorLayout.portraitY < rumorLayout.dialogY);
+    // Portrait overlaps dialog by overlapY (8 unscaled -> 16 scaled)
+    assert(rumorLayout.portraitY + rumorLayout.portraitHeight - rumorLayout.dialogY == 16);
+
+    // 3. Check Naval Advisor MSS0.SS (left aligned)
+    auto navalDialog = dialogManager.createDialog("LOSTCITY1");
+    assert(navalDialog != nullptr);
+    navalDialog->setPortraitAsset("MSS0.SS");
+    auto navalLayout = dialogRenderer.calculateDialogLayout(*navalDialog, *normalFont);
+    assert(navalLayout.hasPortrait);
+    // Naval advisor is left-aligned with dialog
+    assert(navalLayout.portraitX <= navalLayout.dialogX);
+
+    // 4. Render to check stability
+    dialogRenderer.renderDialog(*loadDialog, false);
+    dialogRenderer.renderDialog(*lostCityDialog, true);
+    dialogRenderer.renderDialog(*navalDialog, true);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
 void run_save_game_loader_tests();
 
 int main() {
+    test_dialog_layout_positioning_runner r_layout;
+    test_advisor_sprite_headers_runner r0;
     test_madspack_empty_stream_throws_runner r1;
     test_madspack_count_exceeds_max_throws_runner r1b;
     test_madspack_synthetic_parsing_runner r2;
     test_palette_parsing_runner r3;
     test_picture_parsing_runner r4;
+
     test_rle_decoder_bounds_safety_runner r5;
     test_endian_utils_runner r6;
     test_animation_parsing_opening_runner r7;

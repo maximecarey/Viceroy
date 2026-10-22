@@ -56,6 +56,10 @@ struct BuildingLayout {
  */
 class ColonyScreen : public Screen {
 public:
+    static constexpr int kCargoSlotStartX = 128;
+    static constexpr int kCargoSlotY = 165;
+    static constexpr int kCargoSlotSpacing = 12;
+
     ColonyScreen(GameState* gameState, int colonyIndex);
     ~ColonyScreen() override = default;
 

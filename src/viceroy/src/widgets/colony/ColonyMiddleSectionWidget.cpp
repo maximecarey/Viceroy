@@ -6,6 +6,7 @@
 #include "EntityRenderer.h"
 #include "rendering/RenderUtils.h"
 #include "colonize/GameData.h"
+#include "game/MovementSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -226,6 +227,11 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
 
         // Render 6 cargo spots on pier (w = 10, h = 12)
         int capacity = _screen.getUnitCargoCapacity(activeUnit.type);
+        auto contained = _screen._gameData ?
+            MovementSystem::getContainedUnits(*_screen._gameState, *_screen._gameData, dockUnits[_screen._selectedDockUnitIndex]) :
+            MovementSystem::getContainedUnits(*_screen._gameState, dockUnits[_screen._selectedDockUnitIndex]);
+        size_t passengerIdx = 0;
+
         for (int s = 0; s < 6; ++s) {
             int slotX = kCargoSlotStartX + s * kCargoSlotSpacing;
             int slotY = kCargoSlotY;
@@ -239,6 +245,13 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
                     uint8_t cargoType = activeUnit.getCargoItem(s);
                     size_t resSprite = (qty >= 100) ? (22 + cargoType) : (38 + cargoType);
                     _screen.drawSprite(renderer, "ICONS.SS", resSprite, slotX + 1, slotY, scaleX, scaleY);
+                } else if (passengerIdx < contained.size()) {
+                    int pUnitIdx = contained[passengerIdx++];
+                    const auto& pu = _screen._gameState->getUnits()[pUnitIdx];
+                    int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);
+                    if (spriteIdx >= 0) {
+                        _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, slotX + 1, slotY, scaleX, scaleY);
+                    }
                 }
             }
         }

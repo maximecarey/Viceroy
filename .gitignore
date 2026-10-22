@@ -16,3 +16,4 @@ build-prof
 lib
 .DS_Store
 .cache
+scratch

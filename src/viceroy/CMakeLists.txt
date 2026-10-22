@@ -80,6 +80,11 @@ add_library(viceroy_lib STATIC
     src/screens/KingAudienceScreen.cpp
     src/screens/ColonyScreen.cpp
     src/models/Colony.cpp
+    src/game/MovementSystem.cpp
+    src/game/FogOfWarSystem.cpp
+    src/game/UnitActionSystem.cpp
+    src/game/ExplorationSystem.cpp
+    src/game/UnitSelectionDialog.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC

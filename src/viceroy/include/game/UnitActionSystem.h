@@ -1,0 +1,114 @@
+#pragma once
+
+#include "GameState.h"
+#include "colonize/GameData.h"
+#include "colonize/SaveGame.h"
+#include <cstdint>
+
+namespace Viceroy {
+
+/**
+ * Unit Command States, Pioneer Improvements & Turn Cycling System.
+ * 
+ * Implements Stories 1.4 and 1.5:
+ * - Stationary command states (Fortify 'F', Sentry 'S', Wait 'Space', Disband 'Shift-D').
+ * - Fortify: 1-turn preparation (Order 5) -> Fortified (Order 6, +50% defense bonus).
+ * - Sentry: skipped in active unit cycling until awakened (Order 1).
+ * - Wait: cycles active unit to back of turn queue.
+ * - Disband: cleanly removes unit from GameState and preserves transport chains.
+ * - Pioneer terrain improvements:
+ *   - Build Road (Order 9, 3 turns).
+ *   - Plow Field (Order 8, 5 turns).
+ *   - Clear Forest (Order 8, 8 turns, yields 20 lumber, clears forest permanently).
+ *   - Hardy Pioneers perform work at 2x speed (2 turns per turn).
+ *   - 20 tools consumed upon project completion; reverts to free colonist when tools reach 0.
+ */
+class UnitActionSystem {
+public:
+    // Order indices matching NAMES.TXT @ORDERS
+    static constexpr uint8_t kOrderNone          = 0;
+    static constexpr uint8_t kOrderSentry        = 1;
+    static constexpr uint8_t kOrderTradeRoute    = 2;
+    static constexpr uint8_t kOrderGoTo          = 3;
+    static constexpr uint8_t kOrderLiveInVillage = 4;
+    static constexpr uint8_t kOrderFortify       = 5;
+    static constexpr uint8_t kOrderFortified     = 6;
+    static constexpr uint8_t kOrderBuildColony   = 7;
+    static constexpr uint8_t kOrderClearPlow     = 8;
+    static constexpr uint8_t kOrderBuildRoad     = 9;
+
+    // Required pioneer turns
+    static constexpr int kRoadTurnsRequired  = 3;
+    static constexpr int kPlowTurnsRequired  = 5;
+    static constexpr int kClearTurnsRequired = 8;
+    static constexpr int kToolsPerImprovement = 20;
+    static constexpr int kClearLumberYield   = 20;
+
+    /**
+     * Set stationary order for the given unit.
+     * @param state Active GameState.
+     * @param unitIndex Index of unit in GameState.
+     * @param order Target order enum / index.
+     * @return True if order was validly set.
+     */
+    static bool setUnitOrder(
+        GameState& state,
+        int unitIndex,
+        uint8_t order
+    );
+
+    /**
+     * Put active unit on "Wait" (Spacebar).
+     * Skips unit and sets active focus to the next available unit.
+     */
+    static bool waitActiveUnit(GameState& state);
+
+    /**
+     * Find the next movable unit for the human player and set it active.
+     * @param state GameState to mutate active unit on.
+     * @return Index of newly active unit, or -1 if no movable units remain.
+     */
+    static int focusNextMovableUnit(GameState& state);
+
+    /**
+     * Check if a unit is currently eligible for active turn movement.
+     */
+    static bool isUnitMovable(
+        const GameState& state,
+        int unitIndex
+    );
+
+    /**
+     * Cleanly disband a unit, relinking transport chains and adjusting active index.
+     */
+    static bool disbandUnit(
+        GameState& state,
+        int unitIndex
+    );
+
+    /**
+     * Process turn advancement for all units on the map:
+     * - Resets movement points using base stats from GameData.
+     * - Advances Fortifying (Order 5) to Fortified (Order 6).
+     * - Advances Pioneer work turns (Order 8, 9) and applies map modifications upon completion.
+     * 
+     * @param state GameState to mutate.
+     * @param gameData Loaded GameData tables.
+     */
+    static void advanceTurnUnits(
+        GameState& state,
+        const Colonize::GameData& gameData
+    );
+
+    /**
+     * Helper to find nearest friendly colony to (x, y).
+     * @return Colony index, or -1 if none exists.
+     */
+    static int findNearestFriendlyColony(
+        const GameState& state,
+        int nation,
+        int x, int y
+    );
+};
+
+} // namespace Viceroy

@@ -1,0 +1,797 @@
+#include "MovementSystem.h"
+#include "FogOfWarSystem.h"
+#include "ExplorationSystem.h"
+#include "UnitActionSystem.h"
+#include "RoadRenderer.h"
+#include "colonize/Map.h"
+#include <queue>
+#include <unordered_map>
+#include <unordered_set>
+#include <cmath>
+#include <algorithm>
+
+namespace Viceroy {
+
+int MovementSystem::getMaxSubPoints(const Colonize::GameData& gameData, uint8_t unitType) {
+    const auto* info = gameData.getUnitByIndex(unitType);
+    const int baseMp = info ? info->movement : 1;
+    return std::max(1, baseMp) * kSubPointsPerMove;
+}
+
+int MovementSystem::getRemainingSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit) {
+    const int maxSub = getMaxSubPoints(gameData, unit.type);
+    if (unit.moves >= maxSub) {
+        return 0;
+    }
+    return maxSub - unit.moves;
+}
+
+bool MovementSystem::hasMovesRemaining(const Colonize::GameData& gameData, const Colonize::UnitData& unit) {
+    return getRemainingSubPoints(gameData, unit) > 0;
+}
+
+bool MovementSystem::isNavalUnit(const Colonize::GameData& gameData, uint8_t unitType) {
+    const auto* info = gameData.getUnitByIndex(unitType);
+    if (info) {
+        return info->isNaval || info->hullStrength > 0;
+    }
+    return unitType >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+           unitType <= static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+}
+
+bool MovementSystem::isWaterTile(const GameState& state, int x, int y) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    const uint8_t l0 = state.getTile(0, x, y).full;
+    return (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+}
+
+bool MovementSystem::hasRiverAt(const GameState& state, int x, int y) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    const uint8_t l0 = state.getTile(0, x, y).full;
+    return ((l0 & 0x40) != 0) || ((l0 & 0xC0) == 0xC0);
+}
+
+int MovementSystem::calculateMovementCost(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int fromX, int fromY,
+    int toX, int toY
+) {
+    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+        return 999;
+    }
+
+    // 1. Road Connection: moving between two connected roads or colonies costs 1/3 MP (1 sub-point)
+    if (fromX >= 0 && fromY >= 0 &&
+        RoadRenderer::isRoadOrColonyAt(state, fromX, fromY) &&
+        RoadRenderer::isRoadOrColonyAt(state, toX, toY)) {
+        return 1;
+    }
+
+    // 2. River Connection: moving along river paths costs 1/3 MP (1 sub-point)
+    if (fromX >= 0 && fromY >= 0 &&
+        hasRiverAt(state, fromX, fromY) &&
+        hasRiverAt(state, toX, toY)) {
+        return 1;
+    }
+
+    // 3. Water tiles (Ocean / Sea Lane) or naval unit entering coastal colony
+    if (isWaterTile(state, toX, toY) || isNavalUnit(gameData, unit.type)) {
+        const auto* oceanTerrain = gameData.getTerrain("Ocean");
+        const int oceanCost = oceanTerrain ? oceanTerrain->movementCost : 1;
+        return oceanCost * kSubPointsPerMove;
+    }
+
+    // 4. Land tiles: dynamic lookup from GameData
+    const auto t0 = state.getTile(0, toX, toY);
+
+    // Mountains check
+    const bool isMajorRiver = (t0.full & 0xC0) == 0xC0;
+    const bool isMountain = (t0.full & 0x80) != 0 && !isMajorRiver;
+    if (isMountain) {
+        const auto* mtn = gameData.getTerrain("Mountains");
+        const int mtnCost = mtn ? mtn->movementCost : 3;
+        return mtnCost * kSubPointsPerMove; // 3 MP -> 9 sub-points
+    }
+
+    // Hills check
+    const bool isHill = (t0.full & 0x20) != 0;
+    if (isHill) {
+        const auto* hill = gameData.getTerrain("Hills");
+        const int hillCost = hill ? hill->movementCost : 2;
+        return hillCost * kSubPointsPerMove; // 2 MP -> 6 sub-points
+    }
+
+    // Forest check
+    if (t0.forest != 0) {
+        const auto& forested = gameData.getForestedTerrain();
+        if (t0.tile < forested.size()) {
+            return forested[t0.tile].movementCost * kSubPointsPerMove;
+        }
+        return 2 * kSubPointsPerMove; // Default forest cost (2 MP -> 6 sub-points)
+    }
+
+    // Unforested base terrain
+    const auto& unforested = gameData.getUnforestedTerrain();
+    if (t0.tile < unforested.size()) {
+        return unforested[t0.tile].movementCost * kSubPointsPerMove;
+    }
+
+    return 1 * kSubPointsPerMove; // Open terrain fallback (1 MP -> 3 sub-points)
+}
+
+bool MovementSystem::canBoardTransport(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int toX, int toY,
+    int* outTransportIndex
+) {
+    if (isNavalUnit(gameData, unit.type)) {
+        return false; // Ships cannot board other ships
+    }
+
+    if (unit.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+        return false; // Wagon trains cannot board ships
+    }
+
+    // Check for friendly naval transport at (toX, toY)
+    const auto& units = state.getUnits();
+    const int requiredHolds = (unit.type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+
+    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+        const auto& u = units[i];
+        if (u.type != 0xFF && u.x == toX && u.y == toY && u.owner == unit.owner) {
+            if (isNavalUnit(gameData, u.type)) {
+                // Cannot board the same ship the unit is already on
+                const auto cargo = getContainedUnits(state, gameData, i);
+                bool alreadyOnThisShip = false;
+                for (int cIdx : cargo) {
+                    if (&units[cIdx] == &unit) {
+                        alreadyOnThisShip = true;
+                        break;
+                    }
+                }
+                if (alreadyOnThisShip) {
+                    continue;
+                }
+
+                const auto* shipInfo = gameData.getUnitByIndex(u.type);
+                const int capacity = shipInfo ? shipInfo->cargo : 2;
+
+                int usedHolds = 0;
+                for (int cIdx : cargo) {
+                    const auto* cu = state.getUnit(cIdx);
+                    if (cu && cu->type != 0xFF) {
+                        usedHolds += (cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+                    }
+                }
+                for (int s = 0; s < 6; ++s) {
+                    if (u.cargoHold[s] > 0) usedHolds++;
+                }
+
+                if (usedHolds + requiredHolds <= capacity) {
+                    if (outTransportIndex) {
+                        *outTransportIndex = i;
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+int MovementSystem::getCarrierUnitIndex(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex
+) {
+    const int count = static_cast<int>(state.getUnits().size());
+    if (unitIndex < 0 || unitIndex >= count) {
+        return -1;
+    }
+    const auto* u = state.getUnit(unitIndex);
+    if (!u || u->type == 0xFF || isNavalUnit(gameData, u->type) || u->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+        return -1;
+    }
+
+    // 1. Direct transport chain traversal if linked
+    if (u->transportChain.prevUnitIdx >= 0 || u->transportChain.nextUnitIdx >= 0) {
+        std::unordered_set<int> visited;
+        visited.insert(unitIndex);
+        std::queue<int> q;
+        q.push(unitIndex);
+
+        while (!q.empty()) {
+            int curr = q.front();
+            q.pop();
+
+            const auto* cu = state.getUnit(curr);
+            if (!cu || cu->type == 0xFF) continue;
+
+            const int16_t neighbors[2] = { cu->transportChain.prevUnitIdx, cu->transportChain.nextUnitIdx };
+            for (int16_t n : neighbors) {
+                if (n < 0 || n >= count || visited.count(n)) continue;
+                visited.insert(n);
+
+                const auto* nu = state.getUnit(n);
+                if (!nu || nu->type == 0xFF || nu->owner != u->owner) continue;
+                if (isNavalUnit(gameData, nu->type)) {
+                    return n;
+                }
+                if (nu->type != static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+                    q.push(n);
+                }
+            }
+        }
+    }
+
+    // 2. Fallback for unlinked sentry units sharing tile with a friendly ship
+    for (int i = 0; i < count; ++i) {
+        const auto& ship = state.getUnits()[i];
+        if (ship.type != 0xFF && ship.owner == u->owner && ship.x == u->x && ship.y == u->y && isNavalUnit(gameData, ship.type)) {
+            const auto contained = getContainedUnits(state, gameData, i);
+            for (int cIdx : contained) {
+                if (cIdx == unitIndex) {
+                    return i;
+                }
+            }
+        }
+    }
+
+    return -1;
+}
+
+int MovementSystem::getCarrierUnitIndex(
+    const GameState& state,
+    int unitIndex
+) {
+    if (state.getGameData()) {
+        return getCarrierUnitIndex(state, *state.getGameData(), unitIndex);
+    }
+    Colonize::GameData fallbackData;
+    return getCarrierUnitIndex(state, fallbackData, unitIndex);
+}
+
+std::vector<int> MovementSystem::getContainedUnits(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    int carrierIndex
+) {
+    std::vector<int> contained;
+    const int count = static_cast<int>(state.getUnits().size());
+    if (carrierIndex < 0 || carrierIndex >= count) {
+        return contained;
+    }
+    const auto* carrier = state.getUnit(carrierIndex);
+    if (!carrier || carrier->type == 0xFF || !isNavalUnit(gameData, carrier->type)) {
+        return contained;
+    }
+
+    const auto* shipInfo = gameData.getUnitByIndex(carrier->type);
+    const int capacity = shipInfo ? shipInfo->cargo : 2;
+
+    // 1. Build bidirectional adjacency for transport chains
+    std::unordered_map<int, std::vector<int>> adj;
+    for (int i = 0; i < count; ++i) {
+        const auto& u = state.getUnits()[i];
+        if (u.type == 0xFF) continue;
+        int16_t nxt = u.transportChain.nextUnitIdx;
+        int16_t prv = u.transportChain.prevUnitIdx;
+        if (nxt >= 0 && nxt < count) {
+            adj[i].push_back(nxt);
+            adj[nxt].push_back(i);
+        }
+        if (prv >= 0 && prv < count) {
+            adj[i].push_back(prv);
+            adj[prv].push_back(i);
+        }
+    }
+
+    // 2. BFS from carrierIndex following transport chains
+    std::unordered_set<int> visited;
+    visited.insert(carrierIndex);
+    std::queue<int> q;
+    q.push(carrierIndex);
+
+    while (!q.empty()) {
+        int curr = q.front();
+        q.pop();
+
+        auto it = adj.find(curr);
+        if (it != adj.end()) {
+            for (int neighbor : it->second) {
+                if (visited.count(neighbor)) continue;
+                visited.insert(neighbor);
+
+                const auto* nu = state.getUnit(neighbor);
+                if (!nu || nu->type == 0xFF) continue;
+                if (isNavalUnit(gameData, nu->type)) continue; // Never cross into another ship
+                if (nu->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
+                if (nu->owner != carrier->owner) continue;
+
+                contained.push_back(neighbor);
+                q.push(neighbor);
+            }
+        }
+    }
+
+    // 3. Fallback for unlinked sentry units on the same tile:
+    // If this is the sole friendly ship on this tile, include unlinked sentry units up to capacity
+    int shipsAtTile = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto& u = state.getUnits()[i];
+        if (u.type != 0xFF && u.owner == carrier->owner && u.x == carrier->x && u.y == carrier->y) {
+            if (isNavalUnit(gameData, u.type)) {
+                shipsAtTile++;
+            }
+        }
+    }
+
+    if (shipsAtTile == 1) {
+        for (int i = 0; i < count; ++i) {
+            if (i == carrierIndex || visited.count(i)) continue;
+            const auto& u = state.getUnits()[i];
+            if (u.type == 0xFF || u.owner != carrier->owner) continue;
+            if (u.x != carrier->x || u.y != carrier->y) continue;
+            if (isNavalUnit(gameData, u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
+
+            if (u.order == UnitActionSystem::kOrderSentry) {
+                int usedHolds = 0;
+                for (int cIdx : contained) {
+                    const auto* cu = state.getUnit(cIdx);
+                    usedHolds += (cu && cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+                }
+                int needed = (u.type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+                if (usedHolds + needed <= capacity) {
+                    contained.push_back(i);
+                    visited.insert(i);
+                }
+            }
+        }
+    }
+
+    return contained;
+}
+
+std::vector<int> MovementSystem::getContainedUnits(
+    const GameState& state,
+    int carrierIndex
+) {
+    if (state.getGameData()) {
+        return getContainedUnits(state, *state.getGameData(), carrierIndex);
+    }
+    Colonize::GameData fallbackData;
+    return getContainedUnits(state, fallbackData, carrierIndex);
+}
+
+bool MovementSystem::boardUnitOntoShip(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int cargoUnitIdx,
+    int shipUnitIdx
+) {
+    if (cargoUnitIdx == shipUnitIdx) return false;
+
+    auto* cargo = state.getUnit(cargoUnitIdx);
+    auto* ship = state.getUnit(shipUnitIdx);
+    if (!cargo || cargo->type == 0xFF || !ship || ship->type == 0xFF) return false;
+
+    if (isNavalUnit(gameData, cargo->type) || cargo->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+        return false;
+    }
+    if (!isNavalUnit(gameData, ship->type)) {
+        return false;
+    }
+    if (cargo->owner != ship->owner) {
+        return false;
+    }
+
+    const int oldCarrier = getCarrierUnitIndex(state, gameData, cargoUnitIdx);
+    if (oldCarrier == shipUnitIdx) {
+        cargo->order = UnitActionSystem::kOrderSentry;
+        return true; // Already aboard this ship
+    }
+
+    const int holdsNeeded = (cargo->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+    const auto* shipInfo = gameData.getUnitByIndex(ship->type);
+    const int capacity = shipInfo ? shipInfo->cargo : 2;
+
+    const auto currentContained = getContainedUnits(state, gameData, shipUnitIdx);
+    int currentHoldsUsed = 0;
+    for (int idx : currentContained) {
+        const auto* u = state.getUnit(idx);
+        if (u && u->type != 0xFF) {
+            currentHoldsUsed += (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+        }
+    }
+    for (int s = 0; s < 6; ++s) {
+        if (ship->cargoHold[s] > 0) {
+            currentHoldsUsed += 1;
+        }
+    }
+    if (currentHoldsUsed + holdsNeeded > capacity) {
+        return false; // Not enough room
+    }
+
+    // If unit was already on another carrier, disembark from old carrier first
+    if (oldCarrier >= 0) {
+        disembarkUnitFromShip(state, gameData, cargoUnitIdx, -1, -1);
+    }
+
+    cargo->x = ship->x;
+    cargo->y = ship->y;
+    cargo->order = UnitActionSystem::kOrderSentry; // Put in sentry aboard transport
+
+    // Link into ship transport chain
+    int16_t oldFirst = ship->transportChain.nextUnitIdx;
+    if (oldFirst >= 0 && oldFirst < static_cast<int16_t>(state.getUnits().size())) {
+        cargo->transportChain.prevUnitIdx = static_cast<int16_t>(shipUnitIdx);
+        cargo->transportChain.nextUnitIdx = oldFirst;
+        state.getUnits()[oldFirst].transportChain.prevUnitIdx = static_cast<int16_t>(cargoUnitIdx);
+        ship->transportChain.nextUnitIdx = static_cast<int16_t>(cargoUnitIdx);
+    } else if (ship->transportChain.prevUnitIdx >= 0 && ship->transportChain.prevUnitIdx < static_cast<int16_t>(state.getUnits().size())) {
+        int16_t oldPrev = ship->transportChain.prevUnitIdx;
+        cargo->transportChain.nextUnitIdx = static_cast<int16_t>(shipUnitIdx);
+        cargo->transportChain.prevUnitIdx = oldPrev;
+        state.getUnits()[oldPrev].transportChain.nextUnitIdx = static_cast<int16_t>(cargoUnitIdx);
+        ship->transportChain.prevUnitIdx = static_cast<int16_t>(cargoUnitIdx);
+    } else {
+        ship->transportChain.nextUnitIdx = static_cast<int16_t>(cargoUnitIdx);
+        cargo->transportChain.prevUnitIdx = static_cast<int16_t>(shipUnitIdx);
+        cargo->transportChain.nextUnitIdx = -1;
+    }
+
+    ship->holdsOccupied = static_cast<uint8_t>(currentHoldsUsed + holdsNeeded);
+    return true;
+}
+
+bool MovementSystem::disembarkUnitFromShip(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int cargoUnitIdx,
+    int toX,
+    int toY
+) {
+    if (cargoUnitIdx < 0 || cargoUnitIdx >= static_cast<int>(state.getUnits().size())) return false;
+    auto* cargo = state.getUnit(cargoUnitIdx);
+    if (!cargo || cargo->type == 0xFF) return false;
+
+    int carrierIdx = getCarrierUnitIndex(state, gameData, cargoUnitIdx);
+    if (carrierIdx < 0) return false;
+    auto* ship = state.getUnit(carrierIdx);
+    if (!ship || ship->type == 0xFF) return false;
+
+    const int holdsNeeded = (cargo->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+    if (ship->holdsOccupied >= holdsNeeded) {
+        ship->holdsOccupied -= static_cast<uint8_t>(holdsNeeded);
+    }
+
+    int16_t prevIdx = cargo->transportChain.prevUnitIdx;
+    int16_t nextIdx = cargo->transportChain.nextUnitIdx;
+
+    if (prevIdx >= 0 && prevIdx < static_cast<int16_t>(state.getUnits().size())) {
+        if (state.getUnits()[prevIdx].transportChain.nextUnitIdx == cargoUnitIdx) {
+            state.getUnits()[prevIdx].transportChain.nextUnitIdx = nextIdx;
+        } else if (state.getUnits()[prevIdx].transportChain.prevUnitIdx == cargoUnitIdx) {
+            state.getUnits()[prevIdx].transportChain.prevUnitIdx = nextIdx;
+        }
+    }
+    if (nextIdx >= 0 && nextIdx < static_cast<int16_t>(state.getUnits().size())) {
+        if (state.getUnits()[nextIdx].transportChain.prevUnitIdx == cargoUnitIdx) {
+            state.getUnits()[nextIdx].transportChain.prevUnitIdx = prevIdx;
+        } else if (state.getUnits()[nextIdx].transportChain.nextUnitIdx == cargoUnitIdx) {
+            state.getUnits()[nextIdx].transportChain.nextUnitIdx = prevIdx;
+        }
+    }
+
+    cargo->transportChain.prevUnitIdx = -1;
+    cargo->transportChain.nextUnitIdx = -1;
+    cargo->order = UnitActionSystem::kOrderNone;
+
+    if (toX >= 0 && toY >= 0) {
+        cargo->x = static_cast<uint8_t>(toX);
+        cargo->y = static_cast<uint8_t>(toY);
+    }
+
+    return true;
+}
+
+bool MovementSystem::canTraverse(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int toX, int toY
+) {
+    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+
+    const bool destWater = isWaterTile(state, toX, toY);
+    const bool isNaval = isNavalUnit(gameData, unit.type);
+
+    if (isNaval) {
+        if (destWater) {
+            return true;
+        }
+        // Naval units can enter friendly coastal colonies (must be adjacent to water)
+        for (const auto& col : state.getColonies()) {
+            if (col.x == toX && col.y == toY && col.nation == unit.owner) {
+                for (int ddx = -1; ddx <= 1; ++ddx) {
+                    for (int ddy = -1; ddy <= 1; ++ddy) {
+                        if (ddx != 0 || ddy != 0) {
+                            if (isWaterTile(state, col.x + ddx, col.y + ddy)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // Land unit
+    if (!destWater) {
+        // Wagon trains cannot climb impassable mountains unless a road or colony exists
+        if (unit.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+            const auto t0 = state.getTile(0, toX, toY);
+            const bool isMountain = (t0.full & 0x80) != 0 && (t0.full & 0xC0) != 0xC0;
+            if (isMountain && !RoadRenderer::isRoadOrColonyAt(state, toX, toY)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Land unit attempting to enter water: can only do so if boarding a friendly transport
+    return canBoardTransport(state, gameData, unit, toX, toY);
+}
+
+MoveResult MovementSystem::executeMove(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex,
+    int toX, int toY
+) {
+    MoveResult result;
+    result.toX = toX;
+    result.toY = toY;
+
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) {
+        result.status = MoveResultStatus::InvalidTarget;
+        return result;
+    }
+
+    result.fromX = unit->x;
+    result.fromY = unit->y;
+
+    // Check bounds & adjacency
+    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+        result.status = MoveResultStatus::InvalidTarget;
+        return result;
+    }
+
+    const int dx = std::abs(toX - static_cast<int>(unit->x));
+    const int dy = std::abs(toY - static_cast<int>(unit->y));
+    if (dx > 1 || dy > 1 || (dx == 0 && dy == 0)) {
+        result.status = MoveResultStatus::InvalidTarget;
+        return result;
+    }
+
+    const int maxSubPoints = getMaxSubPoints(gameData, unit->type);
+    const int remSubPoints = (unit->moves >= maxSubPoints) ? 0 : (maxSubPoints - unit->moves);
+
+    // Movement points check
+    if (remSubPoints == 0) {
+        result.status = MoveResultStatus::NoMovementPoints;
+        return result;
+    }
+
+    // Check boarding transport
+    int transportIdx = -1;
+    if (canBoardTransport(state, gameData, *unit, toX, toY, &transportIdx)) {
+        result.subPointsConsumed = remSubPoints;
+        unit->moves = static_cast<uint8_t>(maxSubPoints);
+
+        boardUnitOntoShip(state, gameData, unitIndex, transportIdx);
+
+        FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+        result.status = MoveResultStatus::Boarded;
+        return result;
+    }
+
+    // Check disembarking from transport
+    const int carrierIdx = getCarrierUnitIndex(state, gameData, unitIndex);
+    if (carrierIdx >= 0) {
+        auto* ship = state.getUnit(carrierIdx);
+        if (ship && isNavalUnit(gameData, ship->type) && !isNavalUnit(gameData, unit->type) && !isWaterTile(state, toX, toY)) {
+            disembarkUnitFromShip(state, gameData, unitIndex, toX, toY);
+            result.subPointsConsumed = remSubPoints;
+            unit->moves = static_cast<uint8_t>(maxSubPoints); // Disembarking consumes all remaining MP
+
+            FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+            result.status = MoveResultStatus::Disembarked;
+            return result;
+        }
+    }
+
+    // Regular Move: check passability
+    if (!canTraverse(state, gameData, *unit, toX, toY)) {
+        result.status = MoveResultStatus::BlockedTerrain;
+        return result;
+    }
+
+    // Calculate movement cost
+    const int moveCost = calculateMovementCost(state, gameData, *unit, unit->x, unit->y, toX, toY);
+
+    // Guaranteed 1-step rule: unit with > 0 moves can ALWAYS make at least one step into passable tile
+    if (remSubPoints < moveCost) {
+        result.subPointsConsumed = remSubPoints;
+        unit->moves = static_cast<uint8_t>(maxSubPoints);
+    } else {
+        unit->moves = static_cast<uint8_t>(unit->moves + moveCost);
+        result.subPointsConsumed = moveCost;
+    }
+
+    // For ships, when they move, get the contained units before updating position
+    std::vector<int> contained;
+    if (isNavalUnit(gameData, unit->type)) {
+        contained = getContainedUnits(state, gameData, unitIndex);
+    }
+
+    unit->x = static_cast<uint8_t>(toX);
+    unit->y = static_cast<uint8_t>(toY);
+
+    // For ships, when they move, the units they contain should be moved with them,
+    // not reducing these units' movement points.
+    for (int cargoIdx : contained) {
+        auto* cargo = state.getUnit(cargoIdx);
+        if (cargo && cargo->type != 0xFF) {
+            cargo->x = static_cast<uint8_t>(toX);
+            cargo->y = static_cast<uint8_t>(toY);
+            // Ensure unlinked sentried cargo becomes formally linked to this carrier
+            if (cargo->transportChain.prevUnitIdx < 0 && cargo->transportChain.nextUnitIdx < 0) {
+                int16_t oldFirst = unit->transportChain.nextUnitIdx;
+                cargo->transportChain.prevUnitIdx = static_cast<int16_t>(unitIndex);
+                cargo->transportChain.nextUnitIdx = oldFirst;
+                if (oldFirst >= 0 && oldFirst < static_cast<int16_t>(state.getUnits().size())) {
+                    state.getUnits()[oldFirst].transportChain.prevUnitIdx = static_cast<int16_t>(cargoIdx);
+                }
+                unit->transportChain.nextUnitIdx = static_cast<int16_t>(cargoIdx);
+            }
+        }
+    }
+
+    // When a boat gets into a colony all the sentry units that it held
+    // automatically lose their orders and will be played in the turn.
+    if (isNavalUnit(gameData, unit->type)) {
+        bool enteringColony = false;
+        for (const auto& col : state.getColonies()) {
+            if (col.x == toX && col.y == toY && col.nation == unit->owner) {
+                enteringColony = true;
+                break;
+            }
+        }
+        if (enteringColony) {
+            for (int cargoIdx : contained) {
+                auto* cargo = state.getUnit(cargoIdx);
+                if (cargo && cargo->type != 0xFF) {
+                    if (cargo->order == UnitActionSystem::kOrderSentry) {
+                        cargo->order = UnitActionSystem::kOrderNone;
+                        cargo->moves = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    // Check Lost City Rumor
+    if (ExplorationSystem::hasRumorAt(state, toX, toY)) {
+        result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
+        result.status = MoveResultStatus::LostCityDiscovered;
+    } else {
+        result.status = MoveResultStatus::Success;
+    }
+
+    // Reveal shroud
+    FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+
+    return result;
+}
+
+std::vector<SDL_Point> MovementSystem::findPath(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int targetX, int targetY
+) {
+    std::vector<SDL_Point> path;
+    if (targetX < 0 || targetX >= Colonize::MAP_WIDTH || targetY < 0 || targetY >= Colonize::MAP_HEIGHT) {
+        return path;
+    }
+    if (unit.x == targetX && unit.y == targetY) {
+        return path;
+    }
+    if (!canTraverse(state, gameData, unit, targetX, targetY)) {
+        return path;
+    }
+
+    struct Node {
+        int x, y;
+        int g, f;
+        bool operator>(const Node& other) const { return f > other.f; }
+    };
+
+    auto coordKey = [](int x, int y) { return y * Colonize::MAP_WIDTH + x; };
+
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> openSet;
+    std::unordered_map<int, int> gScore;
+    std::unordered_map<int, SDL_Point> cameFrom;
+
+    const int startKey = coordKey(unit.x, unit.y);
+    gScore[startKey] = 0;
+    const int startH = std::max(std::abs(static_cast<int>(unit.x) - targetX), std::abs(static_cast<int>(unit.y) - targetY));
+    openSet.push({unit.x, unit.y, 0, startH});
+
+    const int dxs[] = {-1,  0,  1, -1, 1, -1, 0, 1};
+    const int dys[] = {-1, -1, -1,  0, 0,  1, 1, 1};
+
+    while (!openSet.empty()) {
+        const Node current = openSet.top();
+        openSet.pop();
+
+        if (current.x == targetX && current.y == targetY) {
+            // Reconstruct path
+            SDL_Point currPoint{targetX, targetY};
+            while (currPoint.x != unit.x || currPoint.y != unit.y) {
+                path.push_back(currPoint);
+                currPoint = cameFrom[coordKey(currPoint.x, currPoint.y)];
+            }
+            std::reverse(path.begin(), path.end());
+            return path;
+        }
+
+        const int currentKey = coordKey(current.x, current.y);
+        if (current.g > gScore[currentKey]) {
+            continue;
+        }
+
+        for (int i = 0; i < 8; ++i) {
+            const int nx = current.x + dxs[i];
+            const int ny = current.y + dys[i];
+
+            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                continue;
+            }
+
+            if (!canTraverse(state, gameData, unit, nx, ny)) {
+                continue;
+            }
+
+            const int stepCost = calculateMovementCost(state, gameData, unit, current.x, current.y, nx, ny);
+            const int tentativeG = current.g + stepCost;
+            const int neighborKey = coordKey(nx, ny);
+
+            if (gScore.find(neighborKey) == gScore.end() || tentativeG < gScore[neighborKey]) {
+                gScore[neighborKey] = tentativeG;
+                cameFrom[neighborKey] = {current.x, current.y};
+                const int h = std::max(std::abs(nx - targetX), std::abs(ny - targetY));
+                openSet.push({nx, ny, tentativeG, tentativeG + h});
+            }
+        }
+    }
+
+    return path;
+}
+
+} // namespace Viceroy

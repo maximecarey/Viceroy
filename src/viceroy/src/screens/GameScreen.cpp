@@ -4,6 +4,13 @@
 #include "screens/ColonyScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
+#include "MovementSystem.h"
+#include "FogOfWarSystem.h"
+#include "UnitActionSystem.h"
+#include "ExplorationSystem.h"
+#include "game/UnitSelectionDialog.h"
+#include "managers/AssetManager.h"
+#include "colonize/SpriteSheet.h"
 
 #include <cassert>
 #include <cctype>
@@ -22,6 +29,10 @@ GameScreen::GameScreen(std::unique_ptr<GameState> gameState)
     assert(_gameState && "GameScreen requires a valid GameState");
 }
 
+GameScreen::~GameScreen() {
+    cleanupCursors();
+}
+
 void GameScreen::onEnter() {
     std::cout << "Entering game screen" << std::endl;
 
@@ -36,16 +47,37 @@ void GameScreen::onEnter() {
         _menu.initialize(*menuText);
     }
 
+    if (getGameData()) {
+        gameState().setGameData(getGameData().get());
+    }
+
+    initCursors();
+
     _mapViewport.bindGameState(gameState());
     _mapViewport.setAssetsPath(getAssetsPath());
     _mapViewport.initialize();
     _sidePanel.bindGameState(gameState());
     registerDialogCallbacks();
 
+    // If no active unit, focus the first movable unit
+    if (gameState().getActiveUnitIndex() < 0) {
+        UnitActionSystem::focusNextMovableUnit(gameState());
+    }
+
+    if (gameState().getActiveUnitIndex() >= 0) {
+        const auto* activeUnit = gameState().getUnit(gameState().getActiveUnitIndex());
+        if (activeUnit) {
+            _mapViewport.setSelectedTile(activeUnit->x, activeUnit->y);
+            _mapViewport.centerOnSelectedTile();
+        }
+    }
+
     updateMenuItemState();
 }
 
 void GameScreen::onExit() {
+    finishUnitMoveAnimation();
+    cleanupCursors();
     _sidePanel.getMiniMap().cancelDrag();
     unregisterDialogCallbacks();
     closeActiveDialog();
@@ -57,12 +89,18 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     if (_activeDialog && getDialogRenderer()) {
         Dialog* currentDialogPtr = _activeDialog.get();
         auto onDismiss = [this]() {
-            closeActiveDialog();
+            if (_pendingDialog) {
+                _activeDialog = std::move(_pendingDialog);
+            } else {
+                closeActiveDialog();
+            }
         };
         auto onActivated = [this, currentDialogPtr](int /*optionIndex*/) {
             if (_pendingDialog) {
                 _activeDialog = std::move(_pendingDialog);
-            } else if (_activeDialog && _activeDialog.get() == currentDialogPtr && !isPersistentOptionsDialog(*_activeDialog)) {
+            } else if (_activeDialog && _activeDialog.get() == currentDialogPtr &&
+                       !isPersistentOptionsDialog(*_activeDialog) &&
+                       !_activeDialog->shouldKeepOpen()) {
                 closeActiveDialog();
             }
         };
@@ -84,8 +122,30 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     }
 
     if (event.type == SDL_MOUSEMOTION) {
+        if (_dragArmed && !_dragActive) {
+            int curTileX = -1, curTileY = -1;
+            const bool onMap = _mapViewport.screenPointToMapTile(event.motion.x, event.motion.y, curTileX, curTileY);
+            const int dx = event.motion.x - _dragMouseDownX;
+            const int dy = event.motion.y - _dragMouseDownY;
+            const int distSq = dx * dx + dy * dy;
+            if ((onMap && (curTileX != _dragMouseDownTileX || curTileY != _dragMouseDownTileY)) || distSq >= 16) {
+                _dragActive = true;
+                if (_dragMoveCursor) {
+                    SDL_SetCursor(_dragMoveCursor);
+                }
+            }
+        }
         _mapViewport.handleMouseMotion(event.motion.x, event.motion.y);
         return ScreenResult::Continue;
+    }
+
+    if (event.type == SDL_WINDOWEVENT &&
+        (event.window.event == SDL_WINDOWEVENT_LEAVE || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
+        if (_dragActive && _defaultCursor) {
+            SDL_SetCursor(_defaultCursor);
+        }
+        _dragActive = false;
+        _dragArmed = false;
     }
 
     if (event.type == SDL_MOUSEWHEEL) {
@@ -97,16 +157,32 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     }
 
     if (event.type == SDL_MOUSEBUTTONDOWN && isLocalTurn()) {
+        if (isUnitMoveAnimating()) {
+            return ScreenResult::Continue;
+        }
         if (event.button.button == SDL_BUTTON_LEFT) {
+            const int activeUnit = gameState().getActiveUnitIndex();
+            const auto* u = (activeUnit >= 0) ? gameState().getUnit(activeUnit) : nullptr;
+            const bool hasActiveUnit = (u != nullptr && u->type != 0xFF);
+
             int clickedTileX = 0;
             int clickedTileY = 0;
             const bool hitMap = _mapViewport.screenPointToMapTile(event.button.x, event.button.y, clickedTileX, clickedTileY);
 
-            _mapViewport.handleMouseClick(event.button.x, event.button.y);
+            if (hasActiveUnit && hitMap) {
+                _dragArmed = true;
+                _dragActive = false;
+                _dragMouseDownTime = SDL_GetTicks();
+                _dragMouseDownX = event.button.x;
+                _dragMouseDownY = event.button.y;
+                _dragMouseDownTileX = clickedTileX;
+                _dragMouseDownTileY = clickedTileY;
+                return ScreenResult::Continue;
+            }
 
-            // 1. If clicked on map tile containing a player's colony, open ColonyScreen
             const int humanNation = gameState().getHumanPlayerIndex();
             if (hitMap && humanNation >= 0) {
+                // 1. If clicked on map tile containing a player's colony, open ColonyScreen
                 const auto& colonies = gameState().getColonies();
                 for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
                     if (colonies[i].x == clickedTileX && colonies[i].y == clickedTileY &&
@@ -115,7 +191,17 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                         return ScreenResult::Continue;
                     }
                 }
+
+                // 2. If clicked on cell where multiple player units are, pop up unit selection dialog
+                const auto playerUnits = getPlayerUnitsAtTile(gameState(), humanNation, clickedTileX, clickedTileY);
+                if (playerUnits.size() > 1) {
+                    _mapViewport.setSelectedTile(clickedTileX, clickedTileY);
+                    openTileUnitSelectionDialog(clickedTileX, clickedTileY, playerUnits);
+                    return ScreenResult::Continue;
+                }
             }
+
+            _mapViewport.handleMouseClick(event.button.x, event.button.y);
 
             // 2. If clicked on side panel settlement area when a player's colony is selected
             const float sx = getScaleX();
@@ -139,7 +225,58 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
             return ScreenResult::Continue;
         }
         if (event.button.button == SDL_BUTTON_RIGHT) {
+            if (_dragActive && _defaultCursor) {
+                SDL_SetCursor(_defaultCursor);
+            }
+            _dragActive = false;
+            _dragArmed = false;
             _mapViewport.handleRightClick(event.button.x, event.button.y);
+            return ScreenResult::Continue;
+        }
+    }
+
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT && isLocalTurn()) {
+        if (_dragActive) {
+            if (_defaultCursor) {
+                SDL_SetCursor(_defaultCursor);
+            }
+            _dragActive = false;
+            _dragArmed = false;
+
+            int targetX = 0;
+            int targetY = 0;
+            if (_mapViewport.screenPointToMapTile(event.button.x, event.button.y, targetX, targetY)) {
+                executeDragMove(targetX, targetY);
+            }
+            return ScreenResult::Continue;
+        } else if (_dragArmed) {
+            _dragArmed = false;
+
+            int clickedTileX = 0;
+            int clickedTileY = 0;
+            const bool hitMap = _mapViewport.screenPointToMapTile(event.button.x, event.button.y, clickedTileX, clickedTileY);
+
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (hitMap && humanNation >= 0) {
+                const auto& colonies = gameState().getColonies();
+                for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+                    if (colonies[i].x == clickedTileX && colonies[i].y == clickedTileY &&
+                        colonies[i].nation == static_cast<uint8_t>(humanNation)) {
+                        openColonyScreen(i);
+                        return ScreenResult::Continue;
+                    }
+                }
+
+                // If clicked on cell where multiple player units are, pop up unit selection dialog
+                const auto playerUnits = getPlayerUnitsAtTile(gameState(), humanNation, clickedTileX, clickedTileY);
+                if (playerUnits.size() > 1) {
+                    _mapViewport.setSelectedTile(clickedTileX, clickedTileY);
+                    openTileUnitSelectionDialog(clickedTileX, clickedTileY, playerUnits);
+                    return ScreenResult::Continue;
+                }
+            }
+
+            _mapViewport.handleMouseClick(event.button.x, event.button.y);
             return ScreenResult::Continue;
         }
     }
@@ -148,28 +285,114 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         return ScreenResult::Continue;
     }
 
+    if (isUnitMoveAnimating()) {
+        return ScreenResult::Continue;
+    }
+
+    auto moveActiveUnitStep = [this](int dx, int dy) -> bool {
+        if (isUnitMoveAnimating()) {
+            return false;
+        }
+        const int activeUnit = gameState().getActiveUnitIndex();
+        if (activeUnit >= 0 && getGameData()) {
+            const auto* u = gameState().getUnit(activeUnit);
+            if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                const int targetX = u->x + dx;
+                const int targetY = u->y + dy;
+                if (targetX >= 0 && targetX < Colonize::MAP_WIDTH &&
+                    targetY >= 0 && targetY < Colonize::MAP_HEIGHT &&
+                    MovementSystem::canTraverse(gameState(), *getGameData(), *u, targetX, targetY)) {
+                    startUnitMoveAnimation(activeUnit, u->x, u->y, targetX, targetY, {}, false);
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
     switch (event.key.keysym.sym) {
         case SDLK_ESCAPE:
             openExitToDosDialog();
             break;
+        case SDLK_KP_8:
+            moveActiveUnitStep(0, -1);
+            break;
+        case SDLK_KP_2:
+            moveActiveUnitStep(0, 1);
+            break;
+        case SDLK_KP_4:
+            moveActiveUnitStep(-1, 0);
+            break;
+        case SDLK_KP_6:
+            moveActiveUnitStep(1, 0);
+            break;
+        case SDLK_KP_7:
+            moveActiveUnitStep(-1, -1);
+            break;
+        case SDLK_KP_9:
+            moveActiveUnitStep(1, -1);
+            break;
+        case SDLK_KP_1:
+            moveActiveUnitStep(-1, 1);
+            break;
+        case SDLK_KP_3:
+            moveActiveUnitStep(1, 1);
+            break;
         case SDLK_LEFT:
+            if (!moveActiveUnitStep(-1, 0)) {
+                _mapViewport.nudgeScroll(-32, 0);
+            }
+            break;
         case SDLK_a:
             _mapViewport.nudgeScroll(-32, 0);
             break;
         case SDLK_RIGHT:
-        case SDLK_d:
-            _mapViewport.nudgeScroll(32, 0);
+            if (!moveActiveUnitStep(1, 0)) {
+                _mapViewport.nudgeScroll(32, 0);
+            }
             break;
         case SDLK_UP:
+            if (!moveActiveUnitStep(0, -1)) {
+                _mapViewport.nudgeScroll(0, -32);
+            }
+            break;
         case SDLK_w:
             _mapViewport.nudgeScroll(0, -32);
             break;
         case SDLK_DOWN:
+            if (!moveActiveUnitStep(0, 1)) {
+                _mapViewport.nudgeScroll(0, 32);
+            }
+            break;
+        case SDLK_SPACE:
+            dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
+            break;
         case SDLK_s:
-            _mapViewport.nudgeScroll(0, 32);
+            if (gameState().getActiveUnitIndex() >= 0) {
+                dispatch(Action::fromShortcut(ActionId::SentryActiveUnit));
+            } else {
+                _mapViewport.nudgeScroll(0, 32);
+            }
             break;
         case SDLK_f:
-            dispatch(Action::fromShortcut(ActionId::FocusNextMovableUnit));
+            if (gameState().getActiveUnitIndex() >= 0) {
+                dispatch(Action::fromShortcut(ActionId::FortifyActiveUnit));
+            } else {
+                dispatch(Action::fromShortcut(ActionId::FocusNextMovableUnit));
+            }
+            break;
+        case SDLK_r:
+            dispatch(Action::fromShortcut(ActionId::BuildRoad));
+            break;
+        case SDLK_p:
+            dispatch(Action::fromShortcut(ActionId::ClearForest));
+            break;
+        case SDLK_d:
+            if ((event.key.keysym.mod & KMOD_SHIFT) || gameState().getActiveUnitIndex() >= 0) {
+                openSureDisbandDialog();
+            } else {
+                _mapViewport.nudgeScroll(32, 0);
+            }
             break;
         case SDLK_F1:
             openRuntimeToolsDialog();
@@ -202,6 +425,19 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 ScreenResult GameScreen::update(float deltaTime) {
     if (_activeDialog || _menu.isOpen()) {
         return ScreenResult::Continue;
+    }
+
+    if (isUnitMoveAnimating()) {
+        updateUnitMoveAnimation(deltaTime);
+    }
+
+    if (_dragArmed && !_dragActive) {
+        if (SDL_GetTicks() - _dragMouseDownTime >= 150) {
+            _dragActive = true;
+            if (_dragMoveCursor) {
+                SDL_SetCursor(_dragMoveCursor);
+            }
+        }
     }
 
     _mapViewport.updateAutoScroll(deltaTime);
@@ -286,9 +522,51 @@ void GameScreen::reduce(const Action& action) {
         case ActionId::CenterView:
             _mapViewport.centerOnSelectedTile();
             break;
-        case ActionId::FocusNextMovableUnit:
-            std::cout << "Focus next movable unit" << std::endl;
+        case ActionId::FocusNextMovableUnit: {
+            focusNextMovableUnit();
             break;
+        }
+        case ActionId::WaitForNextUnit: {
+            focusNextMovableUnit();
+            break;
+        }
+        case ActionId::FortifyActiveUnit: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0) {
+                if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderFortify)) {
+                    focusNextMovableUnit();
+                }
+            }
+            break;
+        }
+        case ActionId::SentryActiveUnit: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0) {
+                if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderSentry)) {
+                    focusNextMovableUnit();
+                }
+            }
+            break;
+        }
+        case ActionId::BuildRoad: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0) {
+                if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderBuildRoad)) {
+                    focusNextMovableUnit();
+                }
+            }
+            break;
+        }
+        case ActionId::ClearForest:
+        case ActionId::PlowFields: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0) {
+                if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderClearPlow)) {
+                    focusNextMovableUnit();
+                }
+            }
+            break;
+        }
         case ActionId::ViewPieces:
             std::cout << "View pieces" << std::endl;
             break;
@@ -343,11 +621,32 @@ void GameScreen::reduce(const Action& action) {
         case ActionId::OpenFatherPediaScreen: pushStubScreen("Founding Fathers"); break;
         case ActionId::OpenMiscPediaScreen: pushStubScreen("Miscellaneous"); break;
         case ActionId::OpenCompletePediaScreen: pushStubScreen("Complete Colonizopedia"); break;
-        case ActionId::CheatRevealMap:
-            std::cout << "Reveal map" << std::endl;
+        case ActionId::CheatRevealMap: {
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (humanNation >= 0) {
+                const uint8_t mask = static_cast<uint8_t>(1 << humanNation);
+                for (int ty = 0; ty < Colonize::MAP_HEIGHT; ++ty) {
+                    for (int tx = 0; tx < Colonize::MAP_WIDTH; ++tx) {
+                        auto t2 = gameState().getTile(2, tx, ty);
+                        t2.full |= mask;
+                        gameState().setTile(2, tx, ty, t2);
+                    }
+                }
+                _mapViewport.markMapDirty();
+            }
             break;
+        }
         case ActionId::EndTurn:
             gameState().advanceTurn();
+            UnitActionSystem::focusNextMovableUnit(gameState());
+            if (gameState().getActiveUnitIndex() >= 0) {
+                const auto* nextUnit = gameState().getUnit(gameState().getActiveUnitIndex());
+                if (nextUnit) {
+                    _mapViewport.setSelectedTile(nextUnit->x, nextUnit->y);
+                    _mapViewport.centerOnSelectedTile();
+                }
+            }
+            _mapViewport.markMapDirty();
             break;
         default:
             std::cout << "Action not yet implemented: " << static_cast<int>(action.id) << std::endl;
@@ -397,6 +696,265 @@ void GameScreen::openRuntimeToolsDialog() {
     };
 
     _activeDialog = getDialogManager()->createDialog(spec);
+}
+
+void GameScreen::initCursors() {
+    if (_dragMoveCursor) {
+        return;
+    }
+    _defaultCursor = SDL_GetDefaultCursor();
+
+    if (!getAssetManager() || !getPalette()) {
+        return;
+    }
+
+    auto cursorSheet = getAssetManager()->loadSpriteSheet("CURSOR.SS");
+    if (!cursorSheet || !cursorSheet->data || cursorSheet->data->getSpriteCount() < 2) {
+        return;
+    }
+
+    const auto& sprite = cursorSheet->data->getSprite(1);
+    const int width = sprite.getWidth();
+    const int height = sprite.getHeight();
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) {
+        return;
+    }
+
+    const auto& pixels = sprite.getPixels();
+    uint32_t* dst = static_cast<uint32_t*>(surface->pixels);
+    const auto& pal = *getPalette();
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            uint8_t colorIdx = pixels[y * width + x];
+            if (colorIdx == 0xFF) {
+                dst[y * (surface->pitch / 4) + x] = 0;
+            } else {
+                const auto c = pal.getColor(colorIdx);
+                dst[y * (surface->pitch / 4) + x] = SDL_MapRGBA(surface->format, c.r, c.g, c.b, 255);
+            }
+        }
+    }
+
+    _dragMoveCursor = SDL_CreateColorCursor(surface, 0, 0);
+    SDL_FreeSurface(surface);
+}
+
+void GameScreen::cleanupCursors() {
+    if (_dragActive && _defaultCursor) {
+        SDL_SetCursor(_defaultCursor);
+    }
+    _dragActive = false;
+    _dragArmed = false;
+
+    if (_dragMoveCursor) {
+        SDL_FreeCursor(_dragMoveCursor);
+        _dragMoveCursor = nullptr;
+    }
+}
+
+void GameScreen::executeDragMove(int targetX, int targetY) {
+    if (isUnitMoveAnimating()) {
+        return;
+    }
+    const int activeUnit = gameState().getActiveUnitIndex();
+    if (activeUnit < 0 || !getGameData()) {
+        return;
+    }
+    auto* u = gameState().getUnit(activeUnit);
+    if (!u || u->type == 0xFF) {
+        return;
+    }
+    if (u->x == targetX && u->y == targetY) {
+        return;
+    }
+
+    // Reachability check
+    auto path = MovementSystem::findPath(gameState(), *getGameData(), *u, targetX, targetY);
+    if (path.empty()) {
+        return;
+    }
+
+    // Set multi-turn movement order
+    u->order = UnitActionSystem::kOrderGoTo;
+    u->setGotoTarget(static_cast<uint8_t>(targetX), static_cast<uint8_t>(targetY));
+
+    // First step
+    const auto firstStep = path.front();
+    std::vector<SDL_Point> remainingSteps(path.begin() + 1, path.end());
+
+    startUnitMoveAnimation(activeUnit, u->x, u->y, firstStep.x, firstStep.y,
+                           remainingSteps, true, targetX, targetY);
+}
+
+void GameScreen::startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
+                                        const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
+                                        int gotoTargetX, int gotoTargetY) {
+    _moveAnim.unitIndex = unitIndex;
+    _moveAnim.fromX = fromX;
+    _moveAnim.fromY = fromY;
+    _moveAnim.toX = toX;
+    _moveAnim.toY = toY;
+    _moveAnim.elapsed = 0.0f;
+    const bool fastSlide = gameState().isFastPieceSlideEnabled();
+    _moveAnim.translationDuration = getUnitMoveTranslationDurationSec(fastSlide);
+    _moveAnim.pauseDuration = kUnitMoveStepPauseDurationSec;
+    _moveAnim.remainingSteps = remainingSteps;
+    _moveAnim.isGoTo = isGoTo;
+    _moveAnim.gotoTargetX = (gotoTargetX >= 0) ? gotoTargetX : toX;
+    _moveAnim.gotoTargetY = (gotoTargetY >= 0) ? gotoTargetY : toY;
+    _moveAnim.phase = UnitMoveAnimation::Phase::Translating;
+
+    // Unit begins translating from current cell; do not advance selection or mark map dirty yet
+    _mapViewport.setAnimatingUnit(unitIndex, static_cast<float>(fromX), static_cast<float>(fromY));
+}
+
+void GameScreen::updateUnitMoveAnimation(float deltaTime) {
+    if (!_moveAnim.isActive() || !getGameData()) {
+        return;
+    }
+    auto* u = gameState().getUnit(_moveAnim.unitIndex);
+    if (!u || u->type == 0xFF) {
+        finishUnitMoveAnimation();
+        return;
+    }
+
+    _moveAnim.elapsed += deltaTime;
+
+    if (_moveAnim.phase == UnitMoveAnimation::Phase::Translating) {
+        if (_moveAnim.elapsed < _moveAnim.translationDuration) {
+            // Smoothly interpolate position at full 60 FPS without rebuilding static map texture
+            const float curX = _moveAnim.getCurrentTileX();
+            const float curY = _moveAnim.getCurrentTileY();
+            _mapViewport.setAnimatingUnit(_moveAnim.unitIndex, curX, curY);
+        } else {
+            // Arrived at destination tile: execute move and reveal tiles
+            auto res = MovementSystem::executeMove(gameState(), *getGameData(),
+                                                  _moveAnim.unitIndex, _moveAnim.toX, _moveAnim.toY);
+
+            if (res.status == MoveResultStatus::Success ||
+                res.status == MoveResultStatus::Boarded ||
+                res.status == MoveResultStatus::Disembarked ||
+                res.status == MoveResultStatus::LostCityDiscovered) {
+
+                _mapViewport.setSelectedTile(_moveAnim.toX, _moveAnim.toY);
+                _mapViewport.centerOnSelectedTile();
+
+                // Pause for 200ms now that unit has reached the next cell
+                _moveAnim.phase = UnitMoveAnimation::Phase::Pausing;
+                _moveAnim.elapsed = 0.0f;
+                _mapViewport.setAnimatingUnit(_moveAnim.unitIndex,
+                                              static_cast<float>(_moveAnim.toX),
+                                              static_cast<float>(_moveAnim.toY));
+                _mapViewport.markMapDirty();
+
+                if (res.status == MoveResultStatus::Boarded ||
+                    res.status == MoveResultStatus::LostCityDiscovered) {
+                    _moveAnim.remainingSteps.clear();
+                }
+
+                if (res.status == MoveResultStatus::LostCityDiscovered) {
+                    _moveAnim.pendingRumor = res.rumor;
+                }
+            } else {
+                _moveAnim.remainingSteps.clear();
+                finishUnitMoveAnimation();
+            }
+        }
+    } else if (_moveAnim.phase == UnitMoveAnimation::Phase::Pausing) {
+        if (_moveAnim.elapsed < _moveAnim.pauseDuration) {
+            _mapViewport.setAnimatingUnit(_moveAnim.unitIndex,
+                                          static_cast<float>(_moveAnim.toX),
+                                          static_cast<float>(_moveAnim.toY));
+        } else {
+            // Pause completed at reached cell: check for next step in path
+            u = gameState().getUnit(_moveAnim.unitIndex);
+            if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u) && !_moveAnim.remainingSteps.empty()) {
+                SDL_Point nextStep = _moveAnim.remainingSteps.front();
+                _moveAnim.remainingSteps.erase(_moveAnim.remainingSteps.begin());
+
+                if (MovementSystem::canTraverse(gameState(), *getGameData(), *u, nextStep.x, nextStep.y)) {
+                    _moveAnim.fromX = _moveAnim.toX;
+                    _moveAnim.fromY = _moveAnim.toY;
+                    _moveAnim.toX = nextStep.x;
+                    _moveAnim.toY = nextStep.y;
+                    _moveAnim.elapsed = 0.0f;
+                    const bool fastSlide = gameState().isFastPieceSlideEnabled();
+                    _moveAnim.translationDuration = getUnitMoveTranslationDurationSec(fastSlide);
+                    _moveAnim.pauseDuration = kUnitMoveStepPauseDurationSec;
+                    _moveAnim.phase = UnitMoveAnimation::Phase::Translating;
+
+                    _mapViewport.setAnimatingUnit(_moveAnim.unitIndex,
+                                                  static_cast<float>(_moveAnim.fromX),
+                                                  static_cast<float>(_moveAnim.fromY));
+                    return;
+                }
+            }
+
+            finishUnitMoveAnimation();
+        }
+    }
+}
+
+void GameScreen::finishUnitMoveAnimation() {
+    _mapViewport.clearAnimatingUnit();
+
+    auto rumor = _moveAnim.pendingRumor;
+    _moveAnim.pendingRumor = {};
+
+    auto* u = gameState().getUnit(_moveAnim.unitIndex);
+    if (u) {
+        if (_moveAnim.isGoTo) {
+            if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
+                // Reached destination within turn!
+                u->order = UnitActionSystem::kOrderNone;
+                u->setGotoTarget(0, 0);
+                if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                    focusNextMovableUnit();
+                }
+            } else {
+                // Did not reach destination within turn: spend all remaining move points
+                if (u->order == UnitActionSystem::kOrderGoTo) {
+                    const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
+                    u->moves = static_cast<uint8_t>(maxSub);
+                }
+                focusNextMovableUnit();
+            }
+        } else {
+            // Single-step keyboard move
+            if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                focusNextMovableUnit();
+            }
+        }
+    } else {
+        // Unit vanished or was disbanded
+        focusNextMovableUnit();
+    }
+
+    _moveAnim.phase = UnitMoveAnimation::Phase::None;
+    _moveAnim.unitIndex = -1;
+    _moveAnim.remainingSteps.clear();
+
+    if (rumor.type != RumorOutcomeType::None) {
+        presentRumorDialog(rumor);
+    }
+}
+
+void GameScreen::focusNextMovableUnit() {
+    const int nextUnit = UnitActionSystem::focusNextMovableUnit(gameState());
+    if (nextUnit >= 0) {
+        const auto* u = gameState().getUnit(nextUnit);
+        if (u) {
+            _mapViewport.setSelectedTile(u->x, u->y);
+            _mapViewport.centerOnSelectedTile();
+        }
+    }
+    _mapViewport.markMapDirty();
 }
 
 } // namespace Viceroy

@@ -9,6 +9,7 @@
 #include "colonize/SpriteIndex.h"
 #include "colonize/GameData.h"
 #include "colonize/PhysSprites.h"
+#include "game/MovementSystem.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -344,6 +345,9 @@ std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(const Colonize::Colo
         if (unit.type == 0xFF) continue;
         if (unit.x == colony.x && unit.y == colony.y && unit.owner == colony.nation) {
             if (!isShipOrWagon(unit.type)) {
+                if (_gameData && MovementSystem::getCarrierUnitIndex(*_gameState, *_gameData, static_cast<int>(u)) >= 0) {
+                    continue; // Unit is loaded aboard a docked transport
+                }
                 indices.push_back(static_cast<int>(u));
             }
         }
@@ -708,6 +712,17 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                         spriteW = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
                     }
                     if (vx >= curShipX && vx < curShipX + spriteW && vy >= kDockStartY && vy <= kDockStartY + 16) {
+                        if (_activeUnitType == ActiveUnitType::MilitaryUnit &&
+                            _selectedMilitaryUnitIndex >= 0 &&
+                            _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
+                            int unitIdx = militaryUnits[_selectedMilitaryUnitIndex];
+                            int shipIdx = dockUnits[i];
+                            if (_gameData && MovementSystem::boardUnitOntoShip(*_gameState, *_gameData, unitIdx, shipIdx)) {
+                                _activeUnitType = ActiveUnitType::Citizen;
+                                _selectedDockUnitIndex = i;
+                                return ScreenResult::Continue;
+                            }
+                        }
                         _selectedDockUnitIndex = i;
                         return ScreenResult::Continue;
                     }
@@ -720,6 +735,17 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                     for (size_t i = kMaxDockShips; i < dockUnits.size(); ++i) {
                         if (boatY > kMiniBoatStartY + 2 * kMiniBoatStepY) break;
                         if (vx >= boatX - 1 && vx <= boatX + 3 && vy >= boatY - 1 && vy <= boatY + 4) {
+                            if (_activeUnitType == ActiveUnitType::MilitaryUnit &&
+                                _selectedMilitaryUnitIndex >= 0 &&
+                                _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
+                                int unitIdx = militaryUnits[_selectedMilitaryUnitIndex];
+                                int shipIdx = dockUnits[i];
+                                if (_gameData && MovementSystem::boardUnitOntoShip(*_gameState, *_gameData, unitIdx, shipIdx)) {
+                                    _activeUnitType = ActiveUnitType::Citizen;
+                                    _selectedDockUnitIndex = static_cast<int>(i);
+                                    return ScreenResult::Continue;
+                                }
+                            }
                             _selectedDockUnitIndex = static_cast<int>(i);
                             return ScreenResult::Continue;
                         }
@@ -727,6 +753,24 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                         if (boatX + 3 > kMiniBoatMaxX) {
                             boatX = kMiniBoatStartX;
                             boatY += kMiniBoatStepY;
+                        }
+                    }
+                }
+            }
+
+            // 11. Click on pier cargo spots (disembark passenger unit if present)
+            if (vx >= kCargoSlotStartX && vx < kCargoSlotStartX + 6 * kCargoSlotSpacing &&
+                vy >= kCargoSlotY && vy <= kCargoSlotY + 14) {
+                auto dockUnits = getColonyDockUnitIndices(col);
+                if (!dockUnits.empty() && _selectedDockUnitIndex >= 0 && _selectedDockUnitIndex < static_cast<int>(dockUnits.size())) {
+                    int shipIdx = dockUnits[_selectedDockUnitIndex];
+                    int slot = (vx - kCargoSlotStartX) / kCargoSlotSpacing;
+                    if (_gameData && slot >= 0 && slot < 6) {
+                        auto contained = MovementSystem::getContainedUnits(*_gameState, *_gameData, shipIdx);
+                        if (slot < static_cast<int>(contained.size())) {
+                            int pUnitIdx = contained[slot];
+                            MovementSystem::disembarkUnitFromShip(*_gameState, *_gameData, pUnitIdx);
+                            return ScreenResult::Continue;
                         }
                     }
                 }

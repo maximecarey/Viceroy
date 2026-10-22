@@ -4,6 +4,7 @@
 #include "RenderedTextTexture.h"
 #include "colonize/GameData.h"
 #include "rendering/RenderUtils.h"
+#include "game/MovementSystem.h"
 
 #include <cmath>
 #include <algorithm>
@@ -100,14 +101,16 @@ std::string SidePanelWidget::formatUnitMovesString(const Colonize::UnitData& uni
         movesLabel.pop_back();
     }
 
-    const uint8_t moves = unit.moves;
+    const int maxSubPoints = (gameData) ? MovementSystem::getMaxSubPoints(*gameData, unit.type) : 3;
+    const int remSubPoints = (unit.moves >= maxSubPoints) ? 0 : (maxSubPoints - unit.moves);
+
     std::string movesVal;
-    if (moves % 3 == 0) {
-        movesVal = std::to_string(moves / 3);
-    } else if (moves > 3) {
-        movesVal = std::to_string(moves / 3) + " " + std::to_string(moves % 3) + "/3";
+    if (remSubPoints % 3 == 0) {
+        movesVal = std::to_string(remSubPoints / 3);
+    } else if (remSubPoints > 3) {
+        movesVal = std::to_string(remSubPoints / 3) + " " + std::to_string(remSubPoints % 3) + "/3";
     } else {
-        movesVal = std::to_string(moves % 3) + "/3";
+        movesVal = std::to_string(remSubPoints % 3) + "/3";
     }
 
     return movesLabel + " " + movesVal;
@@ -1081,7 +1084,8 @@ void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager,
         std::max(1, static_cast<int>(std::lround(scaleX))),
         dividerHeight
     };
-    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, dividerRect);
+    const SDL_Color blackCol = getPaletteColor(assetManager, fontManager, PaletteIndex::Black);
+    drawFilledRect(renderer, blackCol, dividerRect);
 
     // MiniMap Widget
     _miniMap.render(renderer, scaleX, scaleY, viewport);
@@ -1090,7 +1094,7 @@ void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager,
     const int barY = static_cast<int>(std::lround((MiniMapWidget::kVirtualY + MiniMapWidget::kVirtualHeight) * scaleY));
     const int barThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
     const SDL_Rect barRect{panelX, barY, panelWidth, barThickness};
-    drawFilledRect(renderer, SDL_Color{0, 0, 0, 255}, barRect);
+    drawFilledRect(renderer, blackCol, barRect);
 
     const Colonize::Font* tinyFont = fontManager ? fontManager->getFont(FontType::Tiny) : nullptr;
     const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);

@@ -16,6 +16,12 @@ SpriteSheet::SpriteSheet(const MadsPack& madsPack) {
         throw std::runtime_error("Invalid animation header size");
     }
 
+    if (animHeader.size() >= 20) {
+        _overlapY = animHeader[14] | (animHeader[15] << 8);
+        _alignment = animHeader[16] | (animHeader[17] << 8);
+        _overlapX = animHeader[18] | (animHeader[19] << 8);
+    }
+
     uint8_t spriteCount = animHeader[38];
     
     // Parse sprite information

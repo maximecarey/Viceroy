@@ -7,6 +7,7 @@
 #include <functional>
 #include <unordered_map>
 #include "colonize/TextParser.h"
+#include "colonize/SaveGame.h"
 
 namespace Viceroy {
 
@@ -20,6 +21,9 @@ struct DialogOption {
     bool checked = false;   // For checkbox dialogs
     bool enabled = true;    // Whether this option can be selected
     bool isInputField = false; // True if this option is an input field (all underscores)
+    std::optional<Colonize::UnitData> unitIcon;
+    bool isActiveUnit = false;
+    int unitIndex = -1;
 };
 
 /**
@@ -45,6 +49,9 @@ struct DialogSpec {
         bool checked = false;
         bool enabled = true;
         bool isInputField = false;
+        std::optional<Colonize::UnitData> unitIcon;
+        bool isActiveUnit = false;
+        int unitIndex = -1;
     };
 
     std::string name;
@@ -59,6 +66,7 @@ struct DialogSpec {
     bool smallFont = false;
     bool checkbox = false;
     bool compactInputLayout = false;
+    std::string portraitAsset;
     std::unordered_map<std::string, std::string> placeholders;
     std::function<void(Dialog&, int)> optionActivatedCallback;
 };
@@ -97,13 +105,20 @@ public:
     
     // UI Properties
     std::optional<int> getWidth() const { return _width; }
+    void setWidth(std::optional<int> width) { _width = width; }
     std::optional<int> getX() const { return _x; }
+    void setX(std::optional<int> x) { _x = x; }
     std::optional<int> getY() const { return _y; }
+    void setY(std::optional<int> y) { _y = y; }
     bool useSmallFont() const { return _smallFont; }
     void useSmallFont(bool value);
     bool isCheckbox() const { return _isCheckbox; }
     bool isCompactInputLayout() const { return _compactInputLayout; }
     void setCompactInputLayout(bool value) { _compactInputLayout = value; }
+
+    // Portrait / Advisor Sprite Sheet
+    const std::string& getPortraitAsset() const { return _portraitAsset; }
+    void setPortraitAsset(const std::string& asset) { _portraitAsset = asset; }
     
     // Selection state
     int getSelectedIndex() const { return _selectedIndex; }
@@ -124,6 +139,10 @@ public:
     // Option activation callback support
     void setOptionActivatedCallback(OptionActivatedCallback callback);
     const OptionActivatedCallback& getOptionActivatedCallback() const { return _optionActivatedCallback; }
+
+    // Keep dialog open on option activation
+    bool shouldKeepOpen() const { return _keepOpen; }
+    void keepOpen(bool value = true) { _keepOpen = value; }
     
     // Get the current result
     DialogResult getResult() const;
@@ -160,6 +179,7 @@ private:
     bool _smallFont = false;
     bool _isCheckbox = false;
     bool _compactInputLayout = false;
+    std::string _portraitAsset;
     
     // Runtime state
     int _selectedIndex = 0;
@@ -171,6 +191,7 @@ private:
 
     // Runtime callback for option activation
     OptionActivatedCallback _optionActivatedCallback;
+    bool _keepOpen = false;
 };
 
 /**

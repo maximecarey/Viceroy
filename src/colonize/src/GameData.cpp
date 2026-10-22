@@ -546,6 +546,9 @@ void GameData::parseUnitEntry(const TextEntry& entry) {
             // Parse role flags - remove any trailing comment
             std::string roleStr = trimComment(row[11]);
             parseRoleFlags(roleStr, unit);
+            if (unit.hullStrength > 0) {
+                unit.isNaval = true;
+            }
             
             units_.push_back(unit);
         }

@@ -74,7 +74,16 @@ The codebase is organized into focused subdirectories:
 - `widgets/`: UI widgets and map viewport subcomponents (`MapViewportWidget`, `MapCameraController`, `RoadRenderer`, `TerrainBlender`, `MiniMapWidget`, `SidePanelWidget`, `Dialog`, `GameMenu`)
 - `rendering/`: Visual presentation renderers, animation compositor, text caching, and drawing utilities (`DialogRenderer`, `EntityRenderer`, `AnimationCompositor`, `LabelManager`, `RenderUtils`, `TextCache`)
 - `managers/`: Resource management and audio subsystem (`AssetManager`, `FontManager`, `SoundManager`)
-- `game/`: Game state and persistence (`GameState`, `GameAction`, `SaveGameLoader`, `SaveSlotEnumerator`)
+- `game/`: Game state, persistence, and domain simulation engines:
+  - `GameState`: Runtime state mirroring binary save files
+  - `GameAction`: Action/command reducer types
+  - `SaveGameLoader` / `SaveSlotEnumerator`: Savegame parsing and enumeration
+  - `MovementSystem`: Sub-points movement expenditure ($1\text{ MP} = 3\text{ subpoints}$), dynamic terrain cost querying (`NAMES.TXT @UNFORESTED`, `@FORESTED`, `@OTHER`), road/river discounts ($\frac{1}{3}\text{ MP}$), guaranteed 1-step rule, passability constraints (land units barred from water; naval units entering only friendly coastal colonies), 8-directional A* pathfinding, and field transport boarding/disembarkation
+  - `MovementAnimationConstants`: Pacing timings for world map unit translation ($0.500\text{s}$ standard, $0.250\text{s}$ fast piece slide, derived from MS-DOS 16-pixel stride loop over 608.77 Hz PIT ticks) and inter-step pause ($0.200\text{s}$, 120 PIT ticks)
+  - `FogOfWarSystem`: Dynamic sight radius evaluation ($3\times3$ standard, $5\times5$ Scout or *Hernando de Soto*), Layer 3 upper nibble bitmask visibility updates (`0x10 << nation`), and New World landfall event detection
+  - `UnitActionSystem`: Unit orders (`NAMES.TXT @ORDERS`: Sentry, Fortify, Build Road, Plow, Clear Forest, Wait, Disband, and multi-turn GoTo orders with destination coordinates in `UnitData`), Pioneer improvement turns and tool consumption, and active unit turn cycling
+  - `ExplorationSystem`: Lost City Rumor mathematical determination (`prime`, `lcr` offsets), risk/reward resolution (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`), exploration advisor portrait (`MSS3.SS`, fur trapper holding musket horizontally), authentic audio cues, and *Hernando de Soto* negative outcome immunity
+  - `DialogRenderer`: Modal dialog rendering, option navigation, text wrapping, and data-driven portrait overlay positioning (`VICEROY.EXE` `0x6D1AE`–`0x6D320`) supporting left-aligned (Naval `MSS0.SS`), centered (Foreign `MSS2.SS`, Exploration `MSS3.SS`, Religious `MSS4.SS`, Colony `MSS5.SS`), and right-aligned (Military `MSS1.SS`, English Mayor `MYR0.SS`) portraits with asset-driven vertical and horizontal overlap math onto dialog frames.
 - `screens/`: Screen stack implementations (`MainMenuScreen`, `GameScreen`, `EuropeScreen`, etc.)
 
 Important files:
@@ -89,6 +98,11 @@ Important files:
 - `include/managers/AssetManager.h`
 - `include/managers/SoundManager.h`
 - `include/game/GameState.h`
+- `include/game/MovementSystem.h`
+- `include/game/MovementAnimationConstants.h`
+- `include/game/FogOfWarSystem.h`
+- `include/game/UnitActionSystem.h`
+- `include/game/ExplorationSystem.h`
 - `include/rendering/DialogRenderer.h`
 - `src/screens/GameScreen.cpp`
 

@@ -7,7 +7,9 @@
 #include "SidePanelWidget.h"
 #include "Screen.h"
 #include "GameState.h"
+#include "ExplorationSystem.h"
 #include "SaveGameLoader.h"
+#include "game/MovementAnimationConstants.h"
 
 #include <memory>
 #include <optional>
@@ -46,7 +48,7 @@ public:
      */
     explicit GameScreen(std::unique_ptr<GameState> gameState);
     
-    ~GameScreen() override = default;
+    ~GameScreen() override;
     
     // Screen interface
     void onEnter() override;
@@ -74,6 +76,7 @@ public:
     void openPickMilitaryDialog();
     void openPickIndianDialog();
     void openColonyScreen(int colonyIndex);
+    void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
 
 private:
     void openGameOptionsDialog();
@@ -127,6 +130,64 @@ private:
     void dispatch(const Action& action);
     void reduce(const Action& action);
     void updateMenuItemState();
+    void initCursors();
+    void cleanupCursors();
+    void executeDragMove(int targetX, int targetY);
+
+    struct UnitMoveAnimation {
+        enum class Phase {
+            None,
+            Translating,
+            Pausing
+        };
+
+        Phase phase = Phase::None;
+        int unitIndex = -1;
+        int fromX = 0;
+        int fromY = 0;
+        int toX = 0;
+        int toY = 0;
+        float elapsed = 0.0f;
+        float translationDuration = kUnitMoveTranslationDurationSec;
+        float pauseDuration = kUnitMoveStepPauseDurationSec;
+
+        std::vector<SDL_Point> remainingSteps;
+        bool isGoTo = false;
+        int gotoTargetX = -1;
+        int gotoTargetY = -1;
+        RumorResolution pendingRumor;
+
+        bool isActive() const { return phase != Phase::None; }
+
+        float getProgress() const {
+            if (phase == Phase::Translating && translationDuration > 0.0f) {
+                return std::clamp(elapsed / translationDuration, 0.0f, 1.0f);
+            }
+            return 1.0f;
+        }
+
+        float getCurrentTileX() const {
+            const float alpha = getProgress();
+            return static_cast<float>(fromX) + alpha * static_cast<float>(toX - fromX);
+        }
+
+        float getCurrentTileY() const {
+            const float alpha = getProgress();
+            return static_cast<float>(fromY) + alpha * static_cast<float>(toY - fromY);
+        }
+    };
+
+    bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
+    void startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
+                                const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
+                                int gotoTargetX = -1, int gotoTargetY = -1);
+    void updateUnitMoveAnimation(float deltaTime);
+    void finishUnitMoveAnimation();
+    void focusNextMovableUnit();
+
+    void presentRumorDialog(const RumorResolution& rumor);
+    void presentBurialDialog(const RumorResolution& rumor);
+
 
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
@@ -136,6 +197,18 @@ private:
     SidePanelWidget _sidePanel;
     std::vector<SaveSlotInfo> _saveSlots;
     std::unique_ptr<GameState> _pendingLoadedGameState;
+
+    SDL_Cursor* _dragMoveCursor = nullptr;
+    SDL_Cursor* _defaultCursor = nullptr;
+    bool _dragArmed = false;
+    bool _dragActive = false;
+    Uint32 _dragMouseDownTime = 0;
+    int _dragMouseDownX = 0;
+    int _dragMouseDownY = 0;
+    int _dragMouseDownTileX = -1;
+    int _dragMouseDownTileY = -1;
+
+    UnitMoveAnimation _moveAnim;
 };
 
 } // namespace Viceroy

@@ -178,6 +178,15 @@ ctest --test-dir build --output-on-failure
 The test suite in `tests/` covers:
 - **`test_parsers.cpp`**: MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
 - **`test_save_game_loader.cpp`**: Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
+- **`test_movement_system.cpp`**: Epic 1 gameplay mechanics:
+  - Unit movement allowances, sub-point tracking ($1\text{ MP} = 3\text{ subpoints}$), and terrain costs from `GameData`
+  - Road / river transit discounts and guaranteed 1-step rule
+  - A* 8-directional pathfinding across land, ocean, and terrain barriers
+  - Fog of War sight radius expansion ($1\text{ tile}$ vs $2\text{ tiles}$) and Layer 3 reveal (`0x10 << nation`)
+  - Unit orders (`NAMES.TXT @ORDERS`), fortify progression, wait queuing, and clean disbanding
+  - Pioneer terrain engineering (Road 3 turns, Plow 5 turns, Clear Forest 8 turns) and tool depletion
+  - Transport chain hold occupation and boarding/disembarkation
+  - Lost City Rumor mathematical determination, dialog outcomes (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`), burial choices, and Hernando de Soto outcome immunity
 
 ---
 
