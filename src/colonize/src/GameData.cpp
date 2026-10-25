@@ -1,6 +1,7 @@
 #include "colonize/GameData.h"
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 
 namespace Colonize {
 
@@ -65,6 +66,7 @@ bool GameData::load(const std::string& assetsPath) {
     success &= loadLabels((base / "LABELS.TXT").string());
     success &= loadMenu((base / "MENU.TXT").string());
     success &= loadPedia((base / "PEDIA.TXT").string());
+    success &= loadColonyText((base / "COLONY.TXT").string());
     
     return success;
 }
@@ -787,5 +789,113 @@ std::vector<std::string> GameData::getLabelSectionLines(const std::string& name)
     }
     return lines;
 }
+
+bool GameData::loadColonyText(const std::string& path) {
+    colonyNamesByNation_.clear();
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    std::string line;
+    int currentNation = -1; // 0=English, 1=French, 2=Spanish, 3=Dutch
+
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos) continue;
+        size_t end = line.find_last_not_of(" \t");
+        std::string trimmed = line.substr(start, end - start + 1);
+
+        if (trimmed.empty() || trimmed[0] == ';') {
+            continue;
+        }
+
+        if (trimmed == "@ENGLISH") {
+            currentNation = static_cast<int>(Nation::English);
+            continue;
+        } else if (trimmed == "@FRENCH") {
+            currentNation = static_cast<int>(Nation::French);
+            continue;
+        } else if (trimmed == "@SPANISH") {
+            currentNation = static_cast<int>(Nation::Spanish);
+            continue;
+        } else if (trimmed == "@DUTCH") {
+            currentNation = static_cast<int>(Nation::Dutch);
+            continue;
+        } else if (trimmed == "@STOP" || trimmed[0] == '@') {
+            currentNation = -1;
+            continue;
+        }
+
+        if (currentNation >= 0 && currentNation < 4) {
+            // Strip year if present: "Jamestown,1607" -> "Jamestown"
+            size_t comma = trimmed.find(',');
+            if (comma != std::string::npos) {
+                trimmed = trimmed.substr(0, comma);
+                size_t cEnd = trimmed.find_last_not_of(" \t");
+                if (cEnd != std::string::npos) {
+                    trimmed = trimmed.substr(0, cEnd + 1);
+                }
+            }
+            if (!trimmed.empty()) {
+                colonyNamesByNation_[static_cast<Nation>(currentNation)].push_back(trimmed);
+            }
+        }
+    }
+
+    TextParser parser;
+    colonyText_ = parser.parseFile(path);
+
+    return !colonyNamesByNation_.empty();
+}
+
+std::vector<std::string> GameData::getColonyNames(Nation nation) const {
+    auto it = colonyNamesByNation_.find(nation);
+    if (it != colonyNamesByNation_.end()) {
+        return it->second;
+    }
+    return {};
+}
+
+std::string GameData::getSuggestedColonyName(const std::vector<std::string>& existingColonyNames, Nation nation) const {
+    auto names = getColonyNames(nation);
+    for (const auto& candidate : names) {
+        bool inUse = false;
+        for (const auto& existing : existingColonyNames) {
+            if (existing.size() == candidate.size()) {
+                bool match = true;
+                for (size_t i = 0; i < existing.size(); ++i) {
+                    if (std::tolower(static_cast<unsigned char>(existing[i])) != 
+                        std::tolower(static_cast<unsigned char>(candidate[i]))) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    inUse = true;
+                    break;
+                }
+            }
+        }
+        if (!inUse) {
+            return candidate;
+        }
+    }
+
+    // Fallback if all predefined historical names are in active use
+    std::string base = "New Settlement";
+    switch (nation) {
+        case Nation::English: base = "New Town"; break;
+        case Nation::French:  base = "Nouveau Port"; break;
+        case Nation::Spanish: base = "Nueva Villa"; break;
+        case Nation::Dutch:   base = "Nieuw Dorp"; break;
+        default: break;
+    }
+    return base + " " + std::to_string(existingColonyNames.size() + 1);
+}
+
 
 } // namespace Colonize

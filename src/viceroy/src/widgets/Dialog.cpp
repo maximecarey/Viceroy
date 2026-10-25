@@ -36,9 +36,12 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
         DialogOption opt;
         opt.text = extractHotkeyText(optText.text.getFormattedText(), opt.hotkey);
         
-        // Check if this is an input field (contains underscores)
-        if (optText.rawText.find("______") != std::string::npos) {
+        // Check if this is an input field (contains underscores or ends with :)
+        if (optText.rawText.find("______") != std::string::npos ||
+            optText.rawText == "Name:" ||
+            (!optText.rawText.empty() && optText.rawText.back() == ':')) {
             _hasInputField = true;
+            opt.isInputField = true;
         }
         
         _options.push_back(opt);
@@ -59,8 +62,9 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
         _inputText = entry.ui.defaultText.value();
     }
 
-    if (_name == "LEADERNAME") {
+    if (_name == "LEADERNAME" || _name == "COLONY" || _name == "RENAMECOLONY") {
         _compactInputLayout = true;
+        _hasInputField = true;
     }
 }
 
@@ -72,7 +76,7 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _y = spec.y;
     _smallFont = spec.smallFont;
     _isCheckbox = spec.checkbox;
-    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME");
+    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY");
     _portraitAsset = spec.portraitAsset;
     _placeholders = spec.placeholders;
 
@@ -94,7 +98,10 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         opt.inputText = optSpec.inputText;
         opt.checked = optSpec.checked;
         opt.enabled = optSpec.enabled;
-        opt.isInputField = optSpec.isInputField;
+        opt.isInputField = optSpec.isInputField || optSpec.text == "Name:" || (!optSpec.text.empty() && optSpec.text.back() == ':');
+        if (opt.isInputField) {
+            _hasInputField = true;
+        }
         opt.hotkey = optSpec.hotkey.has_value() 
             ? static_cast<char>(std::tolower(static_cast<unsigned char>(*optSpec.hotkey))) 
             : parsedHotkey;

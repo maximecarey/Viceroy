@@ -414,6 +414,15 @@ public:
     void setWoodcutEventShown(int eventIndex, bool shown);
 
 
+    // ========================================================================
+    // Configurable Engine Limits (Story 2.1 & Story 12.2)
+    // ========================================================================
+    uint32_t getMaxColonies() const { return _maxColonies; }
+    void setMaxColonies(uint32_t limit) { _maxColonies = limit; }
+
+    uint32_t getMaxUnits() const { return _maxUnits; }
+    void setMaxUnits(uint32_t limit) { _maxUnits = limit; }
+
 private:
     /**
      * Initialize header with default new game values.
@@ -449,6 +458,9 @@ private:
     Colonize::TailData _tail{};
     std::array<Colonize::TradeRouteData, Colonize::MAX_TRADE_ROUTES> _tradeRoutes{};
     const Colonize::GameData* _gameData = nullptr;
+
+    uint32_t _maxColonies = 100;
+    uint32_t _maxUnits = 300;
 };
 
 } // namespace Viceroy

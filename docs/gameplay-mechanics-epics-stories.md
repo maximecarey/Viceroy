@@ -398,10 +398,11 @@ flowchart TD
 - **So that** I can establish new settlements.
 - **Acceptance Criteria:**
   - Tile eligibility validated: Must be land, not ocean, and not mountains. Must be $\ge 2$ tiles from existing colonies.
-  - If tile is owned by Native American tribe, display native land negotiation dialog: pay gold compensation or seize land (increasing tribal tension). If *Peter Minuit* is in Congress, land is always free.
-  - Prompt colony name dialog pre-filled with the next available name from `COLONY.TXT` for the player's nation.
-  - Founding colonist consumed; new `ColonyData` record generated; default buildings initialized (Town Hall, Carpenter's Shop, Blacksmith's House, etc.); colony icon placed on map.
-  - Enforce the 100-colony engine limit with user warning dialog.
+  - Inland tiles without ocean access display `@NOPORT` confirmation prompt before founding.
+  - If tile is owned by Native American tribe, display native land negotiation dialog (`@INDIANLAND`): pay gold compensation or seize land (increasing tribal tension). If *Peter Minuit* is in Congress, land is always free.
+  - Prompt colony name dialog (`@COLONY`) with input field pre-filled with the next available name from `COLONY.TXT` in sequential file order for the player's nation, skipping any name already in active use.
+  - Founding colonist consumed; any equipped gear (tools, muskets, horses) deposited into the newly created colony warehouse; new `ColonyData` record generated; default starting buildings initialized (Town Hall, Carpenter's Shop, Blacksmith's House); colony icon placed on map; and first colony milestone triggers `WoodcutEvent::BuildingAColony`.
+  - Configurable engine limits: Colony limit defaults to the authentic 100-colony ceiling (`_maxColonies = 100`) with `@TOOMANYCOLONIES` warning dialog, managed via a runtime configurable variable flag to support extended limit customization (per Story 12.2).
 
 ##### Story 2.2: Interactive Citizen Allocation & Drag-and-Drop Job Assignment
 - **As a** Player,
@@ -1054,8 +1055,8 @@ flowchart TD
 - **I want** the engine to enforce classic DOS limits (300 units, 100 colonies) with optional configuration toggles for extended modern limits,
 - **So that** I can experience classic authenticity or play expanded grand campaigns.
 - **Acceptance Criteria:**
-  - Classic mode caps total units across all nations at 300 and total colonies at 100.
-  - Toggle in Game Options for "Extended Engine Limits" (e.g. 1000 units, 500 colonies).
+  - Classic mode caps total units across all nations at 300 and total colonies at 100 via `GameState::getMaxColonies()` and `GameState::getMaxUnits()`.
+  - Configurable variable flags allow customizing limits past the classic caps (e.g. 1000 units, 500 colonies) via Game Options.
 
 ##### Story 12.3: Audio Cues & Dynamic Soundtrack Direction
 - **As a** Player,

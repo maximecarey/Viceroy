@@ -78,3 +78,31 @@ target_include_directories(turn_tests
 add_test(NAME turn_system_test COMMAND turn_tests)
 set_tests_properties(turn_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
+add_executable(colony_founding_tests
+    test_colony_founding.cpp
+)
+
+target_link_libraries(colony_founding_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(colony_founding_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME colony_founding_test COMMAND colony_founding_tests)
+set_tests_properties(colony_founding_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
+

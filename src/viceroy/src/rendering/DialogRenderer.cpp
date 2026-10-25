@@ -207,7 +207,11 @@ DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog&
 std::vector<DialogOption> DialogRenderer::getRenderableOptions(const Dialog& dialog) const {
     auto options = dialog.getOptions();
     for (auto& option : options) {
-        if (!option.text.empty() && option.text.find_first_not_of('_') == std::string::npos) {
+        if (!option.text.empty() && 
+            (option.text.find_first_not_of('_') == std::string::npos ||
+             option.isInputField ||
+             option.text == "Name:" ||
+             option.text.back() == ':')) {
             option.isInputField = true;
             option.inputText = dialog.getInputText();
         }
@@ -637,19 +641,34 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
     int scaledHighlightPad = scaleY(MENU_HIGHLIGHT_PAD);
     
-    // Handle input field options (text is all underscores)
+    // Handle input field options (text is all underscores or prompt label like "Name:")
     if (option.isInputField) {
         int borderThickness = std::max(1, scaleY(INPUT_FIELD_BORDER));
         int innerPadX = std::max(1, scaleX(INPUT_FIELD_PADDING));
         int innerPadTop = std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
         int innerPadBottom = std::max(1, scaleY(INPUT_FIELD_PADDING));
-        int inputTextWidth = scaleX(calculateTextWidth(option.text, font));
-        int inputFieldWidth = inputTextWidth + 2 * innerPadX;
+        
+        int promptLabelWidth = 0;
+        if (!option.text.empty() && option.text.find_first_not_of('_') != std::string::npos) {
+            renderText(option.text, x + scaledMenuTextIndent, y + innerPadTop, font, _colors.text);
+            promptLabelWidth = scaleX(calculateTextWidth(option.text + " ", font));
+        }
+
+        int inputFieldWidth = 0;
+        if (promptLabelWidth > 0) {
+            inputFieldWidth = std::max(scaleX(60), width - scaledMenuTextIndent * 2 - promptLabelWidth);
+        } else {
+            int textW = scaleX(calculateTextWidth(option.text, font));
+            inputFieldWidth = (textW > 0) ? (textW + 2 * innerPadX) : (width - scaledMenuTextIndent * 2);
+        }
         int inputFieldHeight = scaledFontHeight + innerPadTop + innerPadBottom;
-        int textX = x + (width - inputFieldWidth) / 2 + innerPadX;
-        int textY = y + innerPadTop;
-        int boxX = textX - innerPadX;
-        int boxY = textY - innerPadTop;
+
+        int boxX = (promptLabelWidth > 0)
+            ? (x + scaledMenuTextIndent + promptLabelWidth)
+            : (x + (width - inputFieldWidth) / 2);
+        int boxY = y;
+        int textX = boxX + innerPadX;
+        int textY = boxY + innerPadTop;
         
         // Draw 1px border around input field
         drawStrokedRect(_renderer, _colors.text, borderThickness, boxX, boxY, inputFieldWidth, inputFieldHeight);

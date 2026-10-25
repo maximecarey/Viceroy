@@ -11,6 +11,7 @@
 #include "SaveGameLoader.h"
 #include "game/MovementAnimationConstants.h"
 #include "game/TurnSystem.h"
+#include "game/UnitActionSystem.h"
 
 #include <memory>
 #include <optional>
@@ -116,6 +117,9 @@ private:
     void onExitToDosDialogActivated(Dialog& dialog, int optionIndex);
     void onFindColonyDialogActivated(Dialog& dialog, int optionIndex);
     void onBuildColonyDialogActivated(Dialog& dialog, int optionIndex);
+    void promptIndianLandOrColonyName(int unitIndex, const UnitActionSystem::FoundColonyCheckResult& check);
+    void promptColonyNameDialog(int unitIndex);
+    void finalizeFoundColony(int unitIndex, const std::string& name);
     void onSailToPortDialogActivated(Dialog& dialog, int optionIndex);
     void onTravelPlaceDialogActivated(Dialog& dialog, int optionIndex);
     void onTradeStartDialogActivated(Dialog& dialog, int optionIndex);

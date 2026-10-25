@@ -138,6 +138,19 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
         return false;
     }
 
+    if (dialog.hasInputField()) {
+        if (event.type == SDL_TEXTINPUT) {
+            for (const char* c = event.text.text; *c; ++c) {
+                dialog.appendInputChar(*c);
+            }
+            return true;
+        }
+        if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_BACKSPACE) {
+            dialog.backspaceInput();
+            return true;
+        }
+    }
+
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
         if (optionIndex.has_value()) {

@@ -1,10 +1,12 @@
 #pragma once
 
 #include "TextParser.h"
+#include "SaveGame.h"
 #include <string>
 #include <vector>
 #include <array>
 #include <optional>
+#include <map>
 
 namespace Colonize {
 
@@ -385,12 +387,17 @@ public:
     const TextFile& getLabels() const { return labels_; }
     const TextFile& getMenu() const { return menu_; }
     const TextFile& getPedia() const { return pedia_; }
+    const TextFile& getColonyText() const { return colonyText_; }
 
     const TextEntry* getGameEntry(const std::string& name) const;
     const TextEntry* getLabelEntry(const std::string& name) const;
     bool hasGameEntry(const std::string& name) const;
     bool hasLabelSection(const std::string& name) const;
     std::vector<std::string> getLabelSectionLines(const std::string& name) const;
+    
+    // Predefined colony names loaded from COLONY.TXT in order
+    std::vector<std::string> getColonyNames(Nation nation) const;
+    std::string getSuggestedColonyName(const std::vector<std::string>& existingColonyNames, Nation nation) const;
     
     // Utility functions
     std::string getSeasonName(int season) const;
@@ -452,6 +459,10 @@ private:
     TextFile labels_;
     TextFile menu_;
     TextFile pedia_;
+    TextFile colonyText_;
+    std::map<Nation, std::vector<std::string>> colonyNamesByNation_;
+
+    bool loadColonyText(const std::string& path);
     
     // Parsing helpers
     void parseTerrainEntry(const TextEntry& entry, std::vector<TerrainType>& terrains, bool forested);

@@ -199,18 +199,164 @@ void GameScreen::openFindColonyDialog() {
 
 void GameScreen::openBuildColonyDialog() {
     const int active = gameState().getActiveUnitIndex();
-    if (active >= 0) {
-        const auto* u = gameState().getUnit(active);
-        const auto* gd = getGameData().get();
-        if (u && gd) {
-            const bool onBoat = (MovementSystem::getCarrierUnitIndex(gameState(), *gd, active) >= 0);
-            const bool atSea = MovementSystem::isWaterTile(gameState(), u->x, u->y);
-            if (onBoat && atSea) {
+    if (active < 0) {
+        return;
+    }
+    const auto* u = gameState().getUnit(active);
+    if (!u || u->type == 0xFF) {
+        return;
+    }
+
+    const auto check = UnitActionSystem::checkColonyFoundingEligibility(gameState(), active, getGameData().get());
+    switch (check.status) {
+        case UnitActionSystem::FoundColonyStatus::NotAColonist:
+            openDialogByName("ONLYCOL");
+            return;
+        case UnitActionSystem::FoundColonyStatus::AtSea:
+            openDialogByName("SEACOLONY");
+            return;
+        case UnitActionSystem::FoundColonyStatus::OnMountain:
+            openDialogByName("TOOMOUNTAIN");
+            return;
+        case UnitActionSystem::FoundColonyStatus::TooNearColony: {
+            auto dlg = getDialogManager() ? getDialogManager()->createDialog("TOONEAR") : nullptr;
+            if (dlg) {
+                dlg->setPlaceholder("%STRING0", check.nearestColonyName);
+                _activeDialog = std::move(dlg);
+            }
+            return;
+        }
+        case UnitActionSystem::FoundColonyStatus::MaxColoniesReached:
+            openDialogByName("TOOMANYCOLONIES");
+            return;
+        case UnitActionSystem::FoundColonyStatus::Ok:
+            break;
+    }
+
+    // Inland warning if no ocean access
+    if (!check.isCoastal) {
+        auto dlg = getDialogManager() ? getDialogManager()->createDialog("NOPORT") : nullptr;
+        if (dlg) {
+            dlg->setOptionActivatedCallback([this, active, check](Dialog&, int optionIndex) {
+                if (optionIndex == 1) { // "And that is exactly what I had in mind."
+                    promptIndianLandOrColonyName(active, check);
+                }
+            });
+            _activeDialog = std::move(dlg);
+            return;
+        }
+    }
+
+    promptIndianLandOrColonyName(active, check);
+}
+
+void GameScreen::promptIndianLandOrColonyName(int unitIndex, const UnitActionSystem::FoundColonyCheckResult& check) {
+    const auto* u = gameState().getUnit(unitIndex);
+    if (!u) return;
+
+    if (check.isOnIndianLand) {
+        // Peter Minuit (Founding Father 2): Indians demand no payment for land
+        const bool hasPeterMinuit = (gameState().getFoundingFatherOwner(2) == u->owner);
+        if (!hasPeterMinuit) {
+            auto dlg = getDialogManager() ? getDialogManager()->createDialog("INDIANLAND") : nullptr;
+            if (dlg) {
+                std::string tribeName = "Indian";
+                if (getGameData() && check.indianTribeId >= 0 &&
+                    check.indianTribeId < static_cast<int>(getGameData()->getTribes().size())) {
+                    tribeName = getGameData()->getTribes()[check.indianTribeId].singularName;
+                }
+                dlg->setPlaceholder("%STRING0", tribeName);
+                const int compensation = 100;
+                dlg->setPlaceholder("%NUMBER1", std::to_string(compensation));
+
+                dlg->setOptionActivatedCallback([this, unitIndex, compensation](Dialog&, int optionIndex) {
+                    if (optionIndex == 0) {
+                        // "Very well, we shall respect your wishes." -> cancels
+                        return;
+                    } else if (optionIndex == 1) {
+                        // "We offer you %NUMBER1$ for this land."
+                        const auto* unit = gameState().getUnit(unitIndex);
+                        if (!unit) return;
+                        auto nation = static_cast<Colonize::Nation>(unit->owner);
+                        uint32_t gold = gameState().getGold(nation);
+                        if (gold >= static_cast<uint32_t>(compensation)) {
+                            gameState().setGold(nation, gold - compensation);
+                            promptColonyNameDialog(unitIndex);
+                        }
+                    } else if (optionIndex == 2) {
+                        // "You are mistaken; this is OUR land now!" -> raises tension
+                        promptColonyNameDialog(unitIndex);
+                    }
+                });
+                _activeDialog = std::move(dlg);
                 return;
             }
         }
     }
-    openDialogByName(kColonyDialog);
+
+    promptColonyNameDialog(unitIndex);
+}
+
+void GameScreen::promptColonyNameDialog(int unitIndex) {
+    const auto* u = gameState().getUnit(unitIndex);
+    if (!u) return;
+
+    auto nation = static_cast<Colonize::Nation>(u->owner);
+    std::vector<std::string> existingNames;
+    for (const auto& col : gameState().getColonies()) {
+        existingNames.push_back(col.name);
+    }
+
+    std::string suggestedName = "Colony";
+    if (getGameData()) {
+        suggestedName = getGameData()->getSuggestedColonyName(existingNames, nation);
+    }
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("COLONY") : nullptr;
+    if (!dlg) {
+        DialogSpec spec;
+        spec.name = "COLONY";
+        spec.lines = {"What shall we name this colony?"};
+        spec.options = {{"Name:"}};
+        spec.options[0].isInputField = true;
+        spec.options[0].inputText = suggestedName;
+        if (getDialogManager()) {
+            dlg = getDialogManager()->createDialog(spec);
+        }
+    }
+
+    if (dlg) {
+        dlg->setInputText(suggestedName);
+        dlg->setOptionActivatedCallback([this, unitIndex, suggestedName](Dialog& dialog, int /*optionIndex*/) {
+            std::string chosen = dialog.getInputText();
+            if (chosen.empty()) {
+                chosen = suggestedName;
+            }
+            finalizeFoundColony(unitIndex, chosen);
+        });
+        _activeDialog = std::move(dlg);
+    }
+}
+
+void GameScreen::finalizeFoundColony(int unitIndex, const std::string& name) {
+    const bool isFirstColony = !gameState().getHeader().events.buildingAColony;
+    const int newColonyIndex = UnitActionSystem::executeFoundColony(gameState(), unitIndex, name, getGameData().get());
+    if (newColonyIndex < 0) {
+        return;
+    }
+
+    if (isFirstColony) {
+        gameState().getHeader().events.buildingAColony = 1;
+        pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::BuildingAColony));
+    }
+
+    const auto& col = gameState().getColonies()[newColonyIndex];
+    _mapViewport.setSelectedTile(col.x, col.y);
+    _mapViewport.centerOnSelectedTile();
+    _mapViewport.markMapDirty();
+    updateMenuItemState();
+
+    openColonyScreen(newColonyIndex);
 }
 
 void GameScreen::openSailToPortDialog() {

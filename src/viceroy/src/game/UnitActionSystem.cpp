@@ -396,4 +396,164 @@ void UnitActionSystem::advanceTurnUnits(
     }
 }
 
+bool UnitActionSystem::isCoastalTile(const GameState& state, int x, int y) {
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            int tx = x + dx;
+            int ty = y + dy;
+            if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) continue;
+            if (MovementSystem::isWaterTile(state, tx, ty)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+UnitActionSystem::FoundColonyCheckResult UnitActionSystem::checkColonyFoundingEligibility(
+    const GameState& state,
+    int unitIndex,
+    const Colonize::GameData* gameData
+) {
+    FoundColonyCheckResult result;
+    const auto* u = state.getUnit(unitIndex);
+    if (!u || u->type == 0xFF) {
+        result.status = FoundColonyStatus::NotAColonist;
+        return result;
+    }
+
+    // Only land colonist / military units can found colonies (not wagon trains, treasure, ships, artillery, or braves)
+    // UnitType values 0 through 9 are colonist and colonial land military units
+    if (u->type > 9) {
+        result.status = FoundColonyStatus::NotAColonist;
+        return result;
+    }
+
+    // Embarked units cannot build colonies
+    if (gameData && MovementSystem::getCarrierUnitIndex(state, *gameData, unitIndex) >= 0) {
+        result.status = FoundColonyStatus::NotAColonist;
+        return result;
+    }
+
+    const int x = u->x;
+    const int y = u->y;
+
+    // Check if water tile
+    if (MovementSystem::isWaterTile(state, x, y)) {
+        result.status = FoundColonyStatus::AtSea;
+        return result;
+    }
+
+    // Check if mountain tile
+    const auto t0 = state.getTile(0, x, y);
+    const bool isMountain = ((t0.full & 0xA0) == 0xA0) || ((t0.full & 0x80) != 0 && (t0.full & 0x40) == 0);
+    if (isMountain) {
+        result.status = FoundColonyStatus::OnMountain;
+        return result;
+    }
+
+    // Check distance to existing colonies (must be >= 2 tiles away, i.e. not within 8 adjacent squares)
+    for (const auto& col : state.getColonies()) {
+        if (std::abs(col.x - x) <= 1 && std::abs(col.y - y) <= 1) {
+            result.status = FoundColonyStatus::TooNearColony;
+            result.nearestColonyName = std::string(col.name);
+            return result;
+        }
+    }
+
+    // Check max colony limit
+    if (state.getColonies().size() >= state.getMaxColonies()) {
+        result.status = FoundColonyStatus::MaxColoniesReached;
+        return result;
+    }
+
+    // Check coastal status
+    result.isCoastal = isCoastalTile(state, x, y);
+
+    // Check Indian land claim on layer 2
+    const uint8_t l2 = state.getTile(2, x, y).full;
+    const int owner = (l2 >> 4) & 0x0F;
+    if (owner >= 4 && owner <= 11) {
+        result.isOnIndianLand = true;
+        result.indianTribeId = owner - 4;
+    }
+
+    result.status = FoundColonyStatus::Ok;
+    return result;
+}
+
+int UnitActionSystem::executeFoundColony(
+    GameState& state,
+    int unitIndex,
+    const std::string& colonyName,
+    const Colonize::GameData* /*gameData*/
+) {
+    const auto* u = state.getUnit(unitIndex);
+    if (!u) return -1;
+
+    const int nation = u->owner;
+    const int x = u->x;
+    const int y = u->y;
+    const uint8_t unitType = u->type;
+    const uint8_t profession = u->profession;
+
+    // Remove unit from state
+    state.removeUnit(unitIndex);
+
+    // Initialize new colony data
+    Colonize::ColonyData col{};
+    col.nation = static_cast<uint8_t>(nation);
+    col.x = static_cast<uint8_t>(x);
+    col.y = static_cast<uint8_t>(y);
+    std::strncpy(col.name, colonyName.c_str(), 23);
+    col.name[23] = '\0';
+    col.population = 1;
+
+    // Base profession of founding colonist
+    col.profession[0] = profession;
+    col.occupation[0] = 0; // Center tile / farming
+
+    for (int i = 1; i < 32; ++i) {
+        col.profession[i] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        col.occupation[i] = 255;
+    }
+    for (int t = 0; t < 8; ++t) {
+        col.tiles[t] = -1;
+    }
+
+    // Default starting buildings: Town Hall, Carpenter's Shop, Blacksmith's House, and craft houses
+    col.buildings.townHall = 1;
+    col.buildings.carpentersShop = 1;
+    col.buildings.blacksmithsHouse = 1;
+    col.buildings.weaversHouse = 1;
+    col.buildings.tobacconistsHouse = 1;
+    col.buildings.rumDistillersHouse = 1;
+    col.buildings.furTradersHouse = 1;
+    col.buildingInProduction = 0; // Stockade default production
+
+    // Default initial stock: 10 food
+    col.stock[static_cast<int>(Colonize::CargoType::Food)] = 10;
+
+    // Deposit any equipment from the founding unit
+    if (unitType == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+        col.stock[static_cast<int>(Colonize::CargoType::Tools)] += 100;
+    } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Soldier)) {
+        col.stock[static_cast<int>(Colonize::CargoType::Muskets)] += 50;
+    } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Dragoon)) {
+        col.stock[static_cast<int>(Colonize::CargoType::Muskets)] += 50;
+        col.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
+    } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Scout)) {
+        col.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
+    }
+
+    // Clear Indian land claim on tile and assign to colony nation in layer 2
+    auto t2 = state.getTile(2, x, y);
+    t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(nation) << 4);
+    state.setTile(2, x, y, t2);
+
+    int newIdx = state.addColony(col);
+    return newIdx;
+}
+
 } // namespace Viceroy

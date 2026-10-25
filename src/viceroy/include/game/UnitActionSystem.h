@@ -128,6 +128,57 @@ public:
         int nation,
         int x, int y
     );
+
+    // ========================================================================
+    // Story 2.1: Colony Founding
+    // ========================================================================
+
+    enum class FoundColonyStatus {
+        Ok,
+        NotAColonist,        // @ONLYCOL
+        AtSea,               // @SEACOLONY
+        OnMountain,          // @TOOMOUNTAIN
+        TooNearColony,       // @TOONEAR
+        MaxColoniesReached   // @TOOMANYCOLONIES
+    };
+
+    struct FoundColonyCheckResult {
+        FoundColonyStatus status = FoundColonyStatus::Ok;
+        std::string nearestColonyName;
+        bool isCoastal = false;
+        bool isOnIndianLand = false;
+        int indianTribeId = -1;
+    };
+
+    /**
+     * Checks if a tile is coastal (adjacent to an ocean water tile, not an inland lake).
+     */
+    static bool isCoastalTile(
+        const GameState& state,
+        int x, int y
+    );
+
+    /**
+     * Evaluates colony founding eligibility for a given unit.
+     */
+    static FoundColonyCheckResult checkColonyFoundingEligibility(
+        const GameState& state,
+        int unitIndex,
+        const Colonize::GameData* gameData = nullptr
+    );
+
+    /**
+     * Executes the founding of a new colony:
+     * - Consumes the founding unit (depositing any tools/muskets/horses into colony warehouse).
+     * - Generates ColonyData with default buildings (Town Hall, Carpenter's Shop, Blacksmith's House).
+     * - Returns the new colony index.
+     */
+    static int executeFoundColony(
+        GameState& state,
+        int unitIndex,
+        const std::string& colonyName,
+        const Colonize::GameData* gameData = nullptr
+    );
 };
 
 } // namespace Viceroy

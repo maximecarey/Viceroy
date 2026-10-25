@@ -420,6 +420,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                 _mapViewport.nudgeScroll(32, 0);
             }
             break;
+        case SDLK_b:
+            openBuildColonyDialog();
+            break;
         case SDLK_F1:
             openRuntimeToolsDialog();
             break;
