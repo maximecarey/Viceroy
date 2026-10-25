@@ -384,7 +384,7 @@ Upon entering an unvisited rumor tile (Layer 2 nibble $= 0x0F$), the exploration
 
 | Outcome Code | Dialog Name | Description & Gameplay Effects | Sound Track | Placeholders / Artifacts |
 | :---: | :--- | :--- | :---: | :--- |
-| **1** | `@LOSTCITY1` | **Fountain of Youth**: European docks swell with religious pilgrims and immigrants (adds 6 free immigrants). | `55` (`0x37`) | Fountain of Youth fanfare |
+| **1** | `@LOSTCITY1` | **Fountain of Youth**: European docks swell with religious pilgrims and immigrants. Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first discovery) and an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` selection dialogs from the European recruitment pool (`recruit[0..2]`). Refilled slot rolls authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; Brewster excludes Criminals and Servants, rolling 55% Free Colonist, 45% Specialists). 0 gold charged and no recruit penalty incremented. | `55` (`0x37`) | Fountain of Youth fanfare |
 | **2** | `@LOSTCITY2` | **Seven Cities of Cibola**: Massive treasure cache ($1,000$–$5,000$ gold). Spawns a loaded Treasure Train unit on the tile. | `60` (`0x3c`) | `%NUMBER1$` (Gold amount) |
 | **3** | `@LOSTCITY3` | **Ruins of Lost Civilization**: Modest ancient treasure ($100$–$500$ gold) deposited directly into national treasury. | — | `%NUMBER0$` (Gold amount) |
 | **4** | `@LOSTCITY4` | **Indian Burial Mounds (Choice)**: Prompts 2 options: Option 0 "Let us search for treasure!" (escalates Indian alarm massively, then resolves burial outcome), Option 1 "Stay clear of those!" (nothing happens). | `51` (`0x33`) | Follow-up `@BURIAL1..3` on Option 0 |

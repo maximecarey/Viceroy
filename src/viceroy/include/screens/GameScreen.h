@@ -10,6 +10,7 @@
 #include "ExplorationSystem.h"
 #include "SaveGameLoader.h"
 #include "game/MovementAnimationConstants.h"
+#include "game/TurnSystem.h"
 
 #include <memory>
 #include <optional>
@@ -185,8 +186,12 @@ private:
     void finishUnitMoveAnimation();
     void focusNextMovableUnit();
 
+    void endTurn();
+    void processNextTurnAlert();
+
     void presentRumorDialog(const RumorResolution& rumor);
     void presentBurialDialog(const RumorResolution& rumor);
+    std::unique_ptr<Dialog> createFountainRecruitDialog(Colonize::Nation nation, int remainingCount);
 
 
     std::unique_ptr<GameState> _gameState;
@@ -209,6 +214,10 @@ private:
     int _dragMouseDownTileY = -1;
 
     UnitMoveAnimation _moveAnim;
+    std::vector<TurnAlert> _turnAlerts;
+    std::vector<WoodcutEvent> _queuedWoodcuts;
+    bool _processingTurnAlerts = false;
+    bool _canAutoEndTurn = false;
 };
 
 } // namespace Viceroy

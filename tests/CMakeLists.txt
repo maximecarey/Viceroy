@@ -51,3 +51,30 @@ target_include_directories(movement_tests
 add_test(NAME movement_system_test COMMAND movement_tests)
 set_tests_properties(movement_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
+add_executable(turn_tests
+    test_turn_system.cpp
+)
+
+target_link_libraries(turn_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(turn_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME turn_system_test COMMAND turn_tests)
+set_tests_properties(turn_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+

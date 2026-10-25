@@ -1,6 +1,7 @@
 #include "GameState.h"
 #include "models/Colony.h"
 #include "UnitActionSystem.h"
+#include "game/TurnSystem.h"
 #include "colonize/Map.h"
 #include <cstring>
 
@@ -88,17 +89,7 @@ Colonize::SaveGame GameState::toSaveGame() const {
 }
 
 void GameState::advanceTurn() {
-    _header.turn++;
-    
-    // Toggle season
-    if (_header.autumn) {
-        // Autumn -> Spring of next year
-        _header.autumn = 0;
-        _header.year++;
-    } else {
-        // Spring -> Autumn
-        _header.autumn = 1;
-    }
+    TurnSystem::advanceCalendar(*this);
 
     // Process colony turn production
     for (auto& col : _colonies) {

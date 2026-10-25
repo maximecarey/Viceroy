@@ -473,20 +473,20 @@ void ScreenManager::applyPendingTransitions() {
                 case PendingTransition::Push:
                     if (item.screen) {
                         if (!_screens.empty()) {
-                            _screens.top()->onPause();
+                            _screens.back()->onPause();
                         }
                         configureScreen(item.screen.get());
                         item.screen->onEnter();
-                        _screens.push(std::move(item.screen));
+                        _screens.push_back(std::move(item.screen));
                     }
                     break;
 
                 case PendingTransition::Pop:
                     if (!_screens.empty()) {
-                        _screens.top()->onExit();
-                        _screens.pop();
+                        _screens.back()->onExit();
+                        _screens.pop_back();
                         if (!_screens.empty()) {
-                            _screens.top()->onResume();
+                            _screens.back()->onResume();
                         }
                     }
                     break;
@@ -494,24 +494,24 @@ void ScreenManager::applyPendingTransitions() {
                 case PendingTransition::Replace:
                     if (item.screen) {
                         if (!_screens.empty()) {
-                            _screens.top()->onExit();
-                            _screens.pop();
+                            _screens.back()->onExit();
+                            _screens.pop_back();
                         }
                         configureScreen(item.screen.get());
                         item.screen->onEnter();
-                        _screens.push(std::move(item.screen));
+                        _screens.push_back(std::move(item.screen));
                     }
                     break;
 
                 case PendingTransition::SetRoot:
                     if (item.screen) {
                         while (!_screens.empty()) {
-                            _screens.top()->onExit();
-                            _screens.pop();
+                            _screens.back()->onExit();
+                            _screens.pop_back();
                         }
                         configureScreen(item.screen.get());
                         item.screen->onEnter();
-                        _screens.push(std::move(item.screen));
+                        _screens.push_back(std::move(item.screen));
                     }
                     break;
 
@@ -524,7 +524,7 @@ void ScreenManager::applyPendingTransitions() {
 
 
 Screen* ScreenManager::getCurrentScreen() {
-    return _screens.empty() ? nullptr : _screens.top().get();
+    return _screens.empty() ? nullptr : _screens.back().get();
 }
 
 ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
@@ -532,7 +532,7 @@ ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
         return ScreenResult::Exit;
     }
     
-    ScreenResult result = _screens.top()->handleEvent(event);
+    ScreenResult result = _screens.back()->handleEvent(event);
     
     if (result == ScreenResult::PopScreen) {
         popScreen();
@@ -550,7 +550,7 @@ ScreenResult ScreenManager::update(float deltaTime) {
         return ScreenResult::Exit;
     }
     
-    ScreenResult result = _screens.top()->update(deltaTime);
+    ScreenResult result = _screens.back()->update(deltaTime);
     
     if (result == ScreenResult::PopScreen) {
         popScreen();
@@ -578,9 +578,21 @@ SDL_Color ScreenManager::getColor(uint8_t index) const {
 void ScreenManager::render(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "ScreenManager::render called with null renderer");
     _renderer = renderer;
-    if (!_screens.empty()) {
-        _screens.top()->setRenderer(renderer);
-        _screens.top()->render(renderer);
+    if (_screens.empty()) {
+        return;
+    }
+
+    // Find the first screen to render:
+    // If the top screen is an overlay, walk backwards until we find a non-overlay base screen
+    size_t firstToRender = _screens.size() - 1;
+    while (firstToRender > 0 && _screens[firstToRender]->isOverlay()) {
+        firstToRender--;
+    }
+
+    // Render from base screen up through overlays
+    for (size_t i = firstToRender; i < _screens.size(); ++i) {
+        _screens[i]->setRenderer(renderer);
+        _screens[i]->render(renderer);
     }
 }
 

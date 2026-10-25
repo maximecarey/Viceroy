@@ -10,19 +10,20 @@ namespace Viceroy {
  * Milestone woodcut event identifiers matching WDCUT01.SS through WDCUT13.SS.
  */
 enum class WoodcutEvent {
-    NewWorld = 1,               // WDCUT01.SS - A New World / Discovery of the New World
-    DiscoveryOfNewWorld = 2,    // WDCUT02.SS
-    BuildingAColony = 3,        // WDCUT03.SS - First colony founded
-    MeetingTheNatives = 4,      // WDCUT04.SS - First contact with Native Americans
-    TheAztecEmpire = 5,         // WDCUT05.SS - Discovery of Aztec capital
-    TheIncaNation = 6,          // WDCUT06.SS - Discovery of Inca capital
-    PacificOcean = 7,           // WDCUT07.SS - Reaching the Pacific Ocean
-    EnteringIndianVillage = 8,  // WDCUT08.SS - Entering Indian village
-    FountainOfYouth = 9,        // WDCUT09.SS - Lost City / Fountain of Youth discovered
-    CargoFromNewWorld = 10,     // WDCUT10.SS - First cargo arrival in Europe
-    MeetingFellowEuropeans = 11,// WDCUT11.SS - First contact with another European power
-    ColonyBurning = 12,         // WDCUT12.SS - Colony under siege / burning
-    IndianRaid = 13             // WDCUT13.SS - Indian war party attack
+    DiscoveryOfNewWorld = 1,    // WDCUT01.SS - WOODCUT.TXT line 1: "DISCOVERY OF THE NEW WORLD"
+    NewWorld = 1,               // Alias for DiscoveryOfNewWorld
+    BuildingAColony = 2,        // WDCUT02.SS - WOODCUT.TXT line 2: "BUILDING A COLONY"
+    MeetingTheNatives = 3,      // WDCUT03.SS - WOODCUT.TXT line 3: "MEETING THE NATIVES"
+    TheAztecEmpire = 4,         // WDCUT04.SS - WOODCUT.TXT line 4: "THE AZTEC EMPIRE"
+    TheIncaNation = 5,          // WDCUT05.SS - WOODCUT.TXT line 5: "THE INCA NATION"
+    PacificOcean = 6,           // WDCUT06.SS - WOODCUT.TXT line 6: "DISCOVERY OF THE PACIFIC OCEAN"
+    EnteringIndianVillage = 7,  // WDCUT07.SS - WOODCUT.TXT line 7: "ENTERING INDIAN VILLAGE"
+    FountainOfYouth = 8,        // WDCUT08.SS - WOODCUT.TXT line 8: "THE FOUNTAIN OF YOUTH"
+    CargoFromNewWorld = 9,      // WDCUT09.SS - WOODCUT.TXT line 9: "CARGO FROM THE NEW WORLD"
+    MeetingFellowEuropeans = 10,// WDCUT10.SS - WOODCUT.TXT line 10: "MEETING FELLOW EUROPEANS"
+    ColonyBurning = 11,         // WDCUT11.SS - WOODCUT.TXT line 11: "COLONY BURNING"
+    ColonyDestroyed = 12,       // WDCUT12.SS - WOODCUT.TXT line 12: "COLONY DESTROYED"
+    IndianRaid = 13             // WDCUT13.SS - WOODCUT.TXT line 13: "INDIAN RAID"
 };
 
 /**
@@ -37,6 +38,7 @@ public:
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
+    bool isOverlay() const override { return true; }
 
     static std::string getWoodcutSpritePath(WoodcutEvent eventType);
 

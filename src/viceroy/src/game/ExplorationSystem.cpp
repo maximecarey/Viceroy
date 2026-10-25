@@ -216,9 +216,10 @@ RumorResolution ExplorationSystem::resolveRumor(
             // @LOSTCITY1: Fountain of Youth
             resolution.type = RumorOutcomeType::FountainOfYouth;
             resolution.dialogName = "LOSTCITY1";
+            resolution.advisorAsset = "MSS3.SS";
             resolution.soundEffectId = 55;
-            resolution.immigrantsRecruited = 6;
-            state.getEventFlags().discoveryOfTheNewWorld = 1;
+            resolution.immigrantsRecruited = 8;
+            state.getHeader().events.theFountainOfYouth = 1;
             resolution.description = "The Fountain of Youth! Colonists rush to the docks in Europe!";
             break;
         }
@@ -358,6 +359,71 @@ RumorResolution ExplorationSystem::resolveRumor(
     }
 
     return resolution;
+}
+
+bool ExplorationSystem::hasWilliamBrewster(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    Colonize::Nation nation
+) {
+    const auto& fathers = gameData.getFoundingFathers();
+    for (size_t i = 0; i < fathers.size(); ++i) {
+        if (fathers[i].name == "William Brewster") {
+            return state.getFoundingFatherOwner(static_cast<int>(i)) == static_cast<int8_t>(nation);
+        }
+    }
+    return false;
+}
+
+uint8_t ExplorationSystem::rollRecruitProfession(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    Colonize::Nation nation
+) {
+    const bool hasBrewster = hasWilliamBrewster(state, gameData, nation);
+
+    // Identify profession indices dynamically from GameData tables
+    uint8_t freeColonist = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    uint8_t indenturedServant = 25;
+    uint8_t pettyCriminal = 26;
+
+    std::vector<uint8_t> recruitableSpecialists;
+    const auto& professions = gameData.getProfessions();
+    for (size_t i = 0; i < professions.size(); ++i) {
+        if (professions[i].name == "Colonist") {
+            freeColonist = static_cast<uint8_t>(i);
+        } else if (professions[i].name == "Ind. Servant") {
+            indenturedServant = static_cast<uint8_t>(i);
+        } else if (professions[i].name == "Criminal") {
+            pettyCriminal = static_cast<uint8_t>(i);
+        } else if (professions[i].europeCost > 0) {
+            recruitableSpecialists.push_back(static_cast<uint8_t>(i));
+        }
+    }
+
+    if (hasBrewster) {
+        // William Brewster: Criminals and Servants never appear.
+        // Odds: 55% Free Colonist, 45% Specialists
+        int roll = std::rand() % 100;
+        if (roll < 55 || recruitableSpecialists.empty()) {
+            return freeColonist;
+        } else {
+            return recruitableSpecialists[std::rand() % recruitableSpecialists.size()];
+        }
+    } else {
+        // Authentic recruitment odds:
+        // 20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists
+        int roll = std::rand() % 100;
+        if (roll < 20) {
+            return pettyCriminal;
+        } else if (roll < 45) {
+            return indenturedServant;
+        } else if (roll < 75 || recruitableSpecialists.empty()) {
+            return freeColonist;
+        } else {
+            return recruitableSpecialists[std::rand() % recruitableSpecialists.size()];
+        }
+    }
 }
 
 } // namespace Viceroy

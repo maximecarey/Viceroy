@@ -65,6 +65,7 @@ void GameScreen::onEnter() {
     }
 
     if (gameState().getActiveUnitIndex() >= 0) {
+        _canAutoEndTurn = true;
         const auto* activeUnit = gameState().getUnit(gameState().getActiveUnitIndex());
         if (activeUnit) {
             _mapViewport.setSelectedTile(activeUnit->x, activeUnit->y);
@@ -89,10 +90,20 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
     if (_activeDialog && getDialogRenderer()) {
         Dialog* currentDialogPtr = _activeDialog.get();
         auto onDismiss = [this]() {
+            if (_activeDialog && _activeDialog->getName() == "LOSTCITY0") {
+                int sel = _activeDialog->getSelectedIndex();
+                if (sel < 0 || sel >= 3) {
+                    sel = 0;
+                }
+                _activeDialog->activateOption(sel);
+            }
             if (_pendingDialog) {
                 _activeDialog = std::move(_pendingDialog);
             } else {
                 closeActiveDialog();
+                if (_processingTurnAlerts) {
+                    processNextTurnAlert();
+                }
             }
         };
         auto onActivated = [this, currentDialogPtr](int /*optionIndex*/) {
@@ -102,6 +113,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                        !isPersistentOptionsDialog(*_activeDialog) &&
                        !_activeDialog->shouldKeepOpen()) {
                 closeActiveDialog();
+                if (_processingTurnAlerts) {
+                    processNextTurnAlert();
+                }
             }
         };
         handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
@@ -314,6 +328,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_ESCAPE:
             openExitToDosDialog();
             break;
+        case SDLK_e:
+            endTurn();
+            break;
         case SDLK_KP_8:
             moveActiveUnitStep(0, -1);
             break;
@@ -384,9 +401,18 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_r:
             dispatch(Action::fromShortcut(ActionId::BuildRoad));
             break;
-        case SDLK_p:
-            dispatch(Action::fromShortcut(ActionId::ClearForest));
+        case SDLK_p: {
+            const int active = gameState().getActiveUnitIndex();
+            const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+            if (u && u->type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+                if (UnitActionSystem::canClearForest(gameState(), u->x, u->y)) {
+                    dispatch(Action::fromShortcut(ActionId::ClearForest));
+                } else if (UnitActionSystem::canPlowField(gameState(), u->x, u->y)) {
+                    dispatch(Action::fromShortcut(ActionId::PlowFields));
+                }
+            }
             break;
+        }
         case SDLK_d:
             if ((event.key.keysym.mod & KMOD_SHIFT) || gameState().getActiveUnitIndex() >= 0) {
                 openSureDisbandDialog();
@@ -557,12 +583,26 @@ void GameScreen::reduce(const Action& action) {
             }
             break;
         }
-        case ActionId::ClearForest:
+        case ActionId::ClearForest: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0) {
+                const auto* u = gameState().getUnit(active);
+                if (u && UnitActionSystem::canClearForest(gameState(), u->x, u->y)) {
+                    if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderClearPlow)) {
+                        focusNextMovableUnit();
+                    }
+                }
+            }
+            break;
+        }
         case ActionId::PlowFields: {
             const int active = gameState().getActiveUnitIndex();
             if (active >= 0) {
-                if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderClearPlow)) {
-                    focusNextMovableUnit();
+                const auto* u = gameState().getUnit(active);
+                if (u && UnitActionSystem::canPlowField(gameState(), u->x, u->y)) {
+                    if (UnitActionSystem::setUnitOrder(gameState(), active, UnitActionSystem::kOrderClearPlow)) {
+                        focusNextMovableUnit();
+                    }
                 }
             }
             break;
@@ -637,16 +677,7 @@ void GameScreen::reduce(const Action& action) {
             break;
         }
         case ActionId::EndTurn:
-            gameState().advanceTurn();
-            UnitActionSystem::focusNextMovableUnit(gameState());
-            if (gameState().getActiveUnitIndex() >= 0) {
-                const auto* nextUnit = gameState().getUnit(gameState().getActiveUnitIndex());
-                if (nextUnit) {
-                    _mapViewport.setSelectedTile(nextUnit->x, nextUnit->y);
-                    _mapViewport.centerOnSelectedTile();
-                }
-            }
-            _mapViewport.markMapDirty();
+            endTurn();
             break;
         default:
             std::cout << "Action not yet implemented: " << static_cast<int>(action.id) << std::endl;
@@ -909,6 +940,11 @@ void GameScreen::finishUnitMoveAnimation() {
 
     auto* u = gameState().getUnit(_moveAnim.unitIndex);
     if (u) {
+        auto optWc = TurnSystem::checkMapExploreMilestones(gameState(), u->x, u->y);
+        if (optWc.has_value()) {
+            pushScreen(std::make_unique<WoodcutScreen>(*optWc));
+        }
+
         if (_moveAnim.isGoTo) {
             if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
                 // Reached destination within turn!
@@ -948,13 +984,110 @@ void GameScreen::finishUnitMoveAnimation() {
 void GameScreen::focusNextMovableUnit() {
     const int nextUnit = UnitActionSystem::focusNextMovableUnit(gameState());
     if (nextUnit >= 0) {
+        _canAutoEndTurn = true;
         const auto* u = gameState().getUnit(nextUnit);
         if (u) {
             _mapViewport.setSelectedTile(u->x, u->y);
             _mapViewport.centerOnSelectedTile();
         }
+    } else {
+        if (_canAutoEndTurn) {
+            _canAutoEndTurn = false;
+            endTurn();
+            return;
+        }
     }
     _mapViewport.markMapDirty();
+}
+
+void GameScreen::endTurn() {
+    if (!isLocalTurn()) {
+        return;
+    }
+
+    finishUnitMoveAnimation();
+
+    if (!getGameData()) {
+        gameState().advanceTurn();
+        focusNextMovableUnit();
+        _mapViewport.markMapDirty();
+        updateMenuItemState();
+        return;
+    }
+
+    TurnExecutionResult result = TurnSystem::advanceTurn(gameState(), *getGameData());
+
+    for (auto wc : result.woodcutEvents) {
+        _queuedWoodcuts.push_back(wc);
+    }
+    for (const auto& alert : result.alerts) {
+        _turnAlerts.push_back(alert);
+    }
+
+    _canAutoEndTurn = false;
+    _processingTurnAlerts = true;
+    processNextTurnAlert();
+}
+
+void GameScreen::processNextTurnAlert() {
+    if (!_queuedWoodcuts.empty()) {
+        WoodcutEvent event = _queuedWoodcuts.front();
+        _queuedWoodcuts.erase(_queuedWoodcuts.begin());
+        pushScreen(std::make_unique<WoodcutScreen>(event, "", "", [this]() {
+            processNextTurnAlert();
+        }));
+        return;
+    }
+
+    if (!_turnAlerts.empty()) {
+        TurnAlert alert = _turnAlerts.front();
+        _turnAlerts.erase(_turnAlerts.begin());
+
+        if (alert.tileX >= 0 && alert.tileY >= 0) {
+            _mapViewport.setSelectedTile(alert.tileX, alert.tileY);
+            _mapViewport.centerOnSelectedTile();
+        }
+
+        std::unique_ptr<Dialog> dlg;
+        if (!alert.dialogName.empty() && getDialogManager()) {
+            dlg = getDialogManager()->createDialog(alert.dialogName);
+        }
+
+        if (!dlg) {
+            DialogSpec spec;
+            spec.name = alert.title.empty() ? "Alert" : alert.title;
+            spec.lines = {alert.message.empty() ? "Notice" : alert.message};
+            DialogSpec::Option okOpt;
+            okOpt.text = "~OK";
+            spec.options.push_back(okOpt);
+            if (getDialogManager()) {
+                dlg = getDialogManager()->createDialog(spec);
+            }
+        }
+
+        if (dlg) {
+            if (!alert.placeholderString0.empty()) {
+                dlg->setPlaceholder("%STRING0", alert.placeholderString0);
+            }
+            if (!alert.placeholderString1.empty()) {
+                dlg->setPlaceholder("%STRING1", alert.placeholderString1);
+            }
+            if (alert.placeholderNumber0 > 0 || alert.kind == TurnAlertKind::FoodDepleting || alert.kind == TurnAlertKind::WarehouseExceeded) {
+                dlg->setPlaceholder("%NUMBER0", std::to_string(alert.placeholderNumber0));
+            }
+            if (alert.placeholderNumber1 > 0) {
+                dlg->setPlaceholder("%NUMBER1", std::to_string(alert.placeholderNumber1));
+            }
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+            return;
+        }
+    }
+
+    _processingTurnAlerts = false;
+    focusNextMovableUnit();
+    _mapViewport.markMapDirty();
+    updateMenuItemState();
 }
 
 } // namespace Viceroy

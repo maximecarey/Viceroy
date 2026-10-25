@@ -104,6 +104,11 @@ public:
     virtual void render(SDL_Renderer* renderer);
     
     /**
+     * Whether this screen is an overlay rendered on top of the underlying screen.
+     */
+    virtual bool isOverlay() const { return false; }
+    
+    /**
      * Set a picture as the screen background.
      * @param filename The picture filename (e.g., "OPENMENU.PIK").
      */
@@ -531,7 +536,7 @@ private:
     };
 
     void configureScreen(Screen* screen);
-    std::stack<std::unique_ptr<Screen>> _screens;
+    std::vector<std::unique_ptr<Screen>> _screens;
     std::vector<TransitionAction> _pendingTransitions;
 
     SDL_Renderer* _renderer = nullptr;

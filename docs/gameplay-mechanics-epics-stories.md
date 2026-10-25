@@ -311,6 +311,9 @@ flowchart TD
 - **So that** I can optimize colony tile resource yields and overland transit speeds.
 - **Acceptance Criteria:**
   - Pioneer orders: Build Road (`R`), Plow Field (`P`), Clear Forest (`P`).
+  - **Terrain Restrictions:**
+    - **Clear Forest (`P`):** Can **only** be performed on forested land tiles (`(layer 0 & 0x08) != 0` and not water/arctic). Attempting to clear non-forested, ocean, or arctic tiles is rejected.
+    - **Plow Field (`P`):** Can **only** be performed on non-forested, unplowed arable land tiles. Plowing is strictly prohibited on Arctic tiles (rows 0 and 71) and Mountain tiles (`0xA0` / `0x80`). Cannot plow water or forested tiles directly (forest must be cleared first).
   - **Automatic Next-Unit Focus:** Once a pioneer improvement order (Road, Plow, Clear Forest) is assigned, active unit focus automatically transitions to the next movable unit in the list and centers the viewport camera on it.
   - Work turn requirements enforced: Road = 3 turns; Plowing = 5 turns; Clearing forest = 8 turns (Hardy Pioneer performs work at double speed).
   - Clearing forest converts forest tile to plains/prairie/grassland base and yields 20 lumber delivered to the nearest friendly colony. **Cleared land may never be re-forested**.
@@ -339,7 +342,7 @@ flowchart TD
 - **So that** exploration offers authentic risk/reward opportunities with faithful dialogue, portrait presentation, and audio cues.
 - **Acceptance Criteria:**
   - Moving onto a Lost City Rumor tile resolves one outcome with full `GAME.TXT` dialogue specifications:
-    1. `@LOSTCITY1` (**Fountain of Youth**): European docks swell with religious pilgrims and immigrants (adds 6 free immigrants, sound track 55 / `0x37`).
+    1. `@LOSTCITY1` (**Fountain of Youth**): Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first time) and fanfare track 55 / `0x37`. European docks swell with immigrants, triggering an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` ("Which of the following individuals shall we recruit?"). The player selects from the 3 active recruit pool slots (`recruit[0..2]`); the chosen colonist is spawned at European docks for 0 gold (without incrementing the `recruitCount` price escalation penalty), the chosen slot is refilled with a freshly rolled colonist, and the other two slots remain in place. Refills roll authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; with William Brewster, Criminals and Servants are excluded and roll 55% Free Colonist, 45% Specialists).
     2. `@LOSTCITY2` (**Seven Cities of Cibola**): Massive treasure cache ($1,000$–$5,000$ gold) formatted into `%NUMBER1$`; creates a loaded Treasure Train unit on the tile (sound track 60 / `0x3c`).
     3. `@LOSTCITY3` (**Ruins of Lost Civilization**): Modest ancient treasure ($100$–$500$ gold) formatted into `%NUMBER0$`; deposited directly into national treasury.
     4. `@LOSTCITY4` (**Indian Burial Mounds**): Prompts two choices: Option 0 "Let us search for treasure!" (massively escalates Indian alarm, then chains to burial resolution) vs. Option 1 "Stay clear of those!" (nothing happens; sound track 51 / `0x33`).
@@ -928,36 +931,46 @@ flowchart TD
 
 ---
 
-### Epic 9: Game Turn Lifecycle, Event Engine & Cutscenes
+### Epic 9: Game Turn Lifecycle, Event Engine & Cutscenes `[COMPLETE]`
 
 **Objective:** Implement the turn progression pipeline, season toggling, calendar progression, event flag management, woodcut cinematic screens (`WoodcutScreen`), and turn-start notification dialogs.
 
+**Implemented Components:**
+- [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h) (`src/viceroy/src/game/TurnSystem.cpp`): Stateless engine executing calendar progression, colony production deltas, building completions, food growth, starvation, cargo spoilage, woodcut milestones, and game over limit evaluations.
+- [`WoodcutScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/WoodcutScreen.h) (`src/viceroy/src/screens/WoodcutScreen.cpp`): Modal overlay screen displaying `WOODFRAM.SS` 274×170 decorative wooden frame directly over the overworld map, 192×115 woodcut illustrations (`WDCUT01.SS`–`WDCUT13.SS`) seated in the frame cutout, dynamic titles from `WOODCUT.TXT` `@WOODCUT`, narrative headers, and audio fanfare sequences.
+- [`GameScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/GameScreen.h): Turn alert queueing, auto camera centering on affected colonies, auto end-turn when all units exhaust movement points or receive stationary orders, and instant turn termination via keyboard `"e"` / `"E"` or the "End Turn" menu action.
+- [`turn_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp): Comprehensive suite verifying 1492–1600 annual turns, 1600+ seasonal turns, colony growth/starvation alerts, woodcut milestone triggers, and auto-end-turn cycling.
+
 #### Stories
 
-##### Story 9.1: Turn Lifecycle Orchestrator & Calendar Engine
+##### Story 9.1: Turn Lifecycle Orchestrator & Calendar Engine `[COMPLETE]`
 - **As a** Player,
 - **I want** the game calendar to progress turns smoothly through the 1492–1600 annual phase and 1600–1850 seasonal phase,
 - **So that** historical time progresses correctly.
-- **Acceptance Criteria:**
-  - Phase 1 (1492–1600): 1 turn = 1 year (108 turns).
-  - Phase 2 (1600–1850): 2 turns per year (Spring and Autumn).
-  - Normal cutoff: 1800 (turn 508); Extension limit during revolution: 1850 (turn 608).
+- **Acceptance Criteria & Implementation Status:**
+  - Phase 1 (1492–1600): 1 turn = 1 year (108 turns, `autumn = 0`). `[DONE - TurnSystem::advanceCalendar]`
+  - Phase 2 (1600–1850): 2 turns per year (Spring $\to$ Autumn; year advances when transitioning Autumn $\to$ Spring). `[DONE - TurnSystem::advanceCalendar]`
+  - Normal cutoff: 1800 (turn 508); Extension limit during revolution: 1850 (turn 608). `[DONE - TurnSystem::isGameOver]`
+  - Automated turn termination: Turns end automatically when all movable units exhaust their movement allowances or receive stationary orders (sentry/fortify). `[DONE - GameScreen::focusNextMovableUnit]`
+  - Keyboard shortcut: Overworld shortcut key `"e"` / `"E"` immediately concludes the human player's turn. `[DONE - GameScreen::handleEvent SDLK_e]`
 
-##### Story 9.2: Turn-Start Notification & Alert Queue
+##### Story 9.2: Turn-Start Notification & Alert Queue `[COMPLETE]`
 - **As a** Player,
 - **I want** important colony events and global news presented in a turn-start modal dialog queue,
 - **So that** I am immediately informed of critical economic and military developments.
-- **Acceptance Criteria:**
-  - Sequential alerts for: building completion, immigrant arrivals, warehouse full/spoiling, starvation, native alarm, peace/war treaties.
-  - Clicking alert centers map viewport on affected colony or unit.
+- **Acceptance Criteria & Implementation Status:**
+  - Sequential alerts for: building completion (`@BUILT`), immigrant arrivals (`@NEWCOLONIST`), warehouse capacity exceeded/cargo spoilage (`@SPOIL1`), starvation (`@STARVE1`), vanished colonies (`@VANISH`), and pioneer forest clearing (`@CLEARCUT`). `[DONE - TurnSystem::advanceTurn]`
+  - Sequential modal alert presentation with placeholder interpolation (`%STRING0`, `%STRING1`, `%NUMBER0`). `[DONE - GameScreen::processNextTurnAlert]`
+  - Centering map viewport on affected colony or unit coordinates upon alert activation. `[DONE - GameScreen::processNextTurnAlert]`
 
-##### Story 9.3: Woodcut Event Engine (`WoodcutScreen`)
+##### Story 9.3: Woodcut Event Engine (`WoodcutScreen`) `[COMPLETE]`
 - **As a** Player,
 - **I want** historical milestones to display the classic full-screen woodcut illustrations with authentic descriptions,
 - **So that** major achievements feel momentous.
-- **Acceptance Criteria:**
-  - Woodcut events supported from `WOODCUT.TXT` / `WOODCUT.SS`: First Colony, Fountain of Youth, Pacific Ocean, Inca/Aztec conquest, Revolution, French Alliance.
-  - Displays woodcut illustration, decorative frame, title header, descriptive text, and milestone fanfare MIDI.
+- **Acceptance Criteria & Implementation Status:**
+  - Woodcut events supported from `WOODCUT.TXT` / `WOODCUT.SS`: First Colony (`BuildingAColony`), Fountain of Youth (`FountainOfYouth`), Pacific Ocean (`PacificOcean`), Meeting Natives (`MeetingTheNatives`), Meeting Europeans (`MeetingFellowEuropeans`), Aztec/Inca Discovery. `[DONE - WoodcutScreen]`
+  - Rendered as a modal overlay on the overworld map via `ScreenManager` and `Screen::isOverlay()`, displaying the `WOODFRAM.SS` 274x170 decorative wooden frame with drop shadow, woodcut illustration (`WDCUT01.SS` through `WDCUT13.SS`) seated in the frame cutout at $(40, 24)$, dynamic 3-slice golden brass nameplate plaque (`NAMEPLAT.SS`) positioned on the lower wooden border at $(160 - W/2, 162)$, uppercase event title engraved using authentic Roman font `FONT-NP.FF` (`FontType::NoPalette`), and milestone fanfare MIDI via `SoundManager`. `[DONE - WoodcutScreen::render & onEnter]`
+  - Pacific Ocean discovery milestone specifically validates water tiles contiguous to the western edge ($x=0$) along row $y$ ($y \in [5, \text{MAP\_HEIGHT}-4]$) via `TurnSystem::isPacificOceanTile` to avoid false triggers on inland or Gulf of Mexico waters. `[DONE - TurnSystem::isPacificOceanTile]`
 
 ---
 

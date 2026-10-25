@@ -85,6 +85,7 @@ add_library(viceroy_lib STATIC
     src/game/UnitActionSystem.cpp
     src/game/ExplorationSystem.cpp
     src/game/UnitSelectionDialog.cpp
+    src/game/TurnSystem.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC

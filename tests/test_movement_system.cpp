@@ -624,7 +624,7 @@ TEST(test_lost_city_rumor_resolution) {
     assert(res1.type == Viceroy::RumorOutcomeType::FountainOfYouth);
     assert(res1.dialogName == "LOSTCITY1");
     assert(res1.soundEffectId == 55);
-    assert(res1.immigrantsRecruited == 6);
+    assert(res1.immigrantsRecruited == 8);
     assert(res1.advisorAsset == "MSS3.SS");
     assert(!Viceroy::ExplorationSystem::hasRumorAt(*state, rx, ry)); // Rumor cleared
 
@@ -735,6 +735,88 @@ TEST(test_lost_city_rumor_resolution) {
     assert(ss.getSprite(0).getWidth() == 149);
     assert(ss.getSprite(0).getHeight() == 95);
 
+}
+
+TEST(test_fountain_of_youth_recruitment_mechanics) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Walter Raleigh");
+
+    // 1. Verify rollRecruitProfession without William Brewster
+    // Should be able to roll Criminal (26), Servant (25), Colonist (19), or Specialists
+    bool seenServantOrCriminal = false;
+    for (int i = 0; i < 200; ++i) {
+        uint8_t prof = Viceroy::ExplorationSystem::rollRecruitProfession(*state, gameData, Colonize::Nation::English);
+        if (prof == 25 || prof == 26) {
+            seenServantOrCriminal = true;
+            break;
+        }
+    }
+    assert(seenServantOrCriminal);
+
+    // 2. Grant William Brewster to English
+    int brewsterIdx = -1;
+    for (size_t i = 0; i < gameData.getFoundingFathers().size(); ++i) {
+        if (gameData.getFoundingFathers()[i].name == "William Brewster") {
+            brewsterIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    assert(brewsterIdx >= 0);
+    state->setFoundingFatherOwner(brewsterIdx, static_cast<int8_t>(Colonize::Nation::English));
+    assert(Viceroy::ExplorationSystem::hasWilliamBrewster(*state, gameData, Colonize::Nation::English));
+
+    // With Brewster, Criminal (26) and Servant (25) must NEVER be rolled
+    for (int i = 0; i < 500; ++i) {
+        uint8_t prof = Viceroy::ExplorationSystem::rollRecruitProfession(*state, gameData, Colonize::Nation::English);
+        assert(prof != 25 && prof != 26);
+    }
+
+    // 3. Test Fountain of Youth wave mechanics: 8 free recruits
+    // Set initial 3 recruit slots to distinct professions
+    state->setRecruit(Colonize::Nation::English, 0, 0);  // Expert Farmer
+    state->setRecruit(Colonize::Nation::English, 1, 13); // Master Carpenter
+    state->setRecruit(Colonize::Nation::English, 2, 19); // Free Colonist
+
+    const uint32_t initialGold = state->getGold(Colonize::Nation::English);
+    const uint8_t initialRecruitCount = state->getRecruitCount(Colonize::Nation::English);
+    const size_t initialUnitCount = state->getUnits().size();
+
+    // Simulate 8 picks in Fountain of Youth wave
+    for (int pick = 0; pick < 8; ++pick) {
+        int pickedSlot = 1;
+        uint8_t pickedProf = state->getRecruit(Colonize::Nation::English, pickedSlot);
+
+        // Spawn unit at Europe docks (x=0, y=0)
+        Colonize::UnitData unit{};
+        unit.x = 0;
+        unit.y = 0;
+        unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        unit.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        unit.profession = pickedProf;
+        unit.moves = 0;
+        unit.transportChain.prevUnitIdx = -1;
+        unit.transportChain.nextUnitIdx = -1;
+        state->addUnit(unit);
+
+        // Verify slot 0 and slot 2 remain unchanged before refill
+        assert(state->getRecruit(Colonize::Nation::English, 0) == 0);
+        assert(state->getRecruit(Colonize::Nation::English, 2) == 19);
+
+        // Roll replacement into pickedSlot
+        uint8_t replacement = Viceroy::ExplorationSystem::rollRecruitProfession(*state, gameData, Colonize::Nation::English);
+        state->setRecruit(Colonize::Nation::English, pickedSlot, replacement);
+
+        // Verify slots 0 and 2 are STILL unchanged!
+        assert(state->getRecruit(Colonize::Nation::English, 0) == 0);
+        assert(state->getRecruit(Colonize::Nation::English, 2) == 19);
+    }
+
+    // Verify 8 units were added
+    assert(state->getUnits().size() == initialUnitCount + 8);
+    // Verify no gold was charged (completely free)
+    assert(state->getGold(Colonize::Nation::English) == initialGold);
+    // Verify recruitCount penalty was NOT increased
+    assert(state->getRecruitCount(Colonize::Nation::English) == initialRecruitCount);
 }
 
 // ============================================================================

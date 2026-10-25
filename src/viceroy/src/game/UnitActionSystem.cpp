@@ -61,11 +61,12 @@ bool UnitActionSystem::setUnitOrder(
         }
 
         case kOrderClearPlow: {
-            const bool isWater = MovementSystem::isWaterTile(state, unit->x, unit->y);
-            if (isWater) {
+            if (unit->type != static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
                 return false;
             }
-            if (unit->type != static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+            const bool canClear = canClearForest(state, unit->x, unit->y);
+            const bool canPlow = canPlowField(state, unit->x, unit->y);
+            if (!canClear && !canPlow) {
                 return false;
             }
             unit->order = kOrderClearPlow;
@@ -194,6 +195,50 @@ int UnitActionSystem::findNearestFriendlyColony(
     return bestIndex;
 }
 
+bool UnitActionSystem::canClearForest(
+    const GameState& state,
+    int x, int y
+) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y <= 0 || y >= Colonize::MAP_HEIGHT - 1) {
+        return false;
+    }
+    if (MovementSystem::isWaterTile(state, x, y)) {
+        return false;
+    }
+    const auto t0 = state.getTile(0, x, y);
+    // Clearing can only be done on forested land tiles
+    return (t0.full & 0x08) != 0 && (t0.full & 0x10) == 0;
+}
+
+bool UnitActionSystem::canPlowField(
+    const GameState& state,
+    int x, int y
+) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y <= 0 || y >= Colonize::MAP_HEIGHT - 1) {
+        return false;
+    }
+    if (MovementSystem::isWaterTile(state, x, y)) {
+        return false;
+    }
+    const auto t0 = state.getTile(0, x, y);
+    // Cannot be done on mountain tiles
+    const bool isMountain = ((t0.full & 0xA0) == 0xA0) || ((t0.full & 0x80) != 0 && (t0.full & 0x40) == 0);
+    if (isMountain) {
+        return false;
+    }
+    // Cannot plow a forest tile directly (must clear forest first)
+    const bool isForest = (t0.full & 0x08) != 0 && (t0.full & 0x10) == 0;
+    if (isForest) {
+        return false;
+    }
+    // Cannot plow already plowed tile
+    const auto t1 = state.getTile(1, x, y);
+    if ((t1.full & 0x60) != 0) {
+        return false;
+    }
+    return true;
+}
+
 void UnitActionSystem::advanceTurnUnits(
     GameState& state,
     const Colonize::GameData& gameData
@@ -237,12 +282,11 @@ void UnitActionSystem::advanceTurnUnits(
                 u.turnsWorked = 0;
             }
         } else if (u.order == kOrderClearPlow) {
-            u.turnsWorked += turnIncrement;
-            auto t0 = state.getTile(0, u.x, u.y);
-
-            if (t0.forest != 0) {
+            if (canClearForest(state, u.x, u.y)) {
+                u.turnsWorked += turnIncrement;
                 // Clear Forest (8 turns)
                 if (u.turnsWorked >= kClearTurnsRequired) {
+                    auto t0 = state.getTile(0, u.x, u.y);
                     t0.forest = 0;
                     state.setTile(0, u.x, u.y, t0);
 
@@ -267,11 +311,12 @@ void UnitActionSystem::advanceTurnUnits(
                     u.order = kOrderNone;
                     u.turnsWorked = 0;
                 }
-            } else {
+            } else if (canPlowField(state, u.x, u.y)) {
+                u.turnsWorked += turnIncrement;
                 // Plow Field (5 turns)
                 if (u.turnsWorked >= kPlowTurnsRequired) {
                     auto t1 = state.getTile(1, u.x, u.y);
-                    t1.full |= 0x20; // Plow bit
+                    t1.full |= (0x20 | 0x40); // Plow bit (0x20) and improvement bit (0x40)
                     state.setTile(1, u.x, u.y, t1);
 
                     // Revert pioneer
@@ -283,6 +328,10 @@ void UnitActionSystem::advanceTurnUnits(
                     u.order = kOrderNone;
                     u.turnsWorked = 0;
                 }
+            } else {
+                // Invalid tile for clearing or plowing; cancel order
+                u.order = kOrderNone;
+                u.turnsWorked = 0;
             }
         }
 

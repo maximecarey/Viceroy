@@ -648,6 +648,14 @@ void GameScreen::presentRumorDialog(const RumorResolution& rumor) {
         getSoundManager()->playMusic(static_cast<Colonize::MusicId>(rumor.soundEffectId), false);
     }
 
+    if (rumor.type == RumorOutcomeType::FountainOfYouth) {
+        if (!gameState().getHeader().events.theFountainOfYouth) {
+            gameState().getHeader().events.theFountainOfYouth = 1;
+            pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::FountainOfYouth));
+        }
+        _pendingDialog = createFountainRecruitDialog(static_cast<Colonize::Nation>(rumor.nation), rumor.immigrantsRecruited);
+    }
+
     if (rumor.type == RumorOutcomeType::BurialMounds) {
         dialog->setOptionActivatedCallback([this, rumor](Dialog&, int optionIndex) {
             if (optionIndex == 0) {
@@ -742,12 +750,78 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
 
             // Unit has no active order: activate it and close dialog
             gameState().setActiveUnitIndex(chosenUnit);
+            _canAutoEndTurn = true;
             _mapViewport.setSelectedTile(tileX, tileY);
             updateMenuItemState();
         }
     });
 
     _activeDialog = std::move(dialog);
+}
+
+std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation nation, int remainingCount) {
+    if (!getDialogManager() || !getGameData() || remainingCount <= 0) {
+        return nullptr;
+    }
+
+    auto dialog = getDialogManager()->createDialog("LOSTCITY0");
+    if (!dialog) {
+        return nullptr;
+    }
+
+    dialog->useSmallFont(false);
+    dialog->setPortraitAsset("MSS3.SS");
+
+    // Populate options with current 3 recruit slots
+    std::vector<DialogOption> options;
+    const auto& professions = getGameData()->getProfessions();
+    for (int slot = 0; slot < 3; ++slot) {
+        uint8_t profIdx = gameState().getRecruit(nation, slot);
+        std::string title;
+        if (profIdx < professions.size()) {
+            title = professions[profIdx].expertTitle.empty() ? professions[profIdx].name : professions[profIdx].expertTitle;
+        } else {
+            title = "Colonist";
+        }
+        DialogOption opt;
+        opt.text = title;
+        opt.enabled = true;
+        options.push_back(std::move(opt));
+    }
+    dialog->setOptions(std::move(options));
+
+    dialog->setOptionActivatedCallback([this, nation, remainingCount](Dialog&, int selectedSlot) {
+        if (selectedSlot < 0 || selectedSlot >= 3) {
+            selectedSlot = 0;
+        }
+
+        // 1. Spawn unit freely at European harbor dock (x=0, y=0)
+        uint8_t chosenProf = gameState().getRecruit(nation, selectedSlot);
+        Colonize::UnitData unit{};
+        unit.x = 0;
+        unit.y = 0;
+        unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        unit.owner = static_cast<uint8_t>(nation);
+        unit.profession = chosenProf;
+        unit.moves = 0;
+        unit.transportChain.prevUnitIdx = -1;
+        unit.transportChain.nextUnitIdx = -1;
+        gameState().addUnit(unit);
+
+        // 2. Roll a new replacement recruit using authentic game odds
+        uint8_t replacement = ExplorationSystem::rollRecruitProfession(gameState(), *getGameData(), nation);
+        gameState().setRecruit(nation, selectedSlot, replacement);
+
+        // 3. Decrement remaining wave count and present next prompt if needed
+        int nextRemaining = remainingCount - 1;
+        if (nextRemaining > 0) {
+            _pendingDialog = createFountainRecruitDialog(nation, nextRemaining);
+        } else {
+            _pendingDialog.reset();
+        }
+    });
+
+    return dialog;
 }
 
 } // namespace Viceroy

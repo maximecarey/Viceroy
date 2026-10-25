@@ -101,6 +101,25 @@ public:
     );
 
     /**
+     * Check if a tile can have its forest cleared.
+     * Can only be done on forested land tiles (forest bit set, not water, not arctic).
+     */
+    static bool canClearForest(
+        const GameState& state,
+        int x, int y
+    );
+
+    /**
+     * Check if a tile can be plowed.
+     * Cannot be done on arctic (rows 0 and 71) or mountain tiles.
+     * Cannot be done on water, forested (must clear first), or already plowed tiles.
+     */
+    static bool canPlowField(
+        const GameState& state,
+        int x, int y
+    );
+
+    /**
      * Helper to find nearest friendly colony to (x, y).
      * @return Colony index, or -1 if none exists.
      */

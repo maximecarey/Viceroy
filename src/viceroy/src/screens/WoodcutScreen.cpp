@@ -1,9 +1,12 @@
 #include "screens/WoodcutScreen.h"
 #include "AssetManager.h"
+#include "PaletteConstants.h"
+#include "colonize/TextParser.h"
+#include "colonize/MusicId.h"
+#include "rendering/RenderUtils.h"
 #include <cstdio>
 #include <algorithm>
 #include <cassert>
-#include "rendering/RenderUtils.h"
 
 namespace Viceroy {
 
@@ -18,33 +21,67 @@ std::string WoodcutScreen::getWoodcutSpritePath(WoodcutEvent eventType) {
 
 WoodcutScreen::WoodcutScreen(WoodcutEvent eventType, std::string customTitle, std::string customMessage, std::function<void()> onDismiss)
     : _eventType(eventType), _title(std::move(customTitle)), _message(std::move(customMessage)), _onDismiss(std::move(onDismiss)) {
-    
-    if (_title.empty()) {
-        switch (_eventType) {
-            case WoodcutEvent::NewWorld: _title = "A New World"; break;
-            case WoodcutEvent::DiscoveryOfNewWorld: _title = "Discovery of the New World"; break;
-            case WoodcutEvent::BuildingAColony: _title = "Building a Colony"; break;
-            case WoodcutEvent::MeetingTheNatives: _title = "Meeting the Natives"; break;
-            case WoodcutEvent::TheAztecEmpire: _title = "The Aztec Empire"; break;
-            case WoodcutEvent::TheIncaNation: _title = "The Inca Nation"; break;
-            case WoodcutEvent::PacificOcean: _title = "Discovery of the Pacific Ocean"; break;
-            case WoodcutEvent::EnteringIndianVillage: _title = "Entering Indian Village"; break;
-            case WoodcutEvent::FountainOfYouth: _title = "The Fountain of Youth"; break;
-            case WoodcutEvent::CargoFromNewWorld: _title = "Cargo from the New World"; break;
-            case WoodcutEvent::MeetingFellowEuropeans: _title = "Meeting Fellow Europeans"; break;
-            case WoodcutEvent::ColonyBurning: _title = "Colony Burning"; break;
-            case WoodcutEvent::IndianRaid: _title = "Indian Raid"; break;
-        }
-    }
 }
 
 void WoodcutScreen::onEnter() {
     _dismissed = false;
-    
-    // AUDIO TRIGGER: Play woodcut event fanfare / stinger based on milestone type
-    // Example: Audio::SoundManager::playStinger(StingerId::MilestoneFanfare);
-    // If FountainOfYouth: Audio::SoundManager::playStinger(StingerId::FountainOfYouth);
-    // If Indian contact: Audio::SoundManager::playMusicTrack(MusicTrack::Natives);
+
+    // Load dynamic title from WOODCUT.TXT if not provided
+    if (_title.empty()) {
+        try {
+            Colonize::TextParser parser;
+            auto textFile = parser.parseFile(getAssetsPath() + "/WOODCUT.TXT");
+            const auto* entry = textFile.getEntry("WOODCUT");
+            const int id = static_cast<int>(_eventType);
+            // In WOODCUT.TXT, lines[0] is "A NEW WORLD", lines[1..13] map 1:1 to WDCUT01.SS..WDCUT13.SS
+            if (entry && id >= 1 && id < static_cast<int>(entry->lines.size())) {
+                _title = entry->lines[id].getPlainText();
+            }
+        } catch (...) {
+            // Fallback handled below
+        }
+    }
+
+    if (_title.empty()) {
+        switch (_eventType) {
+            case WoodcutEvent::DiscoveryOfNewWorld: _title = "DISCOVERY OF THE NEW WORLD"; break;
+            case WoodcutEvent::BuildingAColony: _title = "BUILDING A COLONY"; break;
+            case WoodcutEvent::MeetingTheNatives: _title = "MEETING THE NATIVES"; break;
+            case WoodcutEvent::TheAztecEmpire: _title = "THE AZTEC EMPIRE"; break;
+            case WoodcutEvent::TheIncaNation: _title = "THE INCA NATION"; break;
+            case WoodcutEvent::PacificOcean: _title = "DISCOVERY OF THE PACIFIC OCEAN"; break;
+            case WoodcutEvent::EnteringIndianVillage: _title = "ENTERING INDIAN VILLAGE"; break;
+            case WoodcutEvent::FountainOfYouth: _title = "THE FOUNTAIN OF YOUTH"; break;
+            case WoodcutEvent::CargoFromNewWorld: _title = "CARGO FROM THE NEW WORLD"; break;
+            case WoodcutEvent::MeetingFellowEuropeans: _title = "MEETING FELLOW EUROPEANS"; break;
+            case WoodcutEvent::ColonyBurning: _title = "COLONY BURNING"; break;
+            case WoodcutEvent::ColonyDestroyed: _title = "COLONY DESTROYED"; break;
+            case WoodcutEvent::IndianRaid: _title = "INDIAN RAID"; break;
+        }
+    }
+
+    // Play milestone fanfare or music track
+    if (_soundManager) {
+        switch (_eventType) {
+            case WoodcutEvent::FountainOfYouth:
+                _soundManager->playMusic(Colonize::MusicId::FountainOfYouth, false);
+                break;
+            case WoodcutEvent::TheAztecEmpire:
+                _soundManager->playMusic(Colonize::MusicId::Tenochtitlan, false);
+                break;
+            case WoodcutEvent::TheIncaNation:
+                _soundManager->playMusic(Colonize::MusicId::PizarroAtCuzco, false);
+                break;
+            case WoodcutEvent::MeetingTheNatives:
+            case WoodcutEvent::EnteringIndianVillage:
+            case WoodcutEvent::IndianRaid:
+                _soundManager->playMusic(Colonize::MusicId::Natives, false);
+                break;
+            default:
+                _soundManager->playMusic(Colonize::MusicId::SuccessfulCampaign, false);
+                break;
+        }
+    }
 }
 
 ScreenResult WoodcutScreen::handleEvent(const SDL_Event& event) {
@@ -83,12 +120,7 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
     int screenW = 0, screenH = 0;
     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
     
-    // 1. Semi-transparent backdrop
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 220);
-    SDL_Rect fullRect{0, 0, screenW, screenH};
-    SDL_RenderFillRect(renderer, &fullRect);
-    
-    // 2. Compute 320x200 letterbox scaling
+    // Compute 320x200 letterbox scaling
     float scaleX = static_cast<float>(screenW) / 320.0f;
     float scaleY = static_cast<float>(screenH) / 200.0f;
     float scale = std::min(scaleX, scaleY);
@@ -97,26 +129,30 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
     int viewH = static_cast<int>(200.0f * scale);
     int originX = (screenW - viewW) / 2;
     int originY = (screenH - viewH) / 2;
+
+    // Frame dimensions and centered position on 320x200 canvas
+    const int frameW = 274;
+    const int frameH = 170;
+    const int frameX = (320 - frameW) / 2; // 23
+    const int frameY = (200 - frameH) / 2; // 15
     
-    // 3. Render decorative woodcut frame
+    // Drop shadow behind modal wooden panel
+    SDL_Rect shadowRect;
+    shadowRect.x = originX + static_cast<int>((frameX + 3) * scale);
+    shadowRect.y = originY + static_cast<int>((frameY + 3) * scale);
+    shadowRect.w = static_cast<int>(frameW * scale);
+    shadowRect.h = static_cast<int>(frameH * scale);
+    drawFilledRect(shadowRect, SDL_Color{0, 0, 0, 160}, true);
+    
+    // 1. Render the woodcut illustration (Sprite 0, 192x115) positioned inside the frame cutout
+    // In WOODFRAM.SS, the transparent cutout window is located at relative (40, 24)
+    const int woodcutW = 192;
+    const int woodcutH = 115;
+    const int woodcutX = frameX + 40; // 63
+    const int woodcutY = frameY + 24; // 39
+    
     std::string ssPath = getWoodcutSpritePath(_eventType);
     auto sheet = _assetManager ? _assetManager->loadSpriteSheet(ssPath) : nullptr;
-    
-    int woodcutW = 192;
-    int woodcutH = 115;
-    int woodcutX = (320 - woodcutW) / 2;
-    int woodcutY = 22;
-    
-    SDL_Rect frameBox;
-    frameBox.x = originX + static_cast<int>((woodcutX - 4) * scale);
-    frameBox.y = originY + static_cast<int>((woodcutY - 4) * scale);
-    frameBox.w = static_cast<int>((woodcutW + 8) * scale);
-    frameBox.h = static_cast<int>((woodcutH + 8) * scale);
-    
-    drawFilledRect(frameBox, SDL_Color{116, 76, 36, 255}, false);
-    drawStrokedRect(frameBox, SDL_Color{220, 180, 120, 255}, 1, false);
-    
-    // 4. Render the single still woodcut illustration (Sprite 0)
     if (sheet && sheet->getSpriteCount() > 0) {
         SDL_Texture* tex = sheet->getSprite(0);
         if (tex) {
@@ -129,15 +165,109 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
         }
     }
     
-    // 5. Render event title and message
-    SDL_Color white{255, 255, 255, 255};
-    SDL_Color yellow{255, 255, 140, 255};
-    
-    if (!_title.empty()) {
-        drawText(renderer, _title, originX + static_cast<int>(160 * scale), originY + static_cast<int>(148 * scale), white, FontType::Normal, TextAlign::Center);
+    // 2. Render decorative wooden frame (WOODFRAM.SS, 274x170) on top of the art
+    auto woodframSheet = _assetManager ? _assetManager->loadSpriteSheet("WOODFRAM.SS") : nullptr;
+    if (woodframSheet && woodframSheet->getSpriteCount() > 0 && woodframSheet->getSprite(0)) {
+        SDL_Rect frameDstRect;
+        frameDstRect.x = originX + static_cast<int>(frameX * scale);
+        frameDstRect.y = originY + static_cast<int>(frameY * scale);
+        frameDstRect.w = static_cast<int>(frameW * scale);
+        frameDstRect.h = static_cast<int>(frameH * scale);
+        SDL_RenderCopy(renderer, woodframSheet->getSprite(0), nullptr, &frameDstRect);
+    } else {
+        SDL_Rect frameBox;
+        frameBox.x = originX + static_cast<int>((woodcutX - 4) * scale);
+        frameBox.y = originY + static_cast<int>((woodcutY - 4) * scale);
+        frameBox.w = static_cast<int>((woodcutW + 8) * scale);
+        frameBox.h = static_cast<int>((woodcutH + 8) * scale);
+        
+        const SDL_Color woodBg = getColor(PaletteIndex::BrownBorder);
+        const SDL_Color woodBevel = getColor(PaletteIndex::BrownHighlight);
+        drawFilledRect(frameBox, woodBg, false);
+        drawStrokedRect(frameBox, woodBevel, 1, false);
     }
+    
+    // 3. Render authentic brass nameplate plaque (NAMEPLAT.SS) on the bottom wooden border
+    // Centered at X=160, Y=162. Plaque height is 14 pixels.
+    std::string displayTitle = _title;
+    for (char& c : displayTitle) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+
+    const auto* fontNP = _fontManager ? _fontManager->getFont(FontType::NoPalette) : nullptr;
+    int textW = 0;
+    if (fontNP) {
+        textW = fontNP->calculateStringWidth(displayTitle);
+    } else {
+        textW = measureText(displayTitle, FontType::NoPalette);
+    }
+
+    // Number of 16-pixel center repeating slices
+    // Illustration cutout is 192px wide (12 slices * 16px).
+    // Plaque is minimum 12 slices (228px total), expanding up to 14 slices (260px) for long titles.
+    int numSlices = 12;
+    if (textW > 187) {
+        numSlices = std::clamp((textW + 15) / 16, 12, 14);
+    }
+    const int totalW = 18 + numSlices * 16 + 18;
+    const int plaqueX = 160 - totalW / 2;
+    const int plaqueY = 162;
+
+    auto nameplatSheet = _assetManager ? _assetManager->loadSpriteSheet("NAMEPLAT.SS") : nullptr;
+    if (nameplatSheet && nameplatSheet->getSpriteCount() >= 3) {
+        const int y0 = originY + static_cast<int>(plaqueY * scale);
+        const int y1 = originY + static_cast<int>((plaqueY + 14) * scale);
+        const int ph = y1 - y0;
+
+        // Left end cap (Sprite 0: 18x14)
+        const int x0 = originX + static_cast<int>(plaqueX * scale);
+        const int x1 = originX + static_cast<int>((plaqueX + 18) * scale);
+        SDL_Rect leftDst{x0, y0, x1 - x0, ph};
+        SDL_RenderCopy(renderer, nameplatSheet->getSprite(0), nullptr, &leftDst);
+
+        // Center repeating body slices (Sprite 1: 16x14)
+        for (int i = 0; i < numSlices; ++i) {
+            const int sx0 = originX + static_cast<int>((plaqueX + 18 + i * 16) * scale);
+            const int sx1 = originX + static_cast<int>((plaqueX + 18 + (i + 1) * 16) * scale);
+            SDL_Rect midDst{sx0, y0, sx1 - sx0, ph};
+            SDL_RenderCopy(renderer, nameplatSheet->getSprite(1), nullptr, &midDst);
+        }
+
+        // Right end cap (Sprite 2: 18x14)
+        const int rx0 = originX + static_cast<int>((plaqueX + 18 + numSlices * 16) * scale);
+        const int rx1 = originX + static_cast<int>((plaqueX + 18 + numSlices * 16 + 18) * scale);
+        SDL_Rect rightDst{rx0, y0, rx1 - rx0, ph};
+        SDL_RenderCopy(renderer, nameplatSheet->getSprite(2), nullptr, &rightDst);
+    } else {
+        // Fallback brass plaque if sprite sheet unavailable
+        SDL_Rect pRect;
+        pRect.x = originX + static_cast<int>(plaqueX * scale);
+        pRect.y = originY + static_cast<int>(plaqueY * scale);
+        pRect.w = static_cast<int>(totalW * scale);
+        pRect.h = static_cast<int>(14 * scale);
+        drawFilledRect(pRect, getColor(PaletteIndex::GoldEmphasis), false);
+        drawStrokedRect(pRect, getColor(PaletteIndex::BrownHighlight), 1, false);
+    }
+
+    // 4. Render title text engraved on brass plaque (FONT-NP.FF, FontType::NoPalette)
+    if (!displayTitle.empty()) {
+        const int textX = originX + static_cast<int>(160 * scale);
+        const int textY = originY + static_cast<int>(165 * scale);
+        Viceroy::drawText(renderer, _fontManager.get(), _textCache.get(), displayTitle,
+                          textX, textY,
+                          getColor(PaletteIndex::BrownSelection),
+                          FontType::NoPalette,
+                          TextAlign::Center,
+                          scale, scale,
+                          getColor(PaletteIndex::BrownHighlight),
+                          getColor(PaletteIndex::BrownBorder));
+    }
+
+    // 5. Render custom narrative message if present (below the frame)
     if (!_message.empty()) {
-        drawText(renderer, _message, originX + static_cast<int>(160 * scale), originY + static_cast<int>(165 * scale), yellow, FontType::Normal, TextAlign::Center);
+        const int msgX = originX + static_cast<int>(160 * scale);
+        const int msgY = originY + static_cast<int>(187 * scale);
+        drawText(renderer, _message, msgX, msgY, getColor(PaletteIndex::White), FontType::Small, TextAlign::Center);
     }
 }
 

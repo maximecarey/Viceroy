@@ -17,6 +17,7 @@
 #include "screens/NewGameScreen.h"
 #include "screens/ColonyScreen.h"
 #include "screens/LoadGameScreen.h"
+#include "screens/WoodcutScreen.h"
 #include "models/Colony.h"
 #include "EntityRenderer.h"
 #include "colonize/TextParser.h"
@@ -3068,6 +3069,35 @@ TEST(test_render_load_and_message_boxes_to_png) {
         dialogRenderer.renderDialog(*dialog, true);
         SDL_RenderPresent(renderer);
         saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_unit_selection_dialog.png");
+    }
+
+    // 4. Render GameScreen with WoodcutScreen overlay
+    {
+        auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+        assert(res.status == Viceroy::LoadSaveGameStatus::Success);
+        auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
+        
+        Viceroy::ScreenManager screenManager;
+        screenManager.setRenderer(renderer);
+        screenManager.setDialogManager(&dialogManager);
+        screenManager.setDialogRenderer(&dialogRenderer);
+        screenManager.setLabelManager(&labelManager);
+        screenManager.setAssetManager(&assetManager);
+        screenManager.setSoundManager(&soundManager);
+        screenManager.setGameData(gameData);
+        screenManager.setFontManager(fontManager);
+        screenManager.setPalette(fontManager->getPalette());
+        screenManager.setAssetsPath(assetsDir);
+
+        screenManager.pushScreen(std::move(gameScreen));
+        screenManager.pushScreen(std::make_unique<Viceroy::WoodcutScreen>(Viceroy::WoodcutEvent::MeetingFellowEuropeans));
+        screenManager.applyPendingTransitions();
+
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        screenManager.render(renderer);
+        saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_woodcut_screen.png");
+        saveSurfaceToPng(surface, "scratch/test_woodcut_screen.png");
     }
 
     SDL_DestroyRenderer(renderer);

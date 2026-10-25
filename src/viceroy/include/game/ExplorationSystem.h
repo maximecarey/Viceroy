@@ -134,6 +134,25 @@ public:
      * Return exploration advisor portrait sprite sheet asset for a European nation (ENGLND1.SS, etc.).
      */
     static std::string getAdvisorAssetForNation(int nation);
+
+    /**
+     * Check if a European nation has William Brewster in the Continental Congress.
+     */
+    static bool hasWilliamBrewster(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        Colonize::Nation nation
+    );
+
+    /**
+     * Roll a new replacement recruit profession according to authentic game odds.
+     * Excludes Petty Criminals and Indentured Servants if player has William Brewster.
+     */
+    static uint8_t rollRecruitProfession(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        Colonize::Nation nation
+    );
 };
 
 } // namespace Viceroy

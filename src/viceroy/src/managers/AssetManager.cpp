@@ -131,7 +131,7 @@ std::shared_ptr<const CachedSpriteSheet> AssetManager::loadSpriteSheet(const std
         auto cached = std::make_shared<CachedSpriteSheet>();
         cached->data = spriteSheetData;
         cached->sprites.reserve(spriteSheetData->getSpriteCount());
-        const bool transparentGray = (filename != "TERRAIN.SS" && filename != "WOODTILE.SS" && filename != "WOODFRAM.SS");
+        const bool transparentGray = (filename != "TERRAIN.SS" && filename != "WOODTILE.SS");
         for (size_t i = 0; i < spriteSheetData->getSpriteCount(); ++i) {
             const auto& sprite = spriteSheetData->getSprite(i);
             int width = sprite.getWidth();
