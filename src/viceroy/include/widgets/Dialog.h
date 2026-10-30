@@ -6,6 +6,7 @@
 #include <optional>
 #include <functional>
 #include <unordered_map>
+#include <SDL2/SDL.h>
 #include "colonize/TextParser.h"
 #include "colonize/SaveGame.h"
 
@@ -16,6 +17,8 @@ namespace Viceroy {
  */
 struct DialogOption {
     std::string text;       // Display text (may include hotkey markers)
+    std::string rightText;  // Optional right-aligned text (e.g. yields, help)
+    std::optional<SDL_Color> rightTextColor;
     std::string inputText;  // Current input text (for input field options)
     char hotkey = '\0';     // Hotkey character (from ~ marker)
     bool checked = false;   // For checkbox dialogs
@@ -52,6 +55,8 @@ struct DialogSpec {
         std::optional<Colonize::UnitData> unitIcon;
         bool isActiveUnit = false;
         int unitIndex = -1;
+        std::string rightText;
+        std::optional<SDL_Color> rightTextColor;
     };
 
     std::string name;
@@ -66,6 +71,7 @@ struct DialogSpec {
     bool smallFont = false;
     bool checkbox = false;
     bool compactInputLayout = false;
+    bool compactOptionSpacing = false;
     std::string portraitAsset;
     std::unordered_map<std::string, std::string> placeholders;
     std::function<void(Dialog&, int)> optionActivatedCallback;
@@ -115,6 +121,8 @@ public:
     bool isCheckbox() const { return _isCheckbox; }
     bool isCompactInputLayout() const { return _compactInputLayout; }
     void setCompactInputLayout(bool value) { _compactInputLayout = value; }
+    bool useCompactOptionSpacing() const { return _compactOptionSpacing; }
+    void setCompactOptionSpacing(bool value) { _compactOptionSpacing = value; }
 
     // Portrait / Advisor Sprite Sheet
     const std::string& getPortraitAsset() const { return _portraitAsset; }
@@ -179,6 +187,7 @@ private:
     bool _smallFont = false;
     bool _isCheckbox = false;
     bool _compactInputLayout = false;
+    bool _compactOptionSpacing = false;
     std::string _portraitAsset;
     
     // Runtime state

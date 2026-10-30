@@ -31,13 +31,27 @@ public:
     const Colonize::ColonyData& data() const { return _data; }
     Colonize::ColonyData& data() { return _data; }
 
+    uint16_t getHammers() const { return _data.hammers; }
+    void setHammers(uint16_t hammers) { _data.hammers = hammers; }
+    void addHammers(int amount) {
+        int next = static_cast<int>(_data.hammers) + amount;
+        _data.hammers = static_cast<uint16_t>(std::clamp(next, 0, 65535));
+    }
+
     // --- Tile Index & Offset Mapping ---
     static int getTileIndexFromOffset(int dx, int dy);
     static void getOffsetFromTileIndex(int index, int& outDx, int& outDy);
+    static Colonize::CargoType getCargoForJob(uint8_t job);
 
     // --- Static Yield Calculation Helpers ---
     static TileYield calculateWorkedTileYield(const Colonize::ColonyData& colony, int offsetIdx,
                                               const GameState& gameState, const Colonize::GameData* gameData);
+    static TileYield calculatePotentialWorkedTileYield(const Colonize::ColonyData& colony, int offsetIdx,
+                                                        uint8_t job, uint8_t citizenProfession,
+                                                        const GameState& gameState, const Colonize::GameData* gameData);
+    static int calculateIndoorWorkerProduction(const Colonize::ColonyData& colony, uint8_t occupation,
+                                                uint8_t citizenProfession, const GameState& gameState,
+                                                const Colonize::GameData* gameData);
 
     static std::vector<TileYield> calculateCenterTileYield(const Colonize::ColonyData& colony,
                                                           const GameState& gameState, const Colonize::GameData* gameData);
@@ -45,6 +59,9 @@ public:
     // --- Static Turn Production Helpers ---
     static std::array<int, 16> calculateTurnProduction(const Colonize::ColonyData& colony,
                                                        const GameState& gameState, const Colonize::GameData* gameData);
+
+    static int calculateHammerProduction(const Colonize::ColonyData& colony,
+                                         const GameState& gameState, const Colonize::GameData* gameData);
 
     static int calculateCrossProduction(const Colonize::ColonyData& colony,
                                         const GameState& gameState, const Colonize::GameData* gameData);
@@ -57,6 +74,68 @@ public:
 
     static void applyTurnProduction(Colonize::ColonyData& colony,
                                     const GameState& gameState, const Colonize::GameData* gameData);
+    static void applyBuildingUpgrade(Colonize::BuildingFlags& b, int buildingIndex);
+
+    // --- Citizen Assignment & Specialty (Story 2.2) ---
+    static bool canAssignToTile(const Colonize::ColonyData& colony, int offsetIdx, int citizenIdx,
+                                const GameState& gameState, const Colonize::GameData* gameData);
+    static void assignToTile(Colonize::ColonyData& colony, int offsetIdx, int citizenIdx,
+                             const GameState& gameState, const Colonize::GameData* gameData);
+
+    static bool canAssignToBuilding(const Colonize::ColonyData& colony, uint8_t occupation);
+    static void assignToBuilding(Colonize::ColonyData& colony, int citizenIdx, uint8_t occupation);
+
+    static void assignToGrass(Colonize::ColonyData& colony, int citizenIdx);
+
+    static bool canClearSpecialty(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool clearSpecialty(Colonize::ColonyData& colony, int citizenIdx);
+
+    // --- Construction Projects & Rush Buy (Story 2.5) ---
+    static std::vector<int> getAvailableConstructionProjects(const Colonize::ColonyData& colony,
+                                                             const GameState& gameState,
+                                                             const Colonize::GameData* gameData);
+    static bool hasBuilding(const Colonize::BuildingFlags& b, int buildingIndex);
+    static int getProjectCost(int projectIdx, const Colonize::GameData* gameData);
+    static int getProjectToolsRequired(int projectIdx, const Colonize::GameData* gameData);
+    static std::string getProjectName(int projectIdx, const Colonize::GameData* gameData);
+
+    static int calculateRushBuyCost(const Colonize::ColonyData& colony, const GameState* gameState, const Colonize::GameData* gameData);
+    static int calculateRushBuyCost(const Colonize::ColonyData& colony, const Colonize::GameData* gameData);
+    static bool rushBuyConstruction(Colonize::ColonyData& colony, GameState& gameState, const Colonize::GameData* gameData);
+
+    // --- Equipping, Arming & Changing Professions (Story 2.10) ---
+    static bool canArmSoldier(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool armSoldier(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
+
+    static bool canMountDragoon(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
+    static bool mountDragoon(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
+
+    static bool canEquipPioneer(const Colonize::ColonyData& colony, int citizenIdx, int toolAmount = 100);
+    static bool equipPioneer(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx, int toolAmount = 100);
+
+    static bool canDisarmUnit(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
+    static bool disarmUnit(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
+
+    static bool canAddUnitToColony(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
+    static int addUnitToColony(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
+
+    // --- Education & Specialty Training (Story 2.9) ---
+    struct SchoolSlot {
+        uint8_t teacherIdx = 255;
+        uint8_t studentIdx = 255;
+        uint8_t turnsWorked = 0;
+        uint8_t turnsRequired = 0;
+    };
+    static int getSchoolCapacity(const Colonize::ColonyData& colony);
+    static SchoolSlot getSchoolSlot(const Colonize::ColonyData& colony, int slotIndex);
+    static void setSchoolSlot(Colonize::ColonyData& colony, int slotIndex, const SchoolSlot& slot);
+    static int getTurnsRequiredForEducation(uint8_t studentProfession, uint8_t targetProfession, const Colonize::GameData* gameData);
+
+    // --- Colonist Removal & Colony Founding Assignment ---
+    static void autoAssignFoundingCitizen(Colonize::ColonyData& colony, const GameState& gameState, const Colonize::GameData* gameData);
+    static bool canRemoveColonistToBarrier(const Colonize::ColonyData& colony);
+    static bool removeColonistToMap(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
+    static bool abandonColony(int colonyIndex, GameState& gameState, int citizenIdx = 0);
 
     // --- Member Yield and Production Methods ---
     TileYield calculateWorkedTileYield(int offsetIdx) const;
@@ -64,6 +143,7 @@ public:
     TileYield calculateTileYield(int dx, int dy) const;
 
     int calculateGrossFoodProduction() const;
+    int calculateHammerProduction() const;
     int calculateCrossProduction() const;
     int calculateBellProduction() const;
 

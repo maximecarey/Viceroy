@@ -46,51 +46,7 @@ bool TurnSystem::hasMovableUnits(const GameState& state, const Colonize::GameDat
 }
 
 static void applyBuildingUpgrade(Colonize::BuildingFlags& b, int buildingIndex) {
-    switch (buildingIndex) {
-        case 0: b.stockade = 1; break;
-        case 1: b.stockade = 2; break;
-        case 2: b.stockade = 3; break;
-        case 3: b.armory = 1; break;
-        case 4: b.armory = 2; break;
-        case 5: b.armory = 3; break;
-        case 6: b.docks = 1; break;
-        case 7: b.docks = 2; break;
-        case 8: b.docks = 3; break;
-        case 9: b.townHall = 1; break;
-        case 10: b.townHall = 2; break;
-        case 11: b.townHall = 3; break;
-        case 12: b.schoolhouse = 1; break;
-        case 13: b.schoolhouse = 2; break;
-        case 14: b.schoolhouse = 3; break;
-        case 15: b.warehouse = 1; break;
-        case 16: b.warehouse = 2; break;
-        case 17: b.stables = 1; break;
-        case 18: b.customHouse = 1; break;
-        case 19: b.printingPress = 1; break;
-        case 20: b.printingPress = 2; break;
-        case 21: b.weaversHouse = 1; break;
-        case 22: b.weaversHouse = 2; break;
-        case 23: b.weaversHouse = 3; break;
-        case 24: b.tobacconistsHouse = 1; break;
-        case 25: b.tobacconistsHouse = 2; break;
-        case 26: b.tobacconistsHouse = 3; break;
-        case 27: b.rumDistillersHouse = 1; break;
-        case 28: b.rumDistillersHouse = 2; break;
-        case 29: b.rumDistillersHouse = 3; break;
-        case 30: b.capitol = 1; break;
-        case 31: b.capitol = 2; break;
-        case 32: b.furTradersHouse = 1; break;
-        case 33: b.furTradersHouse = 2; break;
-        case 34: b.furTradersHouse = 3; break;
-        case 35: b.carpentersShop = 1; break;
-        case 36: b.carpentersShop = 2; break;
-        case 37: b.church = 1; break;
-        case 38: b.church = 2; break;
-        case 39: b.blacksmithsHouse = 1; break;
-        case 40: b.blacksmithsHouse = 2; break;
-        case 41: b.blacksmithsHouse = 3; break;
-        default: break;
-    }
+    Colony::applyBuildingUpgrade(b, buildingIndex);
 }
 
 TurnExecutionResult TurnSystem::advanceTurn(
@@ -106,39 +62,249 @@ TurnExecutionResult TurnSystem::advanceTurn(
         auto& col = colonies[cIdx];
         const bool isHumanColony = (humanNation >= 0 && col.nation == static_cast<uint8_t>(humanNation));
 
+        // Pre-turn SoL and Tory tracking
+        uint32_t rebelsPre = col.rebelDividend;
+        uint32_t divisorPre = col.rebelDivisor;
+        int solPctPre = (divisorPre > 0) ? static_cast<int>(rebelsPre * 100 / divisorPre) : 0;
+        int toriesPre = static_cast<int>(col.population) - (static_cast<int>(col.population) * solPctPre / 100);
+        bool inefficientPre = (col.population >= 6 && toriesPre >= 6);
+
         // Save pre-turn deltas for food warning checks
         auto deltas = Colony::calculateTurnProduction(col, state, &gameData);
 
-        // Apply turn production to cargo stocks
+        // Apply turn production to cargo stocks, hammers, and bell accumulation
         Colony::applyTurnProduction(col, state, &gameData);
 
-        // A. Check building / unit production
+        // Cross accumulation (Story 2.8)
+        int crosses = Colony::calculateCrossProduction(col, state, &gameData);
+        if (col.nation < 4) {
+            state.getNation(col.nation).crosses += static_cast<uint16_t>(crosses);
+        }
+
+        // Post-turn SoL and Tory tracking (Story 2.7)
+        uint32_t rebelsPost = col.rebelDividend;
+        uint32_t divisorPost = col.rebelDivisor;
+        int solPctPost = (divisorPost > 0) ? static_cast<int>(rebelsPost * 100 / divisorPost) : 0;
+        int toriesPost = static_cast<int>(col.population) - (static_cast<int>(col.population) * solPctPost / 100);
+        bool inefficientPost = (col.population >= 6 && toriesPost >= 6);
+
+        if (isHumanColony) {
+            if (solPctPre < 50 && solPctPost >= 50) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RebelMajority;
+                alert.dialogName = "REBELMAJORITY";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
+            }
+            if (solPctPre < 100 && solPctPost >= 100) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RebelUnanimous;
+                alert.dialogName = "REBELUNANIMOUS";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
+            }
+            if (!inefficientPre && inefficientPost) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::ToryInefficient;
+                alert.dialogName = "INEFFICIENT";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
+            } else if (inefficientPre && !inefficientPost) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::ToryEfficient;
+                alert.dialogName = "EFFICIENT";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
+            }
+        }
+
+        // A. Check building / unit production (Story 2.5)
         if (col.buildingInProduction != 255) {
             const int prodIdx = col.buildingInProduction;
-            const auto& buildings = gameData.getBuildings();
-            if (prodIdx >= 0 && prodIdx < static_cast<int>(buildings.size())) {
-                const auto& bInfo = buildings[prodIdx];
-                if (col.hammers >= bInfo.cost) {
-                    col.hammers = 0;
-                    applyBuildingUpgrade(col.buildings, prodIdx);
-                    col.buildingInProduction = 255;
-
+            int cost = Colony::getProjectCost(prodIdx, &gameData);
+            int toolsReq = Colony::getProjectToolsRequired(prodIdx, &gameData);
+            if (col.hammers >= cost) {
+                if (prodIdx < 42 && Colony::hasBuilding(col.buildings, prodIdx)) {
                     if (isHumanColony) {
                         TurnAlert alert;
-                        alert.kind = TurnAlertKind::BuildingCompleted;
-                        alert.dialogName = "BUILT";
+                        alert.kind = TurnAlertKind::AlreadyHave;
+                        alert.dialogName = "ALREADYHAVE";
                         alert.placeholderString0 = std::string(col.name);
-                        alert.placeholderString1 = bInfo.name;
+                        alert.placeholderString1 = Colony::getProjectName(prodIdx, &gameData);
                         alert.colonyIndex = static_cast<int>(cIdx);
                         alert.tileX = col.x;
                         alert.tileY = col.y;
                         result.alerts.push_back(alert);
                     }
+                } else {
+                    const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
+                    int currentTools = col.stock[toolsIdx];
+                    if (toolsReq > 0 && currentTools < toolsReq) {
+                        // Construction waiting for tools
+                        if (isHumanColony) {
+                            TurnAlert alert;
+                            alert.kind = TurnAlertKind::NeedTools;
+                            alert.dialogName = (currentTools == 0) ? "NEEDTOOLS0" : "NEEDTOOLS";
+                            alert.placeholderString0 = std::string(col.name);
+                            alert.placeholderString1 = Colony::getProjectName(prodIdx, &gameData);
+                            alert.placeholderNumber0 = static_cast<uint32_t>(toolsReq - currentTools);
+                            alert.placeholderNumber1 = static_cast<uint32_t>(currentTools);
+                            alert.colonyIndex = static_cast<int>(cIdx);
+                            alert.tileX = col.x;
+                            alert.tileY = col.y;
+                            result.alerts.push_back(alert);
+                        }
+                    } else {
+                        if (toolsReq > 0) {
+                            col.stock[toolsIdx] -= static_cast<int16_t>(toolsReq);
+                        }
+                        col.hammers = 0;
+                        std::string projName = Colony::getProjectName(prodIdx, &gameData);
+                        if (prodIdx < 42) {
+                            Colony::applyBuildingUpgrade(col.buildings, prodIdx);
+                        } else {
+                            Colonize::UnitData unit{};
+                            unit.x = col.x;
+                            unit.y = col.y;
+                            unit.owner = col.nation;
+                            unit.moves = 0;
+                            unit.order = 0;
+                            switch (prodIdx) {
+                                case 42: unit.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain); break;
+                                case 43: unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery); break;
+                                case 44: unit.type = static_cast<uint8_t>(Colonize::UnitType::Caravel); break;
+                                case 45: unit.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman); break;
+                                case 46: unit.type = static_cast<uint8_t>(Colonize::UnitType::Galleon); break;
+                                case 47: unit.type = static_cast<uint8_t>(Colonize::UnitType::Privateer); break;
+                                case 48: unit.type = static_cast<uint8_t>(Colonize::UnitType::Frigate); break;
+                                default: break;
+                            }
+                            state.addUnit(unit);
+                        }
+                        col.buildingInProduction = 255;
+
+                        if (isHumanColony) {
+                            TurnAlert alert;
+                            alert.kind = TurnAlertKind::BuildingCompleted;
+                            alert.dialogName = "BUILT";
+                            alert.placeholderString0 = std::string(col.name);
+                            alert.placeholderString1 = projName;
+                            alert.colonyIndex = static_cast<int>(cIdx);
+                            alert.tileX = col.x;
+                            alert.tileY = col.y;
+                            result.alerts.push_back(alert);
+                        }
+                    }
                 }
             }
         }
 
-        // B. Food Growth & Starvation
+        // B. Education Progression (Story 2.9)
+        if (col.buildings.schoolhouse > 0) {
+            int schoolCap = Colony::getSchoolCapacity(col);
+            for (int slot = 0; slot < schoolCap; ++slot) {
+                auto s = Colony::getSchoolSlot(col, slot);
+                if (s.teacherIdx >= col.population || col.occupation[s.teacherIdx] != 18) {
+                    s.teacherIdx = 255;
+                    for (int i = 0; i < col.population; ++i) {
+                        if (col.occupation[i] == 18) {
+                            bool paired = false;
+                            for (int os = 0; os < schoolCap; ++os) {
+                                if (os != slot && Colony::getSchoolSlot(col, os).teacherIdx == i) { paired = true; break; }
+                            }
+                            if (!paired) { s.teacherIdx = i; break; }
+                        }
+                    }
+                }
+                if (s.teacherIdx < col.population) {
+                    if (s.studentIdx >= col.population || col.profession[s.studentIdx] == col.profession[s.teacherIdx]) {
+                        s.studentIdx = 255;
+                        int candidates[3] = {26, 25, 19};
+                        for (int cand : candidates) {
+                            for (int i = 0; i < col.population; ++i) {
+                                if (col.profession[i] == cand && i != s.teacherIdx) {
+                                    bool studying = false;
+                                    for (int os = 0; os < schoolCap; ++os) {
+                                        if (os != slot && Colony::getSchoolSlot(col, os).studentIdx == i) { studying = true; break; }
+                                    }
+                                    if (!studying) {
+                                        s.studentIdx = i;
+                                        s.turnsWorked = 0;
+                                        s.turnsRequired = Colony::getTurnsRequiredForEducation(col.profession[i], col.profession[s.teacherIdx], &gameData);
+                                        break;
+                                    }
+                                }
+                            }
+                            if (s.studentIdx < col.population) break;
+                        }
+                    }
+                }
+                if (s.teacherIdx < col.population && s.studentIdx < col.population) {
+                    s.turnsWorked++;
+                    if (s.turnsWorked >= s.turnsRequired && s.turnsRequired > 0) {
+                        uint8_t oldProf = col.profession[s.studentIdx];
+                        if (oldProf == 26) {
+                            col.profession[s.studentIdx] = 25; // Criminal -> Indentured
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::ColonistEducated;
+                                alert.dialogName = "TRAINCRIMINAL";
+                                alert.placeholderString0 = std::string(col.name);
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
+                        } else if (oldProf == 25) {
+                            col.profession[s.studentIdx] = 19; // Indentured -> Free Colonist
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::ColonistEducated;
+                                alert.dialogName = "TRAININDENTURED";
+                                alert.placeholderString0 = std::string(col.name);
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
+                        } else {
+                            uint8_t targetProf = col.profession[s.teacherIdx];
+                            col.profession[s.studentIdx] = targetProf;
+                            std::string profName = (targetProf < gameData.getProfessions().size())
+                                ? gameData.getProfessions()[targetProf].name : "Specialist";
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::ColonistEducated;
+                                alert.dialogName = "TRAINPROFESSION";
+                                alert.placeholderString0 = std::string(col.name);
+                                alert.placeholderString1 = profName;
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
+                        }
+                        s.studentIdx = 255;
+                        s.turnsWorked = 0;
+                    }
+                }
+                Colony::setSchoolSlot(col, slot, s);
+            }
+        }
+
+        // C. Food Growth & Starvation (Story 2.6)
         const int foodIdx = static_cast<int>(Colonize::CargoType::Food);
         if (col.stock[foodIdx] >= 200) {
             col.stock[foodIdx] -= 200;
@@ -196,24 +362,26 @@ TurnExecutionResult TurnSystem::advanceTurn(
             result.alerts.push_back(alert);
         }
 
-        // C. Warehouse capacity & Cargo spoilage
-        const int cap = Colony::getWarehouseCapacity(col);
-        for (int s = 0; s < 16; ++s) {
-            if (col.stock[s] > cap) {
-                int excess = col.stock[s] - cap;
-                col.stock[s] = static_cast<int16_t>(cap);
-                if (isHumanColony) {
-                    TurnAlert alert;
-                    alert.kind = TurnAlertKind::WarehouseExceeded;
-                    alert.dialogName = "SPOIL1";
-                    alert.placeholderString0 = std::string(col.name);
-                    alert.placeholderNumber0 = excess;
-                    alert.placeholderString1 = (s < static_cast<int>(gameData.getCargos().size()))
-                        ? gameData.getCargos()[s].name : "Goods";
-                    alert.colonyIndex = static_cast<int>(cIdx);
-                    alert.tileX = col.x;
-                    alert.tileY = col.y;
-                    result.alerts.push_back(alert);
+        // D. Warehouse capacity & Cargo spoilage (exempt if Custom House built)
+        if (col.buildings.customHouse == 0) {
+            const int cap = Colony::getWarehouseCapacity(col);
+            for (int s = 0; s < 16; ++s) {
+                if (col.stock[s] > cap) {
+                    int excess = col.stock[s] - cap;
+                    col.stock[s] = static_cast<int16_t>(cap);
+                    if (isHumanColony) {
+                        TurnAlert alert;
+                        alert.kind = TurnAlertKind::WarehouseExceeded;
+                        alert.dialogName = "SPOIL1";
+                        alert.placeholderString0 = std::string(col.name);
+                        alert.placeholderNumber0 = excess;
+                        alert.placeholderString1 = (s < static_cast<int>(gameData.getCargos().size()))
+                            ? gameData.getCargos()[s].name : "Goods";
+                        alert.colonyIndex = static_cast<int>(cIdx);
+                        alert.tileX = col.x;
+                        alert.tileY = col.y;
+                        result.alerts.push_back(alert);
+                    }
                 }
             }
         }

@@ -116,6 +116,20 @@ Colonize::Nation GameState::getHumanNation() const {
     return index >= 0 ? static_cast<Colonize::Nation>(index) : Colonize::Nation::English;
 }
 
+std::string GameState::getNewWorldName(int nationIndex) const {
+    if (nationIndex >= 0 && nationIndex < Colonize::NUM_NATIONS) {
+        return std::string(_players[nationIndex].country);
+    }
+    return "";
+}
+
+void GameState::setNewWorldName(int nationIndex, const std::string& name) {
+    if (nationIndex >= 0 && nationIndex < Colonize::NUM_NATIONS) {
+        std::strncpy(_players[nationIndex].country, name.c_str(), 23);
+        _players[nationIndex].country[23] = '\0';
+    }
+}
+
 Colonize::PlayerControl GameState::getPlayerControl(int index) const {
     if (index < 0 || index >= Colonize::NUM_NATIONS) {
         return Colonize::PlayerControl::Withdrawn;
@@ -484,6 +498,14 @@ int GameState::addColony(const Colonize::ColonyData& colony) {
     _colonies.push_back(colony);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
     return static_cast<int>(_colonies.size()) - 1;
+}
+
+void GameState::removeColony(int index) {
+    if (index < 0 || index >= static_cast<int>(_colonies.size())) {
+        return;
+    }
+    _colonies.erase(_colonies.begin() + index);
+    _header.colonyCount = static_cast<uint16_t>(_colonies.size());
 }
 
 void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {

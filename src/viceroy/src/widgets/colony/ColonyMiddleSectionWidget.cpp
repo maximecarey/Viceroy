@@ -126,12 +126,11 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
 
     int nextProdX = 4;
     for (int k = 0; k < totalFood; ++k) {
-        int foodX = 4 + (k / 2) * 19 + (k % 2) * 7;
+        int foodX = 4 + k * 8;
         _screen.drawSprite(renderer, "ICONS.SS", 22, foodX, 162, scaleX, scaleY);
-        nextProdX = std::max(nextProdX, foodX + 12);
     }
     if (totalFood > 0) {
-        nextProdX = 4 + ((totalFood + 1) / 2) * 19;
+        nextProdX = 4 + totalFood * 8 + 3;
     }
 
     // Crosses: calculated dynamically via colonyModel
@@ -239,9 +238,9 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
                 // Unavailable cargo hold: Sprite 122 (wooden crate with diagonal X)
                 _screen.drawSprite(renderer, "ICONS.SS", 122, slotX, slotY, scaleX, scaleY);
             } else {
-                // Available cargo hold
-                uint8_t qty = activeUnit.cargoHold[s];
-                if (qty > 0) {
+                // Available cargo hold: commodity cargo if within holdsOccupied, else embarked passenger unit
+                if (s < activeUnit.holdsOccupied && activeUnit.cargoHold[s] > 0) {
+                    uint8_t qty = activeUnit.cargoHold[s];
                     uint8_t cargoType = activeUnit.getCargoItem(s);
                     size_t resSprite = (qty >= 100) ? (22 + cargoType) : (38 + cargoType);
                     _screen.drawSprite(renderer, "ICONS.SS", resSprite, slotX + 1, slotY, scaleX, scaleY);
@@ -258,14 +257,82 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
     }
 
     // 3. Right Box (x = 206..303):
-    if (_screen._activeViewMode == 1) {
-        // Second tab on the lower right section: Military units list
+    const SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
+    if (_screen._activeViewMode == 0) {
+        // Tab 0 (Top button): Resource Output Tab (Authentic DOS Two-Row Production Icons)
+        auto deltas = colonyModel.calculateTurnProduction();
+
+        // Row 1 (y = 136): Raw crops & minerals
+        const int row1Cargos[] = {
+            static_cast<int>(Colonize::CargoType::Sugar),
+            static_cast<int>(Colonize::CargoType::Tobacco),
+            static_cast<int>(Colonize::CargoType::Cotton),
+            static_cast<int>(Colonize::CargoType::Furs),
+            static_cast<int>(Colonize::CargoType::Ore),
+            static_cast<int>(Colonize::CargoType::Silver)
+        };
+        int curX1 = 212;
+        for (int c : row1Cargos) {
+            int prod = deltas[c];
+            if (prod > 0) {
+                size_t spriteIdx = 22 + c;
+                for (int k = 0; k < prod; ++k) {
+                    _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, curX1, 136, scaleX, scaleY);
+                    curX1 += 11;
+                }
+                curX1 += 4; // Gap between commodity groups
+            }
+        }
+
+        // Row 2 (y = 163..166): Lumber, Hammers & Manufactured goods
+        int curX2 = 212;
+        int lumberIdx = static_cast<int>(Colonize::CargoType::Lumber);
+        int lumberProd = deltas[lumberIdx];
+        if (lumberProd > 0) {
+            size_t spriteIdx = 22 + lumberIdx;
+            for (int k = 0; k < lumberProd; ++k) {
+                _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, curX2, 166, scaleX, scaleY);
+                curX2 += 11;
+            }
+            curX2 += 4;
+        }
+
+        int hammers = colonyModel.calculateHammerProduction();
+        if (hammers > 0) {
+            for (int k = 0; k < hammers; ++k) {
+                _screen.drawSprite(renderer, "ICONS.SS", 54, curX2, 163, scaleX, scaleY);
+                curX2 += 10;
+            }
+            curX2 += 4;
+        }
+
+        const int row2Manufactured[] = {
+            static_cast<int>(Colonize::CargoType::Rum),
+            static_cast<int>(Colonize::CargoType::Cigars),
+            static_cast<int>(Colonize::CargoType::Cloth),
+            static_cast<int>(Colonize::CargoType::Coats),
+            static_cast<int>(Colonize::CargoType::Tools),
+            static_cast<int>(Colonize::CargoType::Muskets),
+            static_cast<int>(Colonize::CargoType::TradeGoods)
+        };
+        for (int c : row2Manufactured) {
+            int prod = deltas[c];
+            if (prod > 0) {
+                size_t spriteIdx = 22 + c;
+                for (int k = 0; k < prod; ++k) {
+                    _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, curX2, 163, scaleX, scaleY);
+                    curX2 += 11;
+                }
+                curX2 += 4;
+            }
+        }
+    } else if (_screen._activeViewMode == 1) {
+        // Tab 1 (Middle button): Military units list ("Units Present")
         std::string unitsPresentText = _screen.getLabel("CMISC", 1, "Units Present");
         _screen.drawTextVirtual(unitsPresentText, 255, 132, lightBlueCol, FontType::Tiny, TextAlign::Center);
 
         auto milUnits = _screen.getColonyMilitaryUnitIndices(colony);
         const Colonize::Palette* pal = _screen._assetManager ? _screen._assetManager->getDefaultPalette().get() : nullptr;
-        const SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
 
         // First row of units bottom-aligned to y = 174
         int curX = 212;
@@ -345,33 +412,103 @@ void ColonyMiddleSectionWidget::render(SDL_Renderer* renderer, const Colonize::C
 
             overflowX += miniW + 2;
         }
-    } else {
-        // Net Surplus Production Icons
-        auto deltas = colonyModel.calculateTurnProduction();
-        int curSurplusX = 212;
-        for (int c = 1; c < 16; ++c) { // Exclude Food (c=0)
-            int prod = deltas[c];
-            if (prod > 0) {
-                size_t spriteIdx = 22 + c;
-                for (int k = 0; k < prod; ++k) {
-                    _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, curSurplusX, 136, scaleX, scaleY);
-                    curSurplusX += 12;
+    } else if (_screen._activeViewMode == 2) {
+        // Tab 2 (Third button): Building / Construction Tab ("Make")
+        std::string projName;
+        if (colony.buildingInProduction == 255) {
+            projName = _screen.getLabel("CTITLE", 5, "(No Production)");
+        } else {
+            projName = Colony::getProjectName(colony.buildingInProduction, _screen._gameData.get());
+        }
+        _screen.drawTextVirtual(projName, 256, 132, lightBlueCol, FontType::Tiny, TextAlign::Center);
+
+        std::string buyText = _screen.getLabel("CTITLE", 2, "BUY");
+        std::string changeText = _screen.getLabel("CTITLE", 3, "CHANGE");
+
+        // Inset 3D BUY button at (216, 138, 17, 9)
+        int buyX = 216, buyY = 138, buyW = 17, buyH = 9;
+        _screen.drawFilledRect(SDL_Rect{buyX, buyY, buyW, 1}, lightBlueCol);
+        _screen.drawFilledRect(SDL_Rect{buyX, buyY, 1, buyH}, lightBlueCol);
+        _screen.drawFilledRect(SDL_Rect{buyX + 1, buyY + buyH - 1, buyW - 1, 1}, whiteCol);
+        _screen.drawFilledRect(SDL_Rect{buyX + buyW - 1, buyY + 1, 1, buyH - 1}, whiteCol);
+        _screen.drawTextVirtual(buyText, buyX + buyW / 2 + 1, buyY + 2, whiteCol, FontType::Tiny, TextAlign::Center);
+
+        // Inset 3D CHANGE button at (270, 138, 29, 9)
+        int changeX = 270, changeY = 138, changeW = 29, changeH = 9;
+        _screen.drawFilledRect(SDL_Rect{changeX, changeY, changeW, 1}, lightBlueCol);
+        _screen.drawFilledRect(SDL_Rect{changeX, changeY, 1, changeH}, lightBlueCol);
+        _screen.drawFilledRect(SDL_Rect{changeX + 1, changeY + changeH - 1, changeW - 1, 1}, whiteCol);
+        _screen.drawFilledRect(SDL_Rect{changeX + changeW - 1, changeY + 1, 1, changeH - 1}, whiteCol);
+        _screen.drawTextVirtual(changeText, changeX + changeW / 2, changeY + 2, whiteCol, FontType::Tiny, TextAlign::Center);
+
+        // Render accumulated hammers and tool requirement (Story 2.5)
+        if (colony.buildingInProduction != 255) {
+            int prodCost = Colony::getProjectCost(colony.buildingInProduction, _screen._gameData.get());
+            int toolsReq = Colony::getProjectToolsRequired(colony.buildingInProduction, _screen._gameData.get());
+            int hammersProduced = std::min<int>(colony.hammers, prodCost);
+
+            if (prodCost > 0) {
+                int hammersPerRow = (prodCost + 2) / 3;
+                float spriteW = 8.0f;
+                if (iconsSS && iconsSS->data && 54 < iconsSS->data->getSpriteCount()) {
+                    spriteW = static_cast<float>(iconsSS->data->getSprite(54).getWidth());
                 }
-                curSurplusX += 2; // Extra gap between commodity types
+
+                float dynamicSpacing = (hammersPerRow > 1) ? ((88.0f - spriteW) / static_cast<float>(hammersPerRow - 1)) : spriteW;
+                float spacing = std::clamp(dynamicSpacing, 1.0f, spriteW);
+
+                for (int r = 0; r < 3; ++r) {
+                    int rowHammers = 0;
+                    if (r == 0) {
+                        rowHammers = std::min(hammersProduced, hammersPerRow);
+                    } else if (r == 1) {
+                        rowHammers = std::min(std::max(0, hammersProduced - hammersPerRow), hammersPerRow);
+                    } else {
+                        rowHammers = std::min(std::max(0, hammersProduced - 2 * hammersPerRow), hammersPerRow);
+                    }
+
+                    int hy = 149 + r * 6;
+                    for (int k = 0; k < rowHammers; ++k) {
+                        int hx = 212 + static_cast<int>(std::round(k * spacing));
+                        _screen.drawSprite(renderer, "ICONS.SS", 54, hx, hy, scaleX, scaleY);
+                    }
+                }
+            }
+
+            if (toolsReq > 0) {
+                std::string reqWord = _screen.getLabel("MISC", 43, "Requires");
+                std::string toolsName = (_screen._gameData && _screen._gameData->getCargoByIndex(14))
+                    ? _screen._gameData->getCargoByIndex(14)->name : "Tools";
+                std::string reqMsg = "(" + reqWord + " " + std::to_string(toolsReq) + " " + toolsName + ")";
+                const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
+                bool hasEnoughTools = (colony.stock[toolsIdx] >= toolsReq);
+                SDL_Color reqColor = hasEnoughTools ? _screen.getColor(PaletteIndex::LightGray) : whiteCol;
+                _screen.drawTextVirtual(reqMsg, 256, 170, reqColor, FontType::Tiny, TextAlign::Center);
             }
         }
     }
 
     // 4. Far-Right Buttons (x = 304..319)
+    SDL_Color shadowCol = _screen.getColor(PaletteIndex::Black);
     auto drawModeButton = [&](int btnY, size_t iconIdx, bool isActive) {
         SDL_Rect btnRect{305, btnY, 14, 14};
-        _screen.drawStrokedRect(btnRect, isActive ? greenBorder : inactiveBorder, 1, true);
+        if (isActive) {
+            // Active button: 1px drop shadow on the bottom-right, no bright green
+            _screen.drawFilledRect(SDL_Rect{btnRect.x, btnRect.y + btnRect.h, btnRect.w + 1, 1}, shadowCol);
+            _screen.drawFilledRect(SDL_Rect{btnRect.x + btnRect.w, btnRect.y, 1, btnRect.h + 1}, shadowCol);
+            _screen.drawStrokedRect(btnRect, inactiveBorder, 1, true);
+        } else {
+            // Inactive button: 1px drop shadow on the top-left
+            _screen.drawFilledRect(SDL_Rect{btnRect.x - 1, btnRect.y - 1, btnRect.w + 1, 1}, shadowCol);
+            _screen.drawFilledRect(SDL_Rect{btnRect.x - 1, btnRect.y - 1, 1, btnRect.h + 1}, shadowCol);
+            _screen.drawStrokedRect(btnRect, inactiveBorder, 1, true);
+        }
         _screen.drawSprite(renderer, "ICONS.SS", iconIdx, 305, btnY, scaleX, scaleY);
     };
 
-    drawModeButton(132, 67, _screen._activeViewMode == 0); // Building
-    drawModeButton(149, 68, _screen._activeViewMode == 1); // Musket
-    drawModeButton(166, 69, _screen._activeViewMode == 2); // Tools/Hammer
+    drawModeButton(132, 67, _screen._activeViewMode == 0); // Resource Output (Button 1)
+    drawModeButton(147, 68, _screen._activeViewMode == 1); // Units Present (Button 2)
+    drawModeButton(162, 69, _screen._activeViewMode == 2); // Building / Make (Button 3)
 }
 
 } // namespace Viceroy

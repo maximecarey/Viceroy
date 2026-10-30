@@ -61,7 +61,7 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                 int offsetIdx = Colony::getTileIndexFromOffset(dx, dy);
                 if (offsetIdx < 0 || !colonyModel.isTileWorked(offsetIdx)) {
                     uint8_t l0Byte = _screen._gameState->getTile(0, tx, ty).full;
-                    bool isWater = (l0Byte & 0x10) != 0 && (l0Byte & 0x08) != 0;
+                    bool isWater = (l0Byte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
                     if (!isWater) {
                         bool isIndianClaimed = false;
                         for (const auto& tribe : _screen._gameState->getTribes()) {
@@ -105,13 +105,23 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                         renderRowYields(yieldCount, yieldSprite, px + 1, px + 15, py + 1);
                     }
 
-                    // 2. Colonist worker sprite drawn AFTER resources, aligned with bottom of tile (py + 9), with 2px drop shadow
+                    // 2. Colonist worker sprite drawn AFTER resources, with feet inside tile (py + 6 for 16px sprite, py + 8 for lumberjack), with 2px drop shadow
                     int citizenIdx = colonyModel.getWorkerCitizenIndex(offsetIdx);
                     int workerSprite = 100;
                     if (citizenIdx >= 0 && citizenIdx < 32) {
                         workerSprite = _screen.getCitizenSpriteIndex(colony.profession[citizenIdx]);
                     }
-                    _screen.drawSpriteShadow(renderer, "ICONS.SS", workerSprite, px + 14, py + 9, 2, scaleX, scaleY);
+                    int workerX = px + 14;
+                    int workerY = py + 6;
+                    if (workerSprite == 86 || (citizenIdx >= 0 && colony.occupation[citizenIdx] == 5)) {
+                        // Wide lumberjack with sawhorse/shelter fits within 24x24 tile at (px+2, py+8)
+                        workerX = px + 2;
+                        workerY = py + 8;
+                    } else if (workerSprite == 100 || (citizenIdx >= 0 && (colony.occupation[citizenIdx] == 8 || colony.occupation[citizenIdx] == 3))) {
+                        workerX = px + 12;
+                        workerY = py + 6;
+                    }
+                    _screen.drawSpriteShadow(renderer, "ICONS.SS", workerSprite, workerX, workerY, 2, scaleX, scaleY);
 
                     // 3. Bright green border around worked tile ONLY if the corresponding colonist is active and selected
                     if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::Citizen && citizenIdx >= 0 && citizenIdx == _screen._selectedCitizenIndex) {
@@ -122,6 +132,8 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
             }
         }
     }
+
+
 }
 
 } // namespace Viceroy

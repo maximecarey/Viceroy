@@ -440,17 +440,22 @@ void test_gamescreen_keyboard_e_and_auto_end_turn() {
     assert(gameScreen.getGameState()->getYear() == 1492);
     assert(gameScreen.getGameState()->getTurn() == 1);
 
-    // 1. Press 'e' on overworld view to manually end turn
+    // 1. Press 'e' on overworld view to open Europe screen (must NOT end turn!)
     SDL_Event eventE{};
     eventE.type = SDL_KEYDOWN;
     eventE.key.keysym.sym = SDLK_e;
     gameScreen.handleEvent(eventE);
 
+    assert(gameScreen.getGameState()->getYear() == 1492);
+    assert(gameScreen.getGameState()->getTurn() == 1);
+
+    // Manually advance turn using endTurn()
+    gameScreen.endTurn();
     assert(gameScreen.getGameState()->getYear() == 1493);
     assert(gameScreen.getGameState()->getTurn() == 2);
 
     // 2. Sentried unit ends turn automatically because unit was active
-    gameScreen.handleEvent(eventE); // Advance turn to refresh moves
+    gameScreen.endTurn(); // Advance turn to refresh moves
     assert(gameScreen.getGameState()->getYear() == 1494);
 
     // Sentry active unit: triggers focusNextMovableUnit, which sees no movable units left
@@ -548,6 +553,94 @@ static void test_pioneer_clearing_and_plowing_restrictions() {
     std::cout << "[PASS] test_pioneer_clearing_and_plowing_restrictions" << std::endl;
 }
 
+void test_need_tools_and_already_have_alerts() {
+    std::cout << "Testing NEEDTOOLS, NEEDTOOLS0 and ALREADYHAVE alerts..." << std::endl;
+    auto gameData = loadGameData();
+
+    // 1. Test NEEDTOOLS (some tools available, but not enough)
+    {
+        GameState state;
+        setSingleHumanPlayer(state, 0);
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Recife", sizeof(col.name) - 1);
+        col.x = 10; col.y = 10; col.nation = 0; col.population = 1;
+        col.buildingInProduction = 1; // Fort: 120 hammers, 100 tools
+        col.hammers = 120; // Ready!
+        const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
+        col.stock[toolsIdx] = 40; // 40 tools available (missing 60)
+        state.addColony(col);
+
+        TurnExecutionResult result = TurnSystem::advanceTurn(state, gameData);
+        bool foundNeedTools = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::NeedTools) {
+                foundNeedTools = true;
+                assert(alert.dialogName == "NEEDTOOLS");
+                assert(alert.placeholderString0 == "Recife");
+                assert(alert.placeholderString1 == "Fort");
+                assert(alert.placeholderNumber0 == 60); // 60 missing
+                assert(alert.placeholderNumber1 == 40); // 40 available
+            }
+        }
+        assert(foundNeedTools && "NEEDTOOLS alert was not triggered");
+    }
+
+    // 2. Test NEEDTOOLS0 (0 tools available)
+    {
+        GameState state;
+        setSingleHumanPlayer(state, 0);
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Recife", sizeof(col.name) - 1);
+        col.x = 10; col.y = 10; col.nation = 0; col.population = 1;
+        col.buildingInProduction = 1; // Fort: 120 hammers, 100 tools
+        col.hammers = 120; // Ready!
+        const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
+        col.stock[toolsIdx] = 0; // 0 tools
+        state.addColony(col);
+
+        TurnExecutionResult result = TurnSystem::advanceTurn(state, gameData);
+        bool foundNeedTools0 = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::NeedTools) {
+                foundNeedTools0 = true;
+                assert(alert.dialogName == "NEEDTOOLS0");
+                assert(alert.placeholderString0 == "Recife");
+                assert(alert.placeholderString1 == "Fort");
+                assert(alert.placeholderNumber0 == 100); // 100 missing
+                assert(alert.placeholderNumber1 == 0);   // 0 available
+            }
+        }
+        assert(foundNeedTools0 && "NEEDTOOLS0 alert was not triggered");
+    }
+
+    // 3. Test ALREADYHAVE (building already built in colony)
+    {
+        GameState state;
+        setSingleHumanPlayer(state, 0);
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Recife", sizeof(col.name) - 1);
+        col.x = 10; col.y = 10; col.nation = 0; col.population = 1;
+        col.buildings.stockade = 1; // Colony already has Stockade
+        col.buildingInProduction = 0; // Set to produce Stockade (tier 1)
+        col.hammers = 64; // Ready
+        state.addColony(col);
+
+        TurnExecutionResult result = TurnSystem::advanceTurn(state, gameData);
+        bool foundAlreadyHave = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::AlreadyHave) {
+                foundAlreadyHave = true;
+                assert(alert.dialogName == "ALREADYHAVE");
+                assert(alert.placeholderString0 == "Recife");
+                assert(alert.placeholderString1 == "Stockade");
+            }
+        }
+        assert(foundAlreadyHave && "ALREADYHAVE alert was not triggered");
+    }
+
+    std::cout << "[PASS] test_need_tools_and_already_have_alerts" << std::endl;
+}
+
 int main() {
     std::cout << "========================================" << std::endl;
     std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -560,6 +653,7 @@ int main() {
     test_pioneer_turn_terrain_modifications();
     test_pioneer_clearing_and_plowing_restrictions();
     test_gamescreen_keyboard_e_and_auto_end_turn();
+    test_need_tools_and_already_have_alerts();
 
     std::cout << "========================================" << std::endl;
     std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

@@ -102,7 +102,7 @@ Status update:
 
 - UI persistence paths for game options, colony report options, and sound options now go through typed `GameState` helpers instead of mutating packed header fields directly.
 - Remaining direct packed-field access in `viceroy` is concentrated inside `GameState` internals (by design for save-structure alignment), not in screen-level dialog code.
-- Domain logic modeling has begun with `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`, `src/viceroy/src/models/Colony.cpp`), which encapsulates authentic worked tile resource yield calculations, center tile yields, turn production deltas, food/cross/bell generation, warehouse capacities, and production application. Full domain service architecture is specified in `docs/gameplay-mechanics-epics-stories.md`.
+- Domain logic modeling has progressed substantially across `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`), `MovementSystem`, `FogOfWarSystem`, `UnitActionSystem`, `ExplorationSystem`, and `TurnSystem`, completing Epic 1 (World Map Movement & Exploration), Epic 2 (Colony Management & Economic Simulation), and Epic 9 (Turn Lifecycle & Woodcut Events). Full domain service architecture is specified in `docs/gameplay-mechanics-epics-stories.md`.
 
 ### 7. [RESOLVED] The `tools/` source tree suggests more build products than CMake actually builds
 
@@ -145,13 +145,14 @@ Completed items:
 - [x] Replace raw cached texture pointers in screens with safe identifiers (Item 5).
 - [x] Make build surface for `tools/` explicit (Item 7).
 - [x] Document and enforce asset lookup contract across `viewer` and `viceroy` (Item 8).
-- [x] Implement Colony domain model for resource yields and turn production deltas (Item 6 advancement).
+- [x] Implement `Colony` domain model for resource yields, turn production deltas, citizen assignment, construction, and education (Item 6 advancement).
 - [x] Establish Master Gameplay Roadmap with 12 Epics and 60+ Stories (Item 10).
+- [x] Execute Phase 1 & Phase 2 of Master Gameplay Roadmap: World Map Unit Movement, Pathfinding & Exploration (Epic 1), Colony Management & Economic Simulation (Epic 2), and Turn Lifecycle & Woodcut Events (Epic 9).
 
 Remaining areas:
 1. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
-2. Execute Phase 1 of Master Gameplay Roadmap: Unit Movement & Pathfinding (Epic 1) and Colony Citizen Allocation (Epic 2).
+2. Execute Phase 3+ of Master Gameplay Roadmap: European Port & Maritime Commerce (Epic 3), Native American Diplomacy & Trade (Epic 5), Combat & Continental Congress (Epics 4 & 6), War of Independence (Epic 7), AI Simulation (Epic 8), and Adviser Reports / Trade Routes (Epics 10–12).
 
 ## Diagnostics Snapshot
 
-Workspace diagnostics are clean: all 60 unit tests in `colonize_tests` pass cleanly, and both `viceroy` and `viewer` build without errors.
+Workspace diagnostics are clean: all 4 automated CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`) pass cleanly, and `viceroy`, `viewer`, and `tools` build without errors.

@@ -274,10 +274,11 @@ std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const Game
     }
 
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
+    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+    const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
 
     if (isWater) {
-        const int seaType = (l0 & 0x07);
+        const int seaType = (l0 & Colonize::TerrainFeature::TerrainTypeMask);
         if (seaType == 2) {
             if (gameData && gameData->getOtherTerrain().size() > 2) {
                 return gameData->getOtherTerrain()[2].name;
@@ -290,8 +291,8 @@ std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const Game
         return "Ocean";
     }
 
-    const int baseType = (l0 & 0x07);
-    const bool isForest = (l0 & 0x08) != 0 && (l0 & 0x10) == 0;
+    const int baseType = (l0 & Colonize::TerrainFeature::TerrainTypeMask);
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
 
     if (isForest) {
         std::string fWord = "Forest";
@@ -319,7 +320,7 @@ std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const Game
 
 std::string SidePanelWidget::getTerrainOwnerName(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData) {
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
+    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater) {
         return "";
     }
@@ -351,7 +352,7 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
     std::vector<std::string> features;
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
     const uint8_t l1 = state.getTile(1, tileX, tileY).full;
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
+    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
 
     const bool isMountain = (l0 & 0xA0) == 0xA0;
     const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
@@ -388,7 +389,8 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
         if (isRoad) features.push_back("(" + roadStr + ")");
 
         const bool isImproved = (l1 & 0x40) != 0;
-        const bool isForest = (l0 & 0x08) != 0 && (l0 & 0x10) == 0;
+        const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+        const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
         if (isImproved && !isForest && !isMountain && !isHill) {
             features.push_back("(" + plowedStr + ")");
         }
@@ -415,8 +417,9 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
     const uint8_t l1 = state.getTile(1, tileX, tileY).full;
     const uint8_t l2 = state.getTile(2, tileX, tileY).full;
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
-    const bool isForest = (l0 & 0x08) != 0 && (l0 & 0x10) == 0;
+    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+    const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
     uint8_t offsetByte = state.getTail().unknown[0x264];
@@ -505,7 +508,7 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
                             int ny = tileY + dy;
                             if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
                                 uint8_t nTerrain = state.getTile(0, nx, ny).full;
-                                if (!((nTerrain & 0x10) != 0 && (nTerrain & 0x08) != 0)) {
+                                if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
                                     nearLand = true;
                                     break;
                                 }

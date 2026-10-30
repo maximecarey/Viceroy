@@ -8,6 +8,7 @@ namespace PaletteIndex {
 // Standard DOS Colonization VGA UI Palette Indices (from VICEROY.PAL)
 
 constexpr uint8_t Black = 0;             // RGB(0, 0, 0) - Outer borders, font shadow, canvas clear
+constexpr uint8_t LightGray = 7;         // RGB(170, 170, 170) - Muted secondary requirements text
 constexpr uint8_t White = 15;            // RGB(255, 255, 255) - White text on active selections
 constexpr uint8_t TextGreen = 68;        // RGB(85, 149, 52) - Default UI body text & labels
 constexpr uint8_t TextDisabled = 78;     // RGB(93, 101, 52) - Muted/disabled menu and option text

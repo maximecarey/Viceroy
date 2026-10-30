@@ -11,6 +11,7 @@
 #include "colonize/SaveGame.h"
 #include <vector>
 #include <string>
+#include <functional>
 
 namespace Viceroy {
 
@@ -41,6 +42,15 @@ struct BuildingLayout {
     BuildingPos docks;
 };
 
+struct IndoorWorkerSpot {
+    int citizenIndex = -1;
+    uint8_t occupation = 0;
+    int x = 0;
+    int y = 0;
+    int w = 6;
+    int h = 16;
+};
+
 /**
  * ColonyScreen: authentic Sid Meier's Colonization colony view.
  * Matches the classic 320x200 DOS layout:
@@ -60,8 +70,10 @@ public:
     static constexpr int kCargoSlotY = 165;
     static constexpr int kCargoSlotSpacing = 12;
 
-    ColonyScreen(GameState* gameState, int colonyIndex);
-    ~ColonyScreen() override = default;
+    ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr);
+    ~ColonyScreen() override {
+        if (_onClose) _onClose();
+    }
 
     void onEnter() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
@@ -78,6 +90,7 @@ public:
     bool isCoastalColony(const Colonize::ColonyData& colony) const;
     int getBuildingLayoutIndex(int colonyIdx, const Colonize::ColonyData& colony) const;
     const BuildingLayout& getBuildingLayout(int layoutIdx) const;
+    std::vector<IndoorWorkerSpot> getIndoorWorkerSpots(const Colonize::ColonyData& colony) const;
 
     enum class ActiveUnitType {
         Citizen,
@@ -127,7 +140,15 @@ public:
     int getSelectedDockUnitIndex() const { return _selectedDockUnitIndex; }
     void setSelectedDockUnitIndex(int idx) { _selectedDockUnitIndex = idx; }
 
+    int getDraggedOutsideUnitIndex() const { return _draggedOutsideUnitIndex; }
+
     std::string getLabel(const std::string& section, size_t index, const std::string& fallback = "") const;
+
+    void openSelectProfessionDialog(int citizenIndex, int page = 0);
+    void openConstructionDialog(int page = 0);
+    const std::shared_ptr<Dialog>& getActiveDialog() const { return _activeDialog; }
+    bool hasActiveDialog() const { return _activeDialog != nullptr; }
+    void closeActiveDialog() { _activeDialog.reset(); }
 
     // Child widget accessors
     ColonyTopBarWidget& getTopBarWidget() { return _topBarWidget; }
@@ -168,6 +189,14 @@ private:
     bool isShipOrWagon(uint8_t unitType) const;
     void drawMiniBoat(SDL_Renderer* renderer, int vx, int vy, float scaleX, float scaleY);
 
+    void promptClearSpecialtyDialog(int citizenIndex);
+    void promptRushBuyDialog();
+    bool isBarrierAt(int vx, int vy, const BuildingLayout& layout) const;
+    void handleMoveColonistToBarrier(int citizenIdx);
+    void promptAbandonColonyDialog(int citizenIdx);
+    void promptKeepStockadeDialog();
+    void handleWarehouseBinCitizenInteraction(int bin, int citizenIdx);
+
     ColonyTopBarWidget _topBarWidget;
     ColonyLotWidget _lotWidget;
     ColonySurroundingsWidget _surroundingsWidget;
@@ -183,9 +212,21 @@ private:
     int _selectedMilitaryUnitIndex = 0;
     ActiveUnitType _activeUnitType = ActiveUnitType::Citizen;
     FocusTarget _focusTarget = FocusTarget::GrassCitizen;
-    int _activeViewMode = 0; // 0=Building, 1=Musket, 2=Hammer
+    int _activeViewMode = 0; // 0=Resource Output, 1=Units Present, 2=Building (Make)
     TerrainBlender _terrainBlender;
     std::shared_ptr<const CachedSpriteSheet> _iconsSheet;
+    std::shared_ptr<Dialog> _activeDialog;
+
+    // Drag-and-drop state
+    bool _isDragging = false;
+    int _draggedCitizenIndex = -1;
+    int _draggedOutsideUnitIndex = -1;
+    int _dragStartX = 0;
+    int _dragStartY = 0;
+    int _dragCurrentX = 0;
+    int _dragCurrentY = 0;
+    bool _pendingPopScreen = false;
+    std::function<void()> _onClose;
 };
 
 } // namespace Viceroy

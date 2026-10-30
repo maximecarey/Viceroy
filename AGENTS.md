@@ -1,5 +1,9 @@
 # Agent Guidelines & Project Rules
 
+## Session Initialization & Reference Reading Policy
+- **Mandatory Session Onboarding**: At the beginning of every session, **always read the core documentation and reference files first** (`docs/index.md`, `docs/architecture-overview.md`, `docs/game-formulas.md`, `docs/game-state.md`, `docs/gameplay-mechanics-epics-stories.md`) to understand the current architecture, domain models, and engine rules before writing or modifying code.
+- **Official Game Manual (`docs/Colonization.pdf`)**: Use the local `docs/Colonization.pdf` (Technical Supplement pp. 1–5, Official Instruction Manual pp. 6–131, and Player Aid Reference Cards pp. 132–135) as the authoritative reference for gameplay rules, UI workflows, and keyboard controls. Note: `docs/Colonization.pdf` is local-only (gitignored for copyright reasons) and must **never** be committed or listed in tracked `docs/` files.
+
 ## Documentation vs. Temporary Artifacts Policy
 - **docs/ Directory Sanctity**: The `docs/` folder is reserved strictly for permanent technical documentation, architecture specifications, engine rules, data references, and roadmaps.
 - **Temporary Artifacts & Walkthroughs**: `walkthrough.md` files, progress summaries, scratch notes, and temporary images/screenshots generated for walkthroughs, validation, or manual testing **must always be stored in a temporary folder** (such as the agent artifact directory `<appDataDir>/brain/<conversation-id>/` or `scratch/`), **never inside the `docs/` folder**.

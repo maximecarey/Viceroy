@@ -199,7 +199,7 @@ DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog&
     layout.menuWidth = scaleX(layout.contentOrigWidth) + (scaledTextPadding - scaledMenuPadding) * 2;
     layout.scaledFontHeight = scaleY(font.getMaxHeight());
     layout.scaledLineSpacing = scaleY(LINE_SPACING);
-    layout.scaledOptionSpacing = scaleY(OPTION_SPACING);
+    layout.scaledOptionSpacing = scaleY(dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING);
 
     return layout;
 }
@@ -281,10 +281,13 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
     // @smallfont uses FONTTINY.FF, otherwise use FONTINTR.FF (normal)
     const Colonize::Font* normalFont = _fontManager->getNormalFont();
     const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    bool useSmallFont = dialog.useSmallFont() && tinyFont;
+    const Colonize::Font* smallFont = _fontManager->getSmallFont();
+    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
+    if (!compactFont) compactFont = normalFont;
+    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
     const Colonize::Font& font = useSmallFont 
-                                  ? *tinyFont 
-                                  : (normalFont ? *normalFont : *tinyFont);
+                                  ? *compactFont 
+                                  : (normalFont ? *normalFont : *compactFont);
     DialogLayout layout = calculateDialogLayout(dialog, font);
 
     // 1. Render dialog background
@@ -363,14 +366,17 @@ std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog& dialog,
 
     const Colonize::Font* normalFont = _fontManager->getNormalFont();
     const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    if (!normalFont && !tinyFont) {
+    const Colonize::Font* smallFont = _fontManager->getSmallFont();
+    if (!normalFont && !tinyFont && !smallFont) {
         return std::nullopt;
     }
 
-    bool useSmallFont = dialog.useSmallFont() && tinyFont;
+    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
+    if (!compactFont) compactFont = normalFont;
+    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
     const Colonize::Font& font = useSmallFont
-                                  ? *tinyFont
-                                  : (normalFont ? *normalFont : *tinyFont);
+                                  ? *compactFont
+                                  : (normalFont ? *normalFont : *compactFont);
     DialogLayout layout = calculateDialogLayout(dialog, font);
     auto optionRects = calculateOptionRects(dialog, font, layout);
 
@@ -391,14 +397,17 @@ bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int scre
 
     const Colonize::Font* normalFont = _fontManager->getNormalFont();
     const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    if (!normalFont && !tinyFont) {
+    const Colonize::Font* smallFont = _fontManager->getSmallFont();
+    if (!normalFont && !tinyFont && !smallFont) {
         return false;
     }
 
-    bool useSmallFont = dialog.useSmallFont() && tinyFont;
+    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
+    if (!compactFont) compactFont = normalFont;
+    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
     const Colonize::Font& font = useSmallFont
-                                  ? *tinyFont
-                                  : (normalFont ? *normalFont : *tinyFont);
+                                  ? *compactFont
+                                  : (normalFont ? *normalFont : *compactFont);
     DialogLayout layout = calculateDialogLayout(dialog, font);
     SDL_Point point{screenX, screenY};
     SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
@@ -791,6 +800,12 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     std::string displayText = option.text;
     int textY = y + (scaledOptionHeight - scaledFontHeight) / 2;
     renderText(displayText, textX, textY, font, textColor, TextAlign::Left, &_colors.hotkey);
+
+    if (!option.rightText.empty()) {
+        SDL_Color rightCol = option.rightTextColor.value_or(textColor);
+        int rightX = x + width - scaledMenuTextIndent;
+        renderText(option.rightText, rightX, textY, font, rightCol, TextAlign::Right);
+    }
 }
 
 int DialogRenderer::calculateTextWidth(const std::string& text, const Colonize::Font& font) {
@@ -817,9 +832,13 @@ int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const
     
     const Colonize::Font* normalFont = _fontManager->getNormalFont();
     const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    const Colonize::Font& font = (dialog.useSmallFont() && tinyFont) 
-                                  ? *tinyFont 
-                                  : (normalFont ? *normalFont : *tinyFont);
+    const Colonize::Font* smallFont = _fontManager->getSmallFont();
+    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
+    if (!compactFont) compactFont = normalFont;
+    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
+    const Colonize::Font& font = useSmallFont 
+                                  ? *compactFont 
+                                  : (normalFont ? *normalFont : *compactFont);
     
     int fontHeight = font.getMaxHeight();
     int height = TEXT_PADDING;  // Top padding for text section
@@ -852,6 +871,7 @@ int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const
     // Calculate height for options
     int numOptions = static_cast<int>(dialog.getOptions().size());
     if (numOptions > 0) {
+        int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
         for (const auto& option : dialog.getOptions()) {
             bool isInputField = !option.text.empty() &&
                                 option.text.find_first_not_of('_') == std::string::npos;
@@ -862,9 +882,9 @@ int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const
             if (isInputField) {
                 optionHeight += (INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA) + INPUT_FIELD_PADDING;
             }
-            height += optionHeight + OPTION_SPACING;
+            height += optionHeight + optSpacing;
         }
-        height -= OPTION_SPACING;  // Remove spacing after last option
+        height -= optSpacing;  // Remove spacing after last option
     }
     
     // Bottom padding (menu uses smaller margin)

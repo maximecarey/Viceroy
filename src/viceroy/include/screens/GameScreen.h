@@ -15,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <functional>
 #include <vector>
 
 namespace Viceroy {
@@ -77,8 +78,9 @@ public:
     void openPickIndependenceDialog();
     void openPickMilitaryDialog();
     void openPickIndianDialog();
-    void openColonyScreen(int colonyIndex);
+    void openColonyScreen(int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr);
     void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
+    void endTurn();
 
 private:
     void openGameOptionsDialog();
@@ -120,6 +122,8 @@ private:
     void promptIndianLandOrColonyName(int unitIndex, const UnitActionSystem::FoundColonyCheckResult& check);
     void promptColonyNameDialog(int unitIndex);
     void finalizeFoundColony(int unitIndex, const std::string& name);
+    void triggerNewWorldDiscovery();
+    void promptLandHoDialog();
     void onSailToPortDialogActivated(Dialog& dialog, int optionIndex);
     void onTravelPlaceDialogActivated(Dialog& dialog, int optionIndex);
     void onTradeStartDialogActivated(Dialog& dialog, int optionIndex);
@@ -190,7 +194,6 @@ private:
     void finishUnitMoveAnimation();
     void focusNextMovableUnit();
 
-    void endTurn();
     void processNextTurnAlert();
 
     void presentRumorDialog(const RumorResolution& rumor);
@@ -219,6 +222,7 @@ private:
 
     UnitMoveAnimation _moveAnim;
     std::vector<TurnAlert> _turnAlerts;
+    std::optional<TurnAlert> _currentTurnAlert;
     std::vector<WoodcutEvent> _queuedWoodcuts;
     bool _processingTurnAlerts = false;
     bool _canAutoEndTurn = false;

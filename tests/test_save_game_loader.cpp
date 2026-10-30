@@ -2242,9 +2242,18 @@ TEST(test_colony_screen_render_to_png) {
     screenManager.getCurrentScreen()->render(renderer);
     SDL_RenderPresent(renderer);
 
-    // Save visual comparison artifact to temporary directory
+    // Save visual comparison artifact to temporary directory (Mode 0: Resource Output tab)
     bool saved = saveSurfaceToPng(surface, getTestArtifactPath("colony_screen.png"));
     assert(saved);
+
+    // Also render Mode 2: Building Tab (Construction, BUY, CHANGE buttons)
+    rawScreen->setActiveViewMode(2);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenManager.getCurrentScreen()->render(renderer);
+    SDL_RenderPresent(renderer);
+    saveSurfaceToPng(surface, getTestArtifactPath("colony_building_tab.png"));
+    rawScreen->setActiveViewMode(0); // Restore to default
 
     // Verify non-black pixels exist
     SDL_LockSurface(surface);
@@ -2448,6 +2457,18 @@ TEST(test_inspect_colony_assets) {
     auto pik = assetMgr.loadPicture("COLONY.PIK");
     if (pik && pik->texture) {
         std::cout << "COLONY.PIK: " << pik->width << "x" << pik->height << "\n";
+        Colonize::MadsPack pack((assetsDir + "COLONY.PIK").c_str());
+        Colonize::Picture pic(pack);
+        std::cout << "Pixels at y=4, x=240..270:\n";
+        for (int x = 240; x < 270; ++x) {
+            std::cout << std::hex << (int)pic.getPixels()[4 * pic.getWidth() + x] << " ";
+        }
+        std::cout << std::dec << "\n";
+        std::cout << "Pixels at y=10, x=216..233 (BUY):\n";
+        for (int x = 216; x < 233; ++x) {
+            std::cout << std::hex << (int)pic.getPixels()[10 * pic.getWidth() + x] << " ";
+        }
+        std::cout << std::dec << "\n";
     }
     auto bldSS = assetMgr.loadSpriteSheet("BUILDING.SS");
     if (bldSS && bldSS->data) {
@@ -2471,21 +2492,23 @@ TEST(test_inspect_colony_assets) {
 }
 
 TEST(test_colony_model_yield_and_turn_production) {
-    // 1. Verify tile index <-> offset mappings
-    assert(Viceroy::Colony::getTileIndexFromOffset(0, -1) == 0);
-    assert(Viceroy::Colony::getTileIndexFromOffset(1, -1) == 1);
-    assert(Viceroy::Colony::getTileIndexFromOffset(1, 0) == 2);
-    assert(Viceroy::Colony::getTileIndexFromOffset(1, 1) == 3);
-    assert(Viceroy::Colony::getTileIndexFromOffset(0, 1) == 4);
-    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 1) == 5);
-    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 0) == 6);
-    assert(Viceroy::Colony::getTileIndexFromOffset(-1, -1) == 7);
+    // 1. Verify tile index <-> offset mappings (authentic MicroProse table)
+    assert(Viceroy::Colony::getTileIndexFromOffset(0, -1) == 0); // North
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, 0) == 1);  // East
+    assert(Viceroy::Colony::getTileIndexFromOffset(0, 1) == 2);  // South
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 0) == 3); // West
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, -1) == 4);// NorthWest
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, -1) == 5); // NorthEast
+    assert(Viceroy::Colony::getTileIndexFromOffset(1, 1) == 6);  // SouthEast
+    assert(Viceroy::Colony::getTileIndexFromOffset(-1, 1) == 7); // SouthWest
     assert(Viceroy::Colony::getTileIndexFromOffset(0, 0) == -1);
 
     int dx = 99, dy = 99;
     Viceroy::Colony::getOffsetFromTileIndex(0, dx, dy);
     assert(dx == 0 && dy == -1);
-    Viceroy::Colony::getOffsetFromTileIndex(3, dx, dy);
+    Viceroy::Colony::getOffsetFromTileIndex(1, dx, dy);
+    assert(dx == 1 && dy == 0);
+    Viceroy::Colony::getOffsetFromTileIndex(6, dx, dy);
     assert(dx == 1 && dy == 1);
 
     // 2. Load game data and save game
@@ -2584,8 +2607,8 @@ TEST(test_colony_model_yield_and_turn_production) {
 
     // Check Quebec turn production deltas: dynamic production of Ore, Lumber, Furs, and 0 Silver
     auto qDeltas = quebec.calculateTurnProduction();
-    assert(qDeltas[static_cast<int>(Colonize::CargoType::Ore)] == 7); // 5 worked tile + 2 center tile
-    assert(qDeltas[static_cast<int>(Colonize::CargoType::Lumber)] == 2);
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Ore)] == 10); // 5 worked tile (N) + 3 worked tile (SE) + 2 center tile
+    assert(qDeltas[static_cast<int>(Colonize::CargoType::Lumber)] == 6); // base 3 * 2 for Expert Lumberjack on Forest (no road)
     assert(qDeltas[static_cast<int>(Colonize::CargoType::Furs)] == 4);
     assert(qDeltas[static_cast<int>(Colonize::CargoType::Silver)] == 0);
 
@@ -2791,7 +2814,7 @@ TEST(test_colony_dock_units_and_cargo) {
     screenWithShips->render(renderer);
     SDL_RenderPresent(renderer);
 
-    bool savedMilTab = saveSurfaceToPng(surface, getTestArtifactPath("colony_screen.png"));
+    bool savedMilTab = saveSurfaceToPng(surface, getTestArtifactPath("colony_military_tab.png"));
     assert(savedMilTab);
 
     // Test clicking primary row unit 1 (soldier at x = 231)
@@ -2823,6 +2846,80 @@ TEST(test_colony_dock_units_and_cargo) {
     assert(screenWithShips->handleEvent(clickMil5) == Viceroy::ScreenResult::Continue);
     assert(screenWithShips->getSelectedMilitaryUnitIndex() == 5);
     assert(screenWithShips->getFocusTarget() == Viceroy::ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+}
+
+TEST(test_recife_colony_screen) {
+    const std::string assetsDir = getTestAssetsPath();
+    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+    assert(result.gameState != nullptr);
+
+    int recifeIdx = -1;
+    for (size_t i = 0; i < result.gameState->getColonies().size(); ++i) {
+        if (std::string(result.gameState->getColonies()[i].name) == "Recife") {
+            recifeIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    assert(recifeIdx >= 0);
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto gameData = std::make_shared<Colonize::GameData>();
+    gameData->load(assetsDir);
+
+    auto& recife = result.gameState->getColonies()[recifeIdx];
+    Viceroy::Colony recifeColony(recife, *result.gameState, gameData.get());
+    // Authentic DOS tile yields for Recife
+    auto nwYield = recifeColony.calculateWorkedTileYield(4); // Tile 4: (-1, -1) NW Cotton Planter
+    assert(nwYield.count == 4 && nwYield.cargo == Colonize::CargoType::Cotton);
+
+    auto swYield = recifeColony.calculateWorkedTileYield(7); // Tile 7: (-1, 1) SW Lumberjack
+    auto nYield = recifeColony.calculateWorkedTileYield(0);  // Tile 0: (0, -1) N Fisherman
+    auto seYield = recifeColony.calculateWorkedTileYield(6); // Tile 6: (1, 1) SE Fisherman
+    auto deltas = recifeColony.calculateTurnProduction();
+
+    assert(nwYield.count == 4 && nwYield.cargo == Colonize::CargoType::Cotton);
+    assert(swYield.count == 6 && swYield.cargo == Colonize::CargoType::Lumber);
+    assert(nYield.count == 4 && nYield.cargo == Colonize::CargoType::Food);
+    assert(seYield.count == 6 && seYield.cargo == Colonize::CargoType::Food);
+
+    assert(deltas[static_cast<int>(Colonize::CargoType::Cotton)] == 4);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Lumber)] == 6);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Ore)] == 4);
+    assert(recifeColony.calculateHammerProduction() == 3);
+
+    Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(renderer);
+    screenManager.setAssetManager(&assetManager);
+    screenManager.setFontManager(fontManager);
+    screenManager.setGameData(gameData);
+    screenManager.setPalette(fontManager->getPalette());
+
+    auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), recifeIdx);
+    screenManager.pushScreen(std::move(colonyScreen));
+    screenManager.applyPendingTransitions();
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screenManager.getCurrentScreen()->render(renderer);
+    SDL_RenderPresent(renderer);
+
+    std::string artifactPath = "/Users/maxime/.gemini/antigravity-ide/brain/eb32ed38-436d-4faf-86ea-57f46c06dd7a/.tempmediaStorage/recife_screen.png";
+    saveSurfaceToPng(surface, artifactPath);
 
     SDL_DestroyRenderer(renderer);
     SDL_FreeSurface(surface);
@@ -3271,6 +3368,7 @@ void run_save_game_loader_tests() {
     test_colony_model_yield_and_turn_production_runner r34;
     test_colony_dock_units_and_cargo_runner r35;
     test_colony_screen_unit_bounding_box_runner r36;
+    test_recife_colony_screen_runner r_recife;
     test_fog_of_war_sprite_and_edge_blending_runner r37;
     test_tile_unit_selection_dialog_runner r_tile_units;
     test_render_load_and_message_boxes_to_png_runner r38;

@@ -359,6 +359,54 @@ void GameScreen::finalizeFoundColony(int unitIndex, const std::string& name) {
     openColonyScreen(newColonyIndex);
 }
 
+void GameScreen::triggerNewWorldDiscovery() {
+    gameState().setPendingNewWorldDiscovery(false);
+    gameState().getEventFlags().discoveryOfTheNewWorld = 1;
+
+    pushScreen(std::make_unique<WoodcutScreen>(
+        WoodcutEvent::DiscoveryOfNewWorld,
+        "", "",
+        [this]() {
+            promptLandHoDialog();
+        }
+    ));
+}
+
+void GameScreen::promptLandHoDialog() {
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("LANDHO") : nullptr;
+    if (!dlg) {
+        DialogSpec spec;
+        spec.name = "LANDHO";
+        spec.lines = {"Land Ho!  What shall we call this new", "land, Your Excellency?"};
+        spec.options = {{"Name:"}};
+        spec.options[0].isInputField = true;
+        spec.options[0].inputText = "America";
+        if (getDialogManager()) {
+            dlg = getDialogManager()->createDialog(spec);
+        }
+    }
+
+    if (dlg) {
+        dlg->setPortraitAsset("MSS3.SS");
+        if (dlg->getInputText().empty()) {
+            dlg->setInputText("America");
+        }
+        dlg->setOptionActivatedCallback([this](Dialog& dialog, int /*optionIndex*/) {
+            std::string chosen = dialog.getInputText();
+            if (chosen.empty()) {
+                chosen = "America";
+            }
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS) {
+                gameState().setNewWorldName(humanNation, chosen);
+            }
+            closeActiveDialog();
+        });
+        _activeDialog = std::move(dlg);
+        _mapViewport.markMapDirty();
+    }
+}
+
 void GameScreen::openSailToPortDialog() {
     openDialogByName(kSailPortDialog);
 }

@@ -274,7 +274,6 @@ std::vector<int> MovementSystem::getContainedUnits(
     if (!carrier || carrier->type == 0xFF || !isNavalUnit(gameData, carrier->type)) {
         return contained;
     }
-
     const auto* shipInfo = gameData.getUnitByIndex(carrier->type);
     const int capacity = shipInfo ? shipInfo->cargo : 2;
 
@@ -316,6 +315,7 @@ std::vector<int> MovementSystem::getContainedUnits(
                 if (isNavalUnit(gameData, nu->type)) continue; // Never cross into another ship
                 if (nu->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
                 if (nu->owner != carrier->owner) continue;
+                if (nu->order == UnitActionSystem::kOrderFortify || nu->order == UnitActionSystem::kOrderFortified) continue; // Fortified garrison units are not aboard ships
 
                 contained.push_back(neighbor);
                 q.push(neighbor);

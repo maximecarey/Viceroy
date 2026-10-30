@@ -1,8 +1,13 @@
 #include "game/UnitActionSystem.h"
 #include "game/GameState.h"
+#include "game/TurnSystem.h"
+#include "models/Colony.h"
 #include "colonize/GameData.h"
 #include "colonize/SaveGame.h"
 #include "colonize/Map.h"
+#include "game/FogOfWarSystem.h"
+#include "widgets/Dialog.h"
+#include "screens/ColonyScreen.h"
 
 #include <cassert>
 #include <iostream>
@@ -237,11 +242,1011 @@ void test_colony_founding_execution() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+// 5. Test Discovery of the New World & @LANDHO dialog pre-population and state persistence
+void test_discovery_of_new_world_and_landho() {
+    std::cout << "Testing Discovery of the New World & @LANDHO event..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
+
+    // 1. Initial State: no new world discovered yet
+    assert(state->getEventFlags().discoveryOfTheNewWorld == 0);
+    assert(!state->hasPendingNewWorldDiscovery());
+    assert(state->getNewWorldName(2) == "Spain");
+
+    // 2. Add Spanish Caravel in ocean (x=10, y=10)
+    Colonize::UnitData caravel{};
+    caravel.x = 10;
+    caravel.y = 10;
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.owner = 2; // Spanish (Human)
+    caravel.transportChain.prevUnitIdx = -1;
+    caravel.transportChain.nextUnitIdx = -1;
+    state->addUnit(caravel);
+
+    // Surround with ocean tiles
+    for (int dy = -3; dy <= 3; ++dy) {
+        for (int dx = -3; dx <= 3; ++dx) {
+            state->setTile(0, 10 + dx, 10 + dy, makeTile(Colonize::TerrainFeature::Sea));
+        }
+    }
+
+    // Reveal shroud when only water is present -> no discovery triggered
+    FogOfWarSystem::revealTilesAround(*state, gameData, 0);
+    assert(!state->hasPendingNewWorldDiscovery());
+    assert(state->getEventFlags().discoveryOfTheNewWorld == 0);
+
+    // Place a coastal land tile at (11, 10) adjacent to water
+    // Reset layer 3 visibility for (11, 10) to shroud
+    auto t0 = makeTile(0x02); // Plains (land)
+    state->setTile(0, 11, 10, t0);
+    Colonize::MapTile shroudTile{};
+    shroudTile.full = 0;
+    state->setTile(3, 11, 10, shroudTile);
+
+    // Reveal shroud with coastal land tile in sight
+    bool revealed = FogOfWarSystem::revealTilesAround(*state, gameData, 0);
+    assert(revealed);
+    assert(state->hasPendingNewWorldDiscovery());
+
+    // 3. Test @LANDHO dialog creation and pre-population
+    DialogManager dm;
+    dm.loadFromTextFile(gameData.getGameText());
+    auto dlg = dm.createDialog("LANDHO");
+    assert(dlg != nullptr);
+    assert(dlg->hasInputField());
+    assert(dlg->getInputText() == "America"); // Pre-populated with @default
+
+    // Simulate user editing input to "New Spain"
+    dlg->setInputText("New Spain");
+    assert(dlg->getInputText() == "New Spain");
+
+    // Commit name to game state
+    state->setNewWorldName(2, dlg->getInputText());
+    state->getEventFlags().discoveryOfTheNewWorld = 1;
+    state->setPendingNewWorldDiscovery(false);
+
+    assert(state->getNewWorldName(2) == "New Spain");
+    assert(state->getEventFlags().discoveryOfTheNewWorld == 1);
+    assert(!state->hasPendingNewWorldDiscovery());
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 6. Test Story 2.2: Citizen Allocation & Specialty Clearing
+void test_citizen_allocation_and_specialty() {
+    std::cout << "Testing Story 2.2: Citizen Allocation & Specialty Clearing..." << std::endl;
+    GameState state;
+    auto gameData = loadGameData();
+
+    Colonize::ColonyData col{};
+    col.x = 20; col.y = 20;
+    col.nation = 0;
+    col.population = 4;
+    for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+    col.tiles[0] = 0; // Worker 0 on tile 0
+    col.tiles[1] = 1; // Worker 1 on tile 1
+    col.occupation[0] = 0; col.profession[0] = 0; // Expert Farmer
+    col.occupation[1] = 5; col.profession[1] = 5; // Expert Lumberjack
+    col.occupation[2] = 13; col.profession[2] = 13; // Master Carpenter
+    col.occupation[3] = 19; col.profession[3] = 19; // Free Colonist
+    col.buildings.townHall = 1;
+    col.buildings.carpentersShop = 1;
+
+    // A. Reassigning Worker 3 to Tile 0 displaces Worker 0 to grass
+    Colony::assignToTile(col, 0, 3, state, &gameData);
+    assert(col.tiles[0] == 3);
+    assert(col.occupation[0] == 19); // Worker 0 displaced to grass
+
+    // B. Reassigning Worker 0 to Carpenter's Shop
+    assert(Colony::canAssignToBuilding(col, 13));
+    Colony::assignToBuilding(col, 0, 13);
+    assert(col.occupation[0] == 13);
+
+    // C. Reassigning Worker 0 to Grass
+    Colony::assignToGrass(col, 0);
+    assert(col.occupation[0] == 19);
+
+    // D. Clearing specialty (@LOBOTOMIZE)
+    assert(Colony::canClearSpecialty(col, 1)); // Expert Lumberjack can be cleared
+    assert(!Colony::canClearSpecialty(col, 3)); // Free Colonist cannot be cleared
+    bool cleared = Colony::clearSpecialty(col, 1);
+    assert(cleared);
+    assert(col.profession[1] == 19); // Cleared to Free Colonist (Profession::FreeColonist = 19)
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 7. Test Stories 2.3 & 2.4: Outdoor Yields & Indoor Manufacturing
+void test_indoor_manufacturing_and_dock_requirement() {
+    std::cout << "Testing Stories 2.3 & 2.4: Outdoor Yields & Indoor Manufacturing..." << std::endl;
+    GameState state;
+    auto gameData = loadGameData();
+
+    Colonize::ColonyData col{};
+    col.x = 20; col.y = 20;
+    col.population = 3;
+    for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+
+    // Setup an ocean tile at North (dx=0, dy=-1, offset 0 -> (20, 19))
+    state.setTile(0, 20, 19, makeTile(0x19)); // Ocean tile (0x18 flag + 1)
+    col.tiles[0] = 0;
+    col.profession[0] = 19; // Free Colonist
+    col.occupation[0] = 8;  // Fisherman
+
+    // Without docks: non-expert produces 0 from ocean tile
+    col.buildings.docks = 0;
+    auto yieldNoDock = Colony::calculateWorkedTileYield(col, 0, state, &gameData);
+    assert(yieldNoDock.count == 0);
+
+    // With docks: produces fish
+    col.buildings.docks = 1;
+    auto yieldWithDock = Colony::calculateWorkedTileYield(col, 0, state, &gameData);
+    assert(yieldWithDock.count > 0);
+
+    // Indoor Manufacturing: Cotton -> Cloth
+    col.buildings.weaversHouse = 1;
+    col.stock[static_cast<int>(Colonize::CargoType::Cotton)] = 50;
+    col.stock[static_cast<int>(Colonize::CargoType::Cloth)] = 0;
+    col.occupation[1] = 11; // Master Weaver occupation
+    col.profession[1] = 11; // Master Weaver specialist (doubles to 6)
+    col.tiles[1] = -1;
+
+    auto deltas = Colony::calculateTurnProduction(col, state, &gameData);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Cotton)] == -6);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Cloth)] == 6);
+
+    // Horse Breeding (Story 2.6)
+    col.stock[static_cast<int>(Colonize::CargoType::Horses)] = 10;
+    col.stock[static_cast<int>(Colonize::CargoType::Food)] = 20;
+    deltas = Colony::calculateTurnProduction(col, state, &gameData);
+    assert(deltas[static_cast<int>(Colonize::CargoType::Horses)] > 0);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 8. Test Story 2.5: Construction Projects & Rush Buying
+void test_construction_and_rush_buy() {
+    std::cout << "Testing Story 2.5: Construction Projects & Rush Buying..." << std::endl;
+    GameState state;
+    auto gameData = loadGameData();
+
+    Colonize::ColonyData col{};
+    col.population = 4;
+    col.nation = 0;
+    col.hammers = 10;
+    col.buildingInProduction = 0; // Stockade (cost 64, tools 0)
+
+    // Available projects query
+    auto projects = Colony::getAvailableConstructionProjects(col, state, &gameData);
+    assert(!projects.empty());
+
+    // Project costs & names
+    int cost = Colony::getProjectCost(0, &gameData);
+    assert(cost == 64);
+    assert(Colony::getProjectToolsRequired(0, &gameData) == 0);
+    assert(!Colony::getProjectName(0, &gameData).empty());
+
+    // Rush buy cost calculation: remaining hammers = 64 - 10 = 54. 54 * 2 = 108 gold
+    int rushCost = Colony::calculateRushBuyCost(col, &gameData);
+    assert(rushCost == 108);
+
+    // Rush buy execution with insufficient gold
+    state.getNation(0).gold = 50;
+    assert(!Colony::rushBuyConstruction(col, state, &gameData));
+
+    // Rush buy execution with sufficient gold (fills hammers, does not complete instantly)
+    state.getNation(0).gold = 200;
+    assert(Colony::rushBuyConstruction(col, state, &gameData));
+    assert(state.getNation(0).gold == 200 - 108);
+    assert(col.hammers == 64);
+    assert(col.buildings.stockade == 0); // Not completed immediately
+    assert(col.buildingInProduction == 0);
+
+    // Test openConstructionDialog menu styling & pagination
+    int cIdx = state.addColony(col);
+    ColonyScreen colonyScreen(&state, cIdx);
+    auto gdPtr = std::make_shared<Colonize::GameData>(loadGameData());
+    colonyScreen.setGameData(gdPtr);
+    colonyScreen.openConstructionDialog(0);
+
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+    assert(colonyScreen.getActiveDialog()->getWidth().value_or(0) == 194);
+    assert(!colonyScreen.getActiveDialog()->getProcessedLines().empty());
+
+    const auto& opts0 = colonyScreen.getActiveDialog()->getOptions();
+    assert(!opts0.empty());
+    assert(opts0[0].text == "(No Production)");
+
+    // Turn advance completes the rush-bought building naturally on next turn!
+    auto turnRes = TurnSystem::advanceTurn(state, gameData);
+    assert(state.getColonies()[cIdx].buildings.stockade == 1);
+    assert(state.getColonies()[cIdx].buildingInProduction == 255);
+    assert(state.getColonies()[cIdx].hammers == 0);
+    bool foundBuiltAlert = false;
+    for (const auto& alert : turnRes.alerts) {
+        if (alert.kind == TurnAlertKind::BuildingCompleted && alert.colonyIndex == cIdx) {
+            foundBuiltAlert = true;
+            assert(alert.placeholderString1 == "Stockade");
+            break;
+        }
+    }
+    assert(foundBuiltAlert);
+
+    // Test rush buy of project requiring tools (e.g. Artillery project 43: 120 hammers, 40 tools)
+    auto& cRef = state.getColonies()[cIdx];
+    cRef.buildingInProduction = 43; // Artillery
+    cRef.hammers = 100; // missing 20 hammers -> 40 gold
+    cRef.stock[static_cast<int>(Colonize::CargoType::Tools)] = 30; // missing 10 tools
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Tools, 5); // 5 gold per tool
+    // Missing hammers = 120 - 100 = 20 -> 40 gold.
+    // Missing tools = 40 - 30 = 10 -> 10 * 5 = 50 gold.
+    // Total cost = 90 gold.
+    int artCost = Colony::calculateRushBuyCost(cRef, &state, &gameData);
+    assert(artCost == 90);
+    state.getNation(0).gold = 100;
+    assert(Colony::rushBuyConstruction(cRef, state, &gameData));
+    assert(state.getNation(0).gold == 10);
+    assert(cRef.hammers == 120);
+    assert(cRef.stock[static_cast<int>(Colonize::CargoType::Tools)] == 40);
+    assert(cRef.buildingInProduction == 43);
+
+    // Advance turn to finish Artillery
+    size_t unitsBefore = state.getUnits().size();
+    auto turnRes2 = TurnSystem::advanceTurn(state, gameData);
+    assert(state.getColonies()[cIdx].buildingInProduction == 255);
+    assert(state.getColonies()[cIdx].hammers == 0);
+    assert(state.getColonies()[cIdx].stock[static_cast<int>(Colonize::CargoType::Tools)] == 0); // 40 tools consumed
+    assert(state.getUnits().size() == unitsBefore + 1);
+    assert(state.getUnits().back().type == static_cast<uint8_t>(Colonize::UnitType::Artillery));
+
+    // Check project names are uppercase and cost formatting has rightText
+    if (opts0.size() > 2) {
+        assert(!opts0[1].rightText.empty());
+        assert(opts0[1].rightText.find("Hammers") != std::string::npos);
+    }
+
+    auto liveProjects = Colony::getAvailableConstructionProjects(state.getColonies()[cIdx], state, gdPtr.get());
+    size_t totalProjects = liveProjects.size() + 1;
+    if (totalProjects <= 16) {
+        assert(opts0.size() == totalProjects + 1);
+        assert(opts0.back().text.empty());
+        assert(opts0.back().rightText == "(F1 for Help)");
+    } else {
+        assert(opts0.size() == 17);
+        assert(opts0[16].text == "(More)");
+        assert(opts0[16].rightText == "(F1 for Help)");
+
+        // Click (More)
+        colonyScreen.getActiveDialog()->activateOption(16);
+        assert(colonyScreen.getActiveDialog() != nullptr);
+        assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+        const auto& opts1 = colonyScreen.getActiveDialog()->getOptions();
+        assert(!opts1.empty());
+        assert(opts1.back().text == "(Previous)");
+
+        // Click (Previous)
+        colonyScreen.getActiveDialog()->activateOption(static_cast<int>(opts1.size() - 1));
+        assert(colonyScreen.getActiveDialog() != nullptr);
+        assert(colonyScreen.getActiveDialog()->getOptions()[16].text == "(More)");
+    }
+
+    // Activating option 0 selects (No Production)
+    colonyScreen.getActiveDialog()->activateOption(0);
+    assert(state.getColonies()[cIdx].buildingInProduction == 255);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 9. Test Stories 2.7 - 2.10: Turn Progression, Education, Arming & Disarming
+void test_education_and_arming_flow() {
+    std::cout << "Testing Stories 2.7 - 2.10: Education, Arming & Disarming..." << std::endl;
+    GameState state;
+    auto gameData = loadGameData();
+
+    Colonize::ColonyData col{};
+    col.x = 15; col.y = 15;
+    col.nation = 0;
+    col.population = 5;
+    col.buildings.townHall = 1;
+    col.buildings.schoolhouse = 1; // 1 faculty slot
+    col.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 100;
+    col.stock[static_cast<int>(Colonize::CargoType::Horses)] = 100;
+    col.stock[static_cast<int>(Colonize::CargoType::Tools)] = 100;
+
+    col.occupation[0] = 18; col.profession[0] = 14; // Teacher: Master Blacksmith
+    col.occupation[1] = 18; col.profession[1] = 19; // Student: Free Colonist
+
+    // A. School capacity & slots
+    assert(Colony::getSchoolCapacity(col) == 1);
+    Colony::SchoolSlot slot{};
+    slot.teacherIdx = 0;
+    slot.studentIdx = 1;
+    slot.turnsWorked = 0;
+    slot.turnsRequired = 4;
+    Colony::setSchoolSlot(col, 0, slot);
+
+    auto readSlot = Colony::getSchoolSlot(col, 0);
+    assert(readSlot.teacherIdx == 0);
+    assert(readSlot.studentIdx == 1);
+    assert(readSlot.turnsRequired == 4);
+
+    // B. Arming a Soldier (Story 2.10)
+    assert(Colony::canArmSoldier(col, 2));
+    assert(Colony::armSoldier(col, state, 2));
+    assert(col.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 50);
+    assert(col.population == 4);
+    assert(state.getUnits().size() == 1);
+    assert(state.getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Soldier));
+
+    // C. Mounting a Dragoon (Story 2.10)
+    assert(Colony::canMountDragoon(col, 0, state));
+    assert(Colony::mountDragoon(col, state, 0));
+    assert(col.stock[static_cast<int>(Colonize::CargoType::Horses)] == 50);
+    assert(state.getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Dragoon));
+
+    // D. Disarming Unit back into Colony (Story 2.10)
+    assert(Colony::canDisarmUnit(col, 0, state));
+    assert(Colony::disarmUnit(col, state, 0));
+    assert(col.population == 5);
+    assert(col.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 100);
+    assert(col.stock[static_cast<int>(Colonize::CargoType::Horses)] == 100);
+
+    // E. Stockade minimum population 3 restriction
+    col.buildings.stockade = 1;
+    col.population = 3;
+    assert(!Colony::canArmSoldier(col, 0)); // Cannot arm when pop <= 3 in a stockade colony
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 10. Test Founding Colonist Auto-Assignment and Barrier Removal / Abandon
+void test_founding_auto_assignment_and_barrier_removal() {
+    std::cout << "Testing Founding Colonist Auto-Assignment and Barrier Removal / Abandon..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+
+    // Surround tile (4,4) with plains tiles
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            state->setTile(0, 4 + dx, 4 + dy, makeTile(0x02)); // Plains
+        }
+    }
+
+    // 1. Auto-assignment of Master Carpenter (profession 13) to Carpenter's Shop (occupation 13)
+    Colonize::UnitData carpenterUnit{};
+    carpenterUnit.x = 4;
+    carpenterUnit.y = 4;
+    carpenterUnit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    carpenterUnit.profession = 13; // Master Carpenter
+    carpenterUnit.owner = 0;
+    state->addUnit(carpenterUnit);
+
+    int colIdx = UnitActionSystem::executeFoundColony(*state, 0, "NewCarpenterTown", &gameData);
+    assert(colIdx >= 0);
+    assert(state->getColonies().size() == 1);
+    const auto& cCol = state->getColonies()[colIdx];
+    assert(cCol.population == 1);
+    assert(cCol.occupation[0] == 13); // Assigned to Carpenter's Shop
+
+    // 2. Barrier removal restrictions:
+    // With 1 colonist and stockade == 0: canRemoveColonistToBarrier is true (moving to barrier is allowed to prompt abandon)
+    assert(Colony::canRemoveColonistToBarrier(cCol));
+
+    // Increase population to 2
+    auto& mutableCol = state->getColonies()[colIdx];
+    mutableCol.population = 2;
+    mutableCol.profession[1] = 19; // Free colonist
+    mutableCol.occupation[1] = 19; // Grass
+    assert(Colony::canRemoveColonistToBarrier(mutableCol));
+
+    // Stockade restriction: if stockade built and population <= 3, cannot remove
+    mutableCol.buildings.stockade = 1;
+    mutableCol.population = 3;
+    assert(!Colony::canRemoveColonistToBarrier(mutableCol));
+
+    mutableCol.population = 4;
+    assert(Colony::canRemoveColonistToBarrier(mutableCol));
+
+    // Reset stockade to 0 and remove 1 colonist to map
+    mutableCol.buildings.stockade = 0;
+    mutableCol.population = 2;
+    assert(state->getUnits().empty());
+
+    bool removed = Colony::removeColonistToMap(mutableCol, *state, 1);
+    assert(removed);
+    assert(mutableCol.population == 1);
+    assert(state->getUnits().size() == 1);
+    assert(state->getUnits()[0].x == 4 && state->getUnits()[0].y == 4);
+    assert(state->getUnits()[0].profession == 19);
+
+    // 3. Colony Abandonment when last colonist is removed
+    Colony::abandonColony(colIdx, *state, 0);
+    assert(state->getColonies().empty());
+    // Two units on the map: the one removed earlier, and the last colonist from abandon
+    assert(state->getUnits().size() == 2);
+    assert(state->getUnits()[1].x == 4 && state->getUnits()[1].y == 4);
+    assert(state->getUnits()[1].profession == 13); // Master Carpenter
+
+    // Verify tile claim on layer 2 cleared
+    auto t2 = state->getTile(2, 4, 4);
+    assert((t2.full & 0xF0) == 0); // No colony claim
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 11. Test Wood Production on Conifer Forest & Tory Inefficiency rules
+void test_wood_production_and_inefficiency() {
+    std::cout << "Testing wood production on Conifer Forest & Tory inefficiency rules..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+
+    // Colony at (4,4)
+    Colonize::ColonyData col{};
+    col.x = 4;
+    col.y = 4;
+    col.population = 1;
+    col.profession[0] = 19; // Free Colonist
+    col.occupation[0] = 5;  // Lumberjack
+    col.tiles[0] = 0;       // Working tile index 0: (-1, -1) -> (3, 3)
+    col.rebelDividend = 0;
+    col.rebelDivisor = 100; // 0% Sons of Liberty
+
+    // Tile index 0 is (0, -1) -> (4, 3)
+    // Set (4,3) as Light Conifer Forest (0x04 Grassland | 0x08 LightForest = 0x0C)
+    state->setTile(0, 4, 3, makeTile(0x0C));
+    state->setTile(1, 4, 3, makeTile(0x00));
+
+    // 1. Free Colonist on Conifer Forest yields exactly 3 lumber
+    auto y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 3);
+
+    // 2. Heavy Conifer Forest (0x04 Grassland | 0x10 HeavyForest = 0x14) yields same 3 lumber
+    state->setTile(0, 4, 3, makeTile(0x14));
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 3);
+
+    // 3. Road on Conifer Forest adds +1 lumber -> 4 lumber
+    state->setTile(1, 4, 3, makeTile(0x10)); // Road
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 4);
+
+    // 4. Expert Lumberjack (profession 5) doubles output -> (3 + 1) * 2 = 8 lumber with road
+    col.profession[0] = 5; // Expert Lumberjack
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 8);
+
+    // Without road: 3 * 2 = 6 lumber
+    state->setTile(1, 4, 3, makeTile(0x00));
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 6);
+
+    // 5. Indentured Servant (profession 25) gets -1 penalty -> 3 - 1 = 2 lumber
+    col.profession[0] = 25; // Indentured Servant
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 2);
+
+    // 6. Petty Criminal (profession 26) gets -1 penalty -> 3 - 1 = 2 lumber
+    col.profession[0] = 26; // Petty Criminal
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 2);
+
+    // 7. Tory Inefficiency difficulty tests:
+    // With population = 6 and SoL = 0% (Free Colonist):
+    col.profession[0] = 19; // Free Colonist
+    col.population = 6;
+    // On Discoverer difficulty, Tory threshold is 10. With 6 Tories, 6 < 10, penalty is 0 -> 3 lumber!
+    y = Colony::calculateWorkedTileYield(col, 0, *state, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 3);
+
+    // On Viceroy difficulty, Tory threshold is 6. With 6 Tories, 6 / 6 = 1 penalty -> 3 - 1 = 2 lumber!
+    auto viceroyState = GameState::createNewGame(Colonize::Difficulty::Viceroy, Colonize::Nation::English, "Test");
+    viceroyState->setTile(0, 4, 3, makeTile(0x0C));
+    viceroyState->setTile(1, 4, 3, makeTile(0x00));
+    y = Colony::calculateWorkedTileYield(col, 0, *viceroyState, &gameData);
+    assert(y.cargo == Colonize::CargoType::Lumber);
+    assert(y.count == 2);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 12. Test Colonist Profession Selection Menu on Click
+void test_colonist_profession_selection_menu() {
+    std::cout << "Testing Colonist Profession Selection Menu..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Isabella");
+
+    Colonize::ColonyData col{};
+    std::strncpy(col.name, "Isabella", sizeof(col.name));
+    col.x = 4;
+    col.y = 4;
+    col.nation = 2; // Spanish
+    col.population = 2;
+    col.profession[0] = 19; // Free Colonist
+    col.occupation[0] = 7;  // Silver Miner
+    col.profession[1] = 19; // Free Colonist
+    col.occupation[1] = 13; // Carpenter
+    for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+    col.tiles[1] = 0; // Citizen 0 works tile 1 (dx=1, dy=-1 -> (5, 3))
+
+    // Default buildings built
+    col.buildings.townHall = 1;
+    col.buildings.carpentersShop = 1;
+    col.buildings.rumDistillersHouse = 1;
+    col.buildings.blacksmithsHouse = 1;
+    col.buildings.weaversHouse = 1;
+    col.buildings.tobacconistsHouse = 1;
+    col.buildings.furTradersHouse = 1;
+    col.buildings.church = 0;
+    col.buildings.armory = 0;
+    col.buildings.schoolhouse = 0;
+
+    state->addColony(col);
+
+    // Setup tile 1 (East: 5, 4) as Mountains with mine
+    state->setTile(0, 5, 4, makeTile(0x06 | 0xA0));
+    state->setTile(1, 5, 4, makeTile(0x40));
+
+    // Setup tile 0 (North: 4, 3) as Conifer Forest with road
+    state->setTile(0, 4, 3, makeTile(0x0C));
+    state->setTile(1, 4, 3, makeTile(0x18));
+
+    // Verify potential yields
+    int silverOnTile1 = Colony::calculatePotentialWorkedTileYield(col, 1, 7, 19, *state, &gameData).count;
+    assert(silverOnTile1 >= 1);
+    int lumberOnTile0 = Colony::calculatePotentialWorkedTileYield(col, 0, 5, 19, *state, &gameData).count;
+    assert(lumberOnTile0 >= 3);
+
+    // Indoor worker production
+    int carpProd = Colony::calculateIndoorWorkerProduction(col, 13, 19, *state, &gameData);
+    assert(carpProd == 3);
+
+    // Create ColonyScreen
+    ColonyScreen colonyScreen(state.get(), 0);
+
+    // Test clicking citizen 0 on map tile via event simulation
+    // Click on mini-map worked tile 1 (East: dx=1, dy=0 -> x in 272..295, y in 56..79)
+    SDL_Event mouseDownEvent{};
+    mouseDownEvent.type = SDL_MOUSEBUTTONDOWN;
+    mouseDownEvent.button.button = SDL_BUTTON_LEFT;
+    mouseDownEvent.button.x = 280;
+    mouseDownEvent.button.y = 68;
+    colonyScreen.handleEvent(mouseDownEvent);
+
+    // Release mouse at same location (pure click) -> opens profession menu!
+    SDL_Event mouseUpEvent{};
+    mouseUpEvent.type = SDL_MOUSEBUTTONUP;
+    mouseUpEvent.button.button = SDL_BUTTON_LEFT;
+    mouseUpEvent.button.x = 280;
+    mouseUpEvent.button.y = 68;
+    colonyScreen.handleEvent(mouseUpEvent);
+
+    // Verify dialog is active and uses small font size
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+
+    // A colony with <= 16 built jobs (Isabella has 16 jobs: 9 outdoor + 7 default indoor)
+    // must NOT display (More) or (Previous) since it does not make the messagebox taller than the screen
+    const auto& initialOptions = colonyScreen.getActiveDialog()->getOptions();
+    assert(initialOptions.size() == 16);
+    for (const auto& opt : initialOptions) {
+        assert(opt.text != "(More)");
+        assert(opt.text != "(Previous)");
+    }
+
+    // Now test pagination when a colony has more than 16 built jobs (e.g. 19 jobs)
+    auto& liveCol = state->getColonies()[0];
+    liveCol.buildings.church = 1;
+    liveCol.buildings.armory = 1;
+    liveCol.buildings.schoolhouse = 1;
+
+    // Open select profession dialog for citizen 0 on page 0:
+    colonyScreen.openSelectProfessionDialog(0, 0);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+    const auto& paginatedPage0 = colonyScreen.getActiveDialog()->getOptions();
+    // 16 jobs + 1 footer option ((More)) = 17 options
+    assert(paginatedPage0.size() == 17);
+    assert(paginatedPage0[16].text == "(More)");
+    assert(paginatedPage0[16].rightText == "(F1 for Help)");
+
+    // Activating (More) replaces messagebox content with remaining jobs list and (Previous) in footer
+    colonyScreen.getActiveDialog()->activateOption(16);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+    const auto& paginatedPage1 = colonyScreen.getActiveDialog()->getOptions();
+    // Remaining jobs: 19 - 16 = 3 jobs + 1 footer option ((Previous)) = 4 options
+    assert(paginatedPage1.size() == 4);
+    assert(paginatedPage1.back().text == "(Previous)");
+    assert(paginatedPage1.back().rightText == "(F1 for Help)");
+
+    // Activating (Previous) goes back to previous page
+    colonyScreen.getActiveDialog()->activateOption(3);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
+    assert(colonyScreen.getActiveDialog()->getOptions().size() == 17);
+    assert(colonyScreen.getActiveDialog()->getOptions()[16].text == "(More)");
+
+    // Activating a job option switches occupation and dismisses the dialog
+    colonyScreen.getActiveDialog()->activateOption(5); // Lumberjack (job 5)
+    assert(liveCol.tiles[1] == 0); // citizen stays on tile 1
+    assert(liveCol.occupation[0] == 5);
+
+    // Switch citizen 0 to indoor job (Carpenter 13): citizen moves from tile 1 into building
+    Colony::assignToBuilding(liveCol, 0, 13);
+    assert(liveCol.tiles[1] == -1);
+    assert(liveCol.occupation[0] == 13);
+
+    // Now citizen 0 is indoors; switch to raw resource job (Silver Miner 7):
+    // Moves to best unworked tile (tile 1)
+    colonyScreen.openSelectProfessionDialog(0, 0);
+    colonyScreen.getActiveDialog()->activateOption(7); // Silver Miner
+    assert(liveCol.tiles[1] == 0);
+    assert(liveCol.occupation[0] == 7);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 13. Test Colony View Modes (Tab 0: Resource Output, Tab 1: Units Present, Tab 2: Building) & BUY/CHANGE controls
+void test_colony_view_modes_and_buttons() {
+    std::cout << "Testing colony view modes and BUY/CHANGE buttons..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+
+    Colonize::ColonyData col{};
+    col.x = 4;
+    col.y = 4;
+    col.population = 1;
+    col.buildingInProduction = 0; // Stockade
+    col.hammers = 10;
+    state->getColonies().push_back(col);
+
+    ColonyScreen colonyScreen(state.get(), 0);
+    colonyScreen.setGameData(std::make_shared<Colonize::GameData>(loadGameData()));
+
+    // 1. Initial view mode must be 0 (Resource Output tab)
+    assert(colonyScreen.getActiveViewMode() == 0);
+
+    // 2. Click in the area where BUY would be (x=220, y=140) while in Mode 0: must NOT trigger rush buy dialog
+    SDL_Event clickEvent{};
+    clickEvent.type = SDL_MOUSEBUTTONDOWN;
+    clickEvent.button.button = SDL_BUTTON_LEFT;
+    clickEvent.button.x = 220;
+    clickEvent.button.y = 140;
+    colonyScreen.handleEvent(clickEvent);
+    assert(colonyScreen.getActiveDialog() == nullptr);
+
+    // 3. Click on third button (x=310, y=170) -> switches to Mode 2 (Building / Construction tab)
+    clickEvent.button.x = 310;
+    clickEvent.button.y = 170;
+    colonyScreen.handleEvent(clickEvent);
+    assert(colonyScreen.getActiveViewMode() == 2);
+
+    // 4. In Mode 2, click BUY (x=220, y=140) -> opens rush buy dialog
+    clickEvent.button.x = 220;
+    clickEvent.button.y = 140;
+    colonyScreen.handleEvent(clickEvent);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    colonyScreen.closeActiveDialog();
+    assert(colonyScreen.getActiveDialog() == nullptr);
+
+    // 5. In Mode 2, click CHANGE (x=280, y=140) -> opens construction selection dialog
+    clickEvent.button.x = 280;
+    clickEvent.button.y = 140;
+    colonyScreen.handleEvent(clickEvent);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    colonyScreen.closeActiveDialog();
+    assert(colonyScreen.getActiveDialog() == nullptr);
+
+    // 6. Press key '1' -> switches to Mode 0 (Resource Output)
+    SDL_Event keyEvent{};
+    keyEvent.type = SDL_KEYDOWN;
+    keyEvent.key.keysym.sym = SDLK_1;
+    colonyScreen.handleEvent(keyEvent);
+    assert(colonyScreen.getActiveViewMode() == 0);
+
+    // 7. Press key 'b' -> switches to Mode 2 and opens rush buy dialog
+    keyEvent.key.keysym.sym = SDLK_b;
+    colonyScreen.handleEvent(keyEvent);
+    assert(colonyScreen.getActiveViewMode() == 2);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    colonyScreen.closeActiveDialog();
+    assert(colonyScreen.getActiveDialog() == nullptr);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+void test_indoor_colonist_appearance_and_hammers() {
+    std::cout << "Testing indoor colonist appearance in front of buildings & hammer display..." << std::endl;
+    auto gameData = loadGameData();
+    GameState state;
+
+    Colonize::ColonyData colony{};
+    std::strncpy(colony.name, "Recife", sizeof(colony.name) - 1);
+    colony.x = 10;
+    colony.y = 10;
+    colony.nation = 0;
+    std::strncpy(colony.name, "Isabella", sizeof(colony.name));
+    colony.population = 2;
+    colony.buildings.carpentersShop = 1;
+    colony.buildings.blacksmithsHouse = 1;
+    for (int t = 0; t < 8; ++t) colony.tiles[t] = -1;
+
+    // Colonist 0: Master Blacksmith (profession 14), assigned to Carpenter's Shop (occupation 13)
+    colony.profession[0] = 14; // Master Blacksmith
+    colony.occupation[0] = 13; // Carpenter
+    // Colonist 1: Free colonist on grass
+    colony.profession[1] = 0;
+    colony.occupation[1] = 19;
+
+    colony.buildingInProduction = 1; // Fort (cost = 120 hammers, 100 tools)
+    colony.hammers = 40;
+    colony.stock[static_cast<int>(Colonize::CargoType::Tools)] = 30; // 30 tools (missing 70)
+
+    int cIdx = state.addColony(colony);
+    ColonyScreen colonyScreen(&state, cIdx, 2);
+
+    auto spots = colonyScreen.getIndoorWorkerSpots(colony);
+    assert(spots.size() == 1);
+    assert(spots[0].citizenIndex == 0);
+    assert(spots[0].occupation == 13);
+    // Layout 0: Carpenter's shop is at (15, 103), w=44, h=22 -> single colonist centered at frontage x = 45, y = 111 (lowered 2px)
+    assert(spots[0].x == 45);
+    assert(spots[0].y == 111);
+
+    // Test 2 colonists in Carpenter's shop -> evenly spaced across frontage
+    colony.occupation[1] = 13; // Carpenter
+    auto spots2 = colonyScreen.getIndoorWorkerSpots(colony);
+    assert(spots2.size() == 2);
+    assert(spots2[0].x == 39);
+    assert(spots2[1].x == 51);
+
+    // Reset colonist 1 back to grass for remaining tests
+    colony.occupation[1] = 19;
+
+    // Test clicking directly on the indoor worker in front of the carpenter's shop
+    SDL_Event clickEvent{};
+    clickEvent.type = SDL_MOUSEBUTTONDOWN;
+    clickEvent.button.button = SDL_BUTTON_LEFT;
+    clickEvent.button.x = spots[0].x + 2;
+    clickEvent.button.y = spots[0].y + 2;
+    colonyScreen.handleEvent(clickEvent);
+
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::Citizen);
+    assert(colonyScreen.getSelectedCitizenIndex() == 0);
+    assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementBuilding);
+
+    // Test building tools requirements and costs
+    int cost = Colony::getProjectCost(colony.buildingInProduction, &gameData);
+    int toolsReq = Colony::getProjectToolsRequired(colony.buildingInProduction, &gameData);
+    assert(cost == 120);
+    assert(toolsReq == 100);
+
+    // Test Colony::hasBuilding
+    Colonize::BuildingFlags b{};
+    assert(Colony::hasBuilding(b, 0) == false); // Stockade tier 1
+    assert(Colony::hasBuilding(b, 1) == false); // Fort tier 2
+    b.stockade = 1;
+    assert(Colony::hasBuilding(b, 0) == true);
+    assert(Colony::hasBuilding(b, 1) == false);
+    b.stockade = 2;
+    assert(Colony::hasBuilding(b, 0) == true);
+    assert(Colony::hasBuilding(b, 1) == true);
+    assert(Colony::hasBuilding(b, 2) == false);
+
+    // Test Colony model hammer methods
+    Colony colModel(state.getColonies()[cIdx], state, &gameData);
+    assert(colModel.getHammers() == 40);
+    colModel.addHammers(5);
+    assert(colModel.getHammers() == 45);
+    colModel.setHammers(40);
+    assert(colModel.getHammers() == 40);
+
+    // Test SaveGame persistence of colony hammers and production
+    auto save = state.toSaveGame();
+    assert(save.getColonies()[cIdx].hammers == 40);
+    assert(save.getColonies()[cIdx].buildingInProduction == 1);
+    auto reloaded = GameState::loadFromSaveGame(save);
+    assert(reloaded->getColonies()[cIdx].hammers == 40);
+    assert(reloaded->getColonies()[cIdx].buildingInProduction == 1);
+
+    // Test: clicking on an empty building while a colonist is selected does NOT move the colonist
+    auto& colRef = state.getColonies()[cIdx];
+    colRef.buildings.blacksmithsHouse = 1;
+    assert(colRef.occupation[1] == 19); // Citizen 1 on grass
+    SDL_Event grassClick{};
+    grassClick.type = SDL_MOUSEBUTTONDOWN;
+    grassClick.button.button = SDL_BUTTON_LEFT;
+    grassClick.button.x = 2 + 1 * 12 + 2;
+    grassClick.button.y = 145;
+    colonyScreen.handleEvent(grassClick);
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::Citizen);
+    assert(colonyScreen.getSelectedCitizenIndex() == 1);
+
+    // Click on Blacksmith's house (layout 0: x=173, y=19, w=23, h=27)
+    SDL_Event bldgClick{};
+    bldgClick.type = SDL_MOUSEBUTTONDOWN;
+    bldgClick.button.button = SDL_BUTTON_LEFT;
+    bldgClick.button.x = 175;
+    bldgClick.button.y = 25;
+    colonyScreen.handleEvent(bldgClick);
+    assert(colRef.occupation[1] == 19); // Must NOT move to blacksmith on click
+
+    // Test: clicking on sentry colonist at the fence switches selection and does NOT trigger abandon dialog
+    Colonize::UnitData sentryUnit{};
+    sentryUnit.x = colRef.x;
+    sentryUnit.y = colRef.y;
+    sentryUnit.owner = colRef.nation;
+    sentryUnit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    sentryUnit.order = static_cast<uint8_t>(Colonize::UnitOrder::Sentry);
+    state.addUnit(sentryUnit);
+
+    SDL_Event sentryClick{};
+    sentryClick.type = SDL_MOUSEBUTTONDOWN;
+    sentryClick.button.button = SDL_BUTTON_LEFT;
+    sentryClick.button.x = 123 + 34 + 2;
+    sentryClick.button.y = 107 + 3 + 2;
+    colonyScreen.handleEvent(sentryClick);
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+    assert(!colonyScreen.hasActiveDialog());
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+static void test_fence_colonists_and_dragging() {
+    std::cout << "Running test_fence_colonists_and_dragging()..." << std::endl;
+
+    GameState state;
+    Colonize::ColonyData colData{};
+    colData.x = 10;
+    colData.y = 10;
+    colData.nation = 0;
+    std::memcpy(colData.name, "FenceTest", 10);
+    colData.population = 2;
+    colData.occupation[0] = 0; // farmer
+    colData.profession[0] = 19;
+    colData.occupation[1] = 19; // grass
+    colData.profession[1] = 19;
+    colData.buildings.townHall = 1;
+    colData.buildings.blacksmithsHouse = 1;
+    colData.tiles[0] = 0;
+    for (int t = 1; t < 8; ++t) colData.tiles[t] = -1;
+
+    int colIdx = state.addColony(colData);
+    auto& colRef = state.getColonies()[colIdx];
+
+    // 1. Add an unarmed colonist (Expert Ore Miner) to the colony tile on the map
+    Colonize::UnitData outsideColonist{};
+    outsideColonist.x = colRef.x;
+    outsideColonist.y = colRef.y;
+    outsideColonist.owner = colRef.nation;
+    outsideColonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    outsideColonist.profession = 6; // ExpertOreMiner
+    int colonistUnitIdx = state.addUnit(outsideColonist);
+
+    ColonyScreen colonyScreen(&state, colIdx, 1);
+
+    // Verify unarmed colonist on tile is included in stationed units at the fence
+    auto stationedUnits = colonyScreen.getColonyMilitaryUnitIndices(colRef);
+    assert(stationedUnits.size() == 1);
+    assert(stationedUnits[0] == colonistUnitIdx);
+
+    // Click on the colonist at the fence (layout 0: x=123, y=107 -> sentry at x=123+34=157, y=107+3=110)
+    SDL_Event fenceClick{};
+    fenceClick.type = SDL_MOUSEBUTTONDOWN;
+    fenceClick.button.button = SDL_BUTTON_LEFT;
+    fenceClick.button.x = 158;
+    fenceClick.button.y = 112;
+    colonyScreen.handleEvent(fenceClick);
+
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+    assert(colonyScreen.getDraggedOutsideUnitIndex() == colonistUnitIdx);
+
+    // Drag and drop onto Town Hall (layout 0 townHall: x=87, y=12, w=53, h=37)
+    SDL_Event townHallDrop{};
+    townHallDrop.type = SDL_MOUSEBUTTONUP;
+    townHallDrop.button.button = SDL_BUTTON_LEFT;
+    townHallDrop.button.x = 95;
+    townHallDrop.button.y = 20;
+    colonyScreen.handleEvent(townHallDrop);
+
+    // Colonist should now have joined the colony workforce in Town Hall!
+    assert(colRef.population == 3);
+    assert(colRef.occupation[2] == 17); // Statesman / Town Hall
+    assert(colRef.profession[2] == 6);  // Preserved ExpertOreMiner profession
+    assert(state.getUnits()[colonistUnitIdx].type == 0xFF); // Map unit consumed
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::Citizen);
+    assert(colonyScreen.getSelectedCitizenIndex() == 2);
+
+    // 2. Add an armed Soldier to the colony tile on the map
+    Colonize::UnitData armedSoldier{};
+    armedSoldier.x = colRef.x;
+    armedSoldier.y = colRef.y;
+    armedSoldier.owner = colRef.nation;
+    armedSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    armedSoldier.profession = 21; // Veteran Soldier
+    int soldierUnitIdx = state.addUnit(armedSoldier);
+
+    stationedUnits = colonyScreen.getColonyMilitaryUnitIndices(colRef);
+    assert(stationedUnits.size() == 1);
+    assert(stationedUnits[0] == soldierUnitIdx);
+
+    // Drag soldier from fence to outdoor mini-map tile 1 (east: dx=1, dy=0 -> x=272, y=68)
+    fenceClick.button.x = 158;
+    fenceClick.button.y = 112;
+    colonyScreen.handleEvent(fenceClick);
+    assert(colonyScreen.getDraggedOutsideUnitIndex() == soldierUnitIdx);
+
+    int initialMuskets = colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)];
+    SDL_Event tileDrop{};
+    tileDrop.type = SDL_MOUSEBUTTONUP;
+    tileDrop.button.button = SDL_BUTTON_LEFT;
+    tileDrop.button.x = 272;
+    tileDrop.button.y = 68;
+    colonyScreen.handleEvent(tileDrop);
+
+    assert(colRef.population == 4);
+    assert(colRef.tiles[1] == 3); // Worker 3 assigned to East tile (index 1)
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == initialMuskets + 50); // Muskets returned!
+    assert(state.getUnits()[soldierUnitIdx].type == 0xFF);
+
+    // 3. Drag a colonist from the colony to the barrier / fence
+    colonyScreen.setSelectedCitizenIndex(3);
+    SDL_Event citizenClick{};
+    citizenClick.type = SDL_MOUSEBUTTONDOWN;
+    citizenClick.button.button = SDL_BUTTON_LEFT;
+    citizenClick.button.x = 272;
+    citizenClick.button.y = 68;
+    colonyScreen.handleEvent(citizenClick);
+
+    // Drop onto barrier (layout 0: x=123..196, y=107..125)
+    SDL_Event barrierDrop{};
+    barrierDrop.type = SDL_MOUSEBUTTONUP;
+    barrierDrop.button.button = SDL_BUTTON_LEFT;
+    barrierDrop.button.x = 135;
+    barrierDrop.button.y = 115;
+    colonyScreen.handleEvent(barrierDrop);
+
+    assert(colRef.population == 3);
+    stationedUnits = colonyScreen.getColonyMilitaryUnitIndices(colRef);
+    assert(!stationedUnits.empty());
+    int newOutsideUnitIdx = stationedUnits.back();
+    const auto& newUnit = state.getUnits()[newOutsideUnitIdx];
+    assert(newUnit.type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
     test_colony_founding_eligibility();
     test_colony_founding_execution();
-    std::cout << "\nAll Colony Founding Tests Passed Successfully!\n";
+    test_discovery_of_new_world_and_landho();
+    test_citizen_allocation_and_specialty();
+    test_indoor_manufacturing_and_dock_requirement();
+    test_construction_and_rush_buy();
+    test_education_and_arming_flow();
+    test_founding_auto_assignment_and_barrier_removal();
+    test_wood_production_and_inefficiency();
+    test_colonist_profession_selection_menu();
+    test_colony_view_modes_and_buttons();
+    test_indoor_colonist_appearance_and_hammers();
+    test_fence_colonists_and_dragging();
+    std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }
+
+

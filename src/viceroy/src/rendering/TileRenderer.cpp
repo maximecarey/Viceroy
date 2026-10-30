@@ -42,7 +42,7 @@ bool TileRenderer::hasFeatureAt(const GameState& gameState, int tileX, int tileY
     }
 
     const uint8_t terrainByte = gameState.getTile(0, tileX, tileY).full;
-    const bool isWater = (terrainByte & 0x10) != 0 && (terrainByte & 0x08) != 0;
+    const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater && featureMask != Colonize::TerrainFeature::River) {
         return false;
     }
@@ -73,13 +73,14 @@ std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, 
     }
 
     const uint8_t tile = gameState.getTile(0, tileX, tileY).full;
-    const bool isWater = (tile & 0x10) != 0 && (tile & 0x08) != 0;
+    const bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater) {
         return indices;
     }
 
     const int tileType = (tile & Colonize::TerrainFeature::TerrainTypeMask);
-    const bool hasForest = (tile & 0x08) != 0 && (tile & 0x10) == 0;
+    const uint8_t forestBits = tile & Colonize::TerrainFeature::ForestMask;
+    const bool hasForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isMountain = (tile & 0xA0) == 0xA0;
     const bool isHill = (tile & 0x20) != 0 && (tile & 0x80) == 0;
     const bool isMajorRiver = (tile & 0xC0) == 0xC0;
@@ -101,7 +102,8 @@ std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, 
                 return false;
             }
             const uint8_t neighbor = gameState.getTile(0, x, y).full;
-            const bool neighborForest = (neighbor & 0x08) != 0 && (neighbor & 0x10) == 0;
+            const uint8_t nForestBits = neighbor & Colonize::TerrainFeature::ForestMask;
+            const bool neighborForest = (nForestBits == Colonize::TerrainFeature::LightForest || nForestBits == Colonize::TerrainFeature::HeavyForest);
             const bool isDesertCacti = (neighbor & Colonize::TerrainFeature::TerrainTypeMask) == 1 && neighborForest;
             return neighborForest && !isDesertCacti;
         };
@@ -135,7 +137,7 @@ int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tile
     }
     const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
     const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
-    const bool isWater = (l0 & 0x10) != 0 && (l0 & 0x08) != 0;
+    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater) {
         return -1;
     }
@@ -151,7 +153,8 @@ int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tile
         return Colonize::PhysResource::SmallSilver;
     }
 
-    const bool isForest = (l0 & 0x08) != 0 && (l0 & 0x10) == 0;
+    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     if (!isForest) {
         return Colonize::PhysMisc::PlowedField;
     }
@@ -167,8 +170,9 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
     const uint8_t terrainByte = gameState.getTile(0, tileX, tileY).full;
     const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
     const uint8_t l2 = gameState.getTile(2, tileX, tileY).full;
-    const bool isWater = (terrainByte & 0x10) != 0 && (terrainByte & 0x08) != 0;
-    const bool isForest = (terrainByte & 0x08) != 0 && (terrainByte & 0x10) == 0;
+    const uint8_t forestBits = terrainByte & Colonize::TerrainFeature::ForestMask;
+    const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
     uint8_t offsetByte = gameState.getTail().unknown[0x264];
@@ -257,7 +261,7 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
                         int ny = tileY + dy;
                         if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
                             uint8_t nTerrain = gameState.getTile(0, nx, ny).full;
-                            if (!((nTerrain & 0x10) != 0 && (nTerrain & 0x08) != 0)) {
+                            if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
                                 nearLand = true;
                                 break;
                             }

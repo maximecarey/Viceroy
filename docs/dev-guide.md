@@ -34,16 +34,17 @@ Viceroy/
 ├── src/
 │   ├── colonize/       # libcolonize: Standalone C++17 parser library for DOS asset formats
 │   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
-│   ├── viceroy/        # Main game client executable:
-│   │   ├── widgets/    # UI widgets & map viewport (MapViewportWidget, Camera, Roads, Blending)
-│   │   ├── rendering/  # Renderers, animation compositor, TextCache, and drawing helpers
+│   ├── viceroy/        # Main game client executable & viceroy_lib static library:
+│   │   ├── widgets/    # UI widgets, map viewport, and colony sub-widgets (widgets/colony/)
+│   │   ├── rendering/  # Dialog, Entity, and Tile renderers, animation compositor, TextCache
 │   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
-│   │   ├── game/       # Runtime GameState, actions, and SaveGameLoader
-│   │   └── screens/    # Screen stack (MainMenu, GameScreen, Europe, Woodcuts, Cinematics)
+│   │   ├── models/     # Domain models (Colony economic, yield, construction, and school model)
+│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, Exploration, Turn, UnitAction systems
+│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Cinematics)
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
-│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio)
-├── tools/              # Diagnostic utilities (font inspectors, sprite diff tools, color checkers)
-├── tests/              # Test suite (parsers, memory safety, screen lifecycle, audio verification)
+│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack)
+├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors)
+├── tests/              # Test suites (colonize_tests, movement_tests, turn_tests, colony_founding_tests)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
@@ -128,8 +129,8 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests` — Automated unit test suite
-- `build/bin/font_inspector`, `build/bin/check_font`, etc. — Diagnostic tools
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests` — Automated unit test suites
+- `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors` — Diagnostic tools
 
 ### CMake Build Options
 
@@ -159,15 +160,18 @@ cmake --build build
 
 ### Running Tests Directly
 
-Run the `colonize_tests` binary from the repository root:
+Run any of the test suite binaries from the repository root:
 
 ```bash
 ./build/bin/colonize_tests
+./build/bin/movement_tests
+./build/bin/turn_tests
+./build/bin/colony_founding_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute the suite via CMake's test driver:
+Alternatively, execute all 4 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -175,26 +179,41 @@ ctest --test-dir build --output-on-failure
 
 ### Test Suite Coverage
 
-The test suite in `tests/` covers:
-- **`test_parsers.cpp`**: MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
-- **`test_save_game_loader.cpp`**: Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
-- **`test_movement_system.cpp`**: Epic 1 gameplay mechanics:
+The test suite in `tests/` is split across four test executables:
+- **`colonize_tests` (`test_parsers.cpp`, `test_save_game_loader.cpp`)**:
+  - MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
+  - Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
+- **`movement_tests` (`test_movement_system.cpp`)**: Epic 1 gameplay mechanics:
   - Unit movement allowances, sub-point tracking ($1\text{ MP} = 3\text{ subpoints}$), and terrain costs from `GameData`
   - Road / river transit discounts and guaranteed 1-step rule
   - A* 8-directional pathfinding across land, ocean, and terrain barriers
   - Fog of War sight radius expansion ($1\text{ tile}$ vs $2\text{ tiles}$) and Layer 3 reveal (`0x10 << nation`)
   - Unit orders (`NAMES.TXT @ORDERS`), fortify progression, wait queuing, and clean disbanding
   - Pioneer terrain engineering (Road 3 turns, Plow 5 turns, Clear Forest 8 turns) and tool depletion
-  - Transport chain hold occupation and boarding/disembarkation
-  - Lost City Rumor mathematical determination, dialog outcomes (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`), burial choices, and Hernando de Soto outcome immunity
+  - Transport chain hold occupation, boarding/disembarkation, and multi-unit tile selection dialog (`UnitSelectionDialog`)
+  - Lost City Rumor mathematical determination, dialog outcomes (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`), burial choices, Fountain of Youth 8-recruit wave, and Hernando de Soto outcome immunity
+- **`turn_tests` (`test_turn_system.cpp`)**: Epic 2 & Epic 9 turn lifecycle and colony economy:
+  - Two-phase calendar progression (1492–1600 annual turns, 1600–1850 Spring/Autumn turns) and 1800/1850 game-over cutoffs
+  - Colony resource harvesting, indoor workshop manufacturing, hammer/bell/cross accumulation, and horse breeding
+  - Building construction completion (`@BUILT`), rush-buying math, missing tools (`@NEEDTOOLS` / `@NEEDTOOLS0`), and duplicate building (`@ALREADYHAVE`) alerts
+  - Population growth (`@NEWCOLONIST`), starvation (`@STARVE1`), colony vanishing (`@VANISH`), and warehouse spoilage (`@SPOIL1`)
+  - Sons of Liberty thresholds (`@REBELMAJORITY`, `@REBELUNANIMOUS`) and Tory inefficiency penalties (`@INEFFICIENT`, `@EFFICIENT`)
+  - Schoolhouse, College, and University specialty training graduation
+  - Woodcut milestone triggers (including Pacific Ocean contiguity detection)
+- **`colony_founding_tests` (`test_colony_founding.cpp`)**: Epic 2 colony founding & citizen management:
+  - Colony founding eligibility checks (`@ONLYCOL`, `@SEACOLONY`, `@TOOMOUNTAIN`, `@TOONEAR`, `@TOOMANYCOLONIES`, `@NOPORT`, `@INDIANLAND`)
+  - Sequential colony naming from `COLONY.TXT`, equipment deposit into warehouse, and founding citizen auto-assignment
+  - Citizen drag-and-drop job assignment, stationed unit integration at the fence gate, equipment arming/disarming, stockade population floor (`@KEEPSTOCKADE`), and colony abandonment (`@ABANDON`)
 
 ---
 
 ## Diagnostic Tools
 
-When `BUILD_TOOLS=ON` is enabled, several diagnostic tools are compiled into `build/bin/`:
+When `BUILD_TOOLS=ON` is enabled, four diagnostic tools are compiled into `build/bin/`:
 - **`font_inspector`**: Inspects `.FF` bitmap font glyph metrics, baseline alignment, and kerning.
 - **`check_font`**: Quick CLI validation of font dimensions and character set ranges.
+- **`compare_sprites`**: Compares decoded sprite sheet frames and dimensions for regression testing.
+- **`find_colors`**: Scans palettes and sprite assets to locate specific color indices and RGB mappings.
 
 ---
 

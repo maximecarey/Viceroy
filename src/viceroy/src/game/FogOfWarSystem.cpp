@@ -95,14 +95,33 @@ bool FogOfWarSystem::revealTilesAround(
                 state.setTile(3, tx, ty, t3);
                 revealedAny = true;
 
-                // Check for first sighting of New World land
-                if (nation == state.getHumanPlayerIndex()) {
+                // Check for first sighting of New World coastal land
+                if (nation == state.getHumanPlayerIndex() &&
+                    state.getEventFlags().discoveryOfTheNewWorld == 0 &&
+                    !state.hasPendingNewWorldDiscovery()) {
                     const auto t0 = state.getTile(0, tx, ty);
                     const bool isLand = (t0.full & Colonize::TerrainFeature::Sea) == 0;
-                    if (isLand && state.getEventFlags().discoveryOfTheNewWorld == 0) {
-                        state.getEventFlags().discoveryOfTheNewWorld = 1;
+                    if (isLand) {
+                        bool isCoastal = false;
+                        for (int ady = -1; ady <= 1 && !isCoastal; ++ady) {
+                            for (int adx = -1; adx <= 1 && !isCoastal; ++adx) {
+                                if (adx == 0 && ady == 0) continue;
+                                const int atx = tx + adx;
+                                const int aty = ty + ady;
+                                if (atx >= 0 && atx < Colonize::MAP_WIDTH && aty >= 0 && aty < Colonize::MAP_HEIGHT) {
+                                    const auto at0 = state.getTile(0, atx, aty);
+                                    if ((at0.full & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) {
+                                        isCoastal = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (isCoastal) {
+                            state.setPendingNewWorldDiscovery(true);
+                        }
                     }
                 }
+
             }
         }
     }

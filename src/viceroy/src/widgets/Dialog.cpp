@@ -62,7 +62,7 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
         _inputText = entry.ui.defaultText.value();
     }
 
-    if (_name == "LEADERNAME" || _name == "COLONY" || _name == "RENAMECOLONY") {
+    if (_name == "LEADERNAME" || _name == "COLONY" || _name == "RENAMECOLONY" || _name == "LANDHO") {
         _compactInputLayout = true;
         _hasInputField = true;
     }
@@ -76,7 +76,8 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _y = spec.y;
     _smallFont = spec.smallFont;
     _isCheckbox = spec.checkbox;
-    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY");
+    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY") || (spec.name == "LANDHO");
+    _compactOptionSpacing = spec.compactOptionSpacing;
     _portraitAsset = spec.portraitAsset;
     _placeholders = spec.placeholders;
 
@@ -95,6 +96,8 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         DialogOption opt;
         char parsedHotkey = '\0';
         opt.text = extractHotkeyText(optSpec.text, parsedHotkey);
+        opt.rightText = optSpec.rightText;
+        opt.rightTextColor = optSpec.rightTextColor;
         opt.inputText = optSpec.inputText;
         opt.checked = optSpec.checked;
         opt.enabled = optSpec.enabled;

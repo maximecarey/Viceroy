@@ -18,6 +18,13 @@ enum class TurnAlertKind {
     WarehouseExceeded,
     PioneerClearedForest,
     WoodcutMilestone,
+    RebelMajority,
+    RebelUnanimous,
+    ToryInefficient,
+    ToryEfficient,
+    ColonistEducated,
+    NeedTools,
+    AlreadyHave,
     GameOver
 };
 

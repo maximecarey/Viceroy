@@ -103,6 +103,12 @@ public:
     const Colonize::PlayerData& getPlayer(int index) const { return _players[index]; }
     Colonize::PlayerData& getPlayer(int index) { return _players[index]; }
 
+    std::string getNewWorldName(int nationIndex) const;
+    void setNewWorldName(int nationIndex, const std::string& name);
+
+    bool hasPendingNewWorldDiscovery() const { return _pendingNewWorldDiscovery; }
+    void setPendingNewWorldDiscovery(bool pending) { _pendingNewWorldDiscovery = pending; }
+
     Colonize::PlayerControl getPlayerControl(int index) const;
     void setPlayerControl(int index, Colonize::PlayerControl control);
     
@@ -282,6 +288,7 @@ public:
      * @return Index of the new colony.
      */
     int addColony(const Colonize::ColonyData& colony);
+    void removeColony(int index);
     
     // ========================================================================
     // Tribes
@@ -461,6 +468,7 @@ private:
 
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
+    bool _pendingNewWorldDiscovery = false;
 };
 
 } // namespace Viceroy

@@ -219,16 +219,20 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `profession` | Profession | Innate profession (or treasure value × 100) |
 | `transportChain` | TransportChain | Linked list (`prevUnitIdx`, `nextUnitIdx`, carrier flags) for units aboard transports |
 
-#### Unit Orders (`NAMES.TXT @ORDERS`)
+#### Unit Orders (`NAMES.TXT @ORDERS` & `UnitActionSystem`)
 
-| Order ID | Name | Hotkey | Description & State Transition |
-| :---: | :--- | :---: | :--- |
-| `0` | **No Orders** | — | Unit is active and ready to receive commands |
-| `1` | **Sentry** | `S` | Unit rests, waking only when an enemy approaches within sight radius |
-| `5` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn) |
-| `6` | **Fortified** | — | Unit defense rating increased by $+50\%$; displays defense fort icon |
-| `7` | **Build Road** | `R` | Pioneer works on road improvement ($3$ turns required, $20$ tools consumed) |
-| `8` | **Plow Field / Clear Forest** | `P` | Pioneer works on plow ($5$ turns) or forest clear ($8$ turns, yields 20 lumber) |
+| Order ID | Constant | Name | Hotkey | Description & State Transition |
+| :---: | :--- | :--- | :---: | :--- |
+| `0` | `kOrderNone` | **No Orders** | `-` | Unit is active and ready to receive commands |
+| `1` | `kOrderSentry` | **Sentry** | `S` | Unit rests (or rides in a carrier transport), skipped in active unit cycling until awakened |
+| `2` | `kOrderTradeRoute` | **Trade Route** | `T` | Wagon train or merchant ship follows an automated trade route |
+| `3` | `kOrderGoTo` | **GoTo** | `G` | Unit follows an A* path toward target coordinates `(getGotoX(), getGotoY())` in `unk08[0..1]` |
+| `4` | `kOrderLiveInVillage` | **Live in Village** | `L` | Colonist living among natives to learn a specialty skill |
+| `5` | `kOrderFortify` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn before becoming `Fortified`) |
+| `6` | `kOrderFortified` | **Fortified** | `F` | Unit defense rating increased by $+50\%$; skipped in turn cycling |
+| `7` | `kOrderBuildColony` | **Build Colony** | `B` | Colonist or Pioneer founds a new colony settlement |
+| `8` | `kOrderClearPlow` | **Plow / Clear Forest** | `P` | Pioneer works on plowing field ($5$ turns) or clearing forest ($8$ turns, yields 20 lumber; Hardy Pioneer $2\times$ speed) |
+| `9` | `kOrderBuildRoad` | **Build Road** | `R` | Pioneer works on road improvement ($3$ turns required, $20$ tools consumed; Hardy Pioneer $2\times$ speed) |
 
 #### Transport Chains & Hold Management
 Transports maintain an intrusive doubly-linked list of passengers and cargo (`transportChain`):
@@ -362,28 +366,28 @@ Combat is modified by:
 | **Indian Units** | Brave, ArmedBrave, MountedBrave, MountedWarrior | Controlled by Indian nations |
 | **King's Units** | ToryRegular, ToryCavalry, ManOWar (in expeditionary force) | Attack player during revolution |
 
-#### UnitOrder Enum
+#### UnitOrder Values (`UnitActionSystem`)
 
-| Value | Name | Key | Description |
-|-------|------|-----|-------------|
-| 0 | None | - | No orders, awaiting commands |
-| 1 | Sentry | S | Skip turns until enemy unit enters visible range |
-| 2 | Fortify | F | Defensive stance, +50% combat, skip turns |
-| 3 | TradeRoute | T | Follow automated trade route |
-| 4 | GoTo | G | Move toward destination each turn |
-| 5 | LiveInVillage | L | Colonist living in Indian village (learning) |
-| 6 | Fortified | F | Currently fortified (after fortify completes) |
-| 7 | BuildColony | B | Pioneer building new colony |
-| 8 | Plow | P | Pioneer clearing forest / plowing field |
-| 9 | BuildRoad | R | Pioneer building road |
+| Value | Constant | Key | Description |
+|-------|----------|-----|-------------|
+| 0 | `kOrderNone` | - | No orders, awaiting commands |
+| 1 | `kOrderSentry` | S | Skip turns until awakened (or aboard transport) |
+| 2 | `kOrderTradeRoute` | T | Follow automated trade route |
+| 3 | `kOrderGoTo` | G | Move toward destination `(getGotoX(), getGotoY())` each turn |
+| 4 | `kOrderLiveInVillage` | L | Colonist living in Indian village (learning) |
+| 5 | `kOrderFortify` | F | Preparing defensive stance (transitions to `kOrderFortified` next turn) |
+| 6 | `kOrderFortified` | F | Currently fortified ($+50\%$ defense bonus) |
+| 7 | `kOrderBuildColony` | B | Founding new colony |
+| 8 | `kOrderClearPlow` | P | Pioneer clearing forest (8 turns) or plowing field (5 turns) |
+| 9 | `kOrderBuildRoad` | R | Pioneer building road (3 turns) |
 
 #### Pioneer Work Progress
 
-`turnsWorked` tracks progress on current task:
-- **Plow (clear forest)**: 2-4 turns depending on terrain
-- **Plow (create farmland)**: 2-3 turns depending on terrain  
-- **Build Road**: 2-4 turns depending on terrain
-- **Expert Lumberjack / Hardy Pioneer**: Work completes faster
+`turnsWorked` tracks progress on current task (`UnitActionSystem`):
+- **Build Road (`kOrderBuildRoad`)**: 3 turns required, consumes 20 tools
+- **Plow Field (`kOrderClearPlow` on unforested land)**: 5 turns required, consumes 20 tools
+- **Clear Forest (`kOrderClearPlow` on forested land)**: 8 turns required, consumes 20 tools, delivers 20 lumber to nearest friendly colony
+- **Hardy Pioneer (`Profession::HardyPioneer`)**: Performs work at double speed (+2 turns worked per turn)
 
 #### Cargo System
 
@@ -452,16 +456,17 @@ Each colony tracks buildings, population, and production.
 | `name` | char[24] | Colony name |
 | `nation` | uint8_t | Owning nation (0-3) |
 | `population` | uint8_t | Number of colonists |
-| `occupation[32]` | uint8_t[] | Current job of each colonist slot |
+| `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Student, 19=Grass) |
 | `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
-| `tiles[8]` | int8_t[] | Colonist index working each surrounding tile (-1 = none) |
+| `tiles[8]` | int8_t[] | Colonist index working each surrounding tile (-1 = none). Indexed in compass-axis order: 0:North, 1:East, 2:South, 3:West, 4:NorthWest, 5:NorthEast, 6:SouthEast, 7:SouthWest |
 | `buildings` | BuildingFlags | What buildings exist |
 | `customHouse` | CustomHouseFlags | Auto-export settings |
 | `hammers` | uint16_t | Accumulated production hammers |
-| `buildingInProduction` | uint8_t | Building being constructed (255 = none) |
+| `buildingInProduction` | uint8_t | Building or unit being constructed (0-41 = buildings, 42 = Wagon Train, 43 = Artillery, 44 = Caravel, 45 = Merchantman, 46 = Galleon, 47 = Privateer, 48 = Frigate, 255 = none) |
 | `stock[16]` | int16_t[] | Cargo stockpiles (can be negative) |
 | `rebelDividend` | uint32_t | Rebel sentiment numerator |
 | `rebelDivisor` | uint32_t | Rebel sentiment denominator |
+| `unk8[12]` | uint8_t[12] | School faculty slots: 3 slots of 4 bytes (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`) |
 
 #### BuildingFlags
 
@@ -494,6 +499,14 @@ One bit per cargo type (0-15), indicates auto-export when Custom House is built.
 #### Tile Assignment
 
 The 8 tiles surrounding a colony are indexed 0-7 (clockwise from north). `tiles[i]` contains the colonist slot index working that tile, or -1 if unworked.
+
+#### Education Slots (`unk8[12]`)
+
+Educational pairings are tracked in 3 slots of 4 bytes:
+- `Slot 0`: Bytes 0-3 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
+- `Slot 1`: Bytes 4-7 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
+- `Slot 2`: Bytes 8-11 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
+Available slots depend on institution tier: Schoolhouse (1 slot), College (2 slots), University (3 slots).
 
 ---
 
@@ -767,9 +780,12 @@ public:
     uint32_t getGold(Colonize::Nation nation) const;
     
     // Map
-    const Colonize::MapData& getMap() const;
+    const Colonize::MapData& getMapData() const;
+    Colonize::MapData& getMapData();
     Colonize::MapTile getTile(int layer, int x, int y) const;
     void setTile(int layer, int x, int y, Colonize::MapTile tile);
+    void setGameData(const Colonize::GameData* gameData);
+    const Colonize::GameData* getGameData() const;
     
     // Units
     const std::vector<Colonize::UnitData>& getUnits() const;
@@ -781,6 +797,7 @@ public:
     const std::vector<Colonize::ColonyData>& getColonies() const;
     Colonize::ColonyData* getColony(int index);
     int addColony(const Colonize::ColonyData& colony);
+    void removeColony(int index);
     
     // Tribes
     const std::vector<Colonize::TribeData>& getTribes() const;
@@ -799,18 +816,30 @@ public:
     int getActiveUnitIndex() const;
     void setActiveUnitIndex(int index);
 
+    // Configurable Engine Limits
+    uint32_t getMaxColonies() const;
+    void setMaxColonies(uint32_t limit);
+    uint32_t getMaxUnits() const;
+    void setMaxUnits(uint32_t limit);
+
 private:
     // Mirror of SaveGame structures
-    Colonize::SaveGameHeader _header;
-    std::array<Colonize::PlayerData, 4> _players;
-    std::array<Colonize::NationData, 4> _nations;
+    Colonize::SaveGameHeader _header{};
+    std::array<Colonize::PlayerData, 4> _players{};
+    Colonize::OtherData _other{};
+    std::array<Colonize::NationData, 4> _nations{};
     std::vector<Colonize::UnitData> _units;
     std::vector<Colonize::ColonyData> _colonies;
     std::vector<Colonize::TribeData> _tribes;
-    std::array<Colonize::IndianRelationsData, 8> _indianRelations;
-    Colonize::MapData _map;
-    Colonize::StuffData _stuff;
-    std::array<Colonize::TradeRouteData, 12> _tradeRoutes;
+    std::array<Colonize::IndianRelationsData, 8> _indianRelations{};
+    Colonize::StuffData _stuff{};
+    Colonize::MapData _map{};
+    Colonize::TailData _tail{};
+    std::array<Colonize::TradeRouteData, 12> _tradeRoutes{};
+    const Colonize::GameData* _gameData = nullptr;
+    uint32_t _maxColonies = 100;
+    uint32_t _maxUnits = 300;
+    bool _pendingNewWorldDiscovery = false;
 };
 ```
 

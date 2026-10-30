@@ -39,12 +39,12 @@ All development on Viceroy must adhere to three core principles:
 ## Documentation by Topic
 
 ### 1. Development & Architecture
-- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suite (`colonize_tests`).
-- **[Architecture Overview](architecture-overview.md)**: How `libcolonize` (standalone static parsing library) interfaces with `sdlutil` and frontend executables (`viceroy` client and `viewer` tool).
+- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`).
+- **[Architecture Overview](architecture-overview.md)**: Complete reference for CMake targets (`colonize`, `sdlutil`, `viceroy_lib`, `viceroy`, `viewer`, `tools`, `tests`), directory responsibilities, domain systems, runtime control flows, and core invariants.
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
-- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of remaining gameplay work across 12 Epics, user stories with acceptance criteria, and phased implementation schedule.
+- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (with Epics 1, 2, and 9 completed), user stories with acceptance criteria, and phased implementation schedule.
 - **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
 - **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.
 - **[Game Data Reference](game-data-reference.md)**: Data dictionary of all original text table parameters, leader traits, cargo types, and Indian tribes.
@@ -60,7 +60,7 @@ All development on Viceroy must adhere to three core principles:
 
 ### 5. Reverse Engineering & Binary Analysis
 - **[VICEROY.EXE Disassembly Notes](viceroy-disassembly-notes.md)**: Detailed reverse-engineering notes on the original 16-bit MS-DOS binary routines and memory models.
-- **[Plan: New Game Flow Implementation](plan-new-game-flow.md)**: Design documentation for the new game selection sequence.
+- **[Plan: New Game Flow Implementation](workflows.md)**: Design documentation for the new game selection sequence.
 
 ---
 

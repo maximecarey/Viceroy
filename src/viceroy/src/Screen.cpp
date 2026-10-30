@@ -193,6 +193,9 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
             case SDLK_SPACE: {
+                if (dialog.hasInputField() && event.key.keysym.sym == SDLK_SPACE) {
+                    return true;
+                }
                 if (dialog.isCheckbox()) {
                     dialog.activateSelectedOption();
                     if (onActivated) {

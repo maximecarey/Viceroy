@@ -89,13 +89,46 @@ Where:
 - **$\text{Base}$**: Base yield from terrain type table (`NAMES.TXT`).
 - **$\text{River}$**: $+1$ or $+2$ depending on minor vs. major river.
 - **$\text{Plow}$**: $+1$ if improved by Pioneer (Clearing forest transforms tile into unforested equivalent; Plowing unforested tile gives $+1$ Food/Cash crop).
+- **$\text{Road}$**: $+1$ to $+2$ for Lumberjack in forest and $+1$ for Ore Miner.
+- **$\text{Coastal Water / Land Border Bonus}$**: $+1$ Fish for water tiles directly bordering one or more land tiles ("the more land that borders the square, the more productive").
 - **$M_{\text{specialist}}$**:
   - Regular Colonist / Free Colonist = $1.0$
   - Expert Specialist (e.g., Expert Farmer, Master Sugar Planter) = $2.0$
-  - Indentured Servant = $1.0$ (with $-1$ penalty on certain terrain if yield $> 1$)
-  - Petty Criminal / Native Convert = $1.0$ (Convert $+1$ on raw agriculture/gathering)
+  - Indentured Servant = $1.0$ (with $-1$ penalty on agricultural crops if yield $> 1$)
+  - Petty Criminal = $1.0$ (with $-1$ penalty on agricultural crops if yield $> 1$)
+  - Native Convert = $1.0$ (Convert $+1$ on raw agriculture/gathering)
 - **$\text{Resource Bonus}$**: Bonus resource tile modifier (e.g., Prime Tobacco, Minerals, Silver deposit $+2$ to $+4$).
 - **$\text{SoL Bonus}$**: Sons of Liberty bonus ($+1$ if $\ge 50\%$, $+2$ if $100\%$).
+
+### Authentic Surrounding Tile Index Mapping
+In DOS Colonization (`VICEROY.EXE` offset `0x1D8D0` + `0xC8` / `0xDE`), the 8 tiles surrounding a colony (`colony.tiles[0..7]`) are indexed in compass-axis order:
+- `Index 0`: North `(0, -1)`
+- `Index 1`: East `(1, 0)`
+- `Index 2`: South `(0, 1)`
+- `Index 3`: West `(-1, 0)`
+- `Index 4`: NorthWest `(-1, -1)`
+- `Index 5`: NorthEast `(1, -1)`
+- `Index 6`: SouthEast `(1, 1)`
+- `Index 7`: SouthWest `(-1, 1)`
+
+### Colonist Profession Selection Menu Formulas & Yields
+When clicking on a colonist in the colony view (on grass, on a surrounding mini-map tile, or inside a building), the profession selection dialog opens:
+- **Title Format:** `Select a Profession for <ExpertPluralTitle> (<CurrentOccupationName>):` (e.g., `Select a Profession for Free Colonists (Silver Miner):`, dynamically populated from `NAMES.TXT @JOB` and `LABELS.TXT @CTITLE`).
+- **Outdoor Gathering Professions (0..8):**
+  - Right-aligned text: `X/Y CargoName`
+  - $X$: Production that this colonist would extract on their *current* tile ($0$ if colonist is currently stationed indoors or on grass).
+  - $Y$: Maximum potential yield of this commodity across all 8 surrounding tiles in the colony radius:
+    $$Y = \max_{t \in 0..7} \text{TileYield}(t, \text{job}, \text{profession})$$
+  - Water tiles require a Dock (or an Expert Fisherman) to be workable.
+  - Fisherman yields display the Fish icon (`SpriteIndex::Production::Fish = 57`), not raw Corn (`Cargo::Food = 22`).
+- **Built Indoor Professions (9..18):**
+  - Only built buildings are listed (e.g., Distiller, Tobacconist, Weaver, Fur Trader, Carpenter, Blacksmith, Statesman, Preacher, Gunsmith, Teacher).
+  - Right-aligned text: `<Capacity> <CargoName>` (e.g., `3 Hammers`, `3 Rum`, `3 Liberty Bells`).
+- **Footer Option:** `(More)` on left with `(F1 for Help)` on right in gold text (`PaletteIndex::GoldEmphasis`), cycling to page 2 for additional built buildings or field conversions.
+- **Assignment & Switching:**
+  - Selecting an outdoor raw resource profession: if the colonist was on a map tile, they stay on that same tile and switch production; if indoors or on grass, they move to the best available unworked tile (highest $Y$).
+  - Selecting an indoor profession: colonist unassigns from their outdoor tile and moves into the building.
+  - Dialog dismisses without changes if the user presses Escape or clicks outside the dialog boundary.
 
 ---
 
@@ -123,6 +156,64 @@ Where:
 - Building levels: Tier 1 (House/Shop) = Base 3; Tier 2 (Storehouse) = Base 6; Tier 3 (Factory) = $M_{\text{Factory}} = 1.5$ multiplier on total output.
 - Expert craftsman doubles worker output ($M_{\text{worker}} = 2.0$).
 - 1 Unit of Raw Good produces exactly 1 Unit of Finished Good (1:1 conversion ratio).
+
+### Indoor Worker Frontage & Dynamic Positioning Formula
+Indoor colonists standing in front of colony buildings are dynamically distributed across the building's frontage:
+- **Available Placement Range:**
+  $$\text{minX} = \text{bRect}.x + \text{FrontageOffsetX} + \text{LeftMargin}$$
+  $$\text{maxX} = \text{bRect}.x + \text{FrontageOffsetX} + \text{FrontageW} - \text{RightMargin} - \text{SpriteWidth}$$
+  Where $\text{LeftMargin} = 2$, $\text{RightMargin} = 2$, and $\text{SpriteWidth} \approx 6\text{--}8\text{px}$.
+- **Frontage Offsets & Widths:**
+  - Standard $23\text{px}$ workshops (Weaver, Tobacconist, Distiller, Fur Trader, Blacksmith): $\text{Offset} = 0, W = 23$.
+  - Carpenter's Shop / Lumber Mill ($44\text{px}$): $\text{Offset} = 22, W = 22$ (frontage is the right sawmill shed).
+  - Town Hall ($53\text{px}$): $\text{Offset} = 23, W = 30$ (frontage is the right colonnade portico).
+  - Church ($53\text{px}$): $\text{Offset} = 20, W = 33$ (frontage is the right courtyard).
+  - Schoolhouse / Armory ($44\text{px}$): $\text{Offset} = 16, W = 28$.
+  - Docks ($75\text{px}$): $\text{Offset} = 18, W = 36$.
+- **Dynamic Worker Positioning Across $K$ Colonists:**
+  - If $K = 1$: Colonist is centered within the frontage:
+    $$\text{workerX} = \text{minX} + \frac{\text{maxX} - \text{minX}}{2}$$
+  - If $K \ge 2$: Colonists are evenly spaced across the frontage:
+    $$\text{workerX} = \text{minX} + \text{slot} \times \frac{\text{maxX} - \text{minX}}{K - 1} \quad \text{for } \text{slot} \in \{0, \dots, K-1\}$$
+  - Narrower buildings ($W = 23$) pack 3 workers tighter; wider buildings ($W \ge 30$) yield wider spacing between workers.
+- **Vertical Alignment:**
+  $$\text{workerY} = \text{bRect}.y + \text{bRect}.h - \text{SpriteHeight}$$
+  Positioning worker feet touching the base of the building lot.
+
+### Horse Breeding Formula
+Surplus food is automatically converted into horses if the colony owns at least 2 horses and food balance is positive:
+$$\text{Horses Bred} = \min\left( \text{Current Horses}, \left\lfloor \frac{\Delta \text{Food}}{2} \right\rfloor \right)$$
+Horses bred are added to the colony's horse stock, and twice that amount of surplus food is consumed ($2 \times \text{Horses Bred}$).
+
+### Construction Rush Buying Formula
+When rush-buying a construction project (`@BUYME0` / `@BUYME1`):
+$$\text{Missing Hammers} = \max(0, \text{Project Cost} - \text{Accumulated Hammers})$$
+$$\text{Missing Tools} = \max(0, \text{Tools Required} - \text{Warehouse Tools})$$
+$$\text{Rush Buy Gold Cost} = (2 \times \text{Missing Hammers}) + (\text{European Tool Price} \times \text{Missing Tools})$$
+Upon purchasing:
+- Treasury gold is deducted by the total rush buy cost.
+- Missing tools are bought at the nation's current European trading price (`getEuroPrice(nation, CargoType::Tools)`) and added to the colony's warehouse tool stock.
+- Accumulated hammers are filled up to the project's required hammer cost.
+- The project is **not completed immediately**; instead, it finishes on the **next turn** during the standard colony turn processing (`TurnSystem::advanceTurn`), triggering the standard `@BUILT` notification and lumberyard completion flow.
+
+### Construction Hammer Display & Dynamic Stacking Formula
+In the construction view (View Mode 2), accumulated hammers are rendered using sprite 54 in `ICONS.SS`:
+- **Rows**: Up to 3 rows ($y = 149, 155, 161$), starting at $x = 212$.
+- **Hammers per Row**: $N = \lceil \text{Project Cost} / 3.0 \rceil$.
+- **Dynamic Horizontal Spacing**:
+  $$\text{spacing} = \operatorname{clamp}\left(\frac{88.0 - \text{spriteW}}{N - 1}, 1.0, \text{spriteW}\right)$$
+  where $\text{spriteW} = 8$. Hammers stack from left to right down to a single visible pixel per hammer when $N$ is large.
+- **Tools Requirement Display**:
+  If $\text{Tools Required} > 0$, displays `(Requires <Tools Required> Tools)` centered at $x = 256, y = 170$ in `FontType::Tiny`.
+  Color is `PaletteIndex::LightGray` (7) if $\text{Warehouse Tools} \ge \text{Tools Required}$, or `PaletteIndex::White` (15) if missing tools.
+
+### Turn-Start Construction Alerts
+- **`@NEEDTOOLS` / `@NEEDTOOLS0`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and $\text{Warehouse Tools} < \text{Tools Required}$.
+  - `@NEEDTOOLS0`: $\text{Warehouse Tools} == 0$.
+  - `@NEEDTOOLS`: $\text{Warehouse Tools} > 0$.
+  - Placeholders: `%STRING0` = Colony Name, `%STRING1` = Building Name, `%NUMBER0` = Missing Tools ($\text{Tools Required} - \text{Warehouse Tools}$), `%NUMBER1` = Available Warehouse Tools.
+- **`@ALREADYHAVE`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and the colony already contains that building tier (`Colony::hasBuilding`).
+- **Interaction**: Dismissing or activating any of these 3 dialogs opens `ColonyScreen` focused on the colony with View Mode 2 (Construction tab) active.
 
 ---
 
@@ -153,9 +244,11 @@ Where $K_{\text{diff}}$ difficulty divisor:
 - **Rebel Majority ($\text{SoL} \ge 50\%$):** $+1$ to all colony production tiles and factory lines (`REBELMAJORITY`).
 - **Rebel Unanimous ($\text{SoL} = 100\%$):** $+2$ to all colony production tiles and factory lines (`REBELUNANIMOUS`).
 - **Tory Inefficiency Penalty:**
-  If $\text{SoL} < 50\%$ in a colony with Population $> 3$:
-  - Penalty of $-1$ production on resource squares for every 4 Royalist colonists.
-  - Colonies with Population $> 10$ and $\text{SoL} < 20\%$ suffer $-2$ production penalty (`INEFFICIENT`).
+  Per `GAME.TXT @INEFFICIENT`, when rebel sentiment is low in larger colonies, Tory colonists produce a production penalty:
+  $$\text{Tories} = \max\left(0, \text{Population} - \left\lfloor \frac{\text{Population} \times \text{SoL}}{100} \right\rfloor\right)$$
+  $$\text{Threshold} = \text{clamp}(10 - \text{Difficulty}, 6, 10) \quad (\text{Discoverer: 10 down to Viceroy: 6})$$
+  $$\text{Penalty} = \begin{cases} \left\lfloor \frac{\text{Tories}}{\text{Threshold}} \right\rfloor & \text{if } \text{Tories} \ge \text{Threshold} \\ 0 & \text{otherwise} \end{cases}$$
+  Applies $-1$ production penalty per threshold exceeded across all worked resource tiles and indoor workshops.
 
 ---
 
@@ -180,6 +273,18 @@ Where:
 
 Colonies with educational institutions can train colonists into specialists by placing a student colonist and an expert instructor in the school.
 
+### Schoolhouse Slot Layout & Memory Structure
+In the Colonization binary save layout, educational pairings are stored in `ColonyData::unk8[12]` organized into 3 faculty slots of 4 bytes each:
+- `Byte 0`: `teacherIdx` (Colonist index in population, or `255` if unoccupied)
+- `Byte 1`: `studentIdx` (Colonist index in population, or `255` if unoccupied)
+- `Byte 2`: `turnsWorked` (Accumulated turns of training)
+- `Byte 3`: `turnsRequired` (Total turns needed for completion)
+
+### Institutional Capacity
+- **Schoolhouse (`unk1[11] == 1`):** 1 training slot. Teaches Basic skills.
+- **College (`unk1[11] == 2`):** 2 training slots. Teaches Basic and Intermediate skills.
+- **University (`unk1[11] == 3`):** 3 training slots. Teaches Basic, Intermediate, and Advanced skills.
+
 ### Graduation Turn Requirements
 
 | Institution Tier | Building Name | Professions Trainable | Turns to Graduate |
@@ -191,6 +296,38 @@ Colonies with educational institutions can train colonists into specialists by p
 ### Student Type Discounts
 - **Indentured Servant:** Graduating trains them to **Free Colonist** in $\frac{1}{2}$ standard time (2 turns in Schoolhouse), or directly to the target profession in standard turns.
 - **Petty Criminal:** First trains into **Indentured Servant** (2 turns), then into target profession.
+
+### Colonist Profession Selection Dialog Specification
+- **Small Font Metrics:** Rendered using small font (`FONTTINY.FF` / `FONTSMAL.FF`, 6px height) matching classic DOS layout.
+- **Yield Presentation:**
+  - Outdoor jobs (0..8): Right-aligned yield text formatted as `X/Y CargoName`, where $X$ is current worked tile yield (0 if worker is indoors), and $Y = \max_{t \in \{0..7\}} \text{Yield}(t)$ is the highest potential yield across all 8 surrounding colony tiles.
+  - Indoor jobs (9..18): Evaluates capacity and indoor production as `<capacity> <CargoName>` (e.g. `3 Cigars`, `3 Liberty Bells`).
+- **Screen Fitting & Pagination ($\le 16$ vs $> 16$):**
+  - Total vertical native resolution is 200 pixels. The Colony Screen view area between the top bar (y=14) and warehouse bar (y=179) is 165 pixels.
+  - With small font ($6\text{px}$ line height, $4\text{px}$ option spacing), a list of up to 16 jobs requires $\le 179\text{px}$, fitting on screen without exceeding screen bounds.
+  - **No Pagination ($\le 16$ jobs):** When the total number of built/available jobs is $\le 16$, no footer option `(More)` or `(Previous)` is displayed; all jobs appear on a single page.
+  - **Pagination ($> 16$ jobs):** When the number of available jobs exceeds 16 (e.g. 19 jobs with Church, Armory, Schoolhouse built), pagination is enabled:
+    - **Page 0:** Displays the first 16 jobs plus a footer option `(More)` on the left and `(F1 for Help)` in gold text on the right.
+    - **Page 1:** Clicking `(More)` replaces the messagebox content with the remaining jobs plus a footer option `(Previous)` on the left and `(F1 for Help)` on the right.
+    - Clicking `(Previous)` returns to Page 0.
+- **Colonist Reassignment:**
+  - Raw resource producing job (0..8): If colonist is already on a map tile, they remain on the tile and switch production. If colonist was indoors, they move to the best unworked tile with the highest potential yield ($Y$).
+  - Indoor building job (9..18): Colonist unassigns from their tile and moves into the corresponding building.
+
+### Build Queue Selection Dialog Specification
+- **Title:** `Select An Item To Build` (from `LABELS.TXT @CTITLE` index 4).
+- **Small Font Metrics:** Rendered using small font (`FONTTINY.FF` / `FONTSMAL.FF`, 6px height) matching classic DOS layout with dialog width 194.
+- **Option Formatting:**
+  - Option 0: `(No Production)` (from `LABELS.TXT @CTITLE` index 5), project index 255.
+  - Available construction projects: Project name rendered in UPPERCASE (`ARMORY`, `DOCKS`, `WAREHOUSE`, `PRINTING PRESS`, `WAGON TRAIN`, etc.).
+  - Right-aligned cost: `(<cost> Hammers)` or `(<cost> Hammers) (<tools> Tools)`.
+- **Screen Fitting & Pagination ($\le 16$ vs $> 16$):**
+  - **No Pagination ($\le 16$ items):** When total projects (including `(No Production)`) $\le 16$, all items appear on a single page, with an inactive footer option showing gold `(F1 for Help)` on the right.
+  - **Pagination ($> 16$ items):** When available projects exceed 16:
+    - **Page 0:** Displays the first 16 items plus a footer option with `(More)` on the left and `(F1 for Help)` in gold text on the right.
+    - **Page 1:** Clicking `(More)` replaces the messagebox content with the remaining items list plus a footer option with `(Previous)` on the left and `(F1 for Help)` on the right.
+    - Clicking `(Previous)` returns to Page 0.
+- **Selection & Default Option:** The option corresponding to current `buildingInProduction` is highlighted by default (or option 0 if `buildingInProduction == 255`). Activating an option sets `buildingInProduction` and dismisses the dialog.
 
 ---
 

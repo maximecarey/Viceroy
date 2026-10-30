@@ -27,19 +27,29 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
 - **Data & Audio Subsystems:**
   - Comprehensive Game State representation (`GameState`) mirroring the binary save format (`SaveGame.h`).
   - Cross-platform sound effects mixer (`SoundManager`) and multi-voice MIDI soundtrack player with soundfont support.
+- **World Map Unit Movement, Exploration & Action Engine (Epic 1 — `[COMPLETE]`):**
+  - Sub-points movement system ($1\text{ MP} = 3\text{ sub-points}$), road/river $\frac{1}{3}\text{ MP}$ discounts, guaranteed 1-step rule, 8-directional A* pathfinding, and drag-move multi-turn `GoTo` orders (`MovementSystem`).
+  - Smooth MS-DOS PIT timer-derived movement animation ($0.500\text{s}$ standard, $0.250\text{s}$ fast piece slide, $0.200\text{s}$ inter-step pause).
+  - Fog of War sight radius evaluation, one-way biome edge blending onto `PHYS0.SS` shroud tiles, and New World landfall woodcut / `@LANDHO` naming (`FogOfWarSystem`).
+  - Unit command states (`Sentry`, `Fortify` $\to$ `Fortified`, `Wait`, `Disband`), Pioneer terrain improvements (Road, Plow, Clear Forest + 20 lumber delivery), transport boarding/disembarkation, and `UnitSelectionDialog` (`UnitActionSystem`).
+  - Lost City Rumor mathematical determination and risk/reward resolution (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`, `@LOSTCITY0` Fountain of Youth 8-recruit wave, `MSS3.SS` advisor portrait, and *Hernando de Soto* protection in `ExplorationSystem`).
+- **Colony Management, Economy & Turn Lifecycle (Epic 2 & Epic 9 — `[COMPLETE]`):**
+  - Colony founding flow (`B`) with coastal (`@NOPORT`), native land (`@INDIANLAND`), and sequential `COLONY.TXT` naming (`UnitActionSystem`).
+  - Interactive citizen drag-and-drop assignment across outdoor tiles, indoor workshops, harbor docks, fence gate sentry posts, and warehouse equipment bins, plus stockade minimum population floor (`@KEEPSTOCKADE`) and colony abandonment (`@ABANDON`) (`Colony`, `ColonyScreen`).
+  - Data-driven outdoor resource harvesting, indoor workshop manufacturing, building/unit construction queues, rush-buying (`@BUYME0`/`@BUYME1`), food consumption/growth/starvation, Sons of Liberty bonuses and Tory inefficiency penalties, church crosses, and Schoolhouse/College/University specialty training (`Colony`, `TurnSystem`).
+  - Two-phase calendar progression (1492–1600 annual, 1600–1850 seasonal), sequential turn-start alert queues, and `WoodcutScreen` overlays (`TurnSystem`).
 
-### 1.2 What Requires Implementation (The Gameplay Engine Gap)
+### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-The game currently lacks active gameplay mechanisms and state mutation loops:
+With Epics 1, 2, and 9 completed, the remaining gameplay implementation spans Epics 3–8 and 10–12:
 
-1. **Unit Movement & Field Operations:** Units cannot move on the map; there is no pathfinding, movement cost evaluation, terrain improvement (pioneering), combat resolution, or fog-of-war reveal.
-2. **Interactive Colony Economic Loop:** Colonists cannot be reassigned via drag-and-drop/menus; construction projects cannot be queued or completed; raw goods do not convert into manufactured goods; education, growth, and starvation are static.
-3. **European Commerce & Transatlantic Transit:** `EuropeScreen` is a static graphic; ships cannot embark on Atlantic sea voyages; goods cannot be bought/sold; recruits cannot be hired from docks; taxes and boycotts are dormant.
-4. **Native American Interactions:** Villages cannot be entered; scouts cannot speak to chiefs or learn skills; missionaries cannot establish missions; alarm/raids and land purchase negotiation do not occur.
-5. **Continental Congress & Founding Fathers:** Liberty bells accumulate without electing fathers; all 25 Founding Father passive traits and modifiers are unimplemented.
-6. **War of Independence:** Independence cannot be declared; the King's Royal Expeditionary Force (REF) does not scale or invade; the Continental Army and French Intervention are missing.
-7. **Artificial Intelligence (AI):** Rival European powers and Native American tribes take no turns, establish no settlements, conduct no trade, and make no strategic decisions.
-8. **Adviser Reports & Colonizopedia:** All 10 adviser screens and the Colonizopedia are non-functional stubs.
+1. **European Commerce & Transatlantic Transit (Epic 3):** Interactive `EuropeScreen` cargo trading, dynamic commodity price drift, Atlantic high seas voyage transit, Royal tax hikes, Boston Tea Party boycotts, dock recruitment, and Royal University / shipyard purchases.
+2. **Continental Congress & Founding Fathers (Epic 4):** Liberty bell election curve, Founding Father nomination dialogs, `CongressScreen`, and the remaining passive traits of all 25 Founding Fathers.
+3. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
+4. **Combat Resolution & Naval Engagements (Epic 6):** Combat odds evaluation, terrain/fortification modifiers, probabilistic battle resolution, unit demotion/loss cascade, colony sieges, and privateer commerce raiding.
+5. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
+6. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
+7. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** The 10 interactive adviser screens (`F1`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
 
 ---
 
@@ -292,7 +302,8 @@ flowchart TD
   - Explored status persisted into Layer 3 upper nibble bitmask (`0x10 << playerNation`).
   - Hidden terrain mask dynamically updated in `MapViewportWidget` and `MiniMapWidget`.
   - Shroud rendered via sprite 148 (1-indexed 149) of `PHYS0.SS` (`PhysMisc::FogOfWar`), with one-way biome edge blending using `PHYS0.SS` dither masks (`PhysSpecial::BlendNorth`..`BlendWest`) so adjacent visible biomes blend onto shroud edges while visible tiles remain un-obscured.
-  - Sighting New World land for the first time triggers the historical fanfare and announcement dialog.
+  - Sighting a coastal land tile for the first time triggers the "DISCOVERY OF THE NEW WORLD" milestone woodcut event (`WDCUT01.SS`, `WoodcutEvent::DiscoveryOfNewWorld`).
+  - Dismissing the woodcut triggers the `@LANDHO` dialog with the exploration advisor (`MSS3.SS`) centered on top, pre-populating the name input field with `@default` (`"America"`). The confirmed name is saved into `PlayerData::country` (`_players[nation].country`) and `EventFlags::discoveryOfTheNewWorld` is set to 1.
 
 ##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Disband) `[COMPLETED]`
 - **As a** Player,
@@ -386,13 +397,18 @@ flowchart TD
 
 ---
 
-### Epic 2: Colony Management & Economic Simulation
+### Epic 2: Colony Management & Economic Simulation `[STATUS: IMPLEMENTED & VERIFIED]`
 
 **Objective:** Implement colony founding, interactive citizen drag-and-drop job assignment, resource harvesting, building manufacturing pipelines, construction queues, education, population growth, and warehouse logistics.
 
+> [!NOTE]
+> **Implementation Status: 100% COMPLETE & VERIFIED**
+> - Core engine domain services and models implemented in [`Colony`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/models/Colony.h), [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h), [`ColonyScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ColonyScreen.h), and [`ColonySurroundingsWidget`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp).
+> - Fully verified by automated unit test suites [`tests/test_colony_founding.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_colony_founding.cpp) and [`tests/test_turn_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp) (100% pass rate).
+
 #### Stories
 
-##### Story 2.1: Colony Founding Flow
+##### Story 2.1: Colony Founding Flow `[COMPLETED]`
 - **As a** Player,
 - **I want** a Pioneer or Colonist on an eligible land tile to found a colony (`B`),
 - **So that** I can establish new settlements.
@@ -402,20 +418,36 @@ flowchart TD
   - If tile is owned by Native American tribe, display native land negotiation dialog (`@INDIANLAND`): pay gold compensation or seize land (increasing tribal tension). If *Peter Minuit* is in Congress, land is always free.
   - Prompt colony name dialog (`@COLONY`) with input field pre-filled with the next available name from `COLONY.TXT` in sequential file order for the player's nation, skipping any name already in active use.
   - Founding colonist consumed; any equipped gear (tools, muskets, horses) deposited into the newly created colony warehouse; new `ColonyData` record generated; default starting buildings initialized (Town Hall, Carpenter's Shop, Blacksmith's House); colony icon placed on map; and first colony milestone triggers `WoodcutEvent::BuildingAColony`.
+  - **Founding Citizen Auto-Assignment**: The colonist consumed to found the colony is automatically assigned to a productive role in the colony:
+    - Specialist indoor professions (e.g. Elder Statesman, Master Carpenter, Master Blacksmith, Master Weaver, Master Tobacconist, Master Distiller, Master Fur Trader, Master Gunsmith, Firebrand Preacher) are automatically stationed in their matching workshop or Town Hall.
+    - Outdoor specialists or general colonists evaluate all 8 surrounding outdoor tiles via data-driven yield formulas, scoring specialist resource yields first and food second, and auto-assigning worker 0 to the optimal outdoor tile (falling back to Town Hall/Carpentry/Grass if tiles are unavailable).
   - Configurable engine limits: Colony limit defaults to the authentic 100-colony ceiling (`_maxColonies = 100`) with `@TOOMANYCOLONIES` warning dialog, managed via a runtime configurable variable flag to support extended limit customization (per Story 12.2).
 
-##### Story 2.2: Interactive Citizen Allocation & Drag-and-Drop Job Assignment
+##### Story 2.2: Interactive Citizen Allocation & Drag-and-Drop Job Assignment `[COMPLETED]`
 - **As a** Player,
-- **I want** to click or drag colonists between outdoor tiles, indoor buildings, harbor docks, and military sentry posts in `ColonyScreen`,
-- **So that** I can dynamically reassign colony labor to meet economic demands.
+- **I want** to click or drag colonists between outdoor tiles, indoor buildings, harbor docks, the fortification barrier, and military sentry posts in `ColonyScreen`,
+- **So that** I can dynamically reassign colony labor or remove colonists back to the map.
 - **Acceptance Criteria:**
   - Colonists selectable from middle section grass roster, surrounding lands 3×3 mini-map (8 outdoor tiles), settlement lot buildings (16 indoor workshops), and gate opening sentry post.
-  - Clicking or dragging a colonist to an outdoor tile assigns them to gather that tile's resource. If tile was already worked, previous worker is swapped or displaced to the grass.
-  - Dropping a colonist onto an indoor building assigns them to that building's production occupation (`ColonyData::occupation`). Up to 3 colonists can work in a building simultaneously.
+  - Clicking on a colonist selects them. Clicking on an indoor worker in front of a building or at the gate opening selects that worker without triggering movement.
+  - Reassigning a colonist to an indoor building is performed strictly via dragging and dropping them onto the building, preventing accidental assignment on click. Up to 3 colonists can work in a building simultaneously.
+  - **Removing Colonists to Barrier & Colony Abandonment**:
+    - Dragging and dropping a colonist to the fortification barrier/fence removes them from the colony, converting them into an active map unit on the colony tile outside. Clicking on or near the fence while a colonist is selected never triggers removal.
+    - **Stockade Restriction**: If the colony has a stockade, fort, or fortress built, population cannot voluntarily be reduced below 3. Moving a colonist to the barrier when population $\le 3$ is blocked, prompting `@KEEPSTOCKADE` warning dialog ("We cannot voluntarily reduce below {three} the population of a colony that has a stockade, fort, or fortress.").
+    - **Colony Abandonment Prompt (`@ABANDON`)**: If the colonist count would reach 0 (population is 1) and there is no stockade, fort, or fortress, a message box with the Puritan Colony Advisor portrait (`MSS5.SS`) is prompted: *"Shall we indeed {abandon} our %STRING0 colony, Your Excellency, forfeiting all of our hard work here?"*
+      - Selecting *"Yes, it is God's will."* dismantles the colony, spawns the last colonist on the map tile outside, clears tile layer 2 colony ownership claim, and exits `ColonyScreen` back to the main map.
+      - Selecting *"Never! That would be folly."* cancels the operation, returning the colonist to their previous assignment.
+  - **Stationed Units at the Fence & Colony Workforce Integration**:
+    - Units stationed at the fence gate opening and listed in Tab 1 ("Units Present") represent any map units located on that colony tile that are not working a job inside the colony (and not aboard docked transports). This includes armed military units (Soldier, Dragoon, Artillery, Cavalry) as well as regular or specialist colonists (Free Colonist, Indentured Servant, Indian Convert, Petty Criminal, Scout, Pioneer, Missionary, Expert Miner, etc.).
+    - Clicking on the unit stationed at the fence gate or in the middle section selects the unit without triggering movement or dialogue. If multiple units are stationed outside on the tile, clicking the fence sentry cycles through them.
+    - Dragging a stationed unit from the fence gate, Tab 1, or the middle grass area onto an indoor building, outdoor mini-map tile, or grass integrates that unit into the colony's workforce (`Colony::addUnitToColony`):
+      - Equipment is dismounted/disarmed into the colony warehouse stock (Soldiers return 50 muskets, Dragoons return 50 muskets and 50 horses, Scouts return 50 horses, Pioneers return 100 tools).
+      - The colonist retains their profession specialization and is assigned directly to the target building or tile, consuming the world map unit.
+    - Dragging and dropping an internal citizen to the fence barrier moves them outside to the map tile as an active colonist unit and immediately selects them at the fence sentry post.
   - Jobs menu shows two values: current location output / maximum possible output in any colony tile!
   - "Clear Specialty" option converts specialist into free colonist for re-education.
 
-##### Story 2.3: Outdoor Resource Gathering & Tile Yield Calculation
+##### Story 2.3: Outdoor Resource Gathering & Tile Yield Calculation `[COMPLETED]`
 - **As a** Player,
 - **I want** outdoor tile workers to harvest Food, Sugar, Tobacco, Cotton, Furs, Lumber, Ore, and Silver according to exact data loaded from game assets,
 - **So that** colony resource production is mathematically faithful to the original game with zero hardcoding.
@@ -427,7 +459,7 @@ flowchart TD
   - Center colony tile (Town Commons) auto-harvests food and primary secondary crop from terrain base data without requiring an assigned citizen.
   - Water tiles only workable if colony possesses a Dock (or expert fisherman).
 
-##### Story 2.4: Indoor Manufacturing Pipelines & Building Productions
+##### Story 2.4: Indoor Manufacturing Pipelines & Building Productions `[COMPLETED]`
 - **As a** Player,
 - **I want** raw materials to be converted into finished manufactured goods inside colony workshops each turn using building parameters and rules from game assets,
 - **So that** my colony can produce Rum, Cigars, Cloth, Coats, Hammers, Tools, and Muskets without hardcoded logic.
@@ -440,20 +472,59 @@ flowchart TD
   - Sons of Liberty production bonuses ($+1$ majority, $+2$ unanimous) and Tory inefficiency penalties applied using exact message templates and thresholds from `GAME.TXT` (`@REBELMAJORITY`, `@REBELUNANIMOUS`, `@INEFFICIENT`, `@EFFICIENT`).
   - Finished goods added to warehouse bins; raw materials deducted.
 
-##### Story 2.5: Building Construction Projects & Rush Buying
+##### Story 2.5: Building Construction Projects & Rush Buying `[COMPLETED]`
 - **As a** Player,
 - **I want** to select the current construction project in a colony and accumulate hammers and tools until completion,
 - **So that** I can upgrade buildings and construct ships, wagons, and artillery.
 - **Acceptance Criteria:**
-  - Construction selection dialog lists available buildings, fortifications, ships, and artillery.
-  - **Data-Driven Loading:** All building costs (hammers), tool requirements, minimum population thresholds, and upkeep are loaded dynamically from `NAMES.TXT @BUILDING` via [`GameData::getBuildings()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L336) rather than hardcoded in C++.
-  - Building names, descriptions, and alert strings are queried dynamically from `GAME.TXT` and `LABELS.TXT`.
-  - Hammers produced by Carpenter's Shop / Lumber Mill accumulate toward `ColonyData::hammers`.
+  - **Build Queue Selection Dialog Menu Style:**
+    - Title: `Select An Item To Build` (from `LABELS.TXT @CTITLE` index 4).
+    - Rendered using small font (`FONTTINY.FF` / `FONTSMAL.FF`, 6px height) matching classic DOS layout with dialog width 194.
+    - Option 0 is `(No Production)` (`@CTITLE` index 5), project index 255.
+    - Project names rendered in UPPERCASE (`ARMORY`, `DOCKS`, `WAREHOUSE`, `PRINTING PRESS`, `WAGON TRAIN`, etc.).
+    - Right-aligned cost text: `(<cost> Hammers)` or `(<cost> Hammers) (<tools> Tools)`.
+    - **Pagination & Footer:**
+      - If total projects $\le 16$, all items appear on a single page with gold `(F1 for Help)` on right in footer.
+      - If total projects $> 16$, paginates across pages with `(More)` on left on page 0 and `(Previous)` on page 1, replacing dialog content on click.
+    - The item corresponding to current `buildingInProduction` is highlighted by default (or option 0 if no production).
+  - **Lower-Right Panel & Tab Ordering (`x: 206..320, y: 128..178`):**
+    - **Tab Buttons on Far Right (`x: 304..319`):**
+      - **Button 1 (Top, `y = 132`, View Mode 0):** Resource Output Tab (`LABELS.TXT @CMISC` index 0: `Harvest / Resources`). Shows net surplus production commodity icons with no `BUY` or `CHANGE` buttons. Default mode upon opening Colony screen.
+      - **Button 2 (Middle, `y = 149`, View Mode 1):** Military Units Present Tab (`LABELS.TXT @CMISC` index 1: `Units Present`). Shows garrisoned military units with orders and nation color badges.
+      - **Button 3 (Bottom, `y = 166`, View Mode 2):** Building Construction Tab (`LABELS.TXT @CMISC` index 2: `Make`).
+    - **Construction Panel Presentation (View Mode 2):**
+      - Displayed in the bottom-right section (`x: 206..303, y: 128..178`) with two inset 3D buttons: `BUY` on left (`x: 216..232, y: 138..146`, width 17, height 9) and `CHANGE` on right (`x: 270..298, y: 138..146`, width 29, height 9) with `LightBlue` top/left shadow borders and `White` bottom/right highlight borders.
+      - Project name displayed centered horizontally at `x = 256, y = 132` in `PaletteIndex::LightBlue` with tiny font (`FontType::Tiny`) directly on the sky panel background (without any inverted/dark background rectangle), showing `(No Production)` if `buildingInProduction == 255`.
+      - Clicking `CHANGE` (or the project name) displays the DOS build queue selection dialog.
+      - Clicking `BUY` checks player treasury gold against total rush buy cost:
+      - If insufficient gold: displays dialog `@BUYME0` informing player of completion cost and current treasury.
+      - If sufficient gold: displays selection dialog `@BUYME1` with options `Never mind.` (0) and `Complete it.` (1, default).
+      - Placeholders: `%STRING0` (building name), `%$NUMBER0` / `%NUMBER0$` (completion cost in gold), `%$NUMBER1` / `%NUMBER1$` (current treasury).
+    - **Rush Completion Mechanics:**
+      - Rush cost: $(2 \times \text{missing hammers}) + (\text{European Tool Price} \times \text{missing tools})$.
+      - If "Complete it." is selected: treasury is debited, colony hammers are filled up to the project's requirement, and any missing tools are purchased at the nation's European trading price and added to the colony's warehouse tool stock.
+      - The project is **not completed immediately**; it finishes naturally on the **next turn** through standard `TurnSystem::advanceTurn` processing, just as if finished by the lumberyard process, triggering the `@BUILT` alert.
+    - **Hammer Accumulation & Progress Display (View Mode 2):**
+      - Each turn, hammers produced by Carpenter's Shop / Lumber Mill accumulate into `colony.hammers`.
+      - Hammers are rendered using sprite 54 in `ICONS.SS` (0-indexed).
+      - Displayed across up to 3 horizontal rows ($y = 149, 155, 161$, starting at $x = 212$, available width 88px).
+      - Spacing between hammers is calculated dynamically based on total hammers required: $\text{spacing} = \operatorname{clamp}((88.0 - \text{spriteW}) / (N - 1), 1.0, \text{spriteW})$, stacking from left to right down to 1 pixel visible per hammer.
+    - **Tool Requirements Indicator:**
+      - If the selected project requires tools, displays `(Requires <count> Tools)` centered horizontally at $x = 256, y = 170$ in `FontType::Tiny`.
+      - "Requires" is retrieved dynamically from `LABELS.TXT @MISC` index 43; cargo name "Tools" from `GameData`.
+      - Color: light gray (`PaletteIndex::LightGray`, index 7) if colony tool stock $\ge$ required, white (`PaletteIndex::White`) if insufficient.
+    - **Turn-Start Construction Alerts & Navigation:**
+      - **Missing Tools Alert:** When a building is ready (hammers $\ge$ cost) but missing tools, displays `@NEEDTOOLS0` (if 0 tools available) or `@NEEDTOOLS` (if some tools available). Placeholders: `%STRING1` (building name), `%STRING0` (colony name), `%NUMBER0` (missing tools needed), `%NUMBER1` (current tools available).
+      - **Duplicate Building Alert:** If at the beginning of a turn a building is completed but the colony has already built one, displays `@ALREADYHAVE` (placeholders: `%STRING0` colony name, `%STRING1` building name).
+      - **Colony Construction Tab Deep-Link:** Dismissing or clicking on any of `@NEEDTOOLS0`, `@NEEDTOOLS`, or `@ALREADYHAVE` immediately opens `ColonyScreen` focused on that colony with the construction tab open (`_activeViewMode == 2`).
+    - **Indoor Colonist Workplace Representation:**
+      - Colonists assigned to indoor buildings (Town Hall, Carpenter's Shop, Blacksmith, Armory, Weaver, Tobacconist, Distiller, Fur Trader, Church, Schoolhouse, Docks) appear standing directly in front of that building with authentic sprite drop-shadows.
+      - In layout 0, a colonist assigned to Carpenter's Shop stands at $x = 59, y = 109$.
+      - Indoor workers can be clicked directly to select them (green stroked bounding box) and dragged to other workplaces.
   - Buildings requiring tools deduct tools from warehouse upon reaching hammer requirement.
-  - "Rush Construction" (Buy) allows spending gold to instantly purchase missing hammers/tools ($2$ gold per hammer).
   - Completed building updates `ColonyData::buildings` bitmask and unlocks next tier.
 
-##### Story 2.6: Population Growth, Warehouse Capacity & Starvation
+##### Story 2.6: Population Growth, Warehouse Capacity & Starvation `[COMPLETED]`
 - **As a** Player,
 - **I want** colony food consumption, growth, and starvation to be calculated each turn,
 - **So that** colony demographics evolve authentically.
@@ -463,7 +534,7 @@ flowchart TD
   - If food deficit occurs and warehouse food is depleted, display `STARVE1`/`STARVE2` famine alert and permanently lose one colonist.
   - Warehouse capacity limits: 100 tons (basic), 200 tons (Warehouse), 300 tons (Warehouse Expansion). Surplus cargo beyond capacity rots unless Custom House is present.
 
-##### Story 2.7: Sons of Liberty (SoL %) & Tory Inefficiency
+##### Story 2.7: Sons of Liberty (SoL %) & Tory Inefficiency `[COMPLETED]`
 - **As a** Player,
 - **I want** Liberty Bells to increase Sons of Liberty percentage and apply production bonuses or Tory penalties,
 - **So that** revolutionary sentiment directly drives economic productivity and independence readiness.
@@ -475,7 +546,7 @@ flowchart TD
   - **Tory Inefficiency Penalty:** If number of Tories reaches critical threshold (from 10 at Discoverer to 6 at Viceroy), apply $-1$ penalty to all production in that colony (warning dialog loaded from `GAME.TXT @INEFFICIENT`, removal from `@EFFICIENT`).
   - Map display population label color: White ($< 50\%$), Green ($\ge 50\%$), Blue ($100\%$).
 
-##### Story 2.8: Religion, Churches & Cross Accumulation
+##### Story 2.8: Religion, Churches & Cross Accumulation `[COMPLETED]`
 - **As a** Player,
 - **I want** Preachers in Churches and Cathedrals to produce Crosses that accumulate toward European immigrant recruitment,
 - **So that** religious freedom attracts immigrants to the docks.
@@ -484,7 +555,7 @@ flowchart TD
   - Crosses added each turn to national cross pool `NationData::crosses`.
   - *William Penn* adds $+50\%$ cross production bonus across all colonies.
 
-##### Story 2.9: Education & Specialty Training in Schools
+##### Story 2.9: Education & Specialty Training in Schools `[COMPLETED]`
 - **As a** Player,
 - **I want** to place colonists and expert instructors in Schoolhouses, Colleges, and Universities to train new specialists,
 - **So that** I can create master craftsmen and statesmen internally.
@@ -494,7 +565,7 @@ flowchart TD
   - Indentured Servants graduate to Free Colonist in 2 turns; Petty Criminals graduate to Indentured Servant in 2 turns.
   - Free colonists graduate to teacher's specialty in 4 turns (basic), 6 turns (intermediate), or 8 turns (advanced).
 
-##### Story 2.10: Equipping, Arming & Changing Professions
+##### Story 2.10: Equipping, Arming & Changing Professions `[COMPLETED]`
 - **As a** Player,
 - **I want** to equip colonists with muskets, horses, or tools from the colony warehouse,
 - **So that** I can create Soldiers, Dragoons, and Pioneers on demand or strip their equipment.
@@ -504,6 +575,20 @@ flowchart TD
   - Equipping pioneer: Consumes 20 to 100 tools from warehouse $\to$ converts to Pioneer.
   - Disarming or dismounting units returns muskets/horses/tools back to colony warehouse bins.
   - Stockade restriction: **Once a colony builds a stockade, population may never be reduced below 3**.
+  - **Colonist Profession Selection Dialog:** Clicking on a colonist inside a colony (on the grass, on a surrounding mini-map tile, or in an indoor workshop) displays the authentic profession selection menu:
+    - Lists outdoor professions with right-aligned `X/Y CargoName` ($X$: current tile yield, $Y$: max yield across all 8 surrounding tiles).
+    - Lists built indoor workshop/building occupations with `<capacity> <CargoName>` (only built buildings show in the list).
+    - If a raw resource job is selected and the colonist is already on a map tile, the colonist stays on that tile and switches production.
+    - If an indoor building job is selected, the colonist unassigns from their tile and moves into the building.
+    - If a raw resource job is selected and the colonist was not on a tile, they move to the best available unworked tile (highest $Y$).
+    - **Small Font Size & Layout:** Uses small font (`FONTTINY.FF` / `FONTSMAL.FF`, 6px height) matching classic DOS dialog specs.
+    - **Pagination & Footer:**
+      - If the list of jobs fits within the screen height ($\le 16$ jobs), no footer `(More)` or `(Previous)` is displayed; all available jobs are listed in full.
+      - If the list of jobs exceeds 16 jobs ($> 16$, which would exceed available screen height), pagination is active:
+        - Page 0 displays the first 16 jobs with `(More)` and gold `(F1 for Help)` in the footer.
+        - Clicking `(More)` replaces the messagebox content with the remaining jobs list, replacing `(More)` with `(Previous)`.
+        - Clicking `(Previous)` navigates back to the previous page.
+    - The menu remains open until a selection is made, Escape is pressed, or the user clicks outside.
 
 ---
 
@@ -953,7 +1038,7 @@ flowchart TD
   - Phase 2 (1600–1850): 2 turns per year (Spring $\to$ Autumn; year advances when transitioning Autumn $\to$ Spring). `[DONE - TurnSystem::advanceCalendar]`
   - Normal cutoff: 1800 (turn 508); Extension limit during revolution: 1850 (turn 608). `[DONE - TurnSystem::isGameOver]`
   - Automated turn termination: Turns end automatically when all movable units exhaust their movement allowances or receive stationary orders (sentry/fortify). `[DONE - GameScreen::focusNextMovableUnit]`
-  - Keyboard shortcut: Overworld shortcut key `"e"` / `"E"` immediately concludes the human player's turn. `[DONE - GameScreen::handleEvent SDLK_e]`
+  - Keyboard shortcut: Overworld shortcut key `"e"` / `"E"` opens the Europe screen (`~European Status` from `MENU.TXT`). `[DONE - GameScreen::handleEvent SDLK_e -> ActionId::OpenEuropeScreen]`
 
 ##### Story 9.2: Turn-Start Notification & Alert Queue `[COMPLETE]`
 - **As a** Player,
@@ -1071,38 +1156,16 @@ flowchart TD
 
 ## 5. Implementation Phasing & Roadmap Schedule
 
-```mermaid
-gantt
-    title Viceroy Implementation Phasing Roadmap
-    dateFormat  YYYY-MM-DD
-    section Phase 1: Core Field Loop
-    Unit Movement & MP Rules          :done,    p1a, 2026-10-15, 7d
-    Pathfinding & Exploration         :active,  p1b, after p1a, 7d
-    Unit Orders & Improvements        :         p1c, after p1b, 7d
-    section Phase 2: Colony Economics
-    Colony Founding & Work Drag-Drop  :         p2a, after p1c, 10d
-    Manufacturing & Production        :         p2b, after p2a, 8d
-    Construction, Growth, Education   :         p2c, after p2b, 10d
-    section Phase 3: Transatlantic Commerce
-    Europe Screen & Dock Mechanics    :         p3a, after p2c, 8d
-    Atlantic Transit & Market Fluctuation:      p3b, after p3a, 7d
-    Taxes, Boycotts & European Purchases:       p3c, after p3b, 7d
-    section Phase 4: Frontier & Diplomacy
-    Native Villages, Scouting & Skills:         p4a, after p3c, 8d
-    Missions, Trade & Tribal Alarm    :         p4b, after p4a, 7d
-    section Phase 5: Warfare & Politics
-    Combat Engine & Loss Demotion     :         p5a, after p4b, 8d
-    Congress & 25 Founding Fathers    :         p5b, after p5a, 8d
-    section Phase 6: Revolution & Independence
-    Declaration & King's REF Invasion :         p6a, after p5b, 10d
-    French Aid, Scoring & Celebration :         p6b, after p6a, 7d
-    section Phase 7: AI Simulation
-    European AI Expansion & Economy   :         p7a, after p6b, 10d
-    Native AI & Turn Orchestration    :         p7b, after p7a, 8d
-    section Phase 8: Advisers & Polish
-    10 Adviser Screens & Colonizopedia:         p8a, after p7b, 10d
-    Trade Routes & Final Polish       :         p8b, after p8a, 8d
-```
+| Phase | Epic(s) | Scope | Status |
+| :--- | :--- | :--- | :---: |
+| **Phase 1: Core Field Loop** | Epic 1 | Unit Movement & MP Rules, A* Pathfinding, Fog of War, Unit Orders, Pioneer Improvements, Transport Chains, Lost City Rumors, Smooth Animation | **Completed** |
+| **Phase 2: Colony Economics & Turn Lifecycle** | Epic 2, Epic 9 | Colony Founding, Interactive Citizen Drag-and-Drop, Outdoor Harvesting, Indoor Manufacturing, Construction & Rush Buy, Growth/Starvation, SoL/Tory Sentiment, Churches, Education, Calendar & Turn Alerts, Woodcut Events | **Completed** |
+| **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | Planned |
+| **Phase 4: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering & Treasure Caravans | Planned |
+| **Phase 5: Warfare & Politics** | Epic 4, Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding, Continental Congress & 25 Founding Fathers | Planned |
+| **Phase 6: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
+| **Phase 7: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
+| **Phase 8: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | Planned |
 
 ---
 

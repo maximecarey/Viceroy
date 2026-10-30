@@ -1,6 +1,7 @@
 #include "UnitActionSystem.h"
 #include "MovementSystem.h"
 #include "RoadRenderer.h"
+#include "models/Colony.h"
 #include "colonize/Map.h"
 #include <algorithm>
 #include <cmath>
@@ -207,7 +208,8 @@ bool UnitActionSystem::canClearForest(
     }
     const auto t0 = state.getTile(0, x, y);
     // Clearing can only be done on forested land tiles
-    return (t0.full & 0x08) != 0 && (t0.full & 0x10) == 0;
+    const uint8_t forestBits = t0.full & Colonize::TerrainFeature::ForestMask;
+    return forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest;
 }
 
 bool UnitActionSystem::canPlowField(
@@ -227,7 +229,8 @@ bool UnitActionSystem::canPlowField(
         return false;
     }
     // Cannot plow a forest tile directly (must clear forest first)
-    const bool isForest = (t0.full & 0x08) != 0 && (t0.full & 0x10) == 0;
+    const uint8_t forestBits = t0.full & Colonize::TerrainFeature::ForestMask;
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     if (isForest) {
         return false;
     }
@@ -287,7 +290,7 @@ void UnitActionSystem::advanceTurnUnits(
                 // Clear Forest (8 turns)
                 if (u.turnsWorked >= kClearTurnsRequired) {
                     auto t0 = state.getTile(0, u.x, u.y);
-                    t0.forest = 0;
+                    t0.full &= ~Colonize::TerrainFeature::ForestMask;
                     state.setTile(0, u.x, u.y, t0);
 
                     // Deliver 20 lumber to nearest friendly colony warehouse
@@ -551,6 +554,9 @@ int UnitActionSystem::executeFoundColony(
     auto t2 = state.getTile(2, x, y);
     t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(nation) << 4);
     state.setTile(2, x, y, t2);
+
+    // Automatically assign founding colonist to a role in the colony
+    Colony::autoAssignFoundingCitizen(col, state, state.getGameData());
 
     int newIdx = state.addColony(col);
     return newIdx;

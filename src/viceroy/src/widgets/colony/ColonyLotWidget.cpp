@@ -36,6 +36,18 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
 
         // Dense tree cluster between carpenter's shop and fence/river (Sprite 42, 53x37)
         _screen.drawSprite(renderer, "BUILDING.SS", 42, 66, 87, scaleX, scaleY);
+    } else if (layoutIdx == 1) {
+        // Layout 1 (Recife):
+        // Rolling hill with two trees (Sprite 43, 44x22)
+        _screen.drawSprite(renderer, "BUILDING.SS", 43, 6, 14, scaleX, scaleY);
+        _screen.drawSprite(renderer, "BUILDING.SS", 43, 128, 53, scaleX, scaleY);
+
+        // Tree clusters (Sprite 44, 23x27)
+        _screen.drawSprite(renderer, "BUILDING.SS", 44, 56, 13, scaleX, scaleY);
+        _screen.drawSprite(renderer, "BUILDING.SS", 44, 152, 65, scaleX, scaleY);
+
+        // Dense tree cluster at top-center (Sprite 42, 53x37)
+        _screen.drawSprite(renderer, "BUILDING.SS", 42, 87, 11, scaleX, scaleY);
     } else {
         _screen.drawSprite(renderer, "BUILDING.SS", 43, 12, 17, scaleX, scaleY);
         _screen.drawSprite(renderer, "BUILDING.SS", 43, 140, 59, scaleX, scaleY);
@@ -178,23 +190,17 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         }
     }
 
-    // 7. Indoor workplace of selected colonist (if not working an outdoor tile)
-    if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::Citizen &&
-        _screen._selectedCitizenIndex >= 0 &&
-        _screen._selectedCitizenIndex < static_cast<int>(colony.population)) {
-        bool workingOutside = false;
-        for (int t = 0; t < 8; ++t) {
-            if (colony.tiles[t] == _screen._selectedCitizenIndex) {
-                workingOutside = true;
-                break;
-            }
-        }
-        if (!workingOutside) {
-            SDL_Rect bRect = _screen.getBuildingRectForOccupation(colony.occupation[_screen._selectedCitizenIndex], layout);
-            if (bRect.w > 0 && bRect.h > 0) {
-                SDL_Color rectColor = (_screen._focusTarget == ColonyScreen::FocusTarget::SettlementBuilding) ? _screen.getFlashColor() : _screen.getColor(PaletteIndex::SelectionGreen);
-                _screen.drawStrokedRect(bRect, rectColor, 1, true);
-            }
+    // 7. Indoor workers standing in front of their buildings
+    auto workerSpots = _screen.getIndoorWorkerSpots(colony);
+    for (const auto& spot : workerSpots) {
+        int spriteIdx = _screen.getCitizenSpriteIndex(colony.profession[spot.citizenIndex]);
+        _screen.drawSpriteShadow(renderer, "ICONS.SS", spriteIdx, spot.x, spot.y, 2, scaleX, scaleY);
+
+        if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::Citizen &&
+            _screen._selectedCitizenIndex == spot.citizenIndex) {
+            SDL_Color rectColor = (_screen._focusTarget == ColonyScreen::FocusTarget::SettlementBuilding) ? _screen.getFlashColor() : _screen.getColor(PaletteIndex::SelectionGreen);
+            SDL_Rect selRect = ColonyScreen::calculateUnitBoundingBox(spot.x, spot.y, spot.w, spot.h, true, 2, nullptr);
+            _screen.drawStrokedRect(selRect, rectColor, 1, true);
         }
     }
 }

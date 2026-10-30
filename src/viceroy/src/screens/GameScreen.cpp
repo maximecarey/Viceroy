@@ -89,7 +89,26 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
     if (_activeDialog && getDialogRenderer()) {
         Dialog* currentDialogPtr = _activeDialog.get();
-        auto onDismiss = [this]() {
+        auto handleAlertClose = [this]() {
+            if (_currentTurnAlert) {
+                TurnAlert alert = *_currentTurnAlert;
+                _currentTurnAlert.reset();
+                if ((alert.kind == TurnAlertKind::NeedTools || alert.kind == TurnAlertKind::AlreadyHave) &&
+                    alert.colonyIndex >= 0) {
+                    openColonyScreen(alert.colonyIndex, 2, [this]() {
+                        if (_processingTurnAlerts) {
+                            processNextTurnAlert();
+                        }
+                    });
+                    return;
+                }
+            }
+            if (_processingTurnAlerts) {
+                processNextTurnAlert();
+            }
+        };
+
+        auto onDismiss = [this, handleAlertClose]() {
             if (_activeDialog && _activeDialog->getName() == "LOSTCITY0") {
                 int sel = _activeDialog->getSelectedIndex();
                 if (sel < 0 || sel >= 3) {
@@ -101,21 +120,17 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                 _activeDialog = std::move(_pendingDialog);
             } else {
                 closeActiveDialog();
-                if (_processingTurnAlerts) {
-                    processNextTurnAlert();
-                }
+                handleAlertClose();
             }
         };
-        auto onActivated = [this, currentDialogPtr](int /*optionIndex*/) {
+        auto onActivated = [this, currentDialogPtr, handleAlertClose](int /*optionIndex*/) {
             if (_pendingDialog) {
                 _activeDialog = std::move(_pendingDialog);
             } else if (_activeDialog && _activeDialog.get() == currentDialogPtr &&
                        !isPersistentOptionsDialog(*_activeDialog) &&
                        !_activeDialog->shouldKeepOpen()) {
                 closeActiveDialog();
-                if (_processingTurnAlerts) {
-                    processNextTurnAlert();
-                }
+                handleAlertClose();
             }
         };
         handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
@@ -329,7 +344,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
             openExitToDosDialog();
             break;
         case SDLK_e:
-            endTurn();
+            dispatch(Action::fromShortcut(ActionId::OpenEuropeScreen));
             break;
         case SDLK_KP_8:
             moveActiveUnitStep(0, -1);
@@ -458,6 +473,9 @@ ScreenResult GameScreen::update(float deltaTime) {
 
     if (isUnitMoveAnimating()) {
         updateUnitMoveAnimation(deltaTime);
+    } else if (gameState().hasPendingNewWorldDiscovery()) {
+        triggerNewWorldDiscovery();
+        return ScreenResult::Continue;
     }
 
     if (_dragArmed && !_dragActive) {
@@ -499,9 +517,9 @@ void GameScreen::pushStubScreen(const std::string& title) {
     pushScreen(std::make_unique<StubScreen>(title));
 }
 
-void GameScreen::openColonyScreen(int colonyIndex) {
+void GameScreen::openColonyScreen(int colonyIndex, int initialViewMode, std::function<void()> onClose) {
     if (!_gameState) return;
-    pushScreen(std::make_unique<ColonyScreen>(_gameState.get(), colonyIndex));
+    pushScreen(std::make_unique<ColonyScreen>(_gameState.get(), colonyIndex, initialViewMode, std::move(onClose)));
 }
 
 void GameScreen::dispatch(const Action& action) {
@@ -981,6 +999,8 @@ void GameScreen::finishUnitMoveAnimation() {
 
     if (rumor.type != RumorOutcomeType::None) {
         presentRumorDialog(rumor);
+    } else if (gameState().hasPendingNewWorldDiscovery()) {
+        triggerNewWorldDiscovery();
     }
 }
 
@@ -1045,6 +1065,7 @@ void GameScreen::processNextTurnAlert() {
     if (!_turnAlerts.empty()) {
         TurnAlert alert = _turnAlerts.front();
         _turnAlerts.erase(_turnAlerts.begin());
+        _currentTurnAlert = alert;
 
         if (alert.tileX >= 0 && alert.tileY >= 0) {
             _mapViewport.setSelectedTile(alert.tileX, alert.tileY);
@@ -1075,10 +1096,10 @@ void GameScreen::processNextTurnAlert() {
             if (!alert.placeholderString1.empty()) {
                 dlg->setPlaceholder("%STRING1", alert.placeholderString1);
             }
-            if (alert.placeholderNumber0 > 0 || alert.kind == TurnAlertKind::FoodDepleting || alert.kind == TurnAlertKind::WarehouseExceeded) {
+            if (alert.placeholderNumber0 > 0 || alert.kind == TurnAlertKind::FoodDepleting || alert.kind == TurnAlertKind::WarehouseExceeded || alert.kind == TurnAlertKind::NeedTools) {
                 dlg->setPlaceholder("%NUMBER0", std::to_string(alert.placeholderNumber0));
             }
-            if (alert.placeholderNumber1 > 0) {
+            if (alert.placeholderNumber1 > 0 || alert.kind == TurnAlertKind::NeedTools) {
                 dlg->setPlaceholder("%NUMBER1", std::to_string(alert.placeholderNumber1));
             }
             _activeDialog = std::move(dlg);
