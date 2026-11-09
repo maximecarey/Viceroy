@@ -18,3 +18,10 @@ lib
 .cache
 scratch
 docs/Colonization.pdf
+/A000*
+/CODE.TXT
+/FONTTINY-font-grid.svg
+/LOGCPU.TXT
+/MEMDUMP.BIN
+/STACK.TXT
+/VICEROY.EXE.txt
