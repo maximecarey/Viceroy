@@ -22,26 +22,45 @@ constexpr int SCREEN_HEIGHT = 400;
 const std::string ASSETS_PATH = "assets/";
 
 int main(int argc, char** argv) {
-    // Determine assets path from command line or default
+    // Parse arguments for assets path and window resolution
     std::string assetsPath = ASSETS_PATH;
-    if (argc > 1) {
-        assetsPath = argv[1];
-        if (!assetsPath.empty() && assetsPath.back() != '/') {
-            assetsPath += '/';
+    int windowWidth = SCREEN_WIDTH;
+    int windowHeight = SCREEN_HEIGHT;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--native" || arg == "--1x" || arg == "--320x200") {
+            windowWidth = 320;
+            windowHeight = 200;
+        } else if (arg == "--2x") {
+            windowWidth = 640;
+            windowHeight = 400;
+        } else if (arg == "--3x") {
+            windowWidth = 960;
+            windowHeight = 600;
+        } else if (arg.rfind("--assets=", 0) == 0) {
+            assetsPath = arg.substr(9);
+            if (!assetsPath.empty() && assetsPath.back() != '/') assetsPath += '/';
+        } else if (arg[0] != '-') {
+            assetsPath = arg;
+            if (!assetsPath.empty() && assetsPath.back() != '/') assetsPath += '/';
         }
     }
 
     std::cout << "Viceroy " << Viceroy::VERSION << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
+    std::cout << "Starting with resolution " << windowWidth << "x" << windowHeight << std::endl;
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {
         std::cerr << "Error during SDL2 Initialization: " << SDL_GetError() << std::endl;
         return 1;
     }
 
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+
     SDL_Window* window = SDL_CreateWindow(
         "Colonization - Viceroy", 
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 
-        SCREEN_WIDTH, SCREEN_HEIGHT, 
+        windowWidth, windowHeight, 
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
     );
     if (window == nullptr) {
@@ -100,7 +119,7 @@ int main(int argc, char** argv) {
     }
 
     // Create dialog renderer
-    Viceroy::DialogRenderer dialogRenderer(renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
+    Viceroy::DialogRenderer dialogRenderer(renderer, windowWidth, windowHeight);
     dialogRenderer.setPalette(fontManager->getPalette());
     dialogRenderer.setFontManager(fontManager);
 

@@ -224,7 +224,13 @@ int MovementSystem::getCarrierUnitIndex(
                 const auto* nu = state.getUnit(n);
                 if (!nu || nu->type == 0xFF || nu->owner != u->owner) continue;
                 if (isNavalUnit(gameData, nu->type)) {
-                    return n;
+                    const auto contained = getContainedUnits(state, gameData, n);
+                    for (int cIdx : contained) {
+                        if (cIdx == unitIndex) {
+                            return n;
+                        }
+                    }
+                    return -1;
                 }
                 if (nu->type != static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
                     q.push(n);
@@ -316,6 +322,18 @@ std::vector<int> MovementSystem::getContainedUnits(
                 if (nu->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
                 if (nu->owner != carrier->owner) continue;
                 if (nu->order == UnitActionSystem::kOrderFortify || nu->order == UnitActionSystem::kOrderFortified) continue; // Fortified garrison units are not aboard ships
+
+                // In a colony, a unit without sentry orders (kOrderNone) is stationed in the colony, not aboard a docked transport
+                bool isInColony = false;
+                for (const auto& col : state.getColonies()) {
+                    if (col.x == carrier->x && col.y == carrier->y) {
+                        isInColony = true;
+                        break;
+                    }
+                }
+                if (isInColony && nu->order != UnitActionSystem::kOrderSentry) {
+                    continue;
+                }
 
                 contained.push_back(neighbor);
                 q.push(neighbor);

@@ -5,7 +5,9 @@
 #include <cmath>
 
 #include "AssetManager.h"
+#include "EntityRenderer.h"
 #include "FontManager.h"
+#include "PaletteConstants.h"
 #include "RenderedTextTexture.h"
 #include "TextCache.h"
 #include "colonize/Font.h"
@@ -132,18 +134,29 @@ bool fillTiledTexture(SDL_Renderer* renderer,
     const int scaledTileW = std::max(1, static_cast<int>(tileW * scaleX));
     const int scaledTileH = std::max(1, static_cast<int>(tileH * scaleY));
 
-    for (int ty = destRect.y; ty < destRect.y + destRect.h; ty += scaledTileH) {
-        for (int tx = destRect.x; tx < destRect.x + destRect.w; tx += scaledTileW) {
-            SDL_Rect dst = {
-                tx, ty,
-                std::min(scaledTileW, destRect.x + destRect.w - tx),
-                std::min(scaledTileH, destRect.y + destRect.h - ty)
-            };
+    int startX = destRect.x - (destRect.x % scaledTileW);
+    int startY = destRect.y - (destRect.y % scaledTileH);
+    if (startX > destRect.x) startX -= scaledTileW;
+    if (startY > destRect.y) startY -= scaledTileH;
+
+    for (int ty = startY; ty < destRect.y + destRect.h; ty += scaledTileH) {
+        for (int tx = startX; tx < destRect.x + destRect.w; tx += scaledTileW) {
+            int x1 = std::max(tx, destRect.x);
+            int y1 = std::max(ty, destRect.y);
+            int x2 = std::min(tx + scaledTileW, destRect.x + destRect.w);
+            int y2 = std::min(ty + scaledTileH, destRect.y + destRect.h);
+            if (x2 <= x1 || y2 <= y1) continue;
+
+            SDL_Rect dst = { x1, y1, x2 - x1, y2 - y1 };
+            int srcOffX = static_cast<int>((x1 - tx) / scaleX);
+            int srcOffY = static_cast<int>((y1 - ty) / scaleY);
+            int srcW = static_cast<int>(dst.w / scaleX);
+            int srcH = static_cast<int>(dst.h / scaleY);
             SDL_Rect src = {
-                srcTile ? srcTile->x : 0,
-                srcTile ? srcTile->y : 0,
-                std::max(1, static_cast<int>(tileW * (static_cast<float>(dst.w) / scaledTileW))),
-                std::max(1, static_cast<int>(tileH * (static_cast<float>(dst.h) / scaledTileH)))
+                (srcTile ? srcTile->x : 0) + srcOffX,
+                (srcTile ? srcTile->y : 0) + srcOffY,
+                std::max(1, srcW),
+                std::max(1, srcH)
             };
             SDL_RenderCopy(renderer, texture, &src, &dst);
         }
@@ -437,6 +450,110 @@ int drawOption(SDL_Renderer* renderer,
              fontType, TextAlign::Left, scaleX, scaleY, textHighlightColor, textShadowColor);
 
     return lineHeight;
+}
+
+int drawResourceIcons(SDL_Renderer* renderer,
+                      AssetManager* assetManager,
+                      FontManager* fontManager,
+                      TextCache* textCache,
+                      const std::string& sheetName,
+                      size_t spriteIdx,
+                      int count,
+                      int startX, int startY,
+                      int availableWidth,
+                      bool drawNumber,
+                      float scaleX,
+                      float scaleY,
+                      int overlaySpriteIdx,
+                      bool center,
+                      int defaultStep,
+                      int minStep) {
+    if (!renderer || count <= 0 || availableWidth <= 0) {
+        return 0;
+    }
+
+    // 1. Determine sprite dimensions from sprite sheet
+    int spriteW = 8;
+    if (assetManager) {
+        auto sheet = assetManager->loadSpriteSheet(sheetName);
+        if (sheet && sheet->data && spriteIdx < sheet->data->getSpriteCount()) {
+            spriteW = sheet->data->getSprite(spriteIdx).getWidth();
+        }
+    }
+
+    if (defaultStep <= 0) {
+        defaultStep = spriteW;
+    }
+    if (minStep <= 0) {
+        minStep = std::max(2, spriteW / 2);
+    }
+
+    int actualStartX = startX;
+    bool shouldDrawNumber = drawNumber;
+    int boxW = 0;
+    int boxH = 7;
+    int textOffsetX = 1;
+    int textW = 0;
+    std::string countStr;
+
+    if (fontManager) {
+        countStr = std::to_string(count);
+        textW = measureText(fontManager, countStr, FontType::Tiny);
+        boxW = (count < 10) ? 5 : (textW + 2);
+    }
+
+    int iconsStartX = actualStartX;
+    int spriteDrawY = (spriteIdx == 22) ? (startY - 2) : (startY - 1);
+
+    int numIcons = count;
+    int step = defaultStep;
+    int maxPossible = (availableWidth >= spriteW) ? (1 + (availableWidth - spriteW) / std::max(1, minStep)) : 1;
+    numIcons = std::clamp(count, 1, maxPossible);
+    if (numIcons > 1) {
+        int totalWithDef = (numIcons - 1) * defaultStep;
+        if (totalWithDef <= (availableWidth - spriteW)) {
+            step = defaultStep;
+        } else {
+            int fitStep = (availableWidth - spriteW) / (numIcons - 1);
+            step = std::clamp(fitStep, minStep, defaultStep);
+        }
+    } else {
+        step = 0;
+    }
+
+    int totalSpan = (numIcons > 1) ? (spriteW + (numIcons - 1) * step) : spriteW;
+    if (center && totalSpan < availableWidth) {
+        int centerShift = (availableWidth - totalSpan) / 2;
+        actualStartX += centerShift;
+        iconsStartX += centerShift;
+    }
+
+    // 3. Draw repeating resource icons (unindented, starting at actualStartX)
+    for (int i = 0; i < numIcons; ++i) {
+        int ix = iconsStartX + i * step;
+        drawSprite(renderer, assetManager, sheetName, spriteIdx, ix, spriteDrawY, scaleX, scaleY);
+        if (overlaySpriteIdx >= 0) {
+            drawSprite(renderer, assetManager, sheetName, static_cast<size_t>(overlaySpriteIdx), ix, spriteDrawY, scaleX, scaleY);
+        }
+    }
+
+    // 4. If drawNumber is requested, draw solid black badge with count in white tiny font on top of the icons
+    if (shouldDrawNumber && fontManager) {
+        int boxX = actualStartX;
+        int boxY = startY;
+
+        SDL_Color blackCol = EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
+        SDL_Color textCol = (overlaySpriteIdx == 55)
+            ? EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::DeficitRed, SDL_Color{252, 0, 0, 255})
+            : EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::White, SDL_Color{255, 255, 255, 255});
+
+        drawFilledRect(renderer, blackCol, boxX, boxY, boxW, boxH, scaleX, scaleY);
+        drawTextVirtual(renderer, fontManager, textCache, countStr, boxX + textOffsetX, boxY + 1,
+                         textCol, FontType::Tiny, TextAlign::Left, scaleX, scaleY);
+    }
+
+    int finalSpan = std::max(totalSpan, shouldDrawNumber ? boxW : 0);
+    return std::min(finalSpan, availableWidth);
 }
 
 } // namespace Viceroy

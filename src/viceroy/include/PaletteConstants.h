@@ -24,8 +24,9 @@ constexpr uint8_t SelectionGreen = 10;   // RGB(85, 255, 85) - Worked tile & col
 constexpr uint8_t LightBlue = 56;        // RGB(76, 101, 174) - "No Ships In Port" harbor text
 constexpr uint8_t StockBlue = 61;        // RGB(24, 28, 125) - Warehouse stock count (<100)
 constexpr uint8_t StockYellow = 147;     // RGB(255, 226, 44) - Warehouse stock hundred digit (>=100)
+constexpr uint8_t DeficitRed = 112;       // RGB(242, 0, 0) - Production deficit badge number & red X
 constexpr uint8_t DarkRed = 117;         // RGB(161, 0, 0) - Stock overcapacity
-constexpr uint8_t InactiveBorder = 41;   // RGB(60, 60, 60) - Inactive button border
+constexpr uint8_t InactiveBorder = 57;   // RGB(64, 88, 164) - Authentic DOS inactive button border (Index 57)
 constexpr uint8_t CoinGold = 148;        // RGB(226, 194, 40) - Gold coin fill
 constexpr uint8_t CoinShadow = 150;      // RGB(165, 125, 28) - Gold coin shadow
 
@@ -38,6 +39,12 @@ constexpr uint8_t NationEngland = 12;     // Red
 constexpr uint8_t NationFrance = 9;       // Blue
 constexpr uint8_t NationSpain = 14;       // Yellow
 constexpr uint8_t NationNetherlands = 13; // Orange
+
+// European Nation Dark Tone Palette Indices (Fortified Unit Order Glyphs)
+constexpr uint8_t NationFranceDark = 1;      // Dark Blue (VGA Index 1: RGB 0, 0, 168)
+constexpr uint8_t NationEnglandDark = 4;     // Dark Red (VGA Index 4: RGB 168, 0, 0)
+constexpr uint8_t NationNetherlandsDark = 5; // Dark Orange / Brown (VGA Index 5: RGB 168, 72, 0)
+constexpr uint8_t NationSpainDark = 6;       // Dark Yellow / Brown (VGA Index 6: RGB 168, 84, 0)
 
 // Native Tribe Palette Indices (from NAMES.TXT @TRIBES)
 constexpr uint8_t TribeInca = 97;

@@ -179,6 +179,49 @@ bool drawSpriteShadow(SDL_Renderer* renderer,
                       float scaleY = 1.0f);
 
 // ========================================================================
+// Resource & Commodity Rendering
+// ========================================================================
+
+/**
+ * Draw repeating resource icons with generic compacting, optional count badge, and optional overlay.
+ *
+ * @param renderer Active SDL renderer.
+ * @param assetManager Active asset manager.
+ * @param fontManager Active font manager.
+ * @param textCache Optional text cache.
+ * @param sheetName Sprite sheet name (e.g. "ICONS.SS").
+ * @param spriteIdx Sprite index in the sprite sheet.
+ * @param count Number of resource units to represent.
+ * @param startX Left virtual X coordinate.
+ * @param startY Top virtual Y coordinate.
+ * @param availableWidth Maximum virtual width available for rendering.
+ * @param drawNumber If true, draws a solid black badge with the count in white tiny font on top when compacted.
+ * @param scaleX Horizontal scale factor.
+ * @param scaleY Vertical scale factor.
+ * @param overlaySpriteIdx Optional overlay sprite index (e.g. Red X = 55 for food deficit, or -1 for none).
+ * @param center If true and icons fit within availableWidth, centers them within availableWidth.
+ * @param defaultStep Default spacing between icons when uncompacted (0 to auto-detect from sprite width).
+ * @param minStep Minimum spacing between icons when compacted (0 to auto-detect).
+ * @return Virtual width consumed by the rendered icons.
+ */
+int drawResourceIcons(SDL_Renderer* renderer,
+                      AssetManager* assetManager,
+                      FontManager* fontManager,
+                      TextCache* textCache,
+                      const std::string& sheetName,
+                      size_t spriteIdx,
+                      int count,
+                      int startX, int startY,
+                      int availableWidth,
+                      bool drawNumber = false,
+                      float scaleX = 1.0f,
+                      float scaleY = 1.0f,
+                      int overlaySpriteIdx = -1,
+                      bool center = false,
+                      int defaultStep = 0,
+                      int minStep = 0);
+
+// ========================================================================
 // Text Rendering & Measurement
 // ========================================================================
 

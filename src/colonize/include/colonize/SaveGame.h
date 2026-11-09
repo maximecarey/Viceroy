@@ -441,8 +441,8 @@ static_assert(sizeof(ColonyData) == 202, "ColonyData must be 202 bytes");
  * Transport chain for units in ships/wagons.
  */
 struct TransportChain {
-    int16_t nextUnitIdx;
-    int16_t prevUnitIdx;
+    int16_t nextUnitIdx = -1;
+    int16_t prevUnitIdx = -1;
 };
 
 /**

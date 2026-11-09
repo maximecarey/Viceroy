@@ -381,7 +381,7 @@ void test_pioneer_turn_terrain_modifications() {
 
     // Verify 1: Road completed on (11, 10) in Layer 1
     auto t1Road = state.getTile(1, 11, 10);
-    assert((t1Road.full & 0x10) != 0); // Road bit set
+    assert((t1Road.full & 0x08) != 0); // Road bit set
     assert(state.getUnit(roadPioneerIdx)->order == UnitActionSystem::kOrderNone);
     assert(state.getUnit(roadPioneerIdx)->type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
 
@@ -641,6 +641,107 @@ void test_need_tools_and_already_have_alerts() {
     std::cout << "[PASS] test_need_tools_and_already_have_alerts" << std::endl;
 }
 
+void test_warehouse_capacities_and_spoilage() {
+    std::cout << "--- Testing Warehouse Capacities (100 / 200 / 300) & Spoilage ---" << std::endl;
+    Colonize::GameData gameData;
+    assert(gameData.load("assets"));
+
+    // 1. No warehouse (capacity 100)
+    {
+        GameState state;
+        state.setPlayerControl(0, Colonize::PlayerControl::Human);
+        state.setDifficulty(Colonize::Difficulty::Discoverer);
+
+        Colonize::ColonyData col{};
+        std::snprintf(col.name, sizeof(col.name), "TestColony");
+        col.nation = 0;
+        col.population = 1;
+        col.buildings.warehouse = 0;
+        int tobaccoIdx = static_cast<int>(Colonize::CargoType::Tobacco);
+        col.stock[tobaccoIdx] = 150;
+        state.addColony(col);
+
+        assert(Colony::getWarehouseCapacity(col) == 100);
+
+        auto result = TurnSystem::advanceTurn(state, gameData);
+        assert(state.getColonies()[0].stock[tobaccoIdx] == 100);
+        bool foundSpoil = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::WarehouseExceeded) {
+                foundSpoil = true;
+                assert(alert.placeholderNumber0 == 50);
+            }
+        }
+        assert(foundSpoil);
+    }
+
+    // 2. Warehouse level 1 (capacity 200)
+    {
+        GameState state;
+        state.setPlayerControl(0, Colonize::PlayerControl::Human);
+        state.setDifficulty(Colonize::Difficulty::Discoverer);
+
+        Colonize::ColonyData col{};
+        std::snprintf(col.name, sizeof(col.name), "TestColony");
+        col.nation = 0;
+        col.population = 1;
+        col.buildings.warehouse = 1;
+        int tobaccoIdx = static_cast<int>(Colonize::CargoType::Tobacco);
+        int sugarIdx = static_cast<int>(Colonize::CargoType::Sugar);
+        col.stock[tobaccoIdx] = 180; // Safe below 200
+        col.stock[sugarIdx] = 260;   // Over 200 -> spoils to 200 (60 excess)
+        state.addColony(col);
+
+        assert(Colony::getWarehouseCapacity(col) == 200);
+
+        auto result = TurnSystem::advanceTurn(state, gameData);
+        assert(state.getColonies()[0].stock[tobaccoIdx] == 180);
+        assert(state.getColonies()[0].stock[sugarIdx] == 200);
+        bool foundSpoil = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::WarehouseExceeded) {
+                foundSpoil = true;
+                assert(alert.placeholderNumber0 == 60);
+            }
+        }
+        assert(foundSpoil);
+    }
+
+    // 3. Warehouse extension level 2 (capacity 300)
+    {
+        GameState state;
+        state.setPlayerControl(0, Colonize::PlayerControl::Human);
+        state.setDifficulty(Colonize::Difficulty::Discoverer);
+
+        Colonize::ColonyData col{};
+        std::snprintf(col.name, sizeof(col.name), "TestColony");
+        col.nation = 0;
+        col.population = 1;
+        col.buildings.warehouse = 3; // Cumulative bitmask tier 2
+        int tobaccoIdx = static_cast<int>(Colonize::CargoType::Tobacco);
+        int fursIdx = static_cast<int>(Colonize::CargoType::Furs);
+        col.stock[tobaccoIdx] = 250; // Safe below 300
+        col.stock[fursIdx] = 340;    // Over 300 -> spoils to 300 (40 excess)
+        state.addColony(col);
+
+        assert(Colony::getWarehouseCapacity(col) == 300);
+
+        auto result = TurnSystem::advanceTurn(state, gameData);
+        assert(state.getColonies()[0].stock[tobaccoIdx] == 250);
+        assert(state.getColonies()[0].stock[fursIdx] == 300);
+        bool foundSpoil = false;
+        for (const auto& alert : result.alerts) {
+            if (alert.kind == TurnAlertKind::WarehouseExceeded) {
+                foundSpoil = true;
+                assert(alert.placeholderNumber0 == 40);
+            }
+        }
+        assert(foundSpoil);
+    }
+
+    std::cout << "[PASS] test_warehouse_capacities_and_spoilage" << std::endl;
+}
+
 int main() {
     std::cout << "========================================" << std::endl;
     std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -654,6 +755,7 @@ int main() {
     test_pioneer_clearing_and_plowing_restrictions();
     test_gamescreen_keyboard_e_and_auto_end_turn();
     test_need_tools_and_already_have_alerts();
+    test_warehouse_capacities_and_spoilage();
 
     std::cout << "========================================" << std::endl;
     std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

@@ -30,13 +30,17 @@ SDL_Color EntityRenderer::getPaletteColor(const Colonize::Palette* palette, uint
         case PaletteIndex::StockBlue: return SDL_Color{24, 28, 125, 255};
         case PaletteIndex::StockYellow: return SDL_Color{255, 226, 44, 255};
         case PaletteIndex::DarkRed: return SDL_Color{161, 0, 0, 255};
-        case PaletteIndex::InactiveBorder: return SDL_Color{60, 60, 60, 255};
+        case PaletteIndex::InactiveBorder: return SDL_Color{64, 88, 164, 255};
         case PaletteIndex::CoinGold: return SDL_Color{226, 194, 40, 255};
         case PaletteIndex::CoinShadow: return SDL_Color{165, 125, 28, 255};
         case PaletteIndex::NationEngland: return SDL_Color{255, 0, 0, 255};
         case PaletteIndex::NationFrance: return SDL_Color{85, 85, 255, 255};
         case PaletteIndex::NationSpain: return SDL_Color{255, 255, 85, 255};
         case PaletteIndex::NationNetherlands: return SDL_Color{255, 113, 0, 255};
+        case PaletteIndex::NationFranceDark: return SDL_Color{0, 0, 168, 255};
+        case PaletteIndex::NationEnglandDark: return SDL_Color{168, 0, 0, 255};
+        case PaletteIndex::NationNetherlandsDark: return SDL_Color{168, 72, 0, 255};
+        case PaletteIndex::NationSpainDark: return SDL_Color{168, 84, 0, 255};
         case PaletteIndex::TribeInca: return SDL_Color{246, 242, 198, 255};
         case PaletteIndex::TribeAztec: return SDL_Color{198, 161, 32, 255};
         case PaletteIndex::TribeArawak: return SDL_Color{105, 137, 194, 255};
@@ -70,8 +74,10 @@ int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
     switch (static_cast<Colonize::UnitType>(type)) {
         case Colonize::UnitType::Colonist: {
             if (prof == 27) return 66; // Indian Convert
-            if (prof <= 26) return 81 + prof; // Standard professions
-            return 100; // Free Colonist fallback
+            if (prof == 26) return 107; // Petty Criminal
+            if (prof == 25) return 106; // Indentured Servant
+            if (prof <= 24) return 81 + prof; // Standard professions
+            return 100; // Free Colonist fallback (includes profession 19 and 28)
         }
         case Colonize::UnitType::Soldier:
             return (prof == 21) ? 102 : 74; // Veteran (21) vs normal (74)
@@ -80,7 +86,7 @@ int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
         case Colonize::UnitType::Missionary:
             return (prof == 22) ? 105 : 77; // Jesuit (22) vs normal (77)
         case Colonize::UnitType::Dragoon:
-            return (prof == 24) ? 104 : 76; // Veteran Dragoon (24) vs normal (76)
+            return (prof == 21 || prof == 24) ? 104 : 76; // Veteran Soldier (21) or Veteran Dragoon (24) vs normal (76)
         case Colonize::UnitType::Scout:
             return (prof == 23) ? 103 : 75; // Seasoned (23) vs normal (75)
         case Colonize::UnitType::ToryRegular:
@@ -124,8 +130,12 @@ int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
 
 SDL_Color EntityRenderer::getUnitNationColor(const Colonize::UnitData& unit,
                                             const Colonize::Palette* palette,
-                                            const Colonize::GameData* gameData) {
-    if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
+                                            const Colonize::GameData* gameData,
+                                            int humanNation) {
+    const bool isForeignPrivateer =
+        (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
+        (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
+    if (isForeignPrivateer) {
         return SDL_Color{32, 32, 32, 255};
     }
 
@@ -166,6 +176,48 @@ SDL_Color EntityRenderer::getUnitNationColor(const Colonize::UnitData& unit,
         {117, 165, 76, 255}, {194, 174, 133, 255}, {145, 0, 0, 255}, {4, 93, 4, 255}
     };
     return getPaletteColor(palette, colorIdx, defaultTribeColors[tribeIdx]);
+}
+
+SDL_Color EntityRenderer::getUnitNationDarkColor(const Colonize::UnitData& unit,
+                                                const Colonize::Palette* palette,
+                                                const Colonize::GameData* gameData,
+                                                int humanNation) {
+    const bool isForeignPrivateer =
+        (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
+        (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
+    if (isForeignPrivateer) {
+        return SDL_Color{0, 0, 0, 255};
+    }
+
+    if (unit.owner < 4) {
+        static const uint8_t defaultEuroDarkIndices[4] = {
+            PaletteIndex::NationEnglandDark,     // 4 (Dark Red)
+            PaletteIndex::NationFranceDark,      // 1 (Dark Blue)
+            PaletteIndex::NationSpainDark,       // 6 (Dark Yellow / Brown)
+            PaletteIndex::NationNetherlandsDark  // 5 (Dark Orange / Brown)
+        };
+        uint8_t colorIdx = defaultEuroDarkIndices[unit.owner];
+        if (gameData && unit.owner < gameData->getCountries().size()) {
+            uint8_t lightIdx = static_cast<uint8_t>(gameData->getCountries()[unit.owner].colorIndex);
+            colorIdx = (lightIdx >= 8) ? (lightIdx - 8) : defaultEuroDarkIndices[unit.owner];
+        }
+        static const SDL_Color defaultEuroDarkColors[4] = {
+            {168, 0, 0, 255}, {0, 0, 168, 255}, {168, 84, 0, 255}, {168, 72, 0, 255}
+        };
+        return getPaletteColor(palette, colorIdx, defaultEuroDarkColors[unit.owner]);
+    }
+
+    return getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
+}
+
+SDL_Color EntityRenderer::getUnitOrderTextColor(const Colonize::UnitData& unit,
+                                               const Colonize::Palette* palette,
+                                               const Colonize::GameData* gameData,
+                                               int humanNation) {
+    if (unit.order == 6 /* UnitActionSystem::kOrderFortified */) {
+        return getUnitNationDarkColor(unit, palette, gameData, humanNation);
+    }
+    return getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
 }
 
 char EntityRenderer::getUnitOrderShortcut(uint8_t order, const Colonize::GameData* gameData) {
@@ -250,7 +302,8 @@ void EntityRenderer::renderUnitComposite(SDL_Renderer* renderer,
                                         float zoomFactor, float scaleX, float scaleY,
                                         bool isStacked,
                                         const Colonize::Palette* palette,
-                                        const Colonize::GameData* gameData) {
+                                        const Colonize::GameData* gameData,
+                                        int humanNation) {
     const int spriteIdx = getUnitSpriteIndex(unit);
     if (spriteIdx < 0) return;
 
@@ -299,7 +352,7 @@ void EntityRenderer::renderUnitComposite(SDL_Renderer* renderer,
     const int borderH = std::max(1, static_cast<int>(std::lround(1.0f * zoomFactor * scaleY)));
 
     const SDL_Color blackCol = getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
-    const SDL_Color nationColor = getUnitNationColor(unit, palette, gameData);
+    const SDL_Color nationColor = getUnitNationColor(unit, palette, gameData, humanNation);
 
     // If stacked, draw stacked card frame behind badge with scaled stroke
     if (isStacked) {
@@ -335,20 +388,24 @@ void EntityRenderer::renderUnitComposite(SDL_Renderer* renderer,
         SDL_RenderFillRect(renderer, &innerRect);
     }
 
-    // 3. Render black order letter inside badge
-    const char orderChar = getUnitOrderShortcut(unit.order, gameData);
+    // 3. Render order letter inside badge ('X' for foreign privateers; nation dark tone for fortified units)
+    const bool isForeignPrivateer =
+        (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
+        (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
+    const char orderChar = isForeignPrivateer ? 'X' : getUnitOrderShortcut(unit.order, gameData);
+    const SDL_Color orderTextColor = getUnitOrderTextColor(unit, palette, gameData, humanNation);
     if (tinyFont && innerW >= 2 && innerH >= 3) {
         const uint32_t glyphKey = (static_cast<uint8_t>(orderChar) << 24) |
-                                  (static_cast<uint32_t>(blackCol.r) << 16) |
-                                  (static_cast<uint32_t>(blackCol.g) << 8) |
-                                  static_cast<uint32_t>(blackCol.b);
+                                  (static_cast<uint32_t>(orderTextColor.r) << 16) |
+                                  (static_cast<uint32_t>(orderTextColor.g) << 8) |
+                                  static_cast<uint32_t>(orderTextColor.b);
         SDL_Texture* glyphTex = nullptr;
         auto it = glyphCache.find(glyphKey);
         if (it != glyphCache.end()) {
             glyphTex = it->second;
         } else {
             Colonize::TextRenderOptions opts;
-            opts.textColor = Colonize::RGBA{blackCol.r, blackCol.g, blackCol.b, 255};
+            opts.textColor = Colonize::RGBA{orderTextColor.r, orderTextColor.g, orderTextColor.b, 255};
             opts.highlightColor = Colonize::RGBA{0, 0, 0, 0};
             opts.shadowColor = Colonize::RGBA{0, 0, 0, 0};
             Colonize::RenderedText rt = tinyFont->renderText(std::string(1, orderChar), opts);
@@ -412,12 +469,13 @@ void EntityRenderer::renderUnitCompositeVirtual(SDL_Renderer* renderer,
                                                float scaleX, float scaleY,
                                                bool isStacked,
                                                const Colonize::Palette* palette,
-                                               const Colonize::GameData* gameData) {
+                                               const Colonize::GameData* gameData,
+                                               int humanNation) {
     const int screenCellX = static_cast<int>(std::lround(virtualX * scaleX));
     const int screenCellY = static_cast<int>(std::lround(virtualY * scaleY));
     renderUnitComposite(renderer, icons, tinyFont, glyphCache, unit,
                         screenCellX, screenCellY, 1.0f, scaleX, scaleY,
-                        isStacked, palette, gameData);
+                        isStacked, palette, gameData, humanNation);
 }
 
 // ============================================================================
@@ -425,12 +483,14 @@ void EntityRenderer::renderUnitCompositeVirtual(SDL_Renderer* renderer,
 // ============================================================================
 
 int EntityRenderer::getColonySpriteIndex(uint8_t stockadeLevel) {
-    switch (stockadeLevel) {
-        case 1: return 0; // Stockade
-        case 2: return 1; // Fort
-        case 3: return 2; // Fortress
-        default: return 3; // Basic colony
+    if (stockadeLevel >= 4 || stockadeLevel == 7) {
+        return 2; // Fortress
+    } else if (stockadeLevel == 2 || stockadeLevel == 3) {
+        return 1; // Fort
+    } else if (stockadeLevel == 1) {
+        return 0; // Stockade
     }
+    return 3; // Basic colony
 }
 
 void EntityRenderer::renderColony(SDL_Renderer* renderer,
@@ -438,7 +498,8 @@ void EntityRenderer::renderColony(SDL_Renderer* renderer,
                                  uint8_t stockadeLevel, uint8_t nation,
                                  int targetX, int targetY,
                                  float zoomFactor, float scaleX, float scaleY,
-                                 bool centerOverCell) {
+                                 bool centerOverCell,
+                                 int cellW, int cellH) {
     const int spriteIdx = getColonySpriteIndex(stockadeLevel);
     SDL_Texture* tex = icons.getSprite(static_cast<size_t>(spriteIdx));
     if (!tex) return;
@@ -456,18 +517,27 @@ void EntityRenderer::renderColony(SDL_Renderer* renderer,
     int flagX = 0, flagY = 0, flagW = 0, flagH = 0;
 
     if (centerOverCell) {
-        // Center horizontally over 16px tile: (16 - spriteW) / 2 gives -2 for 21px wide colony/fort
-        const int nativeOffX = (16 - spriteW) / 2;
-        const int nativeOffY = (16 - spriteH);
-        dstX = targetX + static_cast<int>(std::lround(nativeOffX * zoomFactor * scaleX));
-        dstY = targetY + static_cast<int>(std::lround(nativeOffY * zoomFactor * scaleY));
-        dstW = static_cast<int>(std::lround(spriteW * zoomFactor * scaleX));
-        dstH = static_cast<int>(std::lround(spriteH * zoomFactor * scaleY));
+        // Center horizontally over target cell (16x16 by default, or 24x24 for mini-map)
+        const float scaledSpriteW = spriteW * zoomFactor;
+        const float scaledSpriteH = spriteH * zoomFactor;
+        const float nativeOffX = (static_cast<float>(cellW) - scaledSpriteW) / 2.0f;
+        const float nativeOffY = (static_cast<float>(cellH) - scaledSpriteH);
+        dstX = static_cast<int>(std::lround((targetX + nativeOffX) * scaleX));
+        dstY = static_cast<int>(std::lround((targetY + nativeOffY) * scaleY));
+        dstW = static_cast<int>(std::lround(scaledSpriteW * scaleX));
+        dstH = static_cast<int>(std::lround(scaledSpriteH * scaleY));
 
-        flagX = dstX + static_cast<int>(std::lround(5.0f * zoomFactor * scaleX));
-        flagY = dstY;
-        flagW = static_cast<int>(std::lround(6.0f * zoomFactor * scaleX));
-        flagH = static_cast<int>(std::lround(5.0f * zoomFactor * scaleY));
+        if (cellW == 24) {
+            flagX = static_cast<int>(std::lround((targetX + 6.0f) * scaleX));
+            flagY = static_cast<int>(std::lround(targetY * scaleY));
+            flagW = static_cast<int>(std::lround(6.0f * scaleX));
+            flagH = static_cast<int>(std::lround(5.0f * scaleY));
+        } else {
+            flagX = dstX + static_cast<int>(std::lround(5.0f * zoomFactor * scaleX));
+            flagY = dstY;
+            flagW = static_cast<int>(std::lround(6.0f * zoomFactor * scaleX));
+            flagH = static_cast<int>(std::lround(5.0f * zoomFactor * scaleY));
+        }
     } else {
         // Direct virtual coordinates (e.g. sidebar)
         dstX = static_cast<int>(std::lround(targetX * scaleX));

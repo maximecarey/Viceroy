@@ -64,6 +64,15 @@ std::unique_ptr<GameState> GameState::loadFromSaveGame(const Colonize::SaveGame&
     state->_units = save.getUnits();
     state->_colonies = save.getColonies();
     state->_tribes = save.getTribes();
+
+    // Sanitize unit cargo hold data: in DOS Colonization, any slots at or beyond
+    // holdsOccupied are unallocated and may contain stale memory buffer artifacts
+    for (auto& unit : state->_units) {
+        for (int s = unit.holdsOccupied; s < 6; ++s) {
+            unit.cargoHold[s] = 0;
+            unit.setCargoItem(s, 0);
+        }
+    }
     
     return state;
 }

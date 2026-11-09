@@ -89,6 +89,8 @@ public:
 
     bool isCoastalColony(const Colonize::ColonyData& colony) const;
     int getBuildingLayoutIndex(int colonyIdx, const Colonize::ColonyData& colony) const;
+    void setLayoutOverride(int layout) { _layoutOverride = layout; }
+    int getLayoutOverride() const { return _layoutOverride; }
     const BuildingLayout& getBuildingLayout(int layoutIdx) const;
     std::vector<IndoorWorkerSpot> getIndoorWorkerSpots(const Colonize::ColonyData& colony) const;
 
@@ -116,7 +118,20 @@ public:
     int getSelectedMilitaryUnitIndex() const { return _selectedMilitaryUnitIndex; }
     void setSelectedMilitaryUnitIndex(int idx) { _selectedMilitaryUnitIndex = idx; }
 
+    struct GateUnitInfo {
+        enum class Kind { OutsideUnit, UnassignedCitizen };
+        Kind kind;
+        int index;           // index into militaryUnits (for OutsideUnit), or citizenIndex (for UnassignedCitizen)
+        int globalUnitIndex; // for OutsideUnit: index in gameState->getUnits(); for Citizen: -1
+        int spriteIndex;
+    };
+
+    static bool isBarrierSentryEligible(uint8_t unitType);
+    static SDL_Point getGateUnitPosition(int unitIndex, int totalGateUnits, const BuildingLayout& layout);
+    int getStationedUnitIndex(const Colonize::ColonyData& colony) const;
     std::vector<int> getColonyMilitaryUnitIndices(const Colonize::ColonyData& colony) const;
+    std::vector<GateUnitInfo> getGateUnits(const Colonize::ColonyData& colony) const;
+    std::vector<int> getColonyDockUnitIndices(const Colonize::ColonyData& colony) const;
     SDL_Rect getBuildingRectForOccupation(uint8_t occupation, const BuildingLayout& layout) const;
     SDL_Color getFlashColor() const;
 
@@ -137,14 +152,25 @@ public:
     int getActiveViewMode() const { return _activeViewMode; }
     void setActiveViewMode(int mode) { _activeViewMode = mode; }
 
+    bool isAlwaysShowingNumbers() const { return _alwaysShowNumbers; }
+    void setAlwaysShowNumbers(bool val) { _alwaysShowNumbers = val; }
+
     int getSelectedDockUnitIndex() const { return _selectedDockUnitIndex; }
     void setSelectedDockUnitIndex(int idx) { _selectedDockUnitIndex = idx; }
 
     int getDraggedOutsideUnitIndex() const { return _draggedOutsideUnitIndex; }
+    int getDraggedCitizenIndex() const { return _draggedCitizenIndex; }
+    int getDraggedCargoBin() const { return _draggedCargoBin; }
+    int getDraggedCarrierSlot() const { return _draggedCarrierSlot; }
+
+    bool transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot = -1);
+    bool unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot);
 
     std::string getLabel(const std::string& section, size_t index, const std::string& fallback = "") const;
 
     void openSelectProfessionDialog(int citizenIndex, int page = 0);
+    void openBarrierProfessionDialog(int citizenIndex);
+    void handleMoveColonistToBarrier(int citizenIdx);
     void openConstructionDialog(int page = 0);
     const std::shared_ptr<Dialog>& getActiveDialog() const { return _activeDialog; }
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
@@ -171,7 +197,7 @@ public:
 private:
     void updatePlayerColonyList();
     void renderTopBar(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
-    void renderSettlementLot(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
+    void renderSettlementLot(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderSurroundingLandsMiniMap(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderMiddleSection(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderWarehouseBar(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
@@ -181,8 +207,6 @@ private:
     std::string getProfessionName(uint8_t professionId) const;
     std::string getOccupationName(uint8_t occupationId) const;
     std::string getTerrainName(uint8_t terrainByte) const;
-    std::vector<int> getColonyDockUnitIndices(const Colonize::ColonyData& colony) const;
-    int getStationedUnitIndex(const Colonize::ColonyData& colony) const;
     int getCitizenSpriteIndex(uint8_t profession) const;
     int getUnitCargoCapacity(uint8_t unitType) const;
     std::string getShipOrWagonName(uint8_t unitType) const;
@@ -192,10 +216,10 @@ private:
     void promptClearSpecialtyDialog(int citizenIndex);
     void promptRushBuyDialog();
     bool isBarrierAt(int vx, int vy, const BuildingLayout& layout) const;
-    void handleMoveColonistToBarrier(int citizenIdx);
-    void promptAbandonColonyDialog(int citizenIdx);
+    void promptAbandonColonyDialog(int citizenIdx, int optionIndex = 1, int pioneerTools = 100);
     void promptKeepStockadeDialog();
     void handleWarehouseBinCitizenInteraction(int bin, int citizenIdx);
+    bool checkAndPromptIndianLandDialog(int offsetIdx, int draggedCitizen, int draggedOutsideUnit = -1);
 
     ColonyTopBarWidget _topBarWidget;
     ColonyLotWidget _lotWidget;
@@ -213,6 +237,8 @@ private:
     ActiveUnitType _activeUnitType = ActiveUnitType::Citizen;
     FocusTarget _focusTarget = FocusTarget::GrassCitizen;
     int _activeViewMode = 0; // 0=Resource Output, 1=Units Present, 2=Building (Make)
+    int _layoutOverride = -1;
+    bool _alwaysShowNumbers = false; // Toggled by 'N' key in colony screen
     TerrainBlender _terrainBlender;
     std::shared_ptr<const CachedSpriteSheet> _iconsSheet;
     std::shared_ptr<Dialog> _activeDialog;
@@ -221,6 +247,9 @@ private:
     bool _isDragging = false;
     int _draggedCitizenIndex = -1;
     int _draggedOutsideUnitIndex = -1;
+    int _draggedCargoBin = -1;
+    int _draggedCarrierSlot = -1;
+    int _draggedCarrierUnitIdx = -1;
     int _dragStartX = 0;
     int _dragStartY = 0;
     int _dragCurrentX = 0;

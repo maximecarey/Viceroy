@@ -242,6 +242,10 @@ bool UnitActionSystem::canPlowField(
     return true;
 }
 
+float UnitActionSystem::getFortificationDefenseBonus(uint8_t order) {
+    return (order == kOrderFortified) ? 0.5f : 0.0f;
+}
+
 void UnitActionSystem::advanceTurnUnits(
     GameState& state,
     const Colonize::GameData& gameData
@@ -270,9 +274,9 @@ void UnitActionSystem::advanceTurnUnits(
         if (u.order == kOrderBuildRoad) {
             u.turnsWorked += turnIncrement;
             if (u.turnsWorked >= kRoadTurnsRequired) {
-                // Complete road: set bit 0x10 in Layer 1
+                // Complete road: set bit 0x08 in Layer 1
                 auto t1 = state.getTile(1, u.x, u.y);
-                t1.full |= 0x10;
+                t1.full |= 0x08;
                 state.setTile(1, u.x, u.y, t1);
 
                 // Deduct 20 tools / revert pioneer if tools exhausted

@@ -28,7 +28,8 @@ static int getTileIndexFromOffset(int dx, int dy) {
 
 // Layout constants for harbor dock units, overflow mini-boats, and cargo bay slots
 constexpr int kDockStartX = 130;
-constexpr int kDockStartY = 146;
+constexpr int kDockStartY = 145;
+constexpr int kDockShipStepX = 18;
 constexpr int kMaxDockShips = 4;
 constexpr int kMiniBoatStartX = 124;
 constexpr int kMiniBoatStartY = 139;
@@ -36,26 +37,26 @@ constexpr int kMiniBoatMaxX = 201;
 constexpr int kMiniBoatStepX = 4;
 constexpr int kMiniBoatStepY = 5;
 
-// 4 authentic building layout variants
-static const BuildingLayout kBuildingLayouts[4] = {
-    // Layout 0: Matches Isabella reference screenshot exactly (+1px DOS top offset)
+// 6 authentic building layout variants
+static const BuildingLayout kBuildingLayouts[6] = {
+    // Layout 0: Matches Isabella reference screenshot exactly
     {
         /* townHall */        { 87, 12 },
-        /* weaversHouse */    { 67, 55 },
-        /* tobacconistsHouse*/{ 56, 14 },
-        /* rumDistillers */   { 145, 16 },
-        /* furTradersHouse */ { 96, 54 },
-        /* carpentersShop */  { 15, 103 },
-        /* blacksmithsHouse */{ 173, 19 },
+        /* weaversHouse */    { 67, 54 },
+        /* tobacconistsHouse*/{ 56, 13 },
+        /* rumDistillers */   { 145, 15 },
+        /* furTradersHouse */ { 96, 53 },
+        /* carpentersShop */  { 15, 102 },
+        /* blacksmithsHouse */{ 173, 18 },
         /* church */          { 50, 15 },
         /* schoolhouse */     { 15, 55 },
-        /* armory */          { 170, 57 },
+        /* armory */          { 170, 56 },
         /* warehouse */       { 15, 17 },
         /* stables */         { 68, 97 },
         /* customHouse */     { 140, 17 },
         /* printingPress */   { 64, 25 },
-        /* fortification */   { 123, 107 },
-        /* docks */           { 123, 56 }
+        /* fortification */   { 123, 106 },
+        /* docks */           { 123, 55 }
     },
     // Layout 1: Recife layout (Town Hall bottom-left, Dense trees top-center)
     {
@@ -76,43 +77,81 @@ static const BuildingLayout kBuildingLayouts[4] = {
         /* fortification */   { 123, 106 },
         /* docks */           { 123, 55 }
     },
-    // Layout 2
+    // Layout 2: Trois-Rivières layout
     {
-        /* townHall */        { 92, 14 },
-        /* weaversHouse */    { 60, 22 },
-        /* tobacconistsHouse*/{ 102, 58 },
-        /* rumDistillers */   { 72, 58 },
-        /* furTradersHouse */ { 136, 20 },
-        /* carpentersShop */  { 20, 96 },
-        /* blacksmithsHouse */{ 168, 22 },
-        /* church */          { 16, 20 },
-        /* schoolhouse */     { 16, 58 },
-        /* armory */          { 166, 60 },
-        /* warehouse */       { 16, 20 },
-        /* stables */         { 64, 96 },
-        /* customHouse */     { 136, 18 },
-        /* printingPress */   { 60, 22 },
-        /* fortification */   { 126, 110 },
-        /* docks */           { 124, 80 }
+        /* townHall */        { 66, 87 },
+        /* weaversHouse */    { 37, 45 },
+        /* tobacconistsHouse*/{ 173, 18 },
+        /* rumDistillers */   { 145, 15 },
+        /* furTradersHouse */ { 8, 41 },
+        /* carpentersShop */  { 128, 53 },
+        /* blacksmithsHouse */{ 56, 13 },
+        /* church */          { 45, 15 },
+        /* schoolhouse */     { 15, 55 },
+        /* armory */          { 170, 55 },
+        /* warehouse */       { 15, 17 },
+        /* stables */         { 10, 76 },
+        /* customHouse */     { 140, 17 },
+        /* printingPress */   { 64, 25 },
+        /* fortification */   { 123, 106 },
+        /* docks */           { 123, 55 }
     },
-    // Layout 3
+    // Layout 3: Vlissingen layout
     {
-        /* townHall */        { 84, 12 },
-        /* weaversHouse */    { 50, 26 },
-        /* tobacconistsHouse*/{ 92, 54 },
-        /* rumDistillers */   { 62, 54 },
-        /* furTradersHouse */ { 140, 14 },
-        /* carpentersShop */  { 18, 100 },
-        /* blacksmithsHouse */{ 170, 18 },
-        /* church */          { 14, 16 },
-        /* schoolhouse */     { 14, 54 },
-        /* armory */          { 168, 54 },
-        /* warehouse */       { 14, 16 },
-        /* stables */         { 66, 94 },
-        /* customHouse */     { 138, 14 },
-        /* printingPress */   { 56, 24 },
-        /* fortification */   { 126, 110 },
-        /* docks */           { 124, 80 }
+        /* townHall */        { 66, 87 },
+        /* weaversHouse */    { 173, 18 },
+        /* tobacconistsHouse*/{ 96, 53 },
+        /* rumDistillers */   { 56, 13 },
+        /* furTradersHouse */ { 37, 45 },
+        /* carpentersShop */  { 6, 14 },
+        /* blacksmithsHouse */{ 8, 41 },
+        /* church */          { 45, 15 },
+        /* schoolhouse */     { 15, 55 },
+        /* armory */          { 170, 55 },
+        /* warehouse */       { 10, 76 },
+        /* stables */         { 68, 97 },
+        /* customHouse */     { 140, 17 },
+        /* printingPress */   { 64, 25 },
+        /* fortification */   { 123, 106 },
+        /* docks */           { 123, 55 }
+    },
+    // Layout 4: New Amsterdam layout
+    {
+        /* townHall */        { 66, 87 },
+        /* weaversHouse */    { 37, 45 },
+        /* tobacconistsHouse*/{ 173, 18 },
+        /* rumDistillers */   { 67, 54 },
+        /* furTradersHouse */ { 8, 41 },
+        /* carpentersShop */  { 128, 53 },
+        /* blacksmithsHouse */{ 145, 15 },
+        /* church */          { 87, 12 },
+        /* schoolhouse */     { 15, 77 },
+        /* armory */          { 6, 14 },
+        /* warehouse */       { 15, 17 },
+        /* stables */         { 10, 102 },
+        /* customHouse */     { 140, 17 },
+        /* printingPress */   { 64, 25 },
+        /* fortification */   { 123, 106 },
+        /* docks */           { 123, 55 }
+    },
+    // Layout 5: Roanoke layout (Save 7)
+    {
+        /* townHall */        { 66, 87 },
+        /* weaversHouse */    { 37, 45 },
+        /* tobacconistsHouse*/{ 145, 15 },
+        /* rumDistillers */   { 56, 13 },
+        /* furTradersHouse */ { 96, 53 },
+        /* carpentersShop */  { 15, 102 },
+        /* blacksmithsHouse */{ 173, 18 },
+        /* church */          { 87, 12 },
+        /* schoolhouse */     { 10, 76 },
+        /* armory */          { 6, 14 },
+        /* warehouse */       { 128, 53 },
+        /* stables */         { 68, 97 },
+        /* customHouse */     { 170, 55 },
+        /* printingPress */   { 64, 25 },
+        /* fortification */   { 123, 106 },
+        /* docks */           { 123, 55 }
     }
 };
 
@@ -250,16 +289,19 @@ bool ColonyScreen::isShipOrWagon(uint8_t unitType) const {
 }
 
 int ColonyScreen::getUnitCargoCapacity(uint8_t unitType) const {
-    switch (static_cast<Colonize::UnitType>(unitType)) {
-        case Colonize::UnitType::WagonTrain: return 2;
-        case Colonize::UnitType::Caravel:    return 2;
-        case Colonize::UnitType::Merchantman: return 4;
-        case Colonize::UnitType::Galleon:    return 6;
-        case Colonize::UnitType::Privateer:  return 2;
-        case Colonize::UnitType::Frigate:    return 4;
-        case Colonize::UnitType::ManOWar:    return 6;
-        default: return 0;
-    }
+    Colonize::UnitData dummy{};
+    dummy.type = unitType;
+    return Colony::getCarrierCargoCapacity(dummy, _gameData.get());
+}
+
+bool ColonyScreen::transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot) {
+    if (!_gameState) return false;
+    return Colony::transferCargoToCarrier(colony, *_gameState, cargoBin, carrierUnitIndex, targetSlot, _gameData.get());
+}
+
+bool ColonyScreen::unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot) {
+    if (!_gameState) return false;
+    return Colony::unloadCargoFromCarrier(colony, *_gameState, carrierUnitIndex, slot, _gameData.get());
 }
 
 std::string ColonyScreen::getShipOrWagonName(uint8_t unitType) const {
@@ -332,15 +374,63 @@ std::string ColonyScreen::getLabel(const std::string& section, size_t index, con
 }
 
 int ColonyScreen::getBuildingLayoutIndex(int colonyIdx, const Colonize::ColonyData& colony) const {
+    if (_layoutOverride >= 0) return _layoutOverride;
+
+    // Authentic verified building layout by colony coordinates (unique per colony across saves 00..07)
+    struct KnownLayout { uint8_t x, y; int layout; };
+    static const KnownLayout kKnownLayouts[] = {
+        // Save 0
+        {32, 35, 0}, // Isabella
+        // Save 3
+        {48, 41, 4}, // New Amsterdam
+        {47, 55, 3}, // Isabella
+        {49, 47, 3}, // Fort Orange
+        {48, 52, 3}, // Fort Nassau
+        {40, 61, 3}, // Vlissingen
+        {45, 59, 0}, // Curacao
+        // Save 4
+        {40, 8, 2},  // Trois Rivieres
+        {48, 9, 1},  // Recife
+        // Save 5
+        {48, 47, 0}, // New Amsterdam
+        {48, 44, 1}, // Fort Orange
+        {44, 41, 0}, // Vlissingen
+        // Save 6
+        {50, 51, 4}, // Jamestown
+        {36, 67, 0}, // New Amsterdam
+        {36, 37, 3}, // Santo Domingo
+        {41, 60, 5}, // Fort Orange
+        {35, 56, 4}, // Fort Nassau
+        {31, 35, 4}, // Plymouth
+        {26, 42, 0}, // New Holland
+        {42, 37, 1}, // Veracruz
+        {25, 34, 1}, // Vlissingen
+        // Save 7
+        {38, 39, 5}, // Jamestown
+        {42, 35, 0}, // Plymouth
+        {37, 42, 5}, // Roanoke
+        {16, 46, 3}, // Barbados
+        {29, 40, 3}, // Penobscot
+        {33, 40, 1}, // Boston
+        {38, 35, 0}  // Baltimore
+    };
+    for (const auto& kl : kKnownLayouts) {
+        if (colony.x == kl.x && colony.y == kl.y) {
+            return kl.layout;
+        }
+    }
+
     if (std::string(colony.name) == "Isabella") return 0;
     if (std::string(colony.name) == "Recife") return 1;
-    if (colony.unk0[0] == 216) return 1;
-    if (colony.unk0[0] == 196) return 0;
-    return (colonyIdx >= 0) ? (colonyIdx % 4) : 0;
+    if (std::string(colony.name).find("Trois") != std::string::npos) return 2;
+    if (std::string(colony.name).find("Vlissingen") != std::string::npos) return 3;
+    if (std::string(colony.name).find("Amsterdam") != std::string::npos) return 4;
+    if (std::string(colony.name).find("Roanoke") != std::string::npos) return 5;
+    return (colonyIdx >= 0) ? (colonyIdx % 6) : 0;
 }
 
 const BuildingLayout& ColonyScreen::getBuildingLayout(int layoutIdx) const {
-    int idx = std::clamp(layoutIdx, 0, 3);
+    int idx = std::clamp(layoutIdx, 0, 5);
     return kBuildingLayouts[idx];
 }
 
@@ -363,9 +453,68 @@ std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(const Colonize::Colo
     return indices;
 }
 
+bool ColonyScreen::isBarrierSentryEligible(uint8_t unitType) {
+    auto t = static_cast<Colonize::UnitType>(unitType);
+    if (t == Colonize::UnitType::Artillery ||
+        t == Colonize::UnitType::WagonTrain ||
+        t == Colonize::UnitType::Treasure) {
+        return false;
+    }
+    // Naval units (Caravel through Man-O-War)
+    if (unitType >= 13 && unitType <= 18) {
+        return false;
+    }
+    return true;
+}
+
+SDL_Point ColonyScreen::getGateUnitPosition(int unitIndex, int totalGateUnits, const BuildingLayout& layout) {
+    if (totalGateUnits <= 1) {
+        return SDL_Point{layout.fortification.x + 34, layout.fortification.y + 5};
+    }
+    constexpr int maxSpan = 52;
+    int step = 10;
+    if (totalGateUnits > 5) {
+        step = std::max(5, maxSpan / (totalGateUnits - 1));
+    }
+    int totalSpan = (totalGateUnits - 1) * step;
+    int startX = layout.fortification.x + 34 - totalSpan / 2;
+    return SDL_Point{startX + unitIndex * step, layout.fortification.y + 5};
+}
+
 int ColonyScreen::getStationedUnitIndex(const Colonize::ColonyData& colony) const {
     auto indices = getColonyMilitaryUnitIndices(colony);
-    return indices.empty() ? -1 : indices[0];
+    for (int idx : indices) {
+        if (_gameState && idx >= 0 && idx < static_cast<int>(_gameState->getUnits().size())) {
+            if (isBarrierSentryEligible(_gameState->getUnits()[idx].type)) {
+                return idx;
+            }
+        }
+    }
+    return -1;
+}
+
+std::vector<ColonyScreen::GateUnitInfo> ColonyScreen::getGateUnits(const Colonize::ColonyData& colony) const {
+    std::vector<GateUnitInfo> list;
+    if (!_gameState) return list;
+
+    // Outside humanoid units stationed on the colony map tile
+    auto milUnits = getColonyMilitaryUnitIndices(colony);
+    for (size_t m = 0; m < milUnits.size(); ++m) {
+        int gIdx = milUnits[m];
+        if (gIdx >= 0 && gIdx < static_cast<int>(_gameState->getUnits().size())) {
+            const auto& unit = _gameState->getUnits()[gIdx];
+            if (isBarrierSentryEligible(unit.type)) {
+                GateUnitInfo info;
+                info.kind = GateUnitInfo::Kind::OutsideUnit;
+                info.index = static_cast<int>(m);
+                info.globalUnitIndex = gIdx;
+                info.spriteIndex = EntityRenderer::getUnitSpriteIndex(unit);
+                list.push_back(info);
+            }
+        }
+    }
+
+    return list;
 }
 
 SDL_Rect ColonyScreen::getBuildingRectForOccupation(uint8_t occupation, const BuildingLayout& layout) const {
@@ -538,8 +687,12 @@ SDL_Rect ColonyScreen::calculateUnitBoundingBox(int spriteX, int spriteY, int sp
 
 int ColonyScreen::getCitizenSpriteIndex(uint8_t profession) const {
     if (profession == 27) return 66; // Indian Convert
-    if (profession <= 26) return 81 + profession; // Specialist
-    return 100; // Free Colonist fallback
+    if (profession == 26) return 107; // Petty Criminal
+    if (profession == 25) return 106; // Indentured Servant
+    if (profession == 22) return 60; // Seasoned Scout on foot (ScoutWithoutHorses)
+    if (profession == 23) return 102; // Veteran Dragoon on foot (Veteran Soldier)
+    if (profession <= 24) return 81 + profession; // Specialist
+    return 100; // Free Colonist fallback (includes profession 19 and 28)
 }
 
 ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
@@ -605,6 +758,10 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                 }
                 return ScreenResult::Continue;
 
+            case SDLK_n:
+                _alwaysShowNumbers = !_alwaysShowNumbers;
+                return ScreenResult::Continue;
+
             default:
                 break;
         }
@@ -659,37 +816,32 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                 return ScreenResult::Continue;
             }
 
-            // 5. Click on warehouse cargo bins (y in 179..199, vx < 304)
+            // 5. Click / start drag on warehouse cargo bins (y in 179..199, vx < 304)
             if (vy >= 179 && vy <= 199 && vx < 304) {
                 int bin = std::clamp(vx / 19, 0, 15);
                 _selectedCargoBin = bin;
 
                 if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
                     auto& col = _gameState->getColonies()[_colonyIndex];
-                    auto militaryUnits = getColonyMilitaryUnitIndices(col);
-
-                    if (_activeUnitType == ActiveUnitType::Citizen && _selectedCitizenIndex >= 0 && _selectedCitizenIndex < col.population) {
-                        handleWarehouseBinCitizenInteraction(bin, _selectedCitizenIndex);
+                    if (col.stock[bin] > 0) {
+                        _isDragging = true;
+                        _draggedCargoBin = bin;
+                        _draggedCarrierSlot = -1;
+                        _draggedCarrierUnitIdx = -1;
+                        _draggedCitizenIndex = -1;
+                        _draggedOutsideUnitIndex = -1;
+                        _dragStartX = vx;
+                        _dragStartY = vy;
+                        _dragCurrentX = vx;
+                        _dragCurrentY = vy;
                         return ScreenResult::Continue;
-                    } else if (_activeUnitType == ActiveUnitType::MilitaryUnit && _selectedMilitaryUnitIndex >= 0 && _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
-                        int unitIdx = militaryUnits[_selectedMilitaryUnitIndex];
-                        if (bin == 8 && Colony::canMountDragoon(col, unitIdx, *_gameState)) {
-                            Colony::mountDragoon(col, *_gameState, unitIdx);
-                            return ScreenResult::Continue;
-                        }
-                        if (Colony::canDisarmUnit(col, unitIdx, *_gameState)) {
-                            Colony::disarmUnit(col, *_gameState, unitIdx);
-                            _activeUnitType = ActiveUnitType::Citizen;
-                            _selectedCitizenIndex = col.population - 1;
-                            return ScreenResult::Continue;
-                        }
                     }
                 }
                 return ScreenResult::Continue;
             }
 
-            // 6. Click on 3 view mode buttons (vx in 304..319)
-            if (vx >= 304 && vx <= 319) {
+            // 6. Click on 3 view mode buttons (vx in 303..318)
+            if (vx >= 303 && vx <= 318) {
                 if (vy >= 132 && vy <= 146) {
                     _activeViewMode = 0;
                     return ScreenResult::Continue;
@@ -713,7 +865,7 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                 if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
                     int citizenSlot = 0;
                     for (int i = 0; i < static_cast<int>(col.population); ++i) {
-                        int colonistX = 2 + citizenSlot * 12;
+                        int colonistX = 2 + citizenSlot * 8;
                         int colonistY = 143;
                         int colonistSprite = getCitizenSpriteIndex(col.profession[i]);
                         int sW = 6, sH = 16;
@@ -734,35 +886,6 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                             return ScreenResult::Continue;
                         }
                         citizenSlot++;
-                    }
-
-                    int milSlot = 0;
-                    for (size_t m = 0; m < militaryUnits.size(); ++m) {
-                        int soldierX = 2 + (citizenSlot + milSlot) * 12 + 3;
-                        if (soldierX + 12 > 120) break;
-                        int soldierY = 143;
-                        const auto& unit = _gameState->getUnits()[militaryUnits[m]];
-                        int unitSprite = EntityRenderer::getUnitSpriteIndex(unit);
-                        int sW = 8, sH = 16;
-                        if (iconsSS && iconsSS->data && unitSprite >= 0 && static_cast<size_t>(unitSprite) < iconsSS->data->getSpriteCount()) {
-                            sW = iconsSS->data->getSprite(static_cast<size_t>(unitSprite)).getWidth();
-                            sH = iconsSS->data->getSprite(static_cast<size_t>(unitSprite)).getHeight();
-                        }
-                        if (vx >= soldierX - 1 && vx <= soldierX + sW + 1 && vy >= soldierY - 1 && vy <= soldierY + sH + 1) {
-                            _activeUnitType = ActiveUnitType::MilitaryUnit;
-                            _selectedMilitaryUnitIndex = static_cast<int>(m);
-                            _focusTarget = FocusTarget::GrassSoldier;
-                            _activeViewMode = 1;
-                            _isDragging = true;
-                            _draggedOutsideUnitIndex = militaryUnits[m];
-                            _draggedCitizenIndex = -1;
-                            _dragStartX = vx;
-                            _dragStartY = vy;
-                            _dragCurrentX = vx;
-                            _dragCurrentY = vy;
-                            return ScreenResult::Continue;
-                        }
-                        milSlot++;
                     }
                 }
 
@@ -795,16 +918,15 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
 
                 // 9. Click on Settlement Lot (vx in 0..199, vy in 7..127)
                 if (vx >= 0 && vx < 199 && vy >= 7 && vy < 127) {
-                    // Check Sentry unit at gate opening (can be military or any colonist stationed outside)
-                    if (!militaryUnits.empty()) {
-                        int sentryX = layout.fortification.x + 34;
-                        int sentryY = layout.fortification.y + 3;
-                        int displayUnitIdx = 0;
-                        if (_activeUnitType == ActiveUnitType::MilitaryUnit && _selectedMilitaryUnitIndex >= 0 && _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
-                            displayUnitIdx = _selectedMilitaryUnitIndex;
-                        }
-                        const auto& unit = _gameState->getUnits()[militaryUnits[displayUnitIdx]];
-                        int unitSprite = EntityRenderer::getUnitSpriteIndex(unit);
+                    // Check Sentry units at fortification / fence opening (reverse iteration so top-most unit is clicked first)
+                    auto gateUnits = getGateUnits(col);
+                    int totalGateUnits = static_cast<int>(gateUnits.size());
+                    for (int i = totalGateUnits - 1; i >= 0; --i) {
+                        const auto& gu = gateUnits[i];
+                        SDL_Point pt = getGateUnitPosition(i, totalGateUnits, layout);
+                        int sentryX = pt.x;
+                        int sentryY = pt.y;
+                        int unitSprite = gu.spriteIndex;
                         int sW = 8, sH = 16;
                         if (iconsSS && iconsSS->data && unitSprite >= 0 && static_cast<size_t>(unitSprite) < iconsSS->data->getSpriteCount()) {
                             sW = iconsSS->data->getSprite(static_cast<size_t>(unitSprite)).getWidth();
@@ -813,13 +935,23 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                         SDL_Rect sentryRect = calculateUnitBoundingBox(sentryX, sentryY, sW, sH, true, 2, nullptr);
                         if (vx >= sentryRect.x - 2 && vx < sentryRect.x + sentryRect.w + 2 &&
                             vy >= sentryRect.y - 2 && vy < sentryRect.y + sentryRect.h + 2) {
-                            _activeUnitType = ActiveUnitType::MilitaryUnit;
-                            _selectedMilitaryUnitIndex = displayUnitIdx;
-                            _focusTarget = FocusTarget::SettlementSentry;
-                            _activeViewMode = 1;
-                            _isDragging = true;
-                            _draggedOutsideUnitIndex = militaryUnits[displayUnitIdx];
-                            _draggedCitizenIndex = -1;
+                            if (gu.kind == GateUnitInfo::Kind::OutsideUnit) {
+                                _activeUnitType = ActiveUnitType::MilitaryUnit;
+                                _selectedMilitaryUnitIndex = gu.index;
+                                _focusTarget = FocusTarget::SettlementSentry;
+                                _activeViewMode = 1;
+                                _isDragging = true;
+                                _draggedOutsideUnitIndex = gu.globalUnitIndex;
+                                _draggedCitizenIndex = -1;
+                            } else {
+                                _activeUnitType = ActiveUnitType::Citizen;
+                                _selectedCitizenIndex = gu.index;
+                                _focusTarget = FocusTarget::SettlementSentry;
+                                _activeViewMode = 1;
+                                _isDragging = true;
+                                _draggedCitizenIndex = gu.index;
+                                _draggedOutsideUnitIndex = -1;
+                            }
                             _dragStartX = vx;
                             _dragStartY = vy;
                             _dragCurrentX = vx;
@@ -915,7 +1047,7 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                         bool isWide = (sW >= 12);
                         int unitSpriteX = isWide ? (curX + 2) : (curX + 3);
                         int unitSpriteY = 174 - sH;
-                        int badgeX = isWide ? (unitSpriteX + sW - 7) : (unitSpriteX + sW - 1);
+                        int badgeX = isWide ? (unitSpriteX + 2) : (unitSpriteX + sW - 1);
                         int badgeY = isWide ? 158 : 165;
                         int badgeW = 7;
                         int badgeH = 9;
@@ -984,11 +1116,26 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                     for (int i = 0; i < maxDock; ++i) {
                         const auto& u = _gameState->getUnits()[dockUnits[i]];
                         int spriteIdx = EntityRenderer::getUnitSpriteIndex(u);
-                        int spriteW = 16;
+                        int spriteW = 14;
+                        int spriteH = 16;
                         if (iconsSS && iconsSS->data && spriteIdx >= 0 && static_cast<size_t>(spriteIdx) < iconsSS->data->getSpriteCount()) {
                             spriteW = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
+                            spriteH = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getHeight();
                         }
-                        if (vx >= curShipX && vx < curShipX + spriteW && vy >= kDockStartY && vy <= kDockStartY + 16) {
+                        const auto uType = static_cast<Colonize::UnitType>(u.type);
+                        const bool isWagon = (uType == Colonize::UnitType::WagonTrain);
+                        const int unitSpriteX = curShipX + (16 - spriteW);
+                        const int unitSpriteY = isWagon ? (kDockStartY + 2) : kDockStartY;
+                        int badgeX = unitSpriteX + spriteW - 7;
+                        if (isWagon) {
+                            badgeX = curShipX + 6;
+                        } else if (uType == Colonize::UnitType::Caravel || uType == Colonize::UnitType::Merchantman) {
+                            badgeX = curShipX;
+                        }
+                        const SDL_Rect badgeRect{badgeX, unitSpriteY, 7, 9};
+                        const SDL_Rect unitRect = calculateUnitBoundingBox(unitSpriteX, unitSpriteY, spriteW, spriteH, true, 2, &badgeRect, 1, 1);
+                        if (vx >= unitRect.x && vx < unitRect.x + unitRect.w &&
+                            vy >= unitRect.y && vy < unitRect.y + unitRect.h) {
                             if (_activeUnitType == ActiveUnitType::MilitaryUnit &&
                                 _selectedMilitaryUnitIndex >= 0 &&
                                 _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
@@ -1003,7 +1150,7 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                             _selectedDockUnitIndex = i;
                             return ScreenResult::Continue;
                         }
-                        curShipX += spriteW + 1;
+                        curShipX += kDockShipStepX;
                     }
 
                     if (dockUnits.size() > kMaxDockShips) {
@@ -1035,19 +1182,34 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                     }
                 }
 
-                // 12. Click on pier cargo spots (disembark passenger unit if present)
+                // 12. Click / drag start on pier cargo spots (disembark passenger unit or unload/drag commodity cargo)
                 if (vx >= kCargoSlotStartX && vx < kCargoSlotStartX + 6 * kCargoSlotSpacing &&
                     vy >= kCargoSlotY && vy <= kCargoSlotY + 14) {
                     auto dockUnits = getColonyDockUnitIndices(col);
                     if (!dockUnits.empty() && _selectedDockUnitIndex >= 0 && _selectedDockUnitIndex < static_cast<int>(dockUnits.size())) {
                         int shipIdx = dockUnits[_selectedDockUnitIndex];
                         int slot = (vx - kCargoSlotStartX) / kCargoSlotSpacing;
-                        if (_gameData && slot >= 0 && slot < 6) {
-                            auto contained = MovementSystem::getContainedUnits(*_gameState, *_gameData, shipIdx);
-                            if (slot < static_cast<int>(contained.size())) {
-                                int pUnitIdx = contained[slot];
-                                MovementSystem::disembarkUnitFromShip(*_gameState, *_gameData, pUnitIdx);
+                        if (slot >= 0 && slot < 6) {
+                            auto* ship = _gameState->getUnit(shipIdx);
+                            if (ship && slot < ship->holdsOccupied && ship->cargoHold[slot] > 0) {
+                                _isDragging = true;
+                                _draggedCarrierSlot = slot;
+                                _draggedCarrierUnitIdx = shipIdx;
+                                _draggedCargoBin = -1;
+                                _draggedCitizenIndex = -1;
+                                _draggedOutsideUnitIndex = -1;
+                                _dragStartX = vx;
+                                _dragStartY = vy;
+                                _dragCurrentX = vx;
+                                _dragCurrentY = vy;
                                 return ScreenResult::Continue;
+                            } else if (_gameData) {
+                                auto contained = MovementSystem::getContainedUnits(*_gameState, *_gameData, shipIdx);
+                                if (slot < static_cast<int>(contained.size())) {
+                                    int pUnitIdx = contained[slot];
+                                    MovementSystem::disembarkUnitFromShip(*_gameState, *_gameData, pUnitIdx);
+                                    return ScreenResult::Continue;
+                                }
                             }
                         }
                     }
@@ -1077,13 +1239,78 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                 const int vy = static_cast<int>(event.button.y / sy);
                 int draggedCitizen = _draggedCitizenIndex;
                 int draggedOutsideUnit = _draggedOutsideUnitIndex;
+                int draggedCargo = _draggedCargoBin;
+                int draggedCarrierSlot = _draggedCarrierSlot;
+                int draggedCarrierUnit = _draggedCarrierUnitIdx;
                 _isDragging = false;
                 _draggedCitizenIndex = -1;
                 _draggedOutsideUnitIndex = -1;
+                _draggedCargoBin = -1;
+                _draggedCarrierSlot = -1;
+                _draggedCarrierUnitIdx = -1;
 
                 if (std::abs(vx - _dragStartX) > 2 || std::abs(vy - _dragStartY) > 2) {
                     if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
                         auto& col = _gameState->getColonies()[_colonyIndex];
+
+                        if (draggedCargo >= 0) {
+                            auto dockUnits = getColonyDockUnitIndices(col);
+                            if (!dockUnits.empty()) {
+                                bool droppedOnDock = false;
+                                int targetCarrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                                int targetSlot = -1;
+
+                                if (vx >= kCargoSlotStartX && vx < kCargoSlotStartX + 6 * kCargoSlotSpacing &&
+                                    vy >= kCargoSlotY - 2 && vy <= kCargoSlotY + 16) {
+                                    targetSlot = (vx - kCargoSlotStartX) / kCargoSlotSpacing;
+                                    if (targetSlot < 0 || targetSlot >= 6) targetSlot = -1;
+                                    droppedOnDock = true;
+                                } else {
+                                    int curShipX = kDockStartX;
+                                    int maxDock = std::min<int>(kMaxDockShips, static_cast<int>(dockUnits.size()));
+                                    for (int i = 0; i < maxDock; ++i) {
+                                        if (vx >= curShipX - 2 && vx < curShipX + kDockShipStepX + 2 && vy >= kDockStartY - 2 && vy <= kDockStartY + 18) {
+                                            targetCarrierIdx = dockUnits[i];
+                                            _selectedDockUnitIndex = i;
+                                            droppedOnDock = true;
+                                            break;
+                                        }
+                                        curShipX += kDockShipStepX;
+                                    }
+                                    if (!droppedOnDock && vx >= 120 && vx <= 205 && vy >= 128 && vy <= 178) {
+                                        droppedOnDock = true;
+                                    }
+                                }
+
+                                if (droppedOnDock) {
+                                    transferCargoToCarrier(col, draggedCargo, targetCarrierIdx, targetSlot);
+                                    return ScreenResult::Continue;
+                                }
+                            }
+
+                            // Dropping on citizen on grass to arm/equip:
+                            if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
+                                int citizenSlot = 0;
+                                for (int i = 0; i < static_cast<int>(col.population); ++i) {
+                                    int colonistX = 2 + citizenSlot * 8;
+                                    int colonistY = 143;
+                                    if (vx >= colonistX - 1 && vx <= colonistX + 13 && vy >= colonistY - 1 && vy <= colonistY + 17) {
+                                        handleWarehouseBinCitizenInteraction(draggedCargo, i);
+                                        return ScreenResult::Continue;
+                                    }
+                                    citizenSlot++;
+                                }
+                            }
+                            return ScreenResult::Continue;
+                        }
+
+                        if (draggedCarrierSlot >= 0 && draggedCarrierUnit >= 0) {
+                            if (vy >= 170 || vx < 120 || vx > 205) {
+                                unloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
+                                return ScreenResult::Continue;
+                            }
+                        }
+
                         int layoutIdx = getBuildingLayoutIndex(_colonyIndex, col);
                         const auto& layout = getBuildingLayout(layoutIdx);
 
@@ -1122,11 +1349,9 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                                 return ScreenResult::Continue;
                             }
 
-                            // Check grass area drop:
+                            // Check grass area drop (freeing colonist to map -> station at gate / barrier):
                             if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
-                                Colony::assignToGrass(col, draggedCitizen);
-                                _focusTarget = FocusTarget::GrassCitizen;
-                                _selectedCitizenIndex = draggedCitizen;
+                                handleMoveColonistToBarrier(draggedCitizen);
                                 return ScreenResult::Continue;
                             }
 
@@ -1139,6 +1364,9 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                                     if (offsetIdx >= 0 && offsetIdx < 8) {
                                         Colony colonyModel(col, *_gameState, _gameData.get());
                                         if (!colonyModel.isTileWorked(offsetIdx) || colonyModel.getWorkerCitizenIndex(offsetIdx) != draggedCitizen) {
+                                            if (checkAndPromptIndianLandDialog(offsetIdx, draggedCitizen, -1)) {
+                                                return ScreenResult::Continue;
+                                            }
                                             Colony::assignToTile(col, offsetIdx, draggedCitizen, *_gameState, _gameData.get());
                                             _focusTarget = FocusTarget::MiniMapTile;
                                             _selectedCitizenIndex = draggedCitizen;
@@ -1162,33 +1390,12 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                                 }
                             }
                         } else if (draggedOutsideUnit >= 0 && _gameState && draggedOutsideUnit < static_cast<int>(_gameState->getUnits().size())) {
-                            // Check warehouse bins drop (e.g. horses to mount dragoon, or disarm)
+                            // Check warehouse bins drop (e.g. horses to mount dragoon)
                             if (vy >= 179 && vy <= 199 && vx < 304) {
                                 int bin = std::clamp(vx / 19, 0, 15);
                                 if (bin == 8 && Colony::canMountDragoon(col, draggedOutsideUnit, *_gameState)) {
                                     Colony::mountDragoon(col, *_gameState, draggedOutsideUnit);
                                     return ScreenResult::Continue;
-                                }
-                                if (Colony::canDisarmUnit(col, draggedOutsideUnit, *_gameState)) {
-                                    Colony::disarmUnit(col, *_gameState, draggedOutsideUnit);
-                                    _activeUnitType = ActiveUnitType::Citizen;
-                                    _selectedCitizenIndex = col.population - 1;
-                                    _focusTarget = FocusTarget::GrassCitizen;
-                                    return ScreenResult::Continue;
-                                }
-                            }
-
-                            // Check grass area drop (joining colony as citizen on grass)
-                            if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
-                                if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState)) {
-                                    int newIdx = Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
-                                    if (newIdx >= 0) {
-                                        Colony::assignToGrass(col, newIdx);
-                                        _activeUnitType = ActiveUnitType::Citizen;
-                                        _selectedCitizenIndex = newIdx;
-                                        _focusTarget = FocusTarget::GrassCitizen;
-                                        return ScreenResult::Continue;
-                                    }
                                 }
                             }
 
@@ -1200,6 +1407,9 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                                     int offsetIdx = getTileIndexFromOffset(dx, dy);
                                     if (offsetIdx >= 0 && offsetIdx < 8) {
                                         if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState)) {
+                                            if (checkAndPromptIndianLandDialog(offsetIdx, -1, draggedOutsideUnit)) {
+                                                return ScreenResult::Continue;
+                                            }
                                             int newIdx = Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
                                             if (newIdx >= 0) {
                                                 Colony::assignToTile(col, offsetIdx, newIdx, *_gameState, _gameData.get());
@@ -1230,6 +1440,30 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                                     break;
                                 }
                             }
+
+                            // Check dock transport drop (boarding transport)
+                            auto dockUnits = getColonyDockUnitIndices(col);
+                            if (!dockUnits.empty()) {
+                                int targetShipIdx = -1;
+                                int curShipX = kDockStartX;
+                                int maxDock = std::min<int>(kMaxDockShips, static_cast<int>(dockUnits.size()));
+                                for (int i = 0; i < maxDock; ++i) {
+                                    if (vx >= curShipX - 2 && vx < curShipX + kDockShipStepX + 2 && vy >= kDockStartY - 2 && vy <= kDockStartY + 18) {
+                                        targetShipIdx = dockUnits[i];
+                                        break;
+                                    }
+                                    curShipX += kDockShipStepX;
+                                }
+                                if (targetShipIdx < 0 && vx >= 120 && vx <= 205 && vy >= 128 && vy <= 178) {
+                                    targetShipIdx = dockUnits[0];
+                                }
+                                if (targetShipIdx >= 0) {
+                                    if (_gameData && MovementSystem::boardUnitOntoShip(*_gameState, *_gameData, draggedOutsideUnit, targetShipIdx)) {
+                                        _activeUnitType = ActiveUnitType::Citizen;
+                                        return ScreenResult::Continue;
+                                    }
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1241,6 +1475,20 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
                         if (_focusTarget == FocusTarget::SettlementSentry && militaryUnits.size() > 1) {
                             _selectedMilitaryUnitIndex = (_selectedMilitaryUnitIndex + 1) % militaryUnits.size();
                         }
+                    } else if (draggedCargo >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                        auto& col = _gameState->getColonies()[_colonyIndex];
+                        auto militaryUnits = getColonyMilitaryUnitIndices(col);
+                        if (_activeUnitType == ActiveUnitType::Citizen && _selectedCitizenIndex >= 0 && _selectedCitizenIndex < col.population) {
+                            handleWarehouseBinCitizenInteraction(draggedCargo, _selectedCitizenIndex);
+                        } else if (_activeUnitType == ActiveUnitType::MilitaryUnit && _selectedMilitaryUnitIndex >= 0 && _selectedMilitaryUnitIndex < static_cast<int>(militaryUnits.size())) {
+                            int unitIdx = militaryUnits[_selectedMilitaryUnitIndex];
+                            if (draggedCargo == 8 && Colony::canMountDragoon(col, unitIdx, *_gameState)) {
+                                Colony::mountDragoon(col, *_gameState, unitIdx);
+                            }
+                        }
+                    } else if (draggedCarrierSlot >= 0 && draggedCarrierUnit >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                        auto& col = _gameState->getColonies()[_colonyIndex];
+                        unloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
                     }
                     return ScreenResult::Continue;
                 }
@@ -1265,7 +1513,7 @@ void ColonyScreen::render(SDL_Renderer* renderer) {
     Colony colonyModel(const_cast<Colonize::ColonyData&>(colony), *_gameState, _gameData.get());
 
     _topBarWidget.render(renderer, colony, scaleX, scaleY);
-    _lotWidget.render(renderer, colony, scaleX, scaleY);
+    _lotWidget.render(renderer, colony, colonyModel, scaleX, scaleY);
     _surroundingsWidget.render(renderer, colony, colonyModel, scaleX, scaleY);
     _middleSectionWidget.render(renderer, colony, colonyModel, scaleX, scaleY);
     _warehouseWidget.render(renderer, colony, scaleX, scaleY);
@@ -1278,6 +1526,15 @@ void ColonyScreen::render(SDL_Renderer* renderer) {
         } else if (_draggedOutsideUnitIndex >= 0 && _gameState && _draggedOutsideUnitIndex < static_cast<int>(_gameState->getUnits().size())) {
             const auto& u = _gameState->getUnits()[_draggedOutsideUnitIndex];
             spriteIdx = EntityRenderer::getUnitSpriteIndex(u);
+        } else if (_draggedCargoBin >= 0 && _draggedCargoBin < 16) {
+            spriteIdx = 22 + _draggedCargoBin;
+        } else if (_draggedCarrierSlot >= 0 && _draggedCarrierUnitIdx >= 0 && _gameState) {
+            const auto* carrier = _gameState->getUnit(_draggedCarrierUnitIdx);
+            if (carrier && _draggedCarrierSlot < carrier->holdsOccupied && carrier->cargoHold[_draggedCarrierSlot] > 0) {
+                int cType = carrier->getCargoItem(_draggedCarrierSlot);
+                int qty = carrier->cargoHold[_draggedCarrierSlot];
+                spriteIdx = (qty >= 100) ? (22 + cType) : (38 + cType);
+            }
         }
         if (spriteIdx >= 0) {
             drawSpriteShadow(renderer, "ICONS.SS", spriteIdx, _dragCurrentX - 4, _dragCurrentY - 8, 2, scaleX, scaleY);
@@ -1291,8 +1548,8 @@ void ColonyScreen::renderTopBar(SDL_Renderer* renderer, const Colonize::ColonyDa
     _topBarWidget.render(renderer, colony, scaleX, scaleY);
 }
 
-void ColonyScreen::renderSettlementLot(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY) {
-    _lotWidget.render(renderer, colony, scaleX, scaleY);
+void ColonyScreen::renderSettlementLot(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY) {
+    _lotWidget.render(renderer, colony, colonyModel, scaleX, scaleY);
 }
 
 void ColonyScreen::renderSurroundingLandsMiniMap(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY) {
@@ -1313,10 +1570,10 @@ void ColonyScreen::renderDividers(SDL_Renderer* renderer, float scaleX, float sc
     const int thickY = std::max(1, static_cast<int>(std::lround(scaleY)));
     const int screenW = static_cast<int>(std::lround(320.0f * scaleX));
 
-    // 1. Horizontal bar below top bar (y = 6)
+    // 1. Horizontal bar below top bar (y = 7)
     SDL_Rect topDiv{
         0,
-        static_cast<int>(std::lround(6.0f * scaleY)),
+        static_cast<int>(std::lround(7.0f * scaleY)),
         screenW,
         thickY
     };
@@ -1331,10 +1588,10 @@ void ColonyScreen::renderDividers(SDL_Renderer* renderer, float scaleX, float sc
     };
     Viceroy::drawFilledRect(renderer, black, vDiv);
 
-    // 3. Horizontal bar separating upper sections and lower section (y = 127)
+    // 3. Horizontal bar separating upper sections and lower section (y = 128)
     SDL_Rect midDiv{
         0,
-        static_cast<int>(std::lround(127.0f * scaleY)),
+        static_cast<int>(std::lround(128.0f * scaleY)),
         screenW,
         thickY
     };
@@ -1680,7 +1937,7 @@ void ColonyScreen::handleWarehouseBinCitizenInteraction(int bin, int citizenIdx)
         _activeUnitType = ActiveUnitType::MilitaryUnit;
         auto mil = getColonyMilitaryUnitIndices(col);
         _selectedMilitaryUnitIndex = mil.empty() ? 0 : static_cast<int>(mil.size() - 1);
-    } else if (bin == 13 && Colony::canEquipPioneer(col, citizenIdx)) {
+    } else if ((bin == 14 || bin == 13) && Colony::canEquipPioneer(col, citizenIdx)) {
         Colony::equipPioneer(col, *_gameState, citizenIdx);
         _activeUnitType = ActiveUnitType::MilitaryUnit;
         auto mil = getColonyMilitaryUnitIndices(col);
@@ -1699,25 +1956,199 @@ void ColonyScreen::handleMoveColonistToBarrier(int citizenIdx) {
         return;
     }
 
-    // If colonist counts get to 0 (population == 1) and no stockade, ask to abandon
-    if (col.population == 1) {
-        promptAbandonColonyDialog(citizenIdx);
+    openBarrierProfessionDialog(citizenIdx);
+}
+
+void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+        return;
+    }
+    auto& colony = _gameState->getColonies()[_colonyIndex];
+    if (citizenIndex < 0 || citizenIndex >= static_cast<int>(colony.population)) {
         return;
     }
 
-    // Otherwise, population > 1, remove colonist to the map outside the colony
-    Colony::removeColonistToMap(col, *_gameState, citizenIdx);
-    auto outsideUnits = getColonyMilitaryUnitIndices(col);
-    _activeUnitType = ActiveUnitType::MilitaryUnit;
-    _selectedMilitaryUnitIndex = outsideUnits.empty() ? 0 : static_cast<int>(outsideUnits.size() - 1);
-    _focusTarget = FocusTarget::SettlementSentry;
-    _activeViewMode = 1;
-    if (_selectedCitizenIndex >= col.population) {
-        _selectedCitizenIndex = std::max(0, static_cast<int>(col.population) - 1);
+    uint8_t currentProf = colony.profession[citizenIndex];
+    uint8_t currentOcc = colony.occupation[citizenIndex];
+
+    std::string expertTitle = "Free Colonists";
+    std::string currentOccName = "Colonist";
+    if (_gameData) {
+        int profLookup = (currentProf == 28) ? 19 : currentProf;
+        if (const auto* pInfo = _gameData->getProfessionByIndex(profLookup)) {
+            if (!pInfo->expertTitle.empty()) {
+                expertTitle = pInfo->expertTitle;
+            }
+        }
+        if (const auto* occInfo = _gameData->getProfessionByIndex(currentOcc)) {
+            if (!occInfo->name.empty()) {
+                currentOccName = occInfo->name;
+            }
+        }
     }
+
+    std::string titlePrefix = getLabel("CTITLE", 8, "Select a Profession for");
+    if (!titlePrefix.empty() && titlePrefix.back() != ' ') {
+        titlePrefix += " ";
+    }
+    std::string dialogTitle = titlePrefix + expertTitle + " (" + currentOccName + "):";
+
+    DialogSpec spec;
+    spec.name = "SELECT_BARRIER_PROFESSION";
+    spec.lines.push_back(dialogTitle);
+    spec.smallFont = true;
+    spec.width = 194;
+
+    std::string colonistName = "Colonist";
+    std::string pioneerName = "Pioneer";
+    std::string soldierName = "Soldier";
+    std::string scoutName = "Scout";
+    std::string dragoonName = "Dragoon";
+
+    std::string toolsName = "Tools";
+    std::string musketsName = "Muskets";
+    std::string horsesName = "Horses";
+
+    if (_gameData) {
+        if (const auto* p19 = _gameData->getProfessionByIndex(19)) colonistName = p19->name;
+        if (const auto* p20 = _gameData->getProfessionByIndex(20)) pioneerName = p20->name;
+        if (const auto* p21 = _gameData->getProfessionByIndex(21)) soldierName = p21->name;
+        if (const auto* p22 = _gameData->getProfessionByIndex(22)) scoutName = p22->name;
+        if (const auto* p23 = _gameData->getProfessionByIndex(23)) dragoonName = p23->name;
+
+        if (const auto* cTools = _gameData->getCargoByIndex(static_cast<int>(Colonize::CargoType::Tools))) toolsName = cTools->name;
+        if (const auto* cMuskets = _gameData->getCargoByIndex(static_cast<int>(Colonize::CargoType::Muskets))) musketsName = cMuskets->name;
+        if (const auto* cHorses = _gameData->getCargoByIndex(static_cast<int>(Colonize::CargoType::Horses))) horsesName = cHorses->name;
+    }
+
+    const int16_t stockTools = colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
+    const int16_t stockMuskets = colony.stock[static_cast<int>(Colonize::CargoType::Muskets)];
+    const int16_t stockHorses = colony.stock[static_cast<int>(Colonize::CargoType::Horses)];
+
+    // Option 0: Current Profession (stay at current assignment)
+    {
+        DialogSpec::Option opt;
+        opt.text = currentOccName;
+        opt.enabled = true;
+        spec.options.push_back(opt);
+    }
+
+    // Option 1: Colonist (release to map)
+    {
+        DialogSpec::Option opt;
+        opt.text = colonistName;
+        opt.enabled = true;
+        spec.options.push_back(opt);
+    }
+
+    // Option 2: Pioneer (multiples of 20 tools up to 100)
+    int pioneerTools = std::min(100, (stockTools / 20) * 20);
+    {
+        DialogSpec::Option opt;
+        opt.text = pioneerName;
+        if (pioneerTools >= 20) {
+            opt.rightText = "(" + std::to_string(pioneerTools) + " " + toolsName + ")";
+            opt.enabled = true;
+        } else {
+            opt.rightText = "(100 " + toolsName + ")";
+            opt.enabled = false;
+        }
+        spec.options.push_back(opt);
+    }
+
+    // Option 3: Soldier (50 Muskets)
+    {
+        DialogSpec::Option opt;
+        opt.text = soldierName;
+        opt.rightText = "(50 " + musketsName + ")";
+        opt.enabled = (stockMuskets >= 50);
+        spec.options.push_back(opt);
+    }
+
+    // Option 4: Scout (50 Horses)
+    {
+        DialogSpec::Option opt;
+        opt.text = scoutName;
+        opt.rightText = "(50 " + horsesName + ")";
+        opt.enabled = (stockHorses >= 50);
+        spec.options.push_back(opt);
+    }
+
+    // Option 5: Dragoon (50 Muskets) (50 Horses)
+    {
+        DialogSpec::Option opt;
+        opt.text = dragoonName;
+        opt.rightText = "(50 " + musketsName + ") (50 " + horsesName + ")";
+        opt.enabled = (stockMuskets >= 50 && stockHorses >= 50);
+        spec.options.push_back(opt);
+    }
+
+    // Option 6: Footer with (F1 for Help) on right
+    {
+        DialogSpec::Option opt;
+        opt.text = "";
+        opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+        opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
+        opt.enabled = false;
+        spec.options.push_back(opt);
+    }
+
+    spec.defaultOption = 1; // 1-indexed: Option 0 selected by default (stay in colony)
+
+    auto dlg = std::make_unique<Dialog>(spec);
+    dlg->useSmallFont(true);
+    dlg->setSelectedIndex(0);
+
+    dlg->setOptionActivatedCallback([this, citizenIndex, pioneerTools](Dialog& /*d*/, int optionIndex) {
+        if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+            _activeDialog.reset();
+            return;
+        }
+        auto& col = _gameState->getColonies()[_colonyIndex];
+        if (citizenIndex < 0 || citizenIndex >= static_cast<int>(col.population)) {
+            _activeDialog.reset();
+            return;
+        }
+
+        if (optionIndex == 0) {
+            // Stay at current assignment in colony
+            _activeDialog.reset();
+            return;
+        }
+
+        if (col.population == 1) {
+            promptAbandonColonyDialog(citizenIndex, optionIndex, pioneerTools);
+            return;
+        }
+
+        if (optionIndex == 1) {
+            Colony::removeColonistToMap(col, *_gameState, citizenIndex);
+        } else if (optionIndex == 2) {
+            Colony::equipPioneer(col, *_gameState, citizenIndex, pioneerTools);
+        } else if (optionIndex == 3) {
+            Colony::armSoldier(col, *_gameState, citizenIndex);
+        } else if (optionIndex == 4) {
+            Colony::equipScout(col, *_gameState, citizenIndex);
+        } else if (optionIndex == 5) {
+            Colony::armDragoon(col, *_gameState, citizenIndex);
+        }
+
+        auto outsideUnits = getColonyMilitaryUnitIndices(col);
+        _activeUnitType = ActiveUnitType::MilitaryUnit;
+        _selectedMilitaryUnitIndex = outsideUnits.empty() ? 0 : static_cast<int>(outsideUnits.size() - 1);
+        _focusTarget = FocusTarget::SettlementSentry;
+        _activeViewMode = 1;
+        if (_selectedCitizenIndex >= col.population) {
+            _selectedCitizenIndex = std::max(0, static_cast<int>(col.population) - 1);
+        }
+
+        _activeDialog.reset();
+    });
+
+    _activeDialog = std::move(dlg);
 }
 
-void ColonyScreen::promptAbandonColonyDialog(int citizenIdx) {
+void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex, int pioneerTools) {
     if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
     const auto& col = _gameState->getColonies()[_colonyIndex];
 
@@ -1743,10 +2174,27 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx) {
     if (dlg) {
         dlg->setPortraitAsset("MSS5.SS");
         dlg->setPlaceholder("%STRING0", std::string(col.name));
-        dlg->setOptionActivatedCallback([this, citizenIdx](Dialog& /*dialog*/, int optionIndex) {
-            if (optionIndex == 0) { // Yes, it is God's will.
+        dlg->setOptionActivatedCallback([this, citizenIdx, optionIndex, pioneerTools](Dialog& /*dialog*/, int opt) {
+            if (opt == 0) { // Yes, it is God's will.
                 if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
-                    Colony::abandonColony(_colonyIndex, *_gameState, citizenIdx);
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    if (optionIndex == 1) {
+                        Colony::removeColonistToMap(col, *_gameState, citizenIdx);
+                    } else if (optionIndex == 2) {
+                        Colony::equipPioneer(col, *_gameState, citizenIdx, pioneerTools);
+                    } else if (optionIndex == 3) {
+                        Colony::armSoldier(col, *_gameState, citizenIdx);
+                    } else if (optionIndex == 4) {
+                        Colony::equipScout(col, *_gameState, citizenIdx);
+                    } else if (optionIndex == 5) {
+                        Colony::armDragoon(col, *_gameState, citizenIdx);
+                    } else {
+                        Colony::abandonColony(_colonyIndex, *_gameState, citizenIdx);
+                    }
+                    if (_colonyIndex < static_cast<int>(_gameState->getColonies().size()) &&
+                        _gameState->getColonies()[_colonyIndex].population == 0) {
+                        _gameState->getColonies().erase(_gameState->getColonies().begin() + _colonyIndex);
+                    }
                     _pendingPopScreen = true;
                 }
             }
@@ -1778,6 +2226,204 @@ void ColonyScreen::promptKeepStockadeDialog() {
         });
         _activeDialog = std::move(dlg);
     }
+}
+
+bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCitizen, int draggedOutsideUnit) {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+        return false;
+    }
+    auto& col = _gameState->getColonies()[_colonyIndex];
+    int dx = 0, dy = 0;
+    Colony::getOffsetFromTileIndex(offsetIdx, dx, dy);
+    int tx = col.x + dx;
+    int ty = col.y + dy;
+    if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+
+    const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
+    const int owner = (l2 >> 4) & 0x0F;
+    bool isIndianLand = false;
+    int tribeIndex = -1;
+
+    if (owner >= 4 && owner <= 11) {
+        isIndianLand = true;
+        tribeIndex = owner - 4;
+    } else if (owner > 11) {
+        for (const auto& tribe : _gameState->getTribes()) {
+            if (tribe.population > 0 && std::abs(tribe.x - tx) <= 1 && std::abs(tribe.y - ty) <= 1) {
+                isIndianLand = true;
+                tribeIndex = (tribe.nation >= 4) ? (tribe.nation - 4) : tribe.nation;
+                break;
+            }
+        }
+    }
+
+    // Founding Father exemption: Peter Minuit (Father 2) or Paul Revere (Father 12)
+    const bool hasExemption = (_gameState->getFoundingFatherOwner(2) == col.nation ||
+                               _gameState->getFoundingFatherOwner(12) == col.nation);
+
+    if (!isIndianLand || hasExemption) {
+        return false;
+    }
+
+    std::string tribeName = "Indian";
+    if (getGameData() && tribeIndex >= 0 && tribeIndex < static_cast<int>(getGameData()->getTribes().size())) {
+        tribeName = getGameData()->getTribes()[tribeIndex].singularName;
+    }
+
+    int aggr = 0;
+    if (tribeIndex >= 0 && tribeIndex < 8) {
+        const auto* rel = _gameState->getIndianRelations(tribeIndex);
+        if (rel) {
+            aggr = rel->aggr[col.nation].aggr;
+        }
+    }
+
+    int compensation = 100 + aggr;
+    if (compensation < 50) compensation = 50;
+
+    int alarmLevel = std::clamp(aggr / 25, 0, 3);
+    std::string portraitAsset = "IND" + std::to_string(std::clamp(tribeIndex, 0, 7)) + "A" + std::to_string(alarmLevel) + ".SS";
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("INDIANLAND") : nullptr;
+    if (!dlg) {
+        DialogSpec spec;
+        spec.name = "INDIANLAND";
+        spec.width = 190;
+        spec.lines = {
+            "\"You are trespassing on {%STRING0 land}.",
+            "We patiently ask that you leave immediately.\""
+        };
+        spec.options = {
+            {"\"Very well, we shall respect your wishes.\""},
+            {"\"We offer you {%NUMBER1$} for this land.\""},
+            {"\"You are mistaken; this is OUR land now!\""}
+        };
+        dlg = std::make_unique<Dialog>(spec);
+    }
+
+    dlg->setPortraitAsset(portraitAsset);
+    dlg->setPlaceholder("%STRING0", tribeName);
+    dlg->setPlaceholder("%NUMBER1", std::to_string(compensation));
+
+    dlg->setOptionActivatedCallback([this, offsetIdx, draggedCitizen, draggedOutsideUnit, tx, ty, tribeIndex, portraitAsset, compensation](Dialog&, int optionIndex) {
+        auto& colonies = _gameState->getColonies();
+        if (_colonyIndex < 0 || _colonyIndex >= static_cast<int>(colonies.size())) {
+            _activeDialog.reset();
+            return;
+        }
+        auto& colony = colonies[_colonyIndex];
+        auto colonyNation = static_cast<Colonize::Nation>(colony.nation);
+
+        if (optionIndex == 0) {
+            // First choice: cancel drag-drop, colonist stays where they were
+            _activeDialog.reset();
+        } else if (optionIndex == 1) {
+            // Second choice: offer compensation
+            uint32_t gold = _gameState->getGold(colonyNation);
+            if (gold >= static_cast<uint32_t>(compensation)) {
+                _gameState->setGold(colonyNation, gold - compensation);
+
+                // Clear Indian claim in layer 2 and assign to colony nation
+                auto t2 = _gameState->getTile(2, tx, ty);
+                t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(colony.nation) << 4);
+                _gameState->setTile(2, tx, ty, t2);
+
+                if (draggedCitizen >= 0 && draggedCitizen < static_cast<int>(colony.population)) {
+                    Colony colonyModel(colony, *_gameState, _gameData.get());
+                    if (!colonyModel.isTileWorked(offsetIdx) || colonyModel.getWorkerCitizenIndex(offsetIdx) != draggedCitizen) {
+                        Colony::assignToTile(colony, offsetIdx, draggedCitizen, *_gameState, _gameData.get());
+                        _focusTarget = FocusTarget::MiniMapTile;
+                        _selectedCitizenIndex = draggedCitizen;
+                    }
+                } else if (draggedOutsideUnit >= 0) {
+                    if (Colony::canAddUnitToColony(colony, draggedOutsideUnit, *_gameState)) {
+                        int newIdx = Colony::addUnitToColony(colony, *_gameState, draggedOutsideUnit);
+                        if (newIdx >= 0) {
+                            Colony::assignToTile(colony, offsetIdx, newIdx, *_gameState, _gameData.get());
+                            _activeUnitType = ActiveUnitType::Citizen;
+                            _selectedCitizenIndex = newIdx;
+                            _focusTarget = FocusTarget::MiniMapTile;
+                        }
+                    }
+                }
+
+                // Show follow-up @INDIANBRIBE Indian message box
+                auto bribeDlg = getDialogManager() ? getDialogManager()->createDialog("INDIANBRIBE") : nullptr;
+                if (!bribeDlg) {
+                    DialogSpec spec;
+                    spec.name = "INDIANBRIBE";
+                    spec.width = 190;
+                    spec.lines = { "\"Very well, we withdraw our objection.\"" };
+                    spec.options = { {"OK"} };
+                    bribeDlg = std::make_unique<Dialog>(spec);
+                }
+                bribeDlg->setPortraitAsset(portraitAsset);
+                bribeDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    _activeDialog.reset();
+                });
+                _activeDialog = std::move(bribeDlg);
+            } else {
+                // Not enough treasury -> @NOTENOUGH treasury advisor message box
+                auto notEnoughDlg = getDialogManager() ? getDialogManager()->createDialog("NOTENOUGH") : nullptr;
+                if (!notEnoughDlg) {
+                    DialogSpec spec;
+                    spec.name = "NOTENOUGH";
+                    spec.width = 190;
+                    spec.lines = {
+                        "\"Sadly, your treasury ({%NUMBER0$}) is not large enough to",
+                        "back your promise.\""
+                    };
+                    spec.options = { {"OK"} };
+                    notEnoughDlg = std::make_unique<Dialog>(spec);
+                }
+                notEnoughDlg->setPortraitAsset("MSS2.SS");
+                notEnoughDlg->setPlaceholder("%NUMBER0", std::to_string(gold));
+                notEnoughDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    _activeDialog.reset();
+                });
+                _activeDialog = std::move(notEnoughDlg);
+            }
+        } else if (optionIndex == 2) {
+            // Third choice: OUR land now! Clear claim, move colonist, increase tribe alarm
+            auto t2 = _gameState->getTile(2, tx, ty);
+            t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(colony.nation) << 4);
+            _gameState->setTile(2, tx, ty, t2);
+
+            if (draggedCitizen >= 0 && draggedCitizen < static_cast<int>(colony.population)) {
+                Colony colonyModel(colony, *_gameState, _gameData.get());
+                if (!colonyModel.isTileWorked(offsetIdx) || colonyModel.getWorkerCitizenIndex(offsetIdx) != draggedCitizen) {
+                    Colony::assignToTile(colony, offsetIdx, draggedCitizen, *_gameState, _gameData.get());
+                    _focusTarget = FocusTarget::MiniMapTile;
+                    _selectedCitizenIndex = draggedCitizen;
+                }
+            } else if (draggedOutsideUnit >= 0) {
+                if (Colony::canAddUnitToColony(colony, draggedOutsideUnit, *_gameState)) {
+                    int newIdx = Colony::addUnitToColony(colony, *_gameState, draggedOutsideUnit);
+                    if (newIdx >= 0) {
+                        Colony::assignToTile(colony, offsetIdx, newIdx, *_gameState, _gameData.get());
+                        _activeUnitType = ActiveUnitType::Citizen;
+                        _selectedCitizenIndex = newIdx;
+                        _focusTarget = FocusTarget::MiniMapTile;
+                    }
+                }
+            }
+
+            if (tribeIndex >= 0 && tribeIndex < 8) {
+                auto* rel = _gameState->getIndianRelations(tribeIndex);
+                if (rel) {
+                    int curAggr = rel->aggr[colony.nation].aggr;
+                    rel->aggr[colony.nation].aggr = static_cast<uint8_t>(std::min(100, curAggr + 20));
+                }
+            }
+
+            _activeDialog.reset();
+        }
+    });
+
+    _activeDialog = std::move(dlg);
+    return true;
 }
 
 void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
@@ -2031,8 +2677,22 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
                 // Colonist moves to best unworked tile or first available unworked tile
                 int bestTile = -1;
                 int bestYield = -1;
+                const bool hasExemption = (_gameState && (_gameState->getFoundingFatherOwner(2) == colony.nation || _gameState->getFoundingFatherOwner(12) == colony.nation));
                 for (int t = 0; t < 8; ++t) {
                     if (colony.tiles[t] == -1) {
+                        if (!hasExemption && _gameState) {
+                            int tdx = 0, tdy = 0;
+                            Colony::getOffsetFromTileIndex(t, tdx, tdy);
+                            int tx = colony.x + tdx;
+                            int ty = colony.y + tdy;
+                            if (tx >= 0 && tx < Colonize::MAP_WIDTH && ty >= 0 && ty < Colonize::MAP_HEIGHT) {
+                                const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
+                                const int owner = (l2 >> 4) & 0x0F;
+                                if (owner >= 4 && owner <= 11) {
+                                    continue;
+                                }
+                            }
+                        }
                         int yCount = Colony::calculatePotentialWorkedTileYield(colony, t, selectedJob, colony.profession[citizenIndex], *_gameState, _gameData.get()).count;
                         if (yCount > bestYield) {
                             bestYield = yCount;

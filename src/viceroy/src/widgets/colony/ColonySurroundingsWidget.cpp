@@ -5,6 +5,7 @@
 #include "PaletteConstants.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/TileRenderer.h"
+#include "rendering/EntityRenderer.h"
 #include "colonize/SpriteIndex.h"
 #include "colonize/GameData.h"
 
@@ -27,16 +28,7 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
 
     drawStrokedRect(renderer, blackCol, 1, 223, 31, 74, 74, scaleX, scaleY);
 
-    // 3. Render 3x3 tiles (each 24x24)
-    auto renderRowYields = [&](int yieldCount, size_t yieldSprite, int xStart, int targetRight, int yPos) {
-        if (yieldCount <= 0) return;
-        int spacing = (yieldCount > 1) ? std::max(1, (targetRight - xStart) / (yieldCount - 1)) : 0;
-        for (int k = 0; k < yieldCount; ++k) {
-            int x = (yieldCount == 1) ? xStart : (xStart + k * spacing);
-            _screen.drawSprite(renderer, "ICONS.SS", yieldSprite, x, yPos, scaleX, scaleY);
-        }
-    };
-
+    // Pass 1: Render all 9 map tiles (terrain, blending, shorelines, features, improvements, Indian totems)
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
             const int tx = colony.x + dx;
@@ -79,61 +71,92 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                     }
                 }
             }
+        }
+    }
 
-            // Center Tile (Colony itself)
-            if (dx == 0 && dy == 0) {
-                auto centerYields = colonyModel.calculateCenterTileYield();
-                for (size_t i = 0; i < centerYields.size(); ++i) {
-                    int yieldCount = centerYields[i].count;
-                    size_t yieldSprite = centerYields[i].spriteIndex;
-                    if (yieldCount > 0) {
-                        int yPos = (i == 0) ? (py + 2) : (py + 11);
-                        int targetRight = (i == 0) ? (px + 17) : (px + 16);
-                        renderRowYields(yieldCount, yieldSprite, px + 2, targetRight, yPos);
-                    }
-                }
-            } else {
-                // Surrounding worked tiles
-                int offsetIdx = Colony::getTileIndexFromOffset(dx, dy);
-                if (offsetIdx >= 0 && offsetIdx < 8 && colonyModel.isTileWorked(offsetIdx)) {
-                    auto tileYield = colonyModel.calculateWorkedTileYield(offsetIdx);
-                    int yieldCount = tileYield.count;
-                    size_t yieldSprite = tileYield.spriteIndex;
+    // Pass 2: Center Tile (Colony settlement & center yields)
+    {
+        const int px = 224 + 1 * 24;
+        const int py = 32 + 1 * 24;
 
-                    // 1. Resource yields top-aligned at py + 1, spanning from px + 1 to px + 15 across the tile
-                    if (yieldCount > 0) {
-                        renderRowYields(yieldCount, yieldSprite, px + 1, px + 15, py + 1);
-                    }
+        // 1. Render authentic colony settlement building / stockade sprite (ICONS.SS) scaled to 24x24 tile (1.5x)
+        int stockadeLevel = colony.buildings.stockade;
+        auto iconsSS = _screen._iconsSheet ? _screen._iconsSheet : (_screen._assetManager ? _screen._assetManager->loadSpriteSheet("ICONS.SS") : nullptr);
+        if (iconsSS) {
+            EntityRenderer::renderColony(renderer, *iconsSS, stockadeLevel, colony.nation, px, py, 1.5f, scaleX, scaleY, true, 24, 24);
+        }
 
-                    // 2. Colonist worker sprite drawn AFTER resources, with feet inside tile (py + 6 for 16px sprite, py + 8 for lumberjack), with 2px drop shadow
-                    int citizenIdx = colonyModel.getWorkerCitizenIndex(offsetIdx);
-                    int workerSprite = 100;
-                    if (citizenIdx >= 0 && citizenIdx < 32) {
-                        workerSprite = _screen.getCitizenSpriteIndex(colony.profession[citizenIdx]);
-                    }
-                    int workerX = px + 14;
-                    int workerY = py + 6;
-                    if (workerSprite == 86 || (citizenIdx >= 0 && colony.occupation[citizenIdx] == 5)) {
-                        // Wide lumberjack with sawhorse/shelter fits within 24x24 tile at (px+2, py+8)
-                        workerX = px + 2;
-                        workerY = py + 8;
-                    } else if (workerSprite == 100 || (citizenIdx >= 0 && (colony.occupation[citizenIdx] == 8 || colony.occupation[citizenIdx] == 3))) {
-                        workerX = px + 12;
-                        workerY = py + 6;
-                    }
-                    _screen.drawSpriteShadow(renderer, "ICONS.SS", workerSprite, workerX, workerY, 2, scaleX, scaleY);
-
-                    // 3. Bright green border around worked tile ONLY if the corresponding colonist is active and selected
-                    if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::Citizen && citizenIdx >= 0 && citizenIdx == _screen._selectedCitizenIndex) {
-                        SDL_Color rectColor = (_screen._focusTarget == ColonyScreen::FocusTarget::MiniMapTile) ? _screen.getFlashColor() : greenBorder;
-                        _screen.drawStrokedRect(SDL_Rect{px, py, 24, 24}, rectColor, 1, true);
-                    }
+        // 2. Render center tile production yields
+        auto centerYields = colonyModel.calculateCenterTileYield();
+        for (size_t i = 0; i < centerYields.size(); ++i) {
+            int yieldCount = centerYields[i].count;
+            size_t yieldSprite = centerYields[i].spriteIndex;
+            if (yieldCount > 0) {
+                if (i == 0) {
+                    // Top row (Food): right half of tile (px + 12 to px + 23)
+                    bool drawNum = _screen.isAlwaysShowingNumbers();
+                    _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
+                                             px + 12, py + 1, 12, drawNum, scaleX, scaleY,
+                                             -1, false, 5, 4);
+                } else {
+                    // Bottom row (Secondary: Ore/Lumber): py + 13 (fits py+13..py+21 over the palisade base)
+                    bool drawNum = _screen.isAlwaysShowingNumbers();
+                    _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
+                                             px + 2, py + 13, 22, drawNum, scaleX, scaleY,
+                                             -1, false, 4, 3);
                 }
             }
         }
     }
 
+    // Pass 3: Surrounding worked tiles (workers, and resource icons/numbers drawn AFTER the colony is drawn)
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
 
+            const int px = 224 + (dx + 1) * 24;
+            const int py = 32 + (dy + 1) * 24;
+
+            int offsetIdx = Colony::getTileIndexFromOffset(dx, dy);
+            if (offsetIdx >= 0 && offsetIdx < 8 && colonyModel.isTileWorked(offsetIdx)) {
+                auto tileYield = colonyModel.calculateWorkedTileYield(offsetIdx);
+                int yieldCount = tileYield.count;
+                size_t yieldSprite = tileYield.spriteIndex;
+
+                // 1. Resource icons and numbers drawn AFTER the center colony settlement
+                if (yieldCount > 0) {
+                    bool drawNum = _screen.isAlwaysShowingNumbers();
+                    int startX = (yieldCount > 4) ? (px + 2) : (px + 3);
+                    int defStep = (yieldSprite == 22) ? 5 : ((yieldSprite == 57 && yieldCount <= 3) ? 5 : 4);
+                    int minStep = 2;
+                    _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
+                                             startX, py + 2, 21, drawNum, scaleX, scaleY,
+                                             -1, false, defStep, minStep);
+                }
+
+                // 2. Colonist worker sprite drawn ABOVE the resource icons, with feet inside tile (py + 6 grounding feet at py + 21), with 2px drop shadow
+                int citizenIdx = colonyModel.getWorkerCitizenIndex(offsetIdx);
+                int workerSprite = 100;
+                if (citizenIdx >= 0 && citizenIdx < 32) {
+                    workerSprite = _screen.getCitizenSpriteIndex(colony.profession[citizenIdx]);
+                }
+                int workerX = (dy == -1) ? (px + 13) : (px + 14);
+                int workerY = py + 6;
+                if (workerSprite == 86) {
+                    // Wide lumberjack with sawhorse/shelter fits within 24x24 tile at (px+2, py+8)
+                    workerX = px + 2;
+                    workerY = py + 8;
+                }
+                _screen.drawSpriteShadow(renderer, "ICONS.SS", workerSprite, workerX, workerY, 2, scaleX, scaleY);
+
+                // 3. Bright green border around worked tile ONLY if the corresponding colonist is active and selected
+                if (_screen._focusTarget != ColonyScreen::FocusTarget::None && _screen._activeUnitType == ColonyScreen::ActiveUnitType::Citizen && citizenIdx >= 0 && citizenIdx == _screen._selectedCitizenIndex) {
+                    SDL_Color rectColor = (_screen._focusTarget == ColonyScreen::FocusTarget::MiniMapTile) ? _screen.getFlashColor() : greenBorder;
+                    _screen.drawStrokedRect(SDL_Rect{px, py, 24, 24}, rectColor, 1, true);
+                }
+            }
+        }
+    }
 }
 
 } // namespace Viceroy

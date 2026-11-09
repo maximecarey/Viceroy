@@ -87,6 +87,16 @@ public:
     );
 
     /**
+     * Get defense modifier for fortification stance.
+     * Fortified units (order 6) receive a +50% (+0.5f) defense bonus.
+     * Preparing to fortify (order 5) or other orders receive 0.0f.
+     * 
+     * @param order Unit order state enum/index.
+     * @return Defense bonus float (0.5f for Fortified, 0.0f otherwise).
+     */
+    static float getFortificationDefenseBonus(uint8_t order);
+
+    /**
      * Process turn advancement for all units on the map:
      * - Resets movement points using base stats from GameData.
      * - Advances Fortifying (Order 5) to Fortified (Order 6).

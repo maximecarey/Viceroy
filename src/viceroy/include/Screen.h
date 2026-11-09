@@ -371,6 +371,34 @@ public:
                           int vx, int vy, int shadowOffsetX, float scaleX, float scaleY);
 
     /**
+     * Draw repeating resource icons with generic compacting, optional count badge, and optional overlay.
+     */
+    int drawResourceIcons(SDL_Renderer* renderer,
+                          const std::string& sheetName,
+                          size_t spriteIdx,
+                          int count,
+                          int startX, int startY,
+                          int availableWidth,
+                          bool drawNumber = false,
+                          float scaleX = 1.0f,
+                          float scaleY = 1.0f,
+                          int overlaySpriteIdx = -1,
+                          bool center = false,
+                          int defaultStep = 0,
+                          int minStep = 0);
+
+    int drawResourceIcons(const std::string& sheetName,
+                          size_t spriteIdx,
+                          int count,
+                          int startX, int startY,
+                          int availableWidth,
+                          bool drawNumber = false,
+                          int overlaySpriteIdx = -1,
+                          bool center = false,
+                          int defaultStep = 0,
+                          int minStep = 0);
+
+    /**
      * Tile a sprite from a sprite sheet across a target rectangle.
      * @param rect Target rectangle (in virtual 320x200 coordinates).
      * @param spriteSheetFile The sprite sheet filename (e.g. "WOODTILE.SS").

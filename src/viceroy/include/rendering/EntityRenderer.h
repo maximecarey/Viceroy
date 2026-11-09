@@ -44,7 +44,16 @@ public:
     static int getUnitSpriteIndex(const Colonize::UnitData& unit);
     static SDL_Color getUnitNationColor(const Colonize::UnitData& unit,
                                         const Colonize::Palette* palette = nullptr,
-                                        const Colonize::GameData* gameData = nullptr);
+                                        const Colonize::GameData* gameData = nullptr,
+                                        int humanNation = -1);
+    static SDL_Color getUnitNationDarkColor(const Colonize::UnitData& unit,
+                                            const Colonize::Palette* palette = nullptr,
+                                            const Colonize::GameData* gameData = nullptr,
+                                            int humanNation = -1);
+    static SDL_Color getUnitOrderTextColor(const Colonize::UnitData& unit,
+                                           const Colonize::Palette* palette = nullptr,
+                                           const Colonize::GameData* gameData = nullptr,
+                                           int humanNation = -1);
     static char getUnitOrderShortcut(uint8_t order, const Colonize::GameData* gameData = nullptr);
     static std::string getUnitOrderName(uint8_t order, const Colonize::GameData* gameData = nullptr);
     static int getUnitShadowOffsetX(float zoomFactor, float scaleX);
@@ -54,7 +63,7 @@ public:
      * Render a unit composite icon in screen space:
      * 1. Drop shadow (2 DOS px left)
      * 2. Scaled-pixel nation order badge (outer black rect + inset nation color + stacked frame if stacked)
-     * 3. Black order glyph centered inside badge
+     * 3. Black order glyph centered inside badge ('X' for foreign privateers)
      * 4. Unit sprite on top
      */
     static void renderUnitComposite(SDL_Renderer* renderer,
@@ -66,7 +75,8 @@ public:
                                     float zoomFactor, float scaleX, float scaleY,
                                     bool isStacked = false,
                                     const Colonize::Palette* palette = nullptr,
-                                    const Colonize::GameData* gameData = nullptr);
+                                    const Colonize::GameData* gameData = nullptr,
+                                    int humanNation = -1);
 
     /**
      * Convenience helper to render a unit composite icon in virtual 320x200 coordinates.
@@ -80,7 +90,8 @@ public:
                                            float scaleX, float scaleY,
                                            bool isStacked = false,
                                            const Colonize::Palette* palette = nullptr,
-                                           const Colonize::GameData* gameData = nullptr);
+                                           const Colonize::GameData* gameData = nullptr,
+                                           int humanNation = -1);
 
     static void clearOrderGlyphCache(std::unordered_map<uint32_t, SDL_Texture*>& glyphCache);
 
@@ -101,7 +112,8 @@ public:
                              uint8_t stockadeLevel, uint8_t nation,
                              int targetX, int targetY,
                              float zoomFactor = 1.0f, float scaleX = 1.0f, float scaleY = 1.0f,
-                             bool centerOverCell = true);
+                             bool centerOverCell = true,
+                             int cellW = 16, int cellH = 16);
 
     // ========================================================================
     // Native Village Rendering & Metadata

@@ -228,8 +228,8 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `2` | `kOrderTradeRoute` | **Trade Route** | `T` | Wagon train or merchant ship follows an automated trade route |
 | `3` | `kOrderGoTo` | **GoTo** | `G` | Unit follows an A* path toward target coordinates `(getGotoX(), getGotoY())` in `unk08[0..1]` |
 | `4` | `kOrderLiveInVillage` | **Live in Village** | `L` | Colonist living among natives to learn a specialty skill |
-| `5` | `kOrderFortify` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn before becoming `Fortified`) |
-| `6` | `kOrderFortified` | **Fortified** | `F` | Unit defense rating increased by $+50\%$; skipped in turn cycling |
+| `5` | `kOrderFortify` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn before becoming `Fortified`; order badge text is black; $+0\%$ bonus) |
+| `6` | `kOrderFortified` | **Fortified** | `F` | Unit defense rating increased by $+50\%$ (`+0.5f`); order badge text color changes from black to nation's dark tone; skipped in turn cycling |
 | `7` | `kOrderBuildColony` | **Build Colony** | `B` | Colonist or Pioneer founds a new colony settlement |
 | `8` | `kOrderClearPlow` | **Plow / Clear Forest** | `P` | Pioneer works on plowing field ($5$ turns) or clearing forest ($8$ turns, yields 20 lumber; Hardy Pioneer $2\times$ speed) |
 | `9` | `kOrderBuildRoad` | **Build Road** | `R` | Pioneer works on road improvement ($3$ turns required, $20$ tools consumed; Hardy Pioneer $2\times$ speed) |
@@ -375,8 +375,8 @@ Combat is modified by:
 | 2 | `kOrderTradeRoute` | T | Follow automated trade route |
 | 3 | `kOrderGoTo` | G | Move toward destination `(getGotoX(), getGotoY())` each turn |
 | 4 | `kOrderLiveInVillage` | L | Colonist living in Indian village (learning) |
-| 5 | `kOrderFortify` | F | Preparing defensive stance (transitions to `kOrderFortified` next turn) |
-| 6 | `kOrderFortified` | F | Currently fortified ($+50\%$ defense bonus) |
+| 5 | `kOrderFortify` | F | Preparing defensive stance (transitions to `kOrderFortified` next turn; black 'F' order text; $+0\%$ bonus) |
+| 6 | `kOrderFortified` | F | Currently fortified ($+50\%$ defense bonus; dark tone nation 'F' order text) |
 | 7 | `kOrderBuildColony` | B | Founding new colony |
 | 8 | `kOrderClearPlow` | P | Pioneer clearing forest (8 turns) or plowing field (5 turns) |
 | 9 | `kOrderBuildRoad` | R | Pioneer building road (3 turns) |
@@ -411,6 +411,19 @@ The `cargoItem[0-5]` and `cargoHold[6]` arrays track what's in each slot:
 - For goods: `cargoItem[n]` = cargo type, `cargoHold[n]` = quantity (1-100)
 - For units: Tracked via `transportChain` linked list, `holdsOccupied` counts slots used
 
+##### Cargo Drag-and-Drop & Transfer Mechanics (`Colony::transferCargoToCarrier`)
+- **Drag Source**: Warehouse bottom bar (16 cargo bins, `stock[0..15]`).
+- **Drop Target**: Harbor dock area (docked ships, wagon trains, or pier cargo bay slots).
+- **Hold Allocation & Capacity Rules**:
+  - The carrier's capacity is determined dynamically from game data (or unit defaults: Wagon Train: 2, Caravel: 2, Merchantman: 4, Galleon: 6, Privateer: 2, Frigate: 4, Man-O-War: 6).
+  - Embarked units (passengers) occupy holds (1 hold each, Treasure occupies 6).
+  - If a carrier already holds a partially filled bay of the same commodity (`cargoHold[s] < 100`), additional stock is topped up into that bay up to the 100-unit cap.
+  - If no matching partial bay exists and total holds used (`passengers + commodities`) is below capacity, a new empty bay slot is allocated.
+  - Transfer amount is between 1 and 100 units (`std::min(colonyStock, remainingHoldCapacity)`).
+  - Colony warehouse stock is debited by the exact transferred amount, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated synchronously in `GameState`.
+- **Cargo Unloading (`Colony::unloadCargoFromCarrier`)**:
+  - Clicking on an occupied cargo bay on the pier or dragging it back to the warehouse bar unloads the commodity into the colony stock and frees the carrier's cargo hold.
+
 #### TransportChain
 
 Units aboard ships/wagons form a doubly-linked list:
@@ -419,6 +432,9 @@ Units aboard ships/wagons form a doubly-linked list:
 |-------|------|-------------|
 | `nextUnitIdx` | int16_t | Next unit index in transport (-1 = end of list) |
 | `prevUnitIdx` | int16_t | Previous unit index / transport unit index (-1 = none) |
+
+> [!IMPORTANT]
+> Unlinked units not aboard any transport must always have both `nextUnitIdx = -1` and `prevUnitIdx = -1` initialized by default (`struct TransportChain { int16_t nextUnitIdx = -1; int16_t prevUnitIdx = -1; };`). A value of `0` points to unit index 0 in `GameState::_units`, which would cause unlinked ground units to be falsely detected as loaded cargo/passengers aboard unit 0.
 
 To find all units on a transport:
 1. Get transport unit's first passenger from separate tracking
@@ -455,6 +471,7 @@ Each colony tracks buildings, population, and production.
 | `x`, `y` | uint8_t | Map position |
 | `name` | char[24] | Colony name |
 | `nation` | uint8_t | Owning nation (0-3) |
+| `unk0[4]` | uint8_t[] | Settlement flags: `unk0[0]` encodes settlement building layout index (`196 (0xC4)` = Layout 0 [Isabella], `216 (0xD8)` = Layout 1 [Recife], `16 (0x10)` = Layout 2 [Trois-Rivières]) |
 | `population` | uint8_t | Number of colonists |
 | `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Student, 19=Grass) |
 | `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
@@ -470,27 +487,27 @@ Each colony tracks buildings, population, and production.
 
 #### BuildingFlags
 
-Buildings are tracked as upgrade levels (0 = none, 1+ = upgrade tier):
+Buildings are tracked as upgrade levels. In binary DOS save files (`.SAV`), multi-tier buildings are stored as cumulative bitmasks (`0` = none, `1` = Tier 1 [bit 0], `3` = Tier 2 [bits 0, 1], `7` = Tier 3 [bits 0, 1, 2]):
 
-| Field | Bits | Levels | Buildings |
-|-------|------|--------|-----------|
-| `stockade` | 3 | 0-3 | None → Stockade → Fort → Fortress |
-| `armory` | 3 | 0-3 | None → Armory → Magazine → Arsenal |
-| `docks` | 3 | 0-3 | None → Docks → Drydock → Shipyard |
-| `townHall` | 3 | 1-3 | Level 1 → Level 2 → Level 3 |
-| `schoolhouse` | 3 | 0-3 | None → Schoolhouse → College → University |
-| `warehouse` | 2 | 0-2 | None → Warehouse → Expansion |
-| `stables` | 1 | 0-1 | None → Stable |
-| `customHouse` | 1 | 0-1 | None → Custom House |
-| `printingPress` | 2 | 0-2 | None → Printing Press → Newspaper |
-| `weaversHouse` | 3 | 0-3 | None → House → Shop → Textile Mill |
-| `tobacconistsHouse` | 3 | 0-3 | None → House → Shop → Cigar Factory |
-| `rumDistillersHouse` | 3 | 0-3 | None → House → Distillery → Rum Factory |
-| `capitol` | 2 | 0-2 | None → Capitol → Expansion |
-| `furTradersHouse` | 3 | 0-3 | None → House → Post → Fur Factory |
-| `carpentersShop` | 2 | 0-2 | None → Carpenter's Shop → Lumber Mill |
-| `church` | 2 | 0-2 | None → Church → Cathedral |
-| `blacksmithsHouse` | 3 | 0-3 | None → House → Shop → Iron Works |
+| Field | Bits | Bitmask Values | Buildings |
+|-------|------|----------------|-----------|
+| `stockade` | 3 | 0, 1, 3, 7 | None (`0`) → Stockade (`1`) → Fort (`3`, e.g. Bahia) → Fortress (`7`, e.g. Isabella) |
+| `armory` | 3 | 0, 1, 3, 7 | None (`0`) → Armory (`1`) → Magazine (`3`) → Arsenal (`7`) |
+| `docks` | 3 | 0, 1, 3, 7 | None (`0`) → Docks (`1`) → Drydock (`3`) → Shipyard (`7`) |
+| `townHall` | 3 | 1, 3, 7 | Town Hall (`1`) → Tier 2 (`3`) → Tier 3 (`7`) |
+| `schoolhouse` | 3 | 0, 1, 3, 7 | None (`0`) → Schoolhouse (`1`) → College (`3`) → University (`7`) |
+| `warehouse` | 2 | 0, 1, 3 | None (`0`) → Warehouse (`1`) → Expansion (`3`) |
+| `stables` | 1 | 0, 1 | None → Stable |
+| `customHouse` | 1 | 0, 1 | None → Custom House |
+| `printingPress` | 2 | 0, 1, 3 | None (`0`) → Printing Press (`1`) → Newspaper (`3`) |
+| `weaversHouse` | 3 | 0, 1, 3, 7 | None (`0`) → House (`1`) → Shop (`3`) → Textile Mill (`7`) |
+| `tobacconistsHouse` | 3 | 0, 1, 3, 7 | None (`0`) → House (`1`) → Shop (`3`) → Cigar Factory (`7`) |
+| `rumDistillersHouse` | 3 | 0, 1, 3, 7 | None (`0`) → House (`1`) → Distillery (`3`) → Rum Factory (`7`) |
+| `capitol` | 2 | 0, 1, 3 | None → Capitol → Expansion |
+| `furTradersHouse` | 3 | 0, 1, 3, 7 | None (`0`) → House (`1`) → Post (`3`) → Fur Factory (`7`) |
+| `carpentersShop` | 2 | 0, 1, 3 | None (`0`) → Carpenter's Shop (`1`) → Lumber Mill (`3`) |
+| `church` | 2 | 0, 1, 3 | None (`0`) → Church (`1`) → Cathedral (`3`) |
+| `blacksmithsHouse` | 3 | 0, 1, 3, 7 | None (`0`) → House (`1`) → Shop (`3`) → Iron Works (`7`) |
 
 #### CustomHouseFlags
 
@@ -507,6 +524,16 @@ Educational pairings are tracked in 3 slots of 4 bytes:
 - `Slot 1`: Bytes 4-7 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
 - `Slot 2`: Bytes 8-11 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
 Available slots depend on institution tier: Schoolhouse (1 slot), College (2 slots), University (3 slots).
+
+#### Settlement Building Layouts
+
+The settlement screen lot displays buildings and natural scenery according to 5 authentic spatial layout variants determined by `unk0[0]` and settlement name:
+- **Layout 0 (`unk0[0] == 196`)**: Default layout (e.g. Isabella). Town Hall at `{87, 12}`, Carpenters Shop at `{15, 103}`, Weavers House at `{67, 55}`, Tobacconists House at `{56, 14}`, Stables at `{68, 97}`.
+- **Layout 1 (`unk0[0] == 216`)**: Recife layout. Town Hall at `{66, 87}`, Carpenters Shop at `{10, 76}`, Blacksmiths House at `{96, 53}`, dense trees at top-center `{87, 11}`.
+- **Layout 2 (`unk0[0] == 16`)**: Trois-Rivières layout. Town Hall at `{66, 87}`, Stables at `{10, 76}`, Carpenters Shop at `{128, 53}`, Blacksmiths House at `{56, 13}`, Tobacconists House at `{173, 18}`, Fur Traders House at `{8, 41}`, Weavers House at `{37, 45}`, Rum Distillers at `{145, 15}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{6, 14}` and `{15, 102}`, Sprite 42 (Dense trees) at `{87, 11}`, Sprite 44 (Tree clusters) at `{67, 54}` and `{96, 53}`.
+- **Layout 3**: Vlissingen layout variant. Town Hall at `{66, 87}`, Carpenters Shop at `{6, 14}`, Blacksmiths House at `{8, 41}`, Weavers House at `{173, 18}`, Tobacconists House at `{96, 53}`, Rum Distillers at `{56, 13}`, Fur Traders House at `{37, 45}`, Warehouse at `{10, 76}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{128, 53}` and `{15, 102}`, Sprite 42 (Dense trees) at `{87, 11}`, Sprite 44 (Tree clusters) at `{145, 15}` and `{67, 54}`.
+- **Layout 4**: New Amsterdam layout variant. Church at `{87, 12}`, Armory at `{6, 14}`, Blacksmiths House at `{145, 15}`, Tobacconists House at `{173, 18}`, Fur Traders House at `{8, 41}`, Weavers House at `{37, 45}`, Carpenters Shop / Lumber Mill at `{128, 53}`, Schoolhouse at `{15, 77}`, Stables at `{10, 102}`, Town Hall at `{66, 87}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{15, 102}` and `{128, 53}`, Sprite 42 (Dense trees) behind Church at `{87, 11}`, Sprite 44 (Tree clusters) at `{56, 13}` and `{96, 53}`, Sprite 47 (Arbor) at `{67, 54}`.
+- **Layout 5**: Roanoke layout variant. Town Hall at `{66, 87}`, Church at `{87, 12}`, Carpenters Shop at `{15, 102}`, Blacksmiths House at `{173, 18}`, Tobacconists House at `{145, 15}`, Rum Distillers at `{56, 13}`, Fur Traders House at `{96, 53}`, Weavers House at `{37, 45}`, Warehouse at `{128, 53}`, Stables at `{68, 97}`, Custom House at `{170, 55}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{6, 14}` and `{10, 76}`, Sprite 44 (Tree clusters) at `{56, 13}`, `{145, 15}`, `{8, 41}`, `{37, 45}`, and `{67, 54}`.
 
 ---
 
@@ -574,7 +601,7 @@ The map consists of 4 layers of tile data.
 | Layer | Purpose |
 |-------|---------|
 | 0 | Base terrain + forest + water + physical features |
-| 1 | Improvements (roads `0x10`, plowed fields `0x20`, colony worked radius) |
+| 1 | Tile flags & improvements (`0x01` unit present, `0x02` settlement present, `0x04` depleted prime resource, `0x08` road, `0x10` settlement radius/claimed land, `0x40` plowed field/mine, `0x80` Pacific Ocean) |
 | 2 | Regional territory & Indian tribal ownership zone ID (`(l2 >> 4) & 0x0F`: 0–3 European, 4–11 Indian, 15 Wilderness) |
 | 3 | Fog of War / Exploration bitmask per nation (Upper nibble: European powers via `0x10 << playerNation`: Bit 4: English, Bit 5: French, Bit 6: Spanish, Bit 7: Dutch; Lower nibble: Native American trail/exploration) |
 

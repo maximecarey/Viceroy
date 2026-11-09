@@ -60,6 +60,7 @@ void DialogRenderer::updateColorsFromPalette() {
     _colors.borderHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
     _colors.borderShadow = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
     _colors.text = colorFromPaletteIndex(_palette, PaletteIndex::TextGreen);
+    _colors.textDisabled = colorFromPaletteIndex(_palette, PaletteIndex::TextDisabled);
     _colors.textHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
     _colors.emphasis = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
     _colors.emphasisHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
@@ -568,6 +569,9 @@ void DialogRenderer::renderText(const std::string& text, int x, int y,
 }
 
 SDL_Color DialogRenderer::getFontHighlightColor(SDL_Color color) const {
+    if (sameColor(color, _colors.textDisabled)) {
+        return _colors.textDisabled;
+    }
     if (sameColor(color, _colors.hotkey)) {
         return _colors.hotkeyHighlight;
     }
@@ -716,7 +720,8 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
             if (icons && tinyFont) {
                 EntityRenderer::renderUnitComposite(_renderer, *icons, tinyFont, _orderGlyphCache,
                                                     *option.unitIcon, iconScreenX, iconScreenY,
-                                                    1.0f, _scaleX, _scaleY, false, _palette.get(), _gameData);
+                                                    1.0f, _scaleX, _scaleY, false, _palette.get(), _gameData,
+                                                    option.unitIcon->owner);
             }
         }
 
@@ -794,15 +799,20 @@ void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int 
     }
     
     // Draw option text (keep same color even when selected)
-    SDL_Color textColor = _colors.text;
+    SDL_Color textColor = option.enabled ? _colors.text : _colors.textDisabled;
     
     // Handle hotkey highlighting
     std::string displayText = option.text;
     int textY = y + (scaledOptionHeight - scaledFontHeight) / 2;
-    renderText(displayText, textX, textY, font, textColor, TextAlign::Left, &_colors.hotkey);
+    renderText(displayText, textX, textY, font, textColor, TextAlign::Left, option.enabled ? &_colors.hotkey : nullptr);
 
     if (!option.rightText.empty()) {
-        SDL_Color rightCol = option.rightTextColor.value_or(textColor);
+        SDL_Color rightCol;
+        if (option.rightTextColor.has_value()) {
+            rightCol = *option.rightTextColor;
+        } else {
+            rightCol = option.enabled ? textColor : _colors.textDisabled;
+        }
         int rightX = x + width - scaledMenuTextIndent;
         renderText(option.rightText, rightX, textY, font, rightCol, TextAlign::Right);
     }

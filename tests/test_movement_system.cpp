@@ -17,6 +17,8 @@
 #include "colonize/SpriteSheet.h"
 #include "colonize/Picture.h"
 #include "SidePanelWidget.h"
+#include "rendering/EntityRenderer.h"
+#include "PaletteConstants.h"
 
 
 
@@ -132,7 +134,7 @@ TEST(test_terrain_costs_and_road_discounts) {
     assert(mtnCost == 9);
 
     // 3. Road discount: road on both tiles -> exactly 1 sub-point (1/3 MP)
-    auto roadTile = makeTile(0x10); // Road bit
+    auto roadTile = makeTile(0x08); // Road bit
     state->setTile(1, 10, 10, roadTile);
     state->setTile(1, 11, 10, roadTile);
     int roadCost = Viceroy::MovementSystem::calculateMovementCost(*state, gameData, unit, 10, 10, 11, 10);
@@ -465,15 +467,15 @@ TEST(test_pioneer_road_and_plow_progression) {
 
     // Turn 1
     Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
-    assert((state->getTile(1, 10, 10).full & 0x10) == 0); // Not completed yet
+    assert((state->getTile(1, 10, 10).full & 0x08) == 0); // Not completed yet
 
     // Turn 2
     Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
-    assert((state->getTile(1, 10, 10).full & 0x10) == 0); // Not completed yet
+    assert((state->getTile(1, 10, 10).full & 0x08) == 0); // Not completed yet
 
     // Turn 3: completed!
     Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
-    assert((state->getTile(1, 10, 10).full & 0x10) != 0); // Road bit set!
+    assert((state->getTile(1, 10, 10).full & 0x08) != 0); // Road bit set!
     assert(state->getUnit(pIdx)->order == Viceroy::UnitActionSystem::kOrderNone);
 }
 
@@ -1423,6 +1425,73 @@ TEST(test_boat_passenger_activation_orders_and_transfer) {
     assert(Viceroy::UnitActionSystem::isUnitMovable(state, soldierIdx) == true);
 }
 
+TEST(test_fortified_defense_bonus_and_nation_dark_colors) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+
+    // Verify defense bonus helper
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(Viceroy::UnitActionSystem::kOrderNone) == 0.0f);
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(Viceroy::UnitActionSystem::kOrderSentry) == 0.0f);
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(Viceroy::UnitActionSystem::kOrderFortify) == 0.0f);
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(Viceroy::UnitActionSystem::kOrderFortified) == 0.5f);
+
+    // Verify all 4 European nations (England=0, France=1, Spain=2, Netherlands=3)
+    for (uint8_t nation = 0; nation < 4; ++nation) {
+        Colonize::UnitData unit{};
+        unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+        unit.owner = nation;
+        unit.order = Viceroy::UnitActionSystem::kOrderFortify; // Preparing to fortify
+
+        // While fortifying (order 5), order shortcut is 'F', bonus is 0.0, text color is Black
+        assert(Viceroy::EntityRenderer::getUnitOrderShortcut(unit.order, &gameData) == 'F');
+        assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(unit.order) == 0.0f);
+        SDL_Color colorFortifying = Viceroy::EntityRenderer::getUnitOrderTextColor(unit, nullptr, &gameData);
+        assert(colorFortifying.r == 0 && colorFortifying.g == 0 && colorFortifying.b == 0);
+
+        // Advance to fortified (order 6)
+        unit.order = Viceroy::UnitActionSystem::kOrderFortified;
+        assert(Viceroy::EntityRenderer::getUnitOrderShortcut(unit.order, &gameData) == 'F');
+        assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(unit.order) == 0.5f);
+        SDL_Color colorFortified = Viceroy::EntityRenderer::getUnitOrderTextColor(unit, nullptr, &gameData);
+
+        // Verify matches nation dark tone
+        SDL_Color expectedDark = Viceroy::EntityRenderer::getUnitNationDarkColor(unit, nullptr, &gameData);
+        assert(colorFortified.r == expectedDark.r && colorFortified.g == expectedDark.g && colorFortified.b == expectedDark.b);
+        assert(!(colorFortified.r == 0 && colorFortified.g == 0 && colorFortified.b == 0)); // Not black
+
+        if (nation == 0) { // England -> Dark Red
+            assert(colorFortified.r == 168 && colorFortified.g == 0 && colorFortified.b == 0);
+        } else if (nation == 1) { // France -> Dark Blue
+            assert(colorFortified.r == 0 && colorFortified.g == 0 && colorFortified.b == 168);
+        } else if (nation == 2) { // Spain -> Dark Yellow/Brown
+            assert(colorFortified.r == 168 && colorFortified.g == 84 && colorFortified.b == 0);
+        } else if (nation == 3) { // Netherlands -> Dark Orange/Brown
+            assert(colorFortified.r == 168 && colorFortified.g == 72 && colorFortified.b == 0);
+        }
+    }
+
+    // Verify turn advancement transitions unit from Order 5 to Order 6 and updates bonus and badge color
+    Colonize::UnitData testUnit{};
+    testUnit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    testUnit.owner = 1; // France
+    testUnit.order = Viceroy::UnitActionSystem::kOrderFortify;
+    state->getUnits().push_back(testUnit);
+
+    assert(state->getUnits()[0].order == Viceroy::UnitActionSystem::kOrderFortify);
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(state->getUnits()[0].order) == 0.0f);
+    SDL_Color c1 = Viceroy::EntityRenderer::getUnitOrderTextColor(state->getUnits()[0], nullptr, &gameData);
+    assert(c1.r == 0 && c1.g == 0 && c1.b == 0);
+
+    Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
+
+    assert(state->getUnits()[0].order == Viceroy::UnitActionSystem::kOrderFortified);
+    assert(Viceroy::UnitActionSystem::getFortificationDefenseBonus(state->getUnits()[0].order) == 0.5f);
+    SDL_Color c2 = Viceroy::EntityRenderer::getUnitOrderTextColor(state->getUnits()[0], nullptr, &gameData);
+    assert(c2.r == 0 && c2.g == 0 && c2.b == 168); // French dark blue
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -1446,6 +1515,7 @@ int main() {
     test_unit_movement_animation_interpolation_runner();
     test_exploration_advisor_sprite_asset_runner();
     test_boat_passenger_activation_orders_and_transfer_runner();
+    test_fortified_defense_bonus_and_nation_dark_colors_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

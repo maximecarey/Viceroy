@@ -19,6 +19,8 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Multi-level zoom system (15×12 up to 120×96), coordinate conversions, mini-map panning, and click-and-drag navigation.
 - **Colony View Layout & Visuals (`ColonyScreen`):**
   - Authentic 320×200 layout with top status bar, 4 historical settlement lot layouts (`PARCH.SS`, `BUILDING.SS`, `BDARK.SS`), surrounding lands 3×3 mini-map (`WOODTILE.SS`), middle section (`COLONY.PIK`, rebel sentiment gauge, harbor pier docks, cargo bins, military unit roster), and warehouse inventory bar.
+  - Pixel-perfect DOS alignment: Top status bar text at $y=0$, warehouse inventory Exit button label at $(306, 179)$ from `LABELS.TXT @MISC 210`, 14×13 mode switcher buttons with sunken/raised drop shadows in `StockBlue` and `InactiveBorder` (palette index 57), 2-row resource output zone (`y = 135` raw, `y = 164..165` lumber/hammers), Town Hall belfry bell positioning and produced Liberty Bells (individual icons up to 3, compacted badge when $>3$, never disappearing when statesman is assigned), Carpenter's Shop hammer production icons (individual icons up to 3 at $x=12, 19, 26, y=80$, compacted badge with white `FontType::Tiny` count when $>3$), mini-map multi-pass rendering with stockade overlay and centered iron ore, food production row with deficit visualization (Red X from `ICONS.SS` Sprite 55 overlaying food icons for missing sustenance), and authentic always-on number mode (`'N'` hotkey toggling numbers across all resource counters).
+  - Fortifications & Multi-tier Buildings: Cumulative bitmask decoding (`0`=None, `1`=Stockade, `3`=Fort, `7`=Fortress), correctly mapping colonies such as Bahia (`stockade = 3` $\to$ Fort) and Isabella (`stockade = 7` $\to$ Fortress).
   - Interactive selection and focus target cycling for colonists, stationed sentries, harbor ships, and inventory bins.
 - **User Interface & Shell:**
   - Complete drop-down menu bar (`GameMenu`) driven by `MENU.TXT` and hotkeys.
@@ -438,12 +440,27 @@ flowchart TD
       - Selecting *"Yes, it is God's will."* dismantles the colony, spawns the last colonist on the map tile outside, clears tile layer 2 colony ownership claim, and exits `ColonyScreen` back to the main map.
       - Selecting *"Never! That would be folly."* cancels the operation, returning the colonist to their previous assignment.
   - **Stationed Units at the Fence & Colony Workforce Integration**:
-    - Units stationed at the fence gate opening and listed in Tab 1 ("Units Present") represent any map units located on that colony tile that are not working a job inside the colony (and not aboard docked transports). This includes armed military units (Soldier, Dragoon, Artillery, Cavalry) as well as regular or specialist colonists (Free Colonist, Indentured Servant, Indian Convert, Petty Criminal, Scout, Pioneer, Missionary, Expert Miner, etc.).
-    - Clicking on the unit stationed at the fence gate or in the middle section selects the unit without triggering movement or dialogue. If multiple units are stationed outside on the tile, clicking the fence sentry cycles through them.
-    - Dragging a stationed unit from the fence gate, Tab 1, or the middle grass area onto an indoor building, outdoor mini-map tile, or grass integrates that unit into the colony's workforce (`Colony::addUnitToColony`):
+    - Units stationed at the fence gate opening and listed in Tab 1 ("Units Present") represent map units (`GameState::getUnits()`) located on that colony tile outside the colony workforce (and not aboard docked transports). In authentic DOS Colonization, there cannot be any citizens inside `colony.population` with an unassigned/idle task; every internal citizen must be working an outdoor tile or an indoor workshop. Stationed gate units include armed military units (Soldier, Dragoon, Cavalry, Artillery) as well as regular or specialist colonists (Free Colonist, Indentured Servant, Indian Convert, Petty Criminal, Scout, Pioneer, Missionary, Expert Miner, etc.). Up to 4 humanoid units appear side-by-side at the gate with authentic 11-pixel spacing across all fortification tiers (wooden fence, stockade, fort, fortress).
+    - Clicking on any unit stationed at the fence gate or in the middle section selects that unit without triggering movement or dialogue. If multiple units are stationed at the gate, clicking directly on a specific sentry selects and drags that unit.
+    - Dragging a stationed unit from the fence gate or Tab 1 onto an indoor building or outdoor mini-map tile integrates that unit into the colony's workforce (`Colony::addUnitToColony`):
       - Equipment is dismounted/disarmed into the colony warehouse stock (Soldiers return 50 muskets, Dragoons return 50 muskets and 50 horses, Scouts return 50 horses, Pioneers return 100 tools).
-      - The colonist retains their profession specialization and is assigned directly to the target building or tile, consuming the world map unit.
-    - Dragging and dropping an internal citizen to the fence barrier moves them outside to the map tile as an active colonist unit and immediately selects them at the fence sentry post.
+      - The colonist retains their profession specialization and is assigned directly to the target building or tile, consuming the world map unit. Stationed outside units dropped onto the middle section or gate remain stationed outside without joining the colony workforce without a job.
+    - **Freeing Colonists to Map Orders**: Dragging and dropping an internal citizen to the fence barrier or middle section frees them from the colony:
+      - `colony.population` is decremented and internal citizen slots (`tiles`, `occupation`, `profession`, `schoolSlots`) are updated.
+      - The citizen becomes an active free map unit (`UnitType::Colonist` with `moves = 1`, `order = 0`, and their profession specialization preserved) on the colony tile outside.
+      - The game state's active unit index is updated to this newly freed unit.
+      - Upon exiting `ColonyScreen`, the freed unit is immediately selected on the main world map and can be given movement, fortify, sentry, or road/plow orders.
+      - If the colony has a stockade, fort, or fortress and population $\le 3$, removing a citizen is blocked by `@KEEPSTOCKADE`, leaving the colonist at their current job.
+    - **Disarming Outside Units**: Disarming an outside military unit (via Tab 1 Disarm or dragging equipment to warehouse) refunds equipment to warehouse stock and converts the unit in place to an unarmed `UnitType::Colonist` on the world map (`moves = 1`, `order = 0`) at the gate sentry post, without altering `colony.population`.
+  - **Indian Land Tile Assignment & Negotiation Flow (`@INDIANLAND`)**:
+    - When moving or dragging a colonist or stationed outside unit onto an outdoor tile claimed by a Native American tribe (layer 2 owner in $4..11$ or adjacent to an active native settlement):
+      - **Founding Father Exemption**: If *Peter Minuit* (Father 2) or *Paul Revere* (Father 12) has joined the Continental Congress, Indian tribes demand no payment; no dialog is triggered, and the colonist is moved directly without cost or tension.
+      - **`@INDIANLAND` Message Box**: Displayed before the colonist moves. Uses the specific tribe chieftain portrait asset (`IND{tribeNation}A{alarmLevel}.SS`, where $\text{alarmLevel} = \text{clamp}(\text{aggr} / 25, 0, 3)$) and dynamic placeholders (`%STRING0` = tribe singular name, `%NUMBER1` = compensation gold).
+      - **Option 0 ("Very well, we shall respect your wishes.")**: Drag-and-drop is canceled. The colonist remains at their original location/job and is not moved.
+      - **Option 1 ("We offer you {%NUMBER1$} for this land.")**:
+        - If player treasury gold $\ge \text{compensation}$: Gold is deducted, layer 2 Indian claim is cleared to the colony nation, the colonist is assigned to the tile, and the dialog is replaced by the follow-up `@INDIANBRIBE` Indian message box ("Very well, we withdraw our objection.").
+        - If player treasury gold $< \text{compensation}$: The move is canceled (colonist remains at origin), and the treasury advisor message box `@NOTENOUGH` is displayed with Economic/Treasury Advisor portrait `MSS2.SS` and current treasury gold in `%NUMBER0`.
+      - **Option 2 ("You are mistaken; this is OUR land now!")**: Layer 2 claim is cleared to the colony nation, the colonist is moved to the tile, and the tribe's aggression toward the colony's nation is increased (+20, capped at 100).
   - Jobs menu shows two values: current location output / maximum possible output in any colony tile!
   - "Clear Specialty" option converts specialist into free colonist for re-education.
 
@@ -573,8 +590,23 @@ flowchart TD
   - Arming colonist: Consumes 50 muskets from warehouse $\to$ converts to Soldier.
   - Mounting soldier: Consumes 50 horses from warehouse $\to$ converts to Dragoon.
   - Equipping pioneer: Consumes 20 to 100 tools from warehouse $\to$ converts to Pioneer.
-  - Disarming or dismounting units returns muskets/horses/tools back to colony warehouse bins.
+  - Disarming or dismounting units returns muskets/horses/tools back to colony warehouse bins (units are disarmed exclusively when moved into a colony job).
   - Stockade restriction: **Once a colony builds a stockade, population may never be reduced below 3**.
+  - **Moving Colonist to Barrier / Gate Profession Dialog:** Moving a colonist from the workforce onto the barrier/stockade/gate area displays the authentic profession dialog:
+    - **Title Format:** `Select a Profession for <ExpertPluralTitle> (<CurrentOccupationName>):` (e.g., `Select a Profession for Free Colonists (Carpenter):`, dynamically populated from `NAMES.TXT @JOB` and `LABELS.TXT @CTITLE` line 8).
+    - **Option 0 (Current Occupation):** e.g., `Carpenter`. Selected by default; if chosen, the colonist stays in the colony at their current assignment.
+    - **Option 1 (`Colonist`):** Dynamically from `NAMES.TXT @JOB` line 19. Releases the colonist from the colony to the map at the gate as an active unarmed map unit (`UnitType::Colonist`), initializing unlinked transport chain pointers (`nextUnitIdx = -1, prevUnitIdx = -1`) so they immediately appear stationed at the stockade/barrier opening.
+    - **Option 2 (`Pioneer`):** Dynamically from `NAMES.TXT @JOB` line 20. Displays `(<toolAmount> Tools)` on the right (multiples of 20 up to 100 tools). Enabled if colony tools stock $\ge 20$, consuming up to 100 tools; disabled and grayed out (`PaletteIndex::TextDisabled`) showing `(100 Tools)` if stock $< 20$.
+    - **Option 3 (`Soldier`):** Dynamically from `NAMES.TXT @JOB` line 21. Displays `(50 Muskets)` on the right. Enabled if muskets stock $\ge 50$, consuming 50 muskets; disabled and grayed out if $< 50$.
+    - **Option 4 (`Scout`):** Dynamically from `NAMES.TXT @JOB` line 22. Displays `(50 Horses)` on the right. Enabled if horses stock $\ge 50$, consuming 50 horses; disabled and grayed out if $< 50$.
+    - **Option 5 (`Dragoon`):** Dynamically from `NAMES.TXT @JOB` line 23. Displays `(50 Muskets) (50 Horses)` on the right. Enabled if both muskets $\ge 50$ and horses $\ge 50$, consuming 50 muskets and 50 horses; disabled and grayed out if insufficient.
+    - **Option 6 (Footer):** Displays `(F1 for Help)` on the right in gold text (`PaletteIndex::GoldEmphasis`), disabled.
+    - **Stockade Restriction & Abandon:** If population $\le 3$ with a stockade, `promptKeepStockadeDialog` prevents moving to the barrier. If population is 1 without a stockade, choosing any map option prompts `promptAbandonColonyDialog`.
+  - **Stationed Outside Units at Fortification / Gate Opening:**
+    - Any colonist or humanoid military unit on the colony's world map tile (`unit.x == colony.x && unit.y == colony.y && unit.owner == colony.nation`, not aboard a docked transport) who is not assigned to the colony workforce appears rendered in front of the barrier/stockade/fort/fortress opening in the settlement lot view (`ColonyLotWidget`).
+    - **No Artificial Cap & Dynamic Spacing:** All stationed outside units are rendered across the fortification opening using [`ColonyScreen::getGateUnitPosition()`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ColonyScreen.h), dynamically stepping horizontally so every unit is visible and clickable without being clipped or hidden.
+    - **Grass Area Population Integrity:** The bottom-left grass area strictly represents the settlement's internal working population (`colony.population`) and rebel/loyalist sentiment; outside units stationed on the tile never appear on the grass.
+    - **Gate Unit Dragging & Reassignment:** Dragging an outside unit (Free Colonist, Veteran Soldier, Pioneer, etc.) from the barrier onto an indoor building or mini-map outdoor tile adds them to the colony workforce ([`Colony::addUnitToColony`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/models/Colony.cpp)), disarming armed units back into warehouse stock, and assigns them to the job. Dropping onto a docked transport boards the vessel ([`MovementSystem::boardUnitOntoShip`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp)).
   - **Colonist Profession Selection Dialog:** Clicking on a colonist inside a colony (on the grass, on a surrounding mini-map tile, or in an indoor workshop) displays the authentic profession selection menu:
     - Lists outdoor professions with right-aligned `X/Y CargoName` ($X$: current tile yield, $Y$: max yield across all 8 surrounding tiles).
     - Lists built indoor workshop/building occupations with `<capacity> <CargoName>` (only built buildings show in the list).
@@ -589,6 +621,22 @@ flowchart TD
         - Clicking `(More)` replaces the messagebox content with the remaining jobs list, replacing `(More)` with `(Previous)`.
         - Clicking `(Previous)` navigates back to the previous page.
     - The menu remains open until a selection is made, Escape is pressed, or the user clicks outside.
+
+##### Story 2.11: Warehouse Commodity Loading, Hold Capacity & Unloading
+- **As a** Player,
+- **I want** to drag commodities from the colony warehouse bottom bar onto docked ships or wagon trains,
+- **So that** I can load goods for transport, trade, or transfer between settlements.
+- **Acceptance Criteria:**
+  - **Drag Source:** Clicking down on any of the 16 warehouse bins (`x: 0..303, y: 179..199`) with non-zero stock initiates dragging with the resource sprite rendered beneath the cursor.
+  - **Drop Target:** Dropping over the harbor dock area (`x: 120..205, y: 128..178`), a docked ship/wagon sprite, or an individual pier cargo bay slot targets the carrier.
+  - **Hold Allocation & Capacity Rules:**
+    - The carrier capacity is loaded dynamically (Wagon Train: 2, Caravel: 2, Merchantman: 4, Galleon: 6, Privateer: 2, Frigate: 4, Man-O-War: 6).
+    - Contained passenger units occupy 1 hold each (Treasure occupies 6 holds).
+    - If the carrier already contains a partial hold with the same commodity (`< 100` units), the hold is topped up first.
+    - If no partial hold exists and available holds remain, a new empty cargo hold is allocated.
+    - Transferred quantity is between 1 and 100 units (`std::min(colonyStock, remainingHoldCapacity)`).
+    - Colony stock is debited synchronously in `GameState`, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated.
+  - **Cargo Unloading:** Clicking on an occupied cargo hold on the pier or dragging it back to the warehouse unloads the commodity into the colony stock and frees the hold.
 
 ---
 

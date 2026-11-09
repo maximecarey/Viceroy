@@ -14,7 +14,7 @@ bool RoadRenderer::isRoadAt(const GameState& gameState, int tileX, int tileY) {
         return false;
     }
     const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
-    return (l1 & 0x18) != 0;
+    return (l1 & 0x08) != 0;
 }
 
 bool RoadRenderer::isRoadOrColonyAt(const GameState& gameState, int tileX, int tileY) {

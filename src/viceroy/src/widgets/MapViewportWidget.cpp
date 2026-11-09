@@ -536,7 +536,8 @@ int MapViewportWidget::getUnitSpriteIndex(const Colonize::UnitData& unit) const 
 }
 
 SDL_Color MapViewportWidget::getUnitNationColor(const Colonize::UnitData& unit) const {
-    return EntityRenderer::getUnitNationColor(unit);
+    const int humanNation = _gameState ? _gameState->getHumanPlayerIndex() : -1;
+    return EntityRenderer::getUnitNationColor(unit, nullptr, nullptr, humanNation);
 }
 
 char MapViewportWidget::getUnitOrderShortcut(uint8_t order) const {
@@ -655,6 +656,8 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     };
 
     const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
+    const int humanNation = gameState().getHumanPlayerIndex();
+    const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
 
     for (const auto& [tileIdx, group] : _tileGroups) {
         if (group.topUnitIdx < 0) continue;
@@ -692,7 +695,8 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
         EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
                                             unit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
-                                            group.unitCount > 1, assetManager.getDefaultPalette().get());
+                                            group.unitCount > 1, assetManager.getDefaultPalette().get(),
+                                            gd, humanNation);
     }
 
     // Render smooth animating unit at floating interpolated tile coordinates
@@ -713,7 +717,8 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
             } else {
                 EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
                                                     animUnit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
-                                                    false, assetManager.getDefaultPalette().get());
+                                                    false, assetManager.getDefaultPalette().get(),
+                                                    gd, humanNation);
             }
         }
     }

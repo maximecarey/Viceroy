@@ -30,6 +30,7 @@ struct DialogColors {
     SDL_Color borderHighlight = {121, 72, 52, 0xFF};      // Inner bevel highlight (Index 128)
     SDL_Color borderShadow = {60, 32, 24, 0xFF};          // Inner bevel shadow (Index 138)
     SDL_Color text = {85, 149, 52, 0xFF};                 // Green text (Index 68)
+    SDL_Color textDisabled = {93, 101, 52, 0xFF};         // Muted/disabled option text (Index 78)
     SDL_Color textHighlight = {121, 72, 52, 0xFF};        // Font highlight (Index 128)
     SDL_Color emphasis = {206, 149, 52, 0xFF};            // Golden emphasis (Index 80)
     SDL_Color emphasisHighlight = {121, 72, 52, 0xFF};    // Golden emphasis font highlight (Index 128)

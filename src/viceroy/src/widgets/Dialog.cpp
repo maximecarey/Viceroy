@@ -120,6 +120,10 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         _options.push_back(std::move(opt));
     }
 
+    for (const auto& [placeholder, value] : spec.placeholders) {
+        setPlaceholder(placeholder, value);
+    }
+
     if (spec.defaultOption.has_value()) {
         _selectedIndex = *spec.defaultOption - 1;
         if (_selectedIndex < 0) _selectedIndex = 0;
@@ -167,6 +171,9 @@ void Dialog::setSelectedIndex(int index) {
         _selectedIndex = -1;
         return;
     }
+    if (!_options[index].enabled) {
+        return;
+    }
     _selectedIndex = index;
 }
 
@@ -176,10 +183,13 @@ void Dialog::selectNext() {
     }
     
     int size = static_cast<int>(_options.size());
-    if (_selectedIndex < 0) {
-        setSelectedIndex(0);
-    } else {
-        setSelectedIndex((_selectedIndex + 1) % size);
+    int cur = (_selectedIndex < 0) ? -1 : _selectedIndex;
+    for (int step = 1; step <= size; ++step) {
+        int idx = (cur + step) % size;
+        if (_options[idx].enabled) {
+            setSelectedIndex(idx);
+            return;
+        }
     }
 }
 
@@ -189,10 +199,13 @@ void Dialog::selectPrevious() {
     }
     
     int size = static_cast<int>(_options.size());
-    if (_selectedIndex < 0) {
-        setSelectedIndex(size - 1);
-    } else {
-        setSelectedIndex((_selectedIndex - 1 + size) % size);
+    int cur = (_selectedIndex < 0) ? size : _selectedIndex;
+    for (int step = 1; step <= size; ++step) {
+        int idx = (cur - step + size) % size;
+        if (_options[idx].enabled) {
+            setSelectedIndex(idx);
+            return;
+        }
     }
 }
 
@@ -292,6 +305,24 @@ void Dialog::backspaceInput() {
 
 void Dialog::setPlaceholder(const std::string& placeholder, const std::string& value) {
     _placeholders[placeholder] = value;
+
+    // Also update any options containing this placeholder or braced variant
+    const std::vector<std::string> patterns = {
+        "{" + placeholder + "$}",
+        "{" + placeholder + "}",
+        placeholder + "$",
+        placeholder
+    };
+
+    for (auto& opt : _options) {
+        for (const auto& pattern : patterns) {
+            size_t pos = 0;
+            while ((pos = opt.text.find(pattern, pos)) != std::string::npos) {
+                opt.text.replace(pos, pattern.length(), value);
+                pos += value.length();
+            }
+        }
+    }
 }
 
 std::string Dialog::applyPlaceholders(const std::string& text) const {
@@ -301,10 +332,18 @@ std::string Dialog::applyPlaceholders(const std::string& text) const {
     
     std::string result = text;
     for (const auto& [placeholder, value] : _placeholders) {
-        size_t pos = 0;
-        while ((pos = result.find(placeholder, pos)) != std::string::npos) {
-            result.replace(pos, placeholder.length(), value);
-            pos += value.length();
+        const std::vector<std::string> patterns = {
+            "{" + placeholder + "$}",
+            "{" + placeholder + "}",
+            placeholder + "$",
+            placeholder
+        };
+        for (const auto& pattern : patterns) {
+            size_t pos = 0;
+            while ((pos = result.find(pattern, pos)) != std::string::npos) {
+                result.replace(pos, pattern.length(), value);
+                pos += value.length();
+            }
         }
     }
     return result;

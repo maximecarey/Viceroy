@@ -135,6 +135,17 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                                std::function<void()> onDismiss,
                                std::function<void(int optionIndex)> onActivated) {
     if (!_dialogRenderer) {
+        if (event.type == SDL_KEYDOWN) {
+            if (event.key.keysym.sym == SDLK_ESCAPE ||
+                event.key.keysym.sym == SDLK_RETURN ||
+                event.key.keysym.sym == SDLK_KP_ENTER ||
+                event.key.keysym.sym == SDLK_SPACE) {
+                if (onDismiss) {
+                    onDismiss();
+                }
+                return true;
+            }
+        }
         return false;
     }
 
@@ -153,7 +164,8 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
-        if (optionIndex.has_value()) {
+        if (optionIndex.has_value() && *optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
+            dialog.getOptions()[*optionIndex].enabled) {
             dialog.setSelectedIndex(*optionIndex);
         } else {
             dialog.setSelectedIndex(-1);
@@ -171,9 +183,12 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
 
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
         if (optionIndex.has_value()) {
-            dialog.activateOption(*optionIndex);
-            if (onActivated) {
-                onActivated(*optionIndex);
+            if (*optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
+                dialog.getOptions()[*optionIndex].enabled) {
+                dialog.activateOption(*optionIndex);
+                if (onActivated) {
+                    onActivated(*optionIndex);
+                }
             }
         } else if (!_dialogRenderer->isPointInDialog(dialog, event.button.x, event.button.y)) {
             if (onDismiss) {
@@ -392,6 +407,39 @@ void Screen::drawSpriteShadow(SDL_Renderer* renderer, const std::string& sheetNa
 
 void Screen::drawSpriteShadow(const std::string& sheetName, size_t spriteIdx, int vx, int vy, int shadowOffsetX) {
     drawSpriteShadow(_renderer, sheetName, spriteIdx, vx, vy, shadowOffsetX, getScaleX(), getScaleY());
+}
+
+int Screen::drawResourceIcons(SDL_Renderer* renderer,
+                              const std::string& sheetName,
+                              size_t spriteIdx,
+                              int count,
+                              int startX, int startY,
+                              int availableWidth,
+                              bool drawNumber,
+                              float scaleX,
+                              float scaleY,
+                              int overlaySpriteIdx,
+                              bool center,
+                              int defaultStep,
+                              int minStep) {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    return Viceroy::drawResourceIcons(targetRenderer, _assetManager, _fontManager.get(), _textCache.get(),
+                                      sheetName, spriteIdx, count, startX, startY, availableWidth,
+                                      drawNumber, scaleX, scaleY, overlaySpriteIdx, center, defaultStep, minStep);
+}
+
+int Screen::drawResourceIcons(const std::string& sheetName,
+                              size_t spriteIdx,
+                              int count,
+                              int startX, int startY,
+                              int availableWidth,
+                              bool drawNumber,
+                              int overlaySpriteIdx,
+                              bool center,
+                              int defaultStep,
+                              int minStep) {
+    return drawResourceIcons(_renderer, sheetName, spriteIdx, count, startX, startY, availableWidth,
+                             drawNumber, getScaleX(), getScaleY(), overlaySpriteIdx, center, defaultStep, minStep);
 }
 
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {

@@ -77,8 +77,9 @@ void ColonyWarehouseWidget::render(SDL_Renderer* renderer, const Colonize::Colon
         }
     }
 
-    // Slot 17 (Exit button at x = 304..319)
-    _screen.drawTextVirtual("Exit", 312, 187, whiteCol, FontType::Tiny, TextAlign::Center);
+    // Slot 17 (Exit button at x = 304..319, y = 176..199, text at x = 306, y = 179)
+    std::string exitText = _screen.getLabel("MISC", 210, "Exit");
+    _screen.drawTextVirtual(exitText, 306, 179, whiteCol, FontType::Tiny, TextAlign::Left);
 }
 
 } // namespace Viceroy

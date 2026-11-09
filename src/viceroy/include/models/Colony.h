@@ -62,14 +62,23 @@ public:
 
     static int calculateHammerProduction(const Colonize::ColonyData& colony,
                                          const GameState& gameState, const Colonize::GameData* gameData);
+    static int calculateHammerProductionCapacity(const Colonize::ColonyData& colony,
+                                                 const GameState& gameState, const Colonize::GameData* gameData);
 
     static int calculateCrossProduction(const Colonize::ColonyData& colony,
                                         const GameState& gameState, const Colonize::GameData* gameData);
     static int calculateBellProduction(const Colonize::ColonyData& colony,
                                        const GameState& gameState, const Colonize::GameData* gameData);
+    static int calculateBuildingProduction(const Colonize::ColonyData& colony, uint8_t occupation,
+                                           const GameState& gameState, const Colonize::GameData* gameData);
 
     static int calculateGrossFoodProduction(const Colonize::ColonyData& colony,
                                             const GameState& gameState, const Colonize::GameData* gameData);
+    static int calculateGrossFishProduction(const Colonize::ColonyData& colony,
+                                            const GameState& gameState, const Colonize::GameData* gameData);
+    static int calculateHorseBreeding(const Colonize::ColonyData& colony,
+                                      const GameState& gameState, const Colonize::GameData* gameData,
+                                      int& outCapacity);
     static int getWarehouseCapacity(const Colonize::ColonyData& colony);
 
     static void applyTurnProduction(Colonize::ColonyData& colony,
@@ -107,6 +116,12 @@ public:
     static bool canArmSoldier(const Colonize::ColonyData& colony, int citizenIdx);
     static bool armSoldier(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
+    static bool canEquipScout(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool equipScout(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
+
+    static bool canArmDragoon(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool armDragoon(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
+
     static bool canMountDragoon(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
     static bool mountDragoon(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
 
@@ -118,6 +133,21 @@ public:
 
     static bool canAddUnitToColony(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
     static int addUnitToColony(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
+
+    // --- Cargo & Carrier Transfer (Story 3.2 / Ground-Truth) ---
+    static int getCarrierCargoCapacity(const Colonize::UnitData& unit, const Colonize::GameData* gameData = nullptr);
+    static bool isCarrierUnit(const Colonize::UnitData& unit, const Colonize::GameData* gameData = nullptr);
+    static bool transferCargoToCarrier(Colonize::ColonyData& colony,
+                                       GameState& gameState,
+                                       int cargoBin,
+                                       int carrierUnitIndex,
+                                       int targetSlot = -1,
+                                       const Colonize::GameData* gameData = nullptr);
+    static bool unloadCargoFromCarrier(Colonize::ColonyData& colony,
+                                       GameState& gameState,
+                                       int carrierUnitIndex,
+                                       int slot,
+                                       const Colonize::GameData* gameData = nullptr);
 
     // --- Education & Specialty Training (Story 2.9) ---
     struct SchoolSlot {
@@ -143,9 +173,13 @@ public:
     TileYield calculateTileYield(int dx, int dy) const;
 
     int calculateGrossFoodProduction() const;
+    int calculateGrossFishProduction() const;
+    int calculateHorseBreeding(int& outCapacity) const;
     int calculateHammerProduction() const;
+    int calculateHammerProductionCapacity() const;
     int calculateCrossProduction() const;
     int calculateBellProduction() const;
+    int getBuildingProduction(uint8_t occupation) const;
 
     int getWarehouseCapacity() const;
 

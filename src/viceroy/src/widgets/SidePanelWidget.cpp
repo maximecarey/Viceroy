@@ -385,7 +385,7 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
     else if (isRiver) features.push_back("(" + riverStr + ")");
 
     if (!isWater) {
-        const bool isRoad = (l1 & 0x18) != 0;
+        const bool isRoad = (l1 & 0x08) != 0;
         if (isRoad) features.push_back("(" + roadStr + ")");
 
         const bool isImproved = (l1 & 0x40) != 0;
@@ -654,8 +654,9 @@ void SidePanelWidget::renderUnitCompositeIcon(SDL_Renderer* renderer, const Cach
                                              const Colonize::Font* tinyFont, const Colonize::UnitData& unit,
                                              int virtualX, int virtualY, float scaleX, float scaleY,
                                              const Colonize::Palette* palette, const Colonize::GameData* gameData) {
+    const int humanNation = _gameState ? _gameState->getHumanPlayerIndex() : -1;
     EntityRenderer::renderUnitCompositeVirtual(renderer, icons, tinyFont, _orderGlyphCache, unit,
-                                               virtualX, virtualY, scaleX, scaleY, false, palette, gameData);
+                                               virtualX, virtualY, scaleX, scaleY, false, palette, gameData, humanNation);
 }
 
 void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager* assetManager,

@@ -45,3 +45,25 @@ target_include_directories(find_colors
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/colonize/include
 )
+
+add_executable(colony_verifier
+    colony_verifier.cpp
+)
+target_link_libraries(colony_verifier
+    PRIVATE
+        viceroy_lib
+        colonize
+        sdlutil
+)
+target_include_directories(colony_verifier
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+        ${PROJECT_SOURCE_DIR}/src/viewer/src
+)
+
