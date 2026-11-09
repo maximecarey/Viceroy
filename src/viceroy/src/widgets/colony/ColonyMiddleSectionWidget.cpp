@@ -136,7 +136,7 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     citizenSlot++;
   }
 
-  // Per-turn colony production icons at y = 162 (fitting within left section x: 2..118)
+  // Per-turn colony production icons at y = 163 (fitting within left section x: 3..116 inclusive)
   int requiredFood = static_cast<int>(colony.population) * 2;
   int totalFood = colonyModel.calculateGrossFoodProduction();
   int totalFish = colonyModel.calculateGrossFishProduction();
@@ -149,65 +149,121 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   int crossCount = colonyModel.calculateCrossProduction();
   int bellCount = colonyModel.calculateBellProduction();
 
-  // Budget space for crosses and bells so sustenance food does not starve them
-  const int totalBoxWidth = 114; // x = 4 to 118
-  const int groupGap = 4;
-  int crossNeeded = (crossCount > 0) ? std::min(30, (crossCount == 1 ? 8 : (8 + (crossCount - 1) * 4))) : 0;
-  int bellNeeded = (bellCount > 0) ? std::min(32, (bellCount == 1 ? 8 : (8 + (bellCount - 1) * 4))) : 0;
-  int gapsForOther = ((crossCount > 0 ? 1 : 0) + (bellCount > 0 ? 1 : 0)) * groupGap;
-  int maxFoodSpace = std::max(24, totalBoxWidth - (crossNeeded + bellNeeded + gapsForOther));
-
   const size_t cornSprite = static_cast<size_t>(Colonize::Icons::Cargo::Food);
   const size_t fishSprite = static_cast<size_t>(Colonize::Icons::Production::Fish);
   const size_t crossSprite = static_cast<size_t>(Colonize::Icons::Production::Cross);
   const size_t bellSprite = static_cast<size_t>(Colonize::Icons::Production::Bell);
 
-  int nextProdX = 4;
-  bool showNums = _screen.isAlwaysShowingNumbers();
+  struct ResourceGroup {
+    size_t spriteIdx;
+    int count;
+    int overlaySpriteIdx = -1;
+  };
+  std::vector<ResourceGroup> groups;
+
   if (consumedFood > 0) {
-    int desiredAvail = (consumedFood > 4) ? 70 : ((consumedFood == 1) ? 8 : (8 + (consumedFood - 1) * 8));
-    int avail = std::min(desiredAvail, maxFoodSpace);
     size_t consumedSprite = (totalFish >= (totalFood - totalFish)) ? fishSprite : cornSprite;
-    int used = _screen.drawResourceIcons(
-        renderer, "ICONS.SS", consumedSprite, consumedFood, nextProdX, 163,
-        avail, showNums, scaleX, scaleY, -1, false, 8, 4);
-    nextProdX += used + groupGap;
+    groups.push_back({consumedSprite, consumedFood, -1});
   }
 
   if (missingFood > 0) {
-    int desiredAvail = (missingFood > 4) ? 35 : ((missingFood == 1) ? 8 : (8 + (missingFood - 1) * 8));
-    int avail = std::min(desiredAvail, std::max(8, 118 - nextProdX - crossNeeded - bellNeeded));
-    int used = _screen.drawResourceIcons(
-        renderer, "ICONS.SS", cornSprite, missingFood, nextProdX, 163, avail,
-        showNums, scaleX, scaleY, 55, false, 8, 4);
-    nextProdX += used + groupGap;
+    groups.push_back({cornSprite, missingFood, 55});
   } else if (surplusFood > 0) {
-    int desiredAvail = (surplusFood > 4) ? 35 : ((surplusFood == 1) ? 8 : (8 + (surplusFood - 1) * 8));
-    int avail = std::min(desiredAvail, std::max(8, 118 - nextProdX - crossNeeded - bellNeeded));
     int consumedFish = std::min(consumedFood, totalFish);
     size_t surplusSprite = (totalFish > consumedFish) ? fishSprite : cornSprite;
-    int used = _screen.drawResourceIcons(renderer, "ICONS.SS", surplusSprite,
-                                         surplusFood, nextProdX, 163, avail,
-                                         showNums,
-                                         scaleX, scaleY, -1, false, 8, 4);
-    nextProdX += used + groupGap;
+    groups.push_back({surplusSprite, surplusFood, -1});
   }
 
   if (crossCount > 0) {
-    int desiredAvail = (crossCount > 4) ? 30 : ((crossCount == 1) ? 8 : (8 + (crossCount - 1) * 8));
-    int avail = std::min(desiredAvail, std::max(8, 118 - nextProdX - bellNeeded));
-    int used = _screen.drawResourceIcons(
-        renderer, "ICONS.SS", crossSprite, crossCount, nextProdX, 163, avail,
-        showNums, scaleX, scaleY, -1, false, 8, 4);
-    nextProdX += used + groupGap;
+    groups.push_back({crossSprite, crossCount, -1});
   }
 
   if (bellCount > 0) {
-    int desiredAvail = (bellCount == 1) ? 8 : (8 + (bellCount - 1) * 8);
-    int avail = std::min(desiredAvail, std::max(8, 118 - nextProdX));
-    _screen.drawResourceIcons(
-        renderer, "ICONS.SS", bellSprite, bellCount, nextProdX, 163, avail,
-        showNums, scaleX, scaleY, -1, false, 8, 4);
+    groups.push_back({bellSprite, bellCount, -1});
+  }
+
+  if (groups.empty()) {
+    return;
+  }
+
+  constexpr int kMinX = 3;
+  constexpr int kMaxX = 116;
+  constexpr int totalAvailable = kMaxX - kMinX + 1; // 114
+  constexpr int baseGroupW = 8;
+
+  int numGroups = static_cast<int>(groups.size());
+  int gap = (numGroups > 1) ? 4 : 0;
+  if (numGroups > 1 && numGroups * baseGroupW + (numGroups - 1) * gap > totalAvailable) {
+    gap = std::max(1, (totalAvailable - numGroups * baseGroupW) / (numGroups - 1));
+  }
+  int totalGaps = (numGroups - 1) * gap;
+  int availForIcons = totalAvailable - totalGaps;
+
+  std::vector<int> naturalW(numGroups);
+  int totalNatural = 0;
+  for (int i = 0; i < numGroups; ++i) {
+    naturalW[i] = (groups[i].count == 1) ? baseGroupW : (baseGroupW + (groups[i].count - 1) * 8);
+    totalNatural += naturalW[i];
+  }
+
+  std::vector<int> allocW(numGroups);
+  if (totalNatural <= availForIcons) {
+    for (int i = 0; i < numGroups; ++i) {
+      allocW[i] = naturalW[i];
+    }
+  } else {
+    int remainingSpace = availForIcons - numGroups * baseGroupW;
+    int totalExtraWanted = 0;
+    for (int i = 0; i < numGroups; ++i) {
+      totalExtraWanted += (naturalW[i] - baseGroupW);
+    }
+
+    if (totalExtraWanted > 0 && remainingSpace > 0) {
+      int extraAllocatedSum = 0;
+      for (int i = 0; i < numGroups; ++i) {
+        int extraWanted = naturalW[i] - baseGroupW;
+        int extra = (remainingSpace * extraWanted) / totalExtraWanted;
+        allocW[i] = baseGroupW + extra;
+        extraAllocatedSum += extra;
+      }
+      int leftover = remainingSpace - extraAllocatedSum;
+      for (int i = 0; i < numGroups && leftover > 0; ++i) {
+        if (naturalW[i] > allocW[i]) {
+          allocW[i]++;
+          leftover--;
+        }
+      }
+    } else {
+      for (int i = 0; i < numGroups; ++i) {
+        allocW[i] = baseGroupW;
+      }
+    }
+  }
+
+  int curX = kMinX;
+  bool showNums = _screen.isAlwaysShowingNumbers();
+
+  for (size_t i = 0; i < groups.size(); ++i) {
+    const auto &g = groups[i];
+
+    int remainingToEdge = kMaxX - curX + 1;
+    int neededForRemaining = 0;
+    for (size_t j = i + 1; j < groups.size(); ++j) {
+      neededForRemaining += gap + allocW[j];
+    }
+
+    int avail = std::min(allocW[i], remainingToEdge - neededForRemaining);
+    if (i + 1 == groups.size()) {
+      avail = std::min(avail, remainingToEdge);
+    }
+    avail = std::max(baseGroupW, avail);
+
+    int used = _screen.drawResourceIcons(
+        renderer, "ICONS.SS", g.spriteIdx, g.count, curX, 163, avail,
+        showNums, scaleX, scaleY, g.overlaySpriteIdx, false, 8, 2);
+
+    int advance = (used > 0) ? used : allocW[i];
+    curX += advance + gap;
   }
 }
 

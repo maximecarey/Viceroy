@@ -2011,6 +2011,117 @@ void test_lower_left_food_fish_and_town_hall_bells() {
     int expertBells = Viceroy::Colony(state->getColonies()[0], *state, gameData.get()).calculateBellProduction();
     assert(expertBells >= 7); // 1 base + 6 expert statesman
 
+    // Verify pixel bounding bounds invariant: X within [3, 116] inclusive
+    const int kMinX = 3;
+    const int kMaxX = 116;
+    const int totalAvailable = kMaxX - kMinX + 1; // 114
+    const int baseGroupW = 8;
+
+    auto testBounds = [&](int consumedFood, int surplusFood, int missingFood, int crossCount, int bellCount) {
+        struct G { int count; };
+        std::vector<G> grps;
+        if (consumedFood > 0) grps.push_back({consumedFood});
+        if (missingFood > 0) grps.push_back({missingFood});
+        else if (surplusFood > 0) grps.push_back({surplusFood});
+        if (crossCount > 0) grps.push_back({crossCount});
+        if (bellCount > 0) grps.push_back({bellCount});
+        if (grps.empty()) return;
+
+        int numGroups = static_cast<int>(grps.size());
+        int gap = (numGroups > 1) ? 4 : 0;
+        if (numGroups > 1 && numGroups * baseGroupW + (numGroups - 1) * gap > totalAvailable) {
+            gap = std::max(1, (totalAvailable - numGroups * baseGroupW) / (numGroups - 1));
+        }
+        int totalGaps = (numGroups - 1) * gap;
+        int availForIcons = totalAvailable - totalGaps;
+
+        std::vector<int> naturalW(numGroups);
+        int totalNatural = 0;
+        for (int i = 0; i < numGroups; ++i) {
+            naturalW[i] = (grps[i].count == 1) ? baseGroupW : (baseGroupW + (grps[i].count - 1) * 8);
+            totalNatural += naturalW[i];
+        }
+
+        std::vector<int> allocW(numGroups);
+        if (totalNatural <= availForIcons) {
+            for (int i = 0; i < numGroups; ++i) allocW[i] = naturalW[i];
+        } else {
+            int remainingSpace = availForIcons - numGroups * baseGroupW;
+            int totalExtraWanted = 0;
+            for (int i = 0; i < numGroups; ++i) totalExtraWanted += (naturalW[i] - baseGroupW);
+
+            if (totalExtraWanted > 0 && remainingSpace > 0) {
+                int extraAllocatedSum = 0;
+                for (int i = 0; i < numGroups; ++i) {
+                    int extraWanted = naturalW[i] - baseGroupW;
+                    int extra = (remainingSpace * extraWanted) / totalExtraWanted;
+                    allocW[i] = baseGroupW + extra;
+                    extraAllocatedSum += extra;
+                }
+                int leftover = remainingSpace - extraAllocatedSum;
+                for (int i = 0; i < numGroups && leftover > 0; ++i) {
+                    if (naturalW[i] > allocW[i]) {
+                        allocW[i]++;
+                        leftover--;
+                    }
+                }
+            } else {
+                for (int i = 0; i < numGroups; ++i) allocW[i] = baseGroupW;
+            }
+        }
+
+        int curX = kMinX;
+        for (size_t i = 0; i < grps.size(); ++i) {
+            int remainingToEdge = kMaxX - curX + 1;
+            int neededForRemaining = 0;
+            for (size_t j = i + 1; j < grps.size(); ++j) {
+                neededForRemaining += gap + allocW[j];
+            }
+            int avail = std::min(allocW[i], remainingToEdge - neededForRemaining);
+            if (i + 1 == grps.size()) {
+                avail = std::min(avail, remainingToEdge);
+            }
+            avail = std::max(baseGroupW, avail);
+
+            // Compute actual span like drawResourceIcons
+            int spriteW = 8;
+            int minStep = 2;
+            int defaultStep = 8;
+            int maxPossible = (avail >= spriteW) ? (1 + (avail - spriteW) / minStep) : 1;
+            int numIcons = std::clamp(grps[i].count, 1, maxPossible);
+            int step = defaultStep;
+            if (numIcons > 1) {
+                int totalWithDef = (numIcons - 1) * defaultStep;
+                if (totalWithDef <= (avail - spriteW)) {
+                    step = defaultStep;
+                } else {
+                    step = std::clamp((avail - spriteW) / (numIcons - 1), minStep, defaultStep);
+                }
+            } else {
+                step = 0;
+            }
+            int totalSpan = (numIcons > 1) ? (spriteW + (numIcons - 1) * step) : spriteW;
+            int rightmostPixel = curX + totalSpan - 1;
+
+            assert(curX >= kMinX);
+            assert(rightmostPixel <= kMaxX);
+            curX += totalSpan + gap;
+        }
+    };
+
+    // Test a wide sweep of production counts
+    for (int food : {0, 1, 2, 4, 10, 20}) {
+        for (int surplus : {0, 1, 3, 6, 12}) {
+            for (int missing : {0, 2, 5}) {
+                for (int crosses : {0, 1, 3, 6}) {
+                    for (int bells : {0, 1, 4, 7, 14}) {
+                        testBounds(food, surplus, missing, crosses, bells);
+                    }
+                }
+            }
+        }
+    }
+
     std::cout << "  -> Passed!" << std::endl;
 }
 
