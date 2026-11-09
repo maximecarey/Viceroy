@@ -5,6 +5,7 @@
 #include "colonize/GameData.h"
 #include "colonize/SaveGame.h"
 #include "colonize/Map.h"
+#include "colonize/SpriteIndex.h"
 #include "game/FogOfWarSystem.h"
 #include "widgets/Dialog.h"
 #include "screens/ColonyScreen.h"
@@ -1965,6 +1966,54 @@ static void test_gate_units_outside_colonists_and_reassignment() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+void test_lower_left_food_fish_and_town_hall_bells() {
+    std::cout << "Testing lower left food/fish sprites and town hall liberty bells..." << std::endl;
+    auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+    state->setGameData(gameData.get());
+
+    Colonize::ColonyData col{};
+    col.x = 4;
+    col.y = 4;
+    col.population = 2;
+    col.buildings.townHall = 1;
+    col.profession[0] = 20; // Free Colonist
+    col.occupation[0] = 0;  // Farmer
+    col.profession[1] = 20; // Free Colonist
+    col.occupation[1] = 8;  // Fisherman
+    col.tiles[0] = 0;
+    col.tiles[1] = 1;
+    for (int t = 2; t < 8; ++t) col.tiles[t] = -1;
+    state->getColonies().push_back(col);
+
+    ColonyScreen screen(state.get(), 0);
+    screen.setGameData(gameData);
+    auto dialogManager = loadDialogManager();
+    screen.setDialogManager(&dialogManager);
+
+    Viceroy::Colony colModel(state->getColonies()[0], *state, gameData.get());
+    assert(colModel.calculateBellProduction() == 1);
+
+    // Verify Sprite indices
+    assert(static_cast<size_t>(Colonize::Icons::Cargo::Food) == 22);
+    assert(static_cast<size_t>(Colonize::Icons::Cargo::Silver) == 29);
+    assert(static_cast<size_t>(Colonize::Icons::Production::Fish) == 57);
+    assert(static_cast<size_t>(Colonize::Icons::Production::Cross) == 56);
+    assert(static_cast<size_t>(Colonize::Icons::Production::Bell) == 62);
+
+    // Move citizen 0 to town hall (occupation 17)
+    Viceroy::Colony::assignToBuilding(state->getColonies()[0], 0, 17);
+    int newBells = Viceroy::Colony(state->getColonies()[0], *state, gameData.get()).calculateBellProduction();
+    assert(newBells >= 4); // 1 base + 3 statesman
+
+    // Verify move of expert statesman (profession 17)
+    state->getColonies()[0].profession[0] = 17;
+    int expertBells = Viceroy::Colony(state->getColonies()[0], *state, gameData.get()).calculateBellProduction();
+    assert(expertBells >= 7); // 1 base + 6 expert statesman
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -1985,6 +2034,7 @@ int main() {
     test_colony_indian_land_interaction();
     test_barrier_profession_selection_dialog();
     test_gate_units_outside_colonists_and_reassignment();
+    test_lower_left_food_fish_and_town_hall_bells();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }
