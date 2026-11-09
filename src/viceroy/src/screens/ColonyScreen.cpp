@@ -1616,17 +1616,6 @@ void ColonyScreen::promptClearSpecialtyDialog(int citizenIndex) {
     if (!Colony::canClearSpecialty(col, citizenIndex)) return;
 
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("LOBOTOMIZE") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "LOBOTOMIZE";
-        spec.lines = {"Do you wish to clear this colonist's specialty", "(%STRING0) and make him an ordinary free colonist?"};
-        spec.options = {{"Yes"}, {"No"}};
-        if (getDialogManager()) {
-            dlg = getDialogManager()->createDialog(spec);
-        } else {
-            dlg = std::make_unique<Dialog>(spec);
-        }
-    }
     if (dlg) {
         std::string profName = getProfessionName(col.profession[citizenIndex]);
         dlg->setPlaceholder("%STRING0", profName);
@@ -1798,16 +1787,6 @@ void ColonyScreen::promptRushBuyDialog() {
 
     if (treasury < static_cast<uint32_t>(cost)) {
         auto dlg = getDialogManager() ? getDialogManager()->createDialog("BUYME0") : nullptr;
-        if (!dlg) {
-            DialogSpec spec;
-            spec.name = "BUYME0";
-            spec.lines = {"Cost to complete %STRING0: %NUMBER0$.", "^Treasury: %NUMBER1$."};
-            if (getDialogManager()) {
-                dlg = getDialogManager()->createDialog(spec);
-            } else {
-                dlg = std::make_unique<Dialog>(spec);
-            }
-        }
         if (dlg) {
             populatePlaceholders(dlg.get());
             dlg->setOptionActivatedCallback([this](Dialog& /*dialog*/, int /*optionIndex*/) {
@@ -1817,18 +1796,6 @@ void ColonyScreen::promptRushBuyDialog() {
         }
     } else {
         auto dlg = getDialogManager() ? getDialogManager()->createDialog("BUYME1") : nullptr;
-        if (!dlg) {
-            DialogSpec spec;
-            spec.name = "BUYME1";
-            spec.lines = {"Cost to complete %STRING0: %NUMBER0$.", "^Treasury: %NUMBER1$."};
-            spec.options = {{"Never mind."}, {"Complete it."}};
-            spec.defaultOption = 2;
-            if (getDialogManager()) {
-                dlg = getDialogManager()->createDialog(spec);
-            } else {
-                dlg = std::make_unique<Dialog>(spec);
-            }
-        }
         if (dlg) {
             populatePlaceholders(dlg.get());
             dlg->setSelectedIndex(1);
@@ -2077,24 +2044,6 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex, in
     const auto& col = _gameState->getColonies()[_colonyIndex];
 
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("ABANDON") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "ABANDON";
-        spec.lines = {
-            "Shall we indeed {abandon} our %STRING0 colony,",
-            "Your Excellency, forfeiting all of our hard work",
-            "here?"
-        };
-        spec.options = {
-            {"Yes, it is God's will."},
-            {"Never! That would be folly."}
-        };
-        if (getDialogManager()) {
-            dlg = getDialogManager()->createDialog(spec);
-        } else {
-            dlg = std::make_unique<Dialog>(spec);
-        }
-    }
     if (dlg) {
         dlg->setPortraitAsset("MSS5.SS");
         dlg->setPlaceholder("%STRING0", std::string(col.name));
@@ -2130,20 +2079,6 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex, in
 
 void ColonyScreen::promptKeepStockadeDialog() {
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("KEEPSTOCKADE") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "KEEPSTOCKADE";
-        spec.lines = {
-            "We cannot voluntarily reduce below {three} the population of a colony",
-            "that has a stockade, fort, or fortress."
-        };
-        spec.options = {{"OK"}};
-        if (getDialogManager()) {
-            dlg = getDialogManager()->createDialog(spec);
-        } else {
-            dlg = std::make_unique<Dialog>(spec);
-        }
-    }
     if (dlg) {
         dlg->setOptionActivatedCallback([this](Dialog& /*dialog*/, int /*optionIndex*/) {
             _activeDialog.reset();
@@ -2211,21 +2146,7 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
     std::string portraitAsset = "IND" + std::to_string(std::clamp(tribeIndex, 0, 7)) + "A" + std::to_string(alarmLevel) + ".SS";
 
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("INDIANLAND") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "INDIANLAND";
-        spec.width = 190;
-        spec.lines = {
-            "\"You are trespassing on {%STRING0 land}.",
-            "We patiently ask that you leave immediately.\""
-        };
-        spec.options = {
-            {"\"Very well, we shall respect your wishes.\""},
-            {"\"We offer you {%NUMBER1$} for this land.\""},
-            {"\"You are mistaken; this is OUR land now!\""}
-        };
-        dlg = std::make_unique<Dialog>(spec);
-    }
+    if (!dlg) return false;
 
     dlg->setPortraitAsset(portraitAsset);
     dlg->setPlaceholder("%STRING0", tribeName);
@@ -2275,39 +2196,24 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
 
                 // Show follow-up @INDIANBRIBE Indian message box
                 auto bribeDlg = getDialogManager() ? getDialogManager()->createDialog("INDIANBRIBE") : nullptr;
-                if (!bribeDlg) {
-                    DialogSpec spec;
-                    spec.name = "INDIANBRIBE";
-                    spec.width = 190;
-                    spec.lines = { "\"Very well, we withdraw our objection.\"" };
-                    spec.options = { {"OK"} };
-                    bribeDlg = std::make_unique<Dialog>(spec);
+                if (bribeDlg) {
+                    bribeDlg->setPortraitAsset(portraitAsset);
+                    bribeDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        _activeDialog.reset();
+                    });
+                    _activeDialog = std::move(bribeDlg);
                 }
-                bribeDlg->setPortraitAsset(portraitAsset);
-                bribeDlg->setOptionActivatedCallback([this](Dialog&, int) {
-                    _activeDialog.reset();
-                });
-                _activeDialog = std::move(bribeDlg);
             } else {
                 // Not enough treasury -> @NOTENOUGH treasury advisor message box
                 auto notEnoughDlg = getDialogManager() ? getDialogManager()->createDialog("NOTENOUGH") : nullptr;
-                if (!notEnoughDlg) {
-                    DialogSpec spec;
-                    spec.name = "NOTENOUGH";
-                    spec.width = 190;
-                    spec.lines = {
-                        "\"Sadly, your treasury ({%NUMBER0$}) is not large enough to",
-                        "back your promise.\""
-                    };
-                    spec.options = { {"OK"} };
-                    notEnoughDlg = std::make_unique<Dialog>(spec);
+                if (notEnoughDlg) {
+                    notEnoughDlg->setPortraitAsset("MSS2.SS");
+                    notEnoughDlg->setPlaceholder("%NUMBER0", std::to_string(gold));
+                    notEnoughDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        _activeDialog.reset();
+                    });
+                    _activeDialog = std::move(notEnoughDlg);
                 }
-                notEnoughDlg->setPortraitAsset("MSS2.SS");
-                notEnoughDlg->setPlaceholder("%NUMBER0", std::to_string(gold));
-                notEnoughDlg->setOptionActivatedCallback([this](Dialog&, int) {
-                    _activeDialog.reset();
-                });
-                _activeDialog = std::move(notEnoughDlg);
             }
         } else if (optionIndex == 2) {
             // Third choice: OUR land now! Clear claim, move colonist, increase tribe alarm

@@ -105,6 +105,7 @@ public:
                                                              const GameState& gameState,
                                                              const Colonize::GameData* gameData);
     static bool hasBuilding(const Colonize::BuildingFlags& b, int buildingIndex);
+    static Colonize::UnitType getProjectUnitType(int projectIdx);
     static int getProjectCost(int projectIdx, const Colonize::GameData* gameData);
     static int getProjectToolsRequired(int projectIdx, const Colonize::GameData* gameData);
     static std::string getProjectName(int projectIdx, const Colonize::GameData* gameData);

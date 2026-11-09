@@ -29,6 +29,20 @@ static Colonize::GameData loadGameData() {
     return gameData;
 }
 
+static Viceroy::DialogManager loadDialogManager() {
+    Viceroy::DialogManager dialogManager;
+    Colonize::TextParser parser;
+    std::filesystem::path assets = "assets";
+    if (!std::filesystem::exists(assets)) {
+        assets = "../assets";
+    }
+    auto textFile = parser.parseFile((assets / "GAME.TXT").string());
+    if (!textFile.getEntries().empty()) {
+        dialogManager.loadFromTextFile(textFile);
+    }
+    return dialogManager;
+}
+
 inline Colonize::MapTile makeTile(uint8_t full = 0) {
     Colonize::MapTile t{};
     t.full = full;
@@ -914,6 +928,8 @@ void test_colony_view_modes_and_buttons() {
 
     ColonyScreen colonyScreen(state.get(), 0);
     colonyScreen.setGameData(std::make_shared<Colonize::GameData>(loadGameData()));
+    auto dialogManager = loadDialogManager();
+    colonyScreen.setDialogManager(&dialogManager);
 
     // 1. Initial view mode must be 0 (Resource Output tab)
     assert(colonyScreen.getActiveViewMode() == 0);
@@ -1472,8 +1488,11 @@ void test_colony_indian_land_interaction() {
     state.setFoundingFatherOwner(2, -1);
     state.setFoundingFatherOwner(12, -1);
 
+    auto dialogManager = loadDialogManager();
+
     // Helper lambda to simulate drag and drop from grass to tile 3
-    auto dragDropToTile3 = [](ColonyScreen& screen) {
+    auto dragDropToTile3 = [&dialogManager](ColonyScreen& screen) {
+        screen.setDialogManager(&dialogManager);
         SDL_Event md{};
         md.type = SDL_MOUSEBUTTONDOWN;
         md.button.button = SDL_BUTTON_LEFT;

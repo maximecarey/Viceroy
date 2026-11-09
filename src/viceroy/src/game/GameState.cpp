@@ -98,16 +98,10 @@ Colonize::SaveGame GameState::toSaveGame() const {
 }
 
 void GameState::advanceTurn() {
-    TurnSystem::advanceCalendar(*this);
-
-    // Process colony turn production
-    for (auto& col : _colonies) {
-        Colony::applyTurnProduction(col, *this, _gameData);
-    }
-
-    // Process unit turn advancement (movement reset, pioneer work, fortify)
     if (_gameData) {
-        UnitActionSystem::advanceTurnUnits(*this, *_gameData);
+        TurnSystem::advanceTurn(*this, *_gameData);
+    } else {
+        TurnSystem::advanceCalendar(*this);
     }
 }
 

@@ -181,16 +181,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             unit.owner = col.nation;
                             unit.moves = 0;
                             unit.order = 0;
-                            switch (prodIdx) {
-                                case 42: unit.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain); break;
-                                case 43: unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery); break;
-                                case 44: unit.type = static_cast<uint8_t>(Colonize::UnitType::Caravel); break;
-                                case 45: unit.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman); break;
-                                case 46: unit.type = static_cast<uint8_t>(Colonize::UnitType::Galleon); break;
-                                case 47: unit.type = static_cast<uint8_t>(Colonize::UnitType::Privateer); break;
-                                case 48: unit.type = static_cast<uint8_t>(Colonize::UnitType::Frigate); break;
-                                default: break;
-                            }
+                            unit.type = static_cast<uint8_t>(Colony::getProjectUnitType(prodIdx));
                             state.addUnit(unit);
                         }
                         col.buildingInProduction = 255;

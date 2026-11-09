@@ -313,18 +313,6 @@ void GameScreen::promptColonyNameDialog(int unitIndex) {
     }
 
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("COLONY") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "COLONY";
-        spec.lines = {"What shall we name this colony?"};
-        spec.options = {{"Name:"}};
-        spec.options[0].isInputField = true;
-        spec.options[0].inputText = suggestedName;
-        if (getDialogManager()) {
-            dlg = getDialogManager()->createDialog(spec);
-        }
-    }
-
     if (dlg) {
         dlg->setInputText(suggestedName);
         dlg->setOptionActivatedCallback([this, unitIndex, suggestedName](Dialog& dialog, int /*optionIndex*/) {
@@ -374,18 +362,6 @@ void GameScreen::triggerNewWorldDiscovery() {
 
 void GameScreen::promptLandHoDialog() {
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("LANDHO") : nullptr;
-    if (!dlg) {
-        DialogSpec spec;
-        spec.name = "LANDHO";
-        spec.lines = {"Land Ho!  What shall we call this new", "land, Your Excellency?"};
-        spec.options = {{"Name:"}};
-        spec.options[0].isInputField = true;
-        spec.options[0].inputText = "America";
-        if (getDialogManager()) {
-            dlg = getDialogManager()->createDialog(spec);
-        }
-    }
-
     if (dlg) {
         dlg->setPortraitAsset("MSS3.SS");
         if (dlg->getInputText().empty()) {
@@ -809,13 +785,6 @@ void GameScreen::presentRumorDialog(const RumorResolution& rumor) {
     }
 
     auto dialog = getDialogManager()->createDialog(rumor.dialogName);
-    if (!dialog) {
-        DialogSpec fallbackSpec;
-        fallbackSpec.name = rumor.dialogName;
-        fallbackSpec.lines = { rumor.description };
-        fallbackSpec.width = 190;
-        dialog = getDialogManager()->createDialog(fallbackSpec);
-    }
     if (!dialog) {
         return;
     }

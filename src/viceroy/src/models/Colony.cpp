@@ -900,17 +900,15 @@ int Colony::calculateHammerProduction(const Colonize::ColonyData &colony,
 void Colony::applyTurnProduction(Colonize::ColonyData &colony,
                                  const GameState &gameState,
                                  const Colonize::GameData *gameData) {
+  int hammers = calculateHammerProduction(colony, gameState, gameData);
   auto deltas = calculateTurnProduction(colony, gameState, gameData);
+  deltas[static_cast<int>(Colonize::CargoType::Lumber)] -= hammers;
   for (int i = 0; i < 16; ++i) {
     int newStock = colony.stock[i] + deltas[i];
     colony.stock[i] = static_cast<int16_t>(std::clamp(newStock, 0, 32767));
   }
-  int hammers = calculateHammerProduction(colony, gameState, gameData);
   colony.hammers = static_cast<uint16_t>(
       std::min(65535, static_cast<int>(colony.hammers) + hammers));
-  int lumberIdx = static_cast<int>(Colonize::CargoType::Lumber);
-  colony.stock[lumberIdx] = static_cast<int16_t>(
-      std::max(0, static_cast<int>(colony.stock[lumberIdx]) - hammers));
 
   int bells = calculateBellProduction(colony, gameState, gameData);
   colony.rebelDividend += bells;
@@ -1654,7 +1652,7 @@ bool Colony::hasBuilding(const Colonize::BuildingFlags &b, int buildingIndex) {
   return getBuildingFamilyLevel(b, def.family) >= def.tier;
 }
 
-static Colonize::UnitType getProjectUnitType(int projectIdx) {
+Colonize::UnitType Colony::getProjectUnitType(int projectIdx) {
   switch (projectIdx) {
   case 42:
     return Colonize::UnitType::WagonTrain;
@@ -1695,24 +1693,7 @@ int Colony::getProjectCost(int projectIdx, const Colonize::GameData *gameData) {
       }
     }
   }
-  switch (projectIdx) {
-  case 42:
-    return 40; // Wagon Train
-  case 43:
-    return 120; // Artillery
-  case 44:
-    return 128; // Caravel
-  case 45:
-    return 192; // Merchantman
-  case 46:
-    return 320; // Galleon
-  case 47:
-    return 256; // Privateer
-  case 48:
-    return 512; // Frigate
-  default:
-    return 0;
-  }
+  return 0;
 }
 
 int Colony::getProjectToolsRequired(int projectIdx,
@@ -1728,24 +1709,7 @@ int Colony::getProjectToolsRequired(int projectIdx,
       return info->toolsRequired * 10;
     }
   }
-  switch (projectIdx) {
-  case 42:
-    return 0; // Wagon Train
-  case 43:
-    return 40; // Artillery
-  case 44:
-    return 40; // Caravel
-  case 45:
-    return 80; // Merchantman
-  case 46:
-    return 100; // Galleon
-  case 47:
-    return 120; // Privateer
-  case 48:
-    return 200; // Frigate
-  default:
-    return 0;
-  }
+  return 0;
 }
 
 std::string Colony::getProjectName(int projectIdx,
@@ -1761,24 +1725,7 @@ std::string Colony::getProjectName(int projectIdx,
       return info->name;
     }
   }
-  switch (projectIdx) {
-  case 42:
-    return "Wagon Train";
-  case 43:
-    return "Artillery";
-  case 44:
-    return "Caravel";
-  case 45:
-    return "Merchantman";
-  case 46:
-    return "Galleon";
-  case 47:
-    return "Privateer";
-  case 48:
-    return "Frigate";
-  default:
-    return "Nothing";
-  }
+  return "Nothing";
 }
 
 int Colony::calculateRushBuyCost(const Colonize::ColonyData &colony,
