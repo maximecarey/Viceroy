@@ -29,6 +29,47 @@ constexpr int NUM_INDIAN_NATIONS = 8;
 constexpr int NUM_FOUNDING_FATHERS = 25;
 constexpr int NUM_CARGO_TYPES = 16;
 
+/**
+ * Symbolic IDs for all 25 Founding Fathers as sequenced in SaveGameHeader::foundingFather[25]
+ * and NAMES.TXT @FATHERS.
+ */
+enum class FoundingFatherId : uint8_t {
+    // Trade / Economic (0..4)
+    AdamSmith = 0,
+    JakobFugger = 1,
+    PeterMinuit = 2,
+    PeterStuyvesant = 3,
+    JanDeWitt = 4,
+
+    // Exploration (5..9)
+    FerdinandMagellan = 5,
+    FranciscoCoronado = 6,
+    HernandoDeSoto = 7,
+    HenryHudson = 8,
+    SieurDeLaSalle = 9,
+
+    // Military (10..14)
+    HernanCortes = 10,
+    GeorgeWashington = 11,
+    PaulRevere = 12,
+    FrancisDrake = 13,
+    JohnPaulJones = 14,
+
+    // Political (15..19)
+    ThomasJefferson = 15,
+    Pocahontas = 16,
+    ThomasPaine = 17,
+    SimonBolivar = 18,
+    BenjaminFranklin = 19,
+
+    // Religious (20..24)
+    WilliamBrewster = 20,
+    WilliamPenn = 21,
+    JeanDeBrebeuf = 22,
+    JuanDeSepulveda = 23,
+    BartolomeDeLasCasas = 24
+};
+
 // ============================================================================
 // Enumerations
 // ============================================================================

@@ -32,7 +32,7 @@ This means consumers can choose between:
 Additional helper groups now include:
 
 - Player control helpers (`getPlayerControl`, `setPlayerControl`)
-- Nation recruitment/progression helpers (`getRecruitCount`, `getVillagesBurned`, founding-father owner access)
+- Nation recruitment/progression helpers (`getRecruitCount`, `getVillagesBurned`, founding-father owner access via index or typed `FoundingFatherId` enum, `hasFoundingFather(nation, father)`)
 - Trade-array helpers for all cargo-indexed metrics (`getEuroPrice`, `getTradeCounterNr`, `getTradeGold`, `getTradeTons`, `getTradeTons2` and setters)
 - Game option toggles (`setAutosaveEnabled`, `setTutorialHintsEnabled`, move-visibility toggles)
 - Woodcut/event flag helpers (`isWoodcutEventShown`, `setWoodcutEventShown`)

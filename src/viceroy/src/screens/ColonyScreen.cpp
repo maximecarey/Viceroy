@@ -261,64 +261,38 @@ void ColonyScreen::onEnter() {
 
 bool ColonyScreen::isCoastalColony(const Colonize::ColonyData& colony) const {
     if (!_gameState) return false;
-    for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
-            if (dx == 0 && dy == 0) continue;
-            int tx = colony.x + dx;
-            int ty = colony.y + dy;
-            if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) continue;
-            uint8_t tb = _gameState->getTile(0, tx, ty).full;
-            uint8_t base = tb & 0x0F;
-            if ((tb & 0x18) == 0x18 || base == 9 || base == 10 || base == 11) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return Colony::isCoastal(colony, *_gameState);
 }
 
 bool ColonyScreen::isShipOrWagon(uint8_t unitType) const {
-    auto t = static_cast<Colonize::UnitType>(unitType);
-    return t == Colonize::UnitType::WagonTrain ||
-           t == Colonize::UnitType::Caravel ||
-           t == Colonize::UnitType::Merchantman ||
-           t == Colonize::UnitType::Galleon ||
-           t == Colonize::UnitType::Privateer ||
-           t == Colonize::UnitType::Frigate ||
-           t == Colonize::UnitType::ManOWar;
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    return Colony::isCarrierUnit(unitType, gd);
 }
 
 int ColonyScreen::getUnitCargoCapacity(uint8_t unitType) const {
-    Colonize::UnitData dummy{};
-    dummy.type = unitType;
-    return Colony::getCarrierCargoCapacity(dummy, _gameData.get());
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    return Colony::getCarrierCargoCapacity(unitType, gd);
 }
 
 bool ColonyScreen::transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot) {
     if (!_gameState) return false;
-    return Colony::transferCargoToCarrier(colony, *_gameState, cargoBin, carrierUnitIndex, targetSlot, _gameData.get());
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
+    return Colony::transferCargoToCarrier(colony, *_gameState, cargoBin, carrierUnitIndex, targetSlot, gd);
 }
 
 bool ColonyScreen::unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot) {
     if (!_gameState) return false;
-    return Colony::unloadCargoFromCarrier(colony, *_gameState, carrierUnitIndex, slot, _gameData.get());
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
+    return Colony::unloadCargoFromCarrier(colony, *_gameState, carrierUnitIndex, slot, gd);
 }
 
 std::string ColonyScreen::getShipOrWagonName(uint8_t unitType) const {
-    if (_gameData && unitType < _gameData->getUnits().size()) {
-        std::string n = _gameData->getUnits()[unitType].name;
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    if (gd && unitType < gd->getUnits().size()) {
+        std::string n = gd->getUnits()[unitType].name;
         if (!n.empty()) return n;
     }
-    switch (static_cast<Colonize::UnitType>(unitType)) {
-        case Colonize::UnitType::WagonTrain: return "Wagon Train";
-        case Colonize::UnitType::Caravel:    return "Caravel";
-        case Colonize::UnitType::Merchantman: return "Merchantman";
-        case Colonize::UnitType::Galleon:    return "Galleon";
-        case Colonize::UnitType::Privateer:  return "Privateer";
-        case Colonize::UnitType::Frigate:    return "Frigate";
-        case Colonize::UnitType::ManOWar:    return "Man-O-War";
-        default: return "Ship";
-    }
+    return "Unit";
 }
 
 std::vector<int> ColonyScreen::getColonyDockUnitIndices(const Colonize::ColonyData& colony) const {
@@ -686,13 +660,7 @@ SDL_Rect ColonyScreen::calculateUnitBoundingBox(int spriteX, int spriteY, int sp
 }
 
 int ColonyScreen::getCitizenSpriteIndex(uint8_t profession) const {
-    if (profession == 27) return 66; // Indian Convert
-    if (profession == 26) return 107; // Petty Criminal
-    if (profession == 25) return 106; // Indentured Servant
-    if (profession == 22) return 60; // Seasoned Scout on foot (ScoutWithoutHorses)
-    if (profession == 23) return 102; // Veteran Dragoon on foot (Veteran Soldier)
-    if (profession <= 24) return 81 + profession; // Specialist
-    return 100; // Free Colonist fallback (includes profession 19 and 28)
+    return EntityRenderer::getCitizenSpriteIndex(profession);
 }
 
 ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
@@ -1600,88 +1568,44 @@ void ColonyScreen::renderDividers(SDL_Renderer* renderer, float scaleX, float sc
 
 std::string ColonyScreen::getBuildingName(uint8_t buildingId) const {
     if (buildingId == 255) return "Nothing";
-    if (_gameData && buildingId < _gameData->getBuildings().size()) {
-        std::string n = _gameData->getBuildings()[buildingId].name;
-        if (!n.empty()) return n;
-    }
-    static const char* kBuildings[] = {
-        "Stockade", "Fort", "Fortress",
-        "Armory", "Magazine", "Arsenal",
-        "Docks", "Drydock", "Shipyard",
-        "Town Hall", "Custom House",
-        "Schoolhouse", "College", "University",
-        "Warehouse", "Warehouse Expansion",
-        "Stables", "Printing Press", "Newspaper",
-        "Weavers House", "Weavers Shop", "Textile Mill",
-        "Tobacconists House", "Tobacconists Shop", "Cigar Factory",
-        "Rum Distillers House", "Rum Distillery", "Rum Factory",
-        "Fur Traders House", "Fur Trading Post", "Fox Trappers Post",
-        "Carpenters Shop", "Lumber Mill",
-        "Church", "Cathedral",
-        "Blacksmiths House", "Blacksmiths Shop", "Iron Works"
-    };
-    if (buildingId < sizeof(kBuildings) / sizeof(kBuildings[0])) {
-        return kBuildings[buildingId];
-    }
-    return "Building #" + std::to_string(buildingId);
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    return Colony::getProjectName(buildingId, gd);
 }
 
 std::string ColonyScreen::getProfessionName(uint8_t professionId) const {
-    if (_gameData && professionId < _gameData->getProfessions().size()) {
-        std::string n = _gameData->getProfessions()[professionId].name;
-        if (!n.empty()) return n;
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    if (gd) {
+        const auto* prof = gd->getProfessionByIndex(professionId);
+        if (prof && !prof->name.empty()) {
+            return prof->name;
+        }
     }
-    static const char* kProfessions[] = {
-        "Farmer", "Sugar Planter", "Tobacco Planter", "Cotton Planter",
-        "Fur Trapper", "Lumberjack", "Ore Miner", "Silver Miner",
-        "Fisherman", "Indentured Servant", "Petite Criminal", "Indian Convert",
-        "Free Colonist", "Hardened Pioneer", "Veteran Soldier", "Seasoned Scout",
-        "Veteran Dragoon", "Jesuit Missionary", "Firebrand Preacher", "Elder Statesman",
-        "Master Carpenter", "Master Blacksmith", "Master Gunsmith", "Master Distiller",
-        "Master Weaver", "Master Tobacconist", "Master Furrier"
-    };
-    if (professionId < sizeof(kProfessions) / sizeof(kProfessions[0])) {
-        return kProfessions[professionId];
-    }
-    if (professionId == 28) return "Free Colonist";
+    if (professionId == 19 || professionId == 28) return "Free Colonist";
     return "Colonist (" + std::to_string(professionId) + ")";
 }
 
 std::string ColonyScreen::getOccupationName(uint8_t occupationId) const {
-    switch (occupationId) {
-        case 0: return "Farming";
-        case 1: return "Sugar Planting";
-        case 2: return "Tobacco Planting";
-        case 3: return "Cotton Planting";
-        case 4: return "Fur Trapping";
-        case 5: return "Lumberjacking";
-        case 6: return "Ore Mining";
-        case 7: return "Silver Mining";
-        case 8: return "Fishing";
-        case 9: return "Blacksmithing";
-        case 10: return "Weaving";
-        case 11: return "Tobacconist";
-        case 12: return "Distilling";
-        case 13: return "Fur Trading";
-        case 14: return "Carpentry";
-        case 15: return "Armory Work";
-        case 16: return "Preaching";
-        case 17: return "Statesman";
-        case 18: return "Teaching";
-        case 19: return "Grass";
-        default: return "Labor (" + std::to_string(occupationId) + ")";
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    if (gd) {
+        const auto* prof = gd->getProfessionByIndex(occupationId);
+        if (prof && !prof->name.empty()) {
+            return prof->name;
+        }
     }
+    if (occupationId == 19) return "Colonist";
+    return "Labor (" + std::to_string(occupationId) + ")";
 }
 
 std::string ColonyScreen::getTerrainName(uint8_t terrainByte) const {
     uint8_t base = terrainByte & 0x0F;
-    static const char* kTerrains[] = {
-        "Tundra", "Desert", "Plains", "Prairie",
-        "Grassland", "Savannah", "Marsh", "Swamp",
-        "Arctic", "Ocean", "Sea Lane"
-    };
-    if (base < sizeof(kTerrains) / sizeof(kTerrains[0])) {
-        return kTerrains[base];
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    if (gd) {
+        if (base < 8 && base < gd->getUnforestedTerrain().size()) {
+            return gd->getUnforestedTerrain()[base].name;
+        }
+        if (base >= 8 && (base - 8) < gd->getOtherTerrain().size()) {
+            return gd->getOtherTerrain()[base - 8].name;
+        }
     }
     return "Land";
 }
@@ -2260,8 +2184,8 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
     }
 
     // Founding Father exemption: Peter Minuit (Father 2) or Paul Revere (Father 12)
-    const bool hasExemption = (_gameState->getFoundingFatherOwner(2) == col.nation ||
-                               _gameState->getFoundingFatherOwner(12) == col.nation);
+    const bool hasExemption = (_gameState->hasFoundingFather(col.nation, Colonize::FoundingFatherId::PeterMinuit) ||
+                               _gameState->hasFoundingFather(col.nation, Colonize::FoundingFatherId::PaulRevere));
 
     if (!isIndianLand || hasExemption) {
         return false;
@@ -2677,7 +2601,8 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
                 // Colonist moves to best unworked tile or first available unworked tile
                 int bestTile = -1;
                 int bestYield = -1;
-                const bool hasExemption = (_gameState && (_gameState->getFoundingFatherOwner(2) == colony.nation || _gameState->getFoundingFatherOwner(12) == colony.nation));
+                const bool hasExemption = (_gameState && (_gameState->hasFoundingFather(colony.nation, Colonize::FoundingFatherId::PeterMinuit) ||
+                                                           _gameState->hasFoundingFather(colony.nation, Colonize::FoundingFatherId::PaulRevere)));
                 for (int t = 0; t < 8; ++t) {
                     if (colony.tiles[t] == -1) {
                         if (!hasExemption && _gameState) {

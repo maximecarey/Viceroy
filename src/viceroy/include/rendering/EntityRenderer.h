@@ -41,6 +41,7 @@ public:
     // ========================================================================
     // Unit Rendering & Metadata
     // ========================================================================
+    static int getCitizenSpriteIndex(uint8_t profession);
     static int getUnitSpriteIndex(const Colonize::UnitData& unit);
     static SDL_Color getUnitNationColor(const Colonize::UnitData& unit,
                                         const Colonize::Palette* palette = nullptr,

@@ -348,11 +348,23 @@ int8_t GameState::getFoundingFatherOwner(int fatherIndex) const {
     return _header.foundingFather[fatherIndex];
 }
 
+int8_t GameState::getFoundingFatherOwner(Colonize::FoundingFatherId father) const {
+    return getFoundingFatherOwner(static_cast<int>(father));
+}
+
+bool GameState::hasFoundingFather(uint8_t nation, Colonize::FoundingFatherId father) const {
+    return getFoundingFatherOwner(father) == static_cast<int8_t>(nation);
+}
+
 void GameState::setFoundingFatherOwner(int fatherIndex, int8_t nationIndex) {
     if (fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
         return;
     }
     _header.foundingFather[fatherIndex] = nationIndex;
+}
+
+void GameState::setFoundingFatherOwner(Colonize::FoundingFatherId father, int8_t nationIndex) {
+    setFoundingFatherOwner(static_cast<int>(father), nationIndex);
 }
 
 bool GameState::isWoodcutEventShown(int eventIndex) const {

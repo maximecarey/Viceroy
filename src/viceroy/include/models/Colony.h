@@ -42,6 +42,7 @@ public:
     static int getTileIndexFromOffset(int dx, int dy);
     static void getOffsetFromTileIndex(int index, int& outDx, int& outDy);
     static Colonize::CargoType getCargoForJob(uint8_t job);
+    static bool isCoastal(const Colonize::ColonyData& colony, const GameState& gameState);
 
     // --- Static Yield Calculation Helpers ---
     static TileYield calculateWorkedTileYield(const Colonize::ColonyData& colony, int offsetIdx,
@@ -135,7 +136,9 @@ public:
     static int addUnitToColony(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
 
     // --- Cargo & Carrier Transfer (Story 3.2 / Ground-Truth) ---
+    static int getCarrierCargoCapacity(uint8_t unitType, const Colonize::GameData* gameData = nullptr);
     static int getCarrierCargoCapacity(const Colonize::UnitData& unit, const Colonize::GameData* gameData = nullptr);
+    static bool isCarrierUnit(uint8_t unitType, const Colonize::GameData* gameData = nullptr);
     static bool isCarrierUnit(const Colonize::UnitData& unit, const Colonize::GameData* gameData = nullptr);
     static bool transferCargoToCarrier(Colonize::ColonyData& colony,
                                        GameState& gameState,

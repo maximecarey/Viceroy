@@ -195,6 +195,7 @@ private:
     // Calculate dimensions
     int calculateTextWidth(const std::string& text, const Colonize::Font& font);
     int calculateDialogHeight(const Dialog& dialog, int width) const;
+    const Colonize::Font& getDialogFont(const Dialog& dialog) const;
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
     std::vector<SDL_Rect> calculateOptionRects(const Dialog& dialog, const Colonize::Font& font,
                                                const DialogLayout& layout) const;

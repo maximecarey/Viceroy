@@ -68,17 +68,22 @@ SDL_Color EntityRenderer::getPaletteColor(const AssetManager* assetManager, cons
 // Unit Rendering & Metadata
 // ============================================================================
 
+int EntityRenderer::getCitizenSpriteIndex(uint8_t prof) {
+    if (prof == 27) return 66; // Indian Convert
+    if (prof == 26) return 107; // Petty Criminal
+    if (prof == 25) return 106; // Indentured Servant
+    if (prof == 22) return 60; // Seasoned Scout on foot
+    if (prof == 23) return 102; // Veteran Dragoon on foot (Veteran Soldier)
+    if (prof <= 24) return 81 + prof; // Standard professions
+    return 100; // Free Colonist fallback (includes profession 19 and 28)
+}
+
 int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
     const uint8_t type = unit.type;
     const uint8_t prof = unit.profession;
     switch (static_cast<Colonize::UnitType>(type)) {
-        case Colonize::UnitType::Colonist: {
-            if (prof == 27) return 66; // Indian Convert
-            if (prof == 26) return 107; // Petty Criminal
-            if (prof == 25) return 106; // Indentured Servant
-            if (prof <= 24) return 81 + prof; // Standard professions
-            return 100; // Free Colonist fallback (includes profession 19 and 28)
-        }
+        case Colonize::UnitType::Colonist:
+            return getCitizenSpriteIndex(prof);
         case Colonize::UnitType::Soldier:
             return (prof == 21) ? 102 : 74; // Veteran (21) vs normal (74)
         case Colonize::UnitType::Pioneer:

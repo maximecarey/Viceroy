@@ -2212,6 +2212,7 @@ TEST(test_colony_screen_render_to_png) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
 
     Viceroy::ScreenManager screenManager;
     screenManager.setRenderer(renderer);
@@ -2679,6 +2680,7 @@ TEST(test_colony_dock_units_and_cargo) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
 
     Viceroy::LabelManager labelManager;
     labelManager.loadFromTextFile(gameData->getLabels());
@@ -2905,6 +2907,7 @@ TEST(test_recife_colony_screen) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
 
     auto& recife = result.gameState->getColonies()[recifeIdx];
     assert(recife.x == 48 && recife.y == 9);
@@ -2947,7 +2950,9 @@ TEST(test_recife_colony_screen) {
     screenManager.setGameData(gameData);
     screenManager.setPalette(fontManager->getPalette());
 
+    result.gameState->setGameData(gameData.get());
     auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), recifeIdx);
+    colonyScreen->setGameData(gameData);
     auto dockUnits = colonyScreen->getColonyDockUnitIndices(recife);
     assert(!dockUnits.empty());
     int privIdx = dockUnits[0];
@@ -2997,6 +3002,7 @@ TEST(test_recife_master_carpenter_and_food_deficit) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
 
     Viceroy::Colony recifeColony(recife, *result.gameState, gameData.get());
     assert(recifeColony.calculateHammerProduction() == 9);
@@ -3089,6 +3095,7 @@ TEST(test_bahia_fort_and_always_show_numbers_mode) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
 
     auto& recife = result.gameState->getColonies()[recifeIdx];
     // Assign citizen 0 to Town Hall (occupation 17 = ElderStatesman / politician)
@@ -3579,6 +3586,7 @@ TEST(test_trois_rivieres_layout_and_yields) {
     const auto& col = result.gameState->getColonies()[trIdx];
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
     Viceroy::Colony trColony(const_cast<Colonize::ColonyData&>(col), *result.gameState, gameData.get());
 
     // Verify Tory Inefficiency food exemption: NW and N tiles produce 3 Food (not 2)
@@ -3739,6 +3747,7 @@ TEST(test_vlissingen_colony03) {
 
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
     int carrierIdx = Viceroy::MovementSystem::getCarrierUnitIndex(*result.gameState, *gameData, 122);
     assert(carrierIdx == -1); // Master Carpenter is unboarded (stationed in colony)
 
@@ -3871,6 +3880,7 @@ TEST(test_new_amsterdam_colony03) {
     const auto& col = colonies[naIdx];
     auto gameData = std::make_shared<Colonize::GameData>();
     gameData->load(assetsDir);
+    result.gameState->setGameData(gameData.get());
     Viceroy::Colony naColony(const_cast<Colonize::ColonyData&>(col), *result.gameState, gameData.get());
 
     std::cout << "\n=== NEW AMSTERDAM DETAILS ===" << std::endl;

@@ -1278,6 +1278,7 @@ void test_colony_cargo_drag_and_transfer() {
     auto gameData = loadGameData();
 
     GameState state;
+    state.setGameData(&gameData);
     for (int y = 0; y < Colonize::MAP_HEIGHT; ++y) {
         for (int x = 0; x < Colonize::MAP_WIDTH; ++x) {
             state.setTile(0, x, y, makeTile(0x00));
@@ -1373,6 +1374,7 @@ void test_colony_cargo_drag_and_transfer() {
 
     // 2. UI Drag-and-Drop via ColonyScreen handleEvent
     ColonyScreen screen(&state, colIdx);
+    screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
     screen.setSelectedDockUnitIndex(1); // Select Wagon Train
 
     // Put 20 Ore in colony stock (bin 6)

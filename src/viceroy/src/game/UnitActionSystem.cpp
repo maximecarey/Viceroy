@@ -404,18 +404,10 @@ void UnitActionSystem::advanceTurnUnits(
 }
 
 bool UnitActionSystem::isCoastalTile(const GameState& state, int x, int y) {
-    for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
-            if (dx == 0 && dy == 0) continue;
-            int tx = x + dx;
-            int ty = y + dy;
-            if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) continue;
-            if (MovementSystem::isWaterTile(state, tx, ty)) {
-                return true;
-            }
-        }
-    }
-    return false;
+    Colonize::ColonyData col{};
+    col.x = x;
+    col.y = y;
+    return Colony::isCoastal(col, state);
 }
 
 UnitActionSystem::FoundColonyCheckResult UnitActionSystem::checkColonyFoundingEligibility(

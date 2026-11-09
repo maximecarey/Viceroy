@@ -115,7 +115,10 @@ public:
     const std::array<Colonize::PlayerData, Colonize::NUM_NATIONS>& getPlayers() const { return _players; }
 
     int8_t getFoundingFatherOwner(int fatherIndex) const;
+    int8_t getFoundingFatherOwner(Colonize::FoundingFatherId father) const;
+    bool hasFoundingFather(uint8_t nation, Colonize::FoundingFatherId father) const;
     void setFoundingFatherOwner(int fatherIndex, int8_t nationIndex);
+    void setFoundingFatherOwner(Colonize::FoundingFatherId father, int8_t nationIndex);
 
     uint16_t getCountdown(int index) const;
     void setCountdown(int index, uint16_t value);

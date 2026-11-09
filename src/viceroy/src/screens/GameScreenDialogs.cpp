@@ -255,8 +255,8 @@ void GameScreen::promptIndianLandOrColonyName(int unitIndex, const UnitActionSys
     if (!u) return;
 
     if (check.isOnIndianLand) {
-        // Peter Minuit (Founding Father 2): Indians demand no payment for land
-        const bool hasPeterMinuit = (gameState().getFoundingFatherOwner(2) == u->owner);
+        // Peter Minuit: Indians demand no payment for land
+        const bool hasPeterMinuit = gameState().hasFoundingFather(u->owner, Colonize::FoundingFatherId::PeterMinuit);
         if (!hasPeterMinuit) {
             auto dlg = getDialogManager() ? getDialogManager()->createDialog("INDIANLAND") : nullptr;
             if (dlg) {

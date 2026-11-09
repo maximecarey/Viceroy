@@ -271,6 +271,20 @@ std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
     return optionRects;
 }
 
+const Colonize::Font& DialogRenderer::getDialogFont(const Dialog& dialog) const {
+    const Colonize::Font* normalFont = _fontManager ? _fontManager->getNormalFont() : nullptr;
+    const Colonize::Font* tinyFont = _fontManager ? _fontManager->getTinyFont() : nullptr;
+    const Colonize::Font* smallFont = _fontManager ? _fontManager->getSmallFont() : nullptr;
+    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
+    if (!compactFont) compactFont = normalFont;
+    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
+    const Colonize::Font* selected = useSmallFont
+                                     ? compactFont
+                                     : (normalFont ? normalFont : compactFont);
+    assert(selected != nullptr && "DialogRenderer: no valid font available in FontManager");
+    return *selected;
+}
+
 void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
     assert(_renderer != nullptr && "DialogRenderer::renderDialog called with null renderer");
     if (!_renderer) return;
@@ -278,17 +292,7 @@ void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
         return;  // No fonts loaded
     }
     
-    // Choose font based on dialog settings
-    // @smallfont uses FONTTINY.FF, otherwise use FONTINTR.FF (normal)
-    const Colonize::Font* normalFont = _fontManager->getNormalFont();
-    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    const Colonize::Font* smallFont = _fontManager->getSmallFont();
-    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
-    if (!compactFont) compactFont = normalFont;
-    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
-    const Colonize::Font& font = useSmallFont 
-                                  ? *compactFont 
-                                  : (normalFont ? *normalFont : *compactFont);
+    const Colonize::Font& font = getDialogFont(dialog);
     DialogLayout layout = calculateDialogLayout(dialog, font);
 
     // 1. Render dialog background
@@ -365,19 +369,7 @@ std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog& dialog,
         return std::nullopt;
     }
 
-    const Colonize::Font* normalFont = _fontManager->getNormalFont();
-    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    const Colonize::Font* smallFont = _fontManager->getSmallFont();
-    if (!normalFont && !tinyFont && !smallFont) {
-        return std::nullopt;
-    }
-
-    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
-    if (!compactFont) compactFont = normalFont;
-    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
-    const Colonize::Font& font = useSmallFont
-                                  ? *compactFont
-                                  : (normalFont ? *normalFont : *compactFont);
+    const Colonize::Font& font = getDialogFont(dialog);
     DialogLayout layout = calculateDialogLayout(dialog, font);
     auto optionRects = calculateOptionRects(dialog, font, layout);
 
@@ -396,19 +388,7 @@ bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int scre
         return false;
     }
 
-    const Colonize::Font* normalFont = _fontManager->getNormalFont();
-    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    const Colonize::Font* smallFont = _fontManager->getSmallFont();
-    if (!normalFont && !tinyFont && !smallFont) {
-        return false;
-    }
-
-    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
-    if (!compactFont) compactFont = normalFont;
-    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
-    const Colonize::Font& font = useSmallFont
-                                  ? *compactFont
-                                  : (normalFont ? *normalFont : *compactFont);
+    const Colonize::Font& font = getDialogFont(dialog);
     DialogLayout layout = calculateDialogLayout(dialog, font);
     SDL_Point point{screenX, screenY};
     SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
@@ -840,16 +820,7 @@ int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const
         return 100;
     }
     
-    const Colonize::Font* normalFont = _fontManager->getNormalFont();
-    const Colonize::Font* tinyFont = _fontManager->getTinyFont();
-    const Colonize::Font* smallFont = _fontManager->getSmallFont();
-    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
-    if (!compactFont) compactFont = normalFont;
-    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
-    const Colonize::Font& font = useSmallFont 
-                                  ? *compactFont 
-                                  : (normalFont ? *normalFont : *compactFont);
-    
+    const Colonize::Font& font = getDialogFont(dialog);
     int fontHeight = font.getMaxHeight();
     int height = TEXT_PADDING;  // Top padding for text section
     
