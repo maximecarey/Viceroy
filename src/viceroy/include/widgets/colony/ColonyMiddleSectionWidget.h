@@ -21,6 +21,14 @@ public:
     void render(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
 
 private:
+    void renderScenicSlice(SDL_Renderer* renderer, float scaleX, float scaleY);
+    void renderSentimentAndColonists(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
+    void renderHarborPier(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
+    void renderResourceOutputTab(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
+    void renderUnitsPresentTab(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
+    void renderBuildingTab(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
+    void renderModeSwitcherButtons(SDL_Renderer* renderer, float scaleX, float scaleY);
+
     ColonyScreen& _screen;
 };
 

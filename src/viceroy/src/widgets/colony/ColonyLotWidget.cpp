@@ -135,63 +135,33 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         return (flags >= 4) ? 2 : ((flags >= 2) ? 1 : 0);
     };
 
-    // Weaver's House / Shop / Mill (Sprite 21..23, 23x27)
-    if (colony.buildings.weaversHouse > 0) {
-        size_t sp = 21 + getTier(colony.buildings.weaversHouse);
-        _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.weaversHouse.x, layout.weaversHouse.y, scaleX, scaleY);
-        int cloth = colonyModel.getBuildingProduction(11);
-        if (cloth > 0) {
-            int bx = std::max(2, layout.weaversHouse.x - 4);
-            int by = std::max(2, layout.weaversHouse.y - 2);
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 33, cloth, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
-        }
-    }
+    // Manufacturing Workshops (Weaver, Fur Trader, Blacksmith, Distiller, Tobacconist)
+    struct WorkshopRenderDef {
+        uint8_t flags;
+        BuildingPos pos;
+        size_t baseSprite;
+        uint8_t occupation;
+        size_t iconSprite;
+    };
 
-    // Fur Trader's House / Post / Trapper (Sprite 32..34, 23x27)
-    if (colony.buildings.furTradersHouse > 0) {
-        size_t sp = 32 + getTier(colony.buildings.furTradersHouse);
-        _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.furTradersHouse.x, layout.furTradersHouse.y, scaleX, scaleY);
-        int coats = colonyModel.getBuildingProduction(12);
-        if (coats > 0) {
-            int bx = std::max(2, layout.furTradersHouse.x - 4);
-            int by = std::max(2, layout.furTradersHouse.y - 2);
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 34, coats, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
-        }
-    }
+    const WorkshopRenderDef workshops[] = {
+        {colony.buildings.weaversHouse, layout.weaversHouse, 21, 11, 33},
+        {colony.buildings.furTradersHouse, layout.furTradersHouse, 32, 12, 34},
+        {colony.buildings.blacksmithsHouse, layout.blacksmithsHouse, 39, 14, 36},
+        {colony.buildings.rumDistillersHouse, layout.rumDistillersHouse, 27, 9, 31},
+        {colony.buildings.tobacconistsHouse, layout.tobacconistsHouse, 24, 10, 32}
+    };
 
-    // Blacksmith's House / Shop / Iron Works (Sprite 39..41, 23x27)
-    if (colony.buildings.blacksmithsHouse > 0) {
-        size_t sp = 39 + getTier(colony.buildings.blacksmithsHouse);
-        _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.blacksmithsHouse.x, layout.blacksmithsHouse.y, scaleX, scaleY);
-        int tools = colonyModel.getBuildingProduction(14);
-        if (tools > 0) {
-            int bx = std::max(2, layout.blacksmithsHouse.x - 4);
-            int by = std::max(2, layout.blacksmithsHouse.y - 2);
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 36, tools, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
-        }
-    }
-
-    // Rum Distiller's House / Distillery / Factory (Sprite 27..29, 23x27)
-    if (colony.buildings.rumDistillersHouse > 0) {
-        size_t sp = 27 + getTier(colony.buildings.rumDistillersHouse);
-        _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.rumDistillersHouse.x, layout.rumDistillersHouse.y, scaleX, scaleY);
-        int rum = colonyModel.getBuildingProduction(9);
-        if (rum > 0) {
-            int bx = std::max(2, layout.rumDistillersHouse.x - 4);
-            int by = std::max(2, layout.rumDistillersHouse.y - 2);
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 31, rum, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
-        }
-    }
-
-    // Tobacconist's House / Shop / Factory (Sprite 24..26, 23x27)
-    if (colony.buildings.tobacconistsHouse > 0) {
-        size_t sp = 24 + getTier(colony.buildings.tobacconistsHouse);
-        _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.tobacconistsHouse.x, layout.tobacconistsHouse.y, scaleX, scaleY);
-        int cigars = colonyModel.getBuildingProduction(10);
-        if (cigars > 0) {
-            int bx = std::max(2, layout.tobacconistsHouse.x - 4);
-            int by = std::max(2, layout.tobacconistsHouse.y - 2);
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 32, cigars, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+    for (const auto& ws : workshops) {
+        if (ws.flags > 0) {
+            size_t sp = ws.baseSprite + getTier(ws.flags);
+            _screen.drawSprite(renderer, "BUILDING.SS", sp, ws.pos.x, ws.pos.y, scaleX, scaleY);
+            int prod = colonyModel.getBuildingProduction(ws.occupation);
+            if (prod > 0) {
+                int bx = std::max(2, ws.pos.x - 4);
+                int by = std::max(2, ws.pos.y - 2);
+                _screen.drawResourceIcons(renderer, "ICONS.SS", ws.iconSprite, prod, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+            }
         }
     }
 

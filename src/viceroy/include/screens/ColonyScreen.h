@@ -213,6 +213,16 @@ private:
     bool isShipOrWagon(uint8_t unitType) const;
     void drawMiniBoat(SDL_Renderer* renderer, int vx, int vy, float scaleX, float scaleY);
 
+    ScreenResult handleKeyDown(const SDL_KeyboardEvent& keyEvent);
+    ScreenResult handleMouseDown(int vx, int vy, uint8_t button);
+    ScreenResult handleMouseDrop(int vx, int vy, int draggedCitizen, int draggedOutsideUnit,
+                                 int draggedCargo, int draggedCarrierSlot, int draggedCarrierUnit);
+    ScreenResult handleCargoDrop(int vx, int vy, int draggedCargo, Colonize::ColonyData& col);
+    ScreenResult handleCitizenDrop(int vx, int vy, int draggedCitizen, Colonize::ColonyData& col, const BuildingLayout& layout);
+    ScreenResult handleOutsideUnitDrop(int vx, int vy, int draggedOutsideUnit, Colonize::ColonyData& col, const BuildingLayout& layout);
+    ScreenResult handleClickWithoutDrag(int draggedCitizen, int draggedOutsideUnit,
+                                        int draggedCargo, int draggedCarrierSlot, int draggedCarrierUnit);
+
     void promptClearSpecialtyDialog(int citizenIndex);
     void promptRushBuyDialog();
     bool isBarrierAt(int vx, int vy, const BuildingLayout& layout) const;
