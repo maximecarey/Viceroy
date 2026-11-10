@@ -93,17 +93,17 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
             size_t yieldSprite = centerYields[i].spriteIndex;
             if (yieldCount > 0) {
                 if (i == 0) {
-                    // Top row (Food): right half of tile (px + 12 to px + 23)
+                    // Top row (Food): centered horizontally across the 24px tile
                     bool drawNum = _screen.isAlwaysShowingNumbers();
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             px + 12, py + 1, 12, drawNum, scaleX, scaleY,
-                                             -1, false, 5, 4);
+                                             px, py + 1, 24, drawNum, scaleX, scaleY,
+                                             -1, true, 8, 3);
                 } else {
-                    // Bottom row (Secondary: Ore/Lumber): py + 13 (fits py+13..py+21 over the palisade base)
+                    // Bottom row (Secondary: Ore/Lumber): py + 13, centered across the tile over the palisade base
                     bool drawNum = _screen.isAlwaysShowingNumbers();
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             px + 2, py + 13, 22, drawNum, scaleX, scaleY,
-                                             -1, false, 4, 3);
+                                             px, py + 13, 24, drawNum, scaleX, scaleY,
+                                             -1, true, 5, 3);
                 }
             }
         }
@@ -123,15 +123,12 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                 int yieldCount = tileYield.count;
                 size_t yieldSprite = tileYield.spriteIndex;
 
-                // 1. Resource icons and numbers drawn AFTER the center colony settlement
+                // 1. Resource icons and numbers drawn AFTER the center colony settlement, centered and fanning across the tile
                 if (yieldCount > 0) {
                     bool drawNum = _screen.isAlwaysShowingNumbers();
-                    int startX = (yieldCount > 4) ? (px + 2) : (px + 3);
-                    int defStep = (yieldSprite == 22) ? 5 : ((yieldSprite == 57 && yieldCount <= 3) ? 5 : 4);
-                    int minStep = 2;
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             startX, py + 2, 21, drawNum, scaleX, scaleY,
-                                             -1, false, defStep, minStep);
+                                             px, py + 2, 24, drawNum, scaleX, scaleY,
+                                             -1, true, 8, 3);
                 }
 
                 // 2. Colonist worker sprite drawn ABOVE the resource icons, with feet inside tile (py + 6 grounding feet at py + 21), with 2px drop shadow
