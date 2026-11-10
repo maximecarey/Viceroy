@@ -70,7 +70,7 @@ public:
     static constexpr int kCargoSlotY = 165;
     static constexpr int kCargoSlotSpacing = 12;
 
-    ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr);
+    ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialGateUnitGlobalIndex = -1);
     ~ColonyScreen() override {
         if (_onClose) _onClose();
     }
@@ -81,6 +81,7 @@ public:
 
     int getColonyIndex() const { return _colonyIndex; }
     void selectColony(int colonyIndex);
+    void setSelectedGateUnitByGlobalIndex(int globalUnitIndex);
     void nextColony();
     void previousColony();
 
@@ -106,7 +107,8 @@ public:
         SettlementBuilding,
         GrassSoldier,
         SettlementSentry,
-        MilitaryTabUnit
+        MilitaryTabUnit,
+        DockCarrier
     };
 
     ActiveUnitType getActiveUnitType() const { return _activeUnitType; }
@@ -158,13 +160,22 @@ public:
     int getSelectedDockUnitIndex() const { return _selectedDockUnitIndex; }
     void setSelectedDockUnitIndex(int idx) { _selectedDockUnitIndex = idx; }
 
+    int getSelectedCarrierSlot() const { return _selectedCarrierSlot; }
+    void setSelectedCarrierSlot(int slot) { _selectedCarrierSlot = slot; }
+
     int getDraggedOutsideUnitIndex() const { return _draggedOutsideUnitIndex; }
     int getDraggedCitizenIndex() const { return _draggedCitizenIndex; }
     int getDraggedCargoBin() const { return _draggedCargoBin; }
     int getDraggedCarrierSlot() const { return _draggedCarrierSlot; }
 
-    bool transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot = -1);
-    bool unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot);
+    bool transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot = -1, int customAmount = -1);
+    bool unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, int customAmount = -1);
+    bool tryUnloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, int customAmount = -1);
+    void promptWarehouseFullDialog(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, uint8_t item, uint8_t amt, int cap);
+    void promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex);
+    void promptHowMuchUnloadDialog(int carrierUnitIndex, int slot);
+    void loadMostValuableCargo();
+    void unloadAllFromSelectedCarrier();
 
     std::string getLabel(const std::string& section, size_t index, const std::string& fallback = "") const;
 
@@ -172,6 +183,10 @@ public:
     void openBarrierProfessionDialog(int citizenIndex);
     void handleMoveColonistToBarrier(int citizenIdx);
     void openConstructionDialog(int page = 0);
+    void promptColonyUnitOrdersDialog(int unitIndex);
+    void promptShipOrdersDialog(int carrierUnitIndex);
+    void promptCustomHouseDialog();
+    void promptRenameColonyDialog();
     const std::shared_ptr<Dialog>& getActiveDialog() const { return _activeDialog; }
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
     void closeActiveDialog() { _activeDialog.reset(); }
@@ -243,9 +258,13 @@ private:
     int _selectedCargoBin = 0;
     int _selectedCitizenIndex = 0;
     int _selectedDockUnitIndex = 0;
+    int _selectedCarrierSlot = 0;
     int _selectedMilitaryUnitIndex = 0;
     ActiveUnitType _activeUnitType = ActiveUnitType::Citizen;
     FocusTarget _focusTarget = FocusTarget::GrassCitizen;
+    int _initialGateUnitGlobalIndex = -1;
+    std::vector<int> _customMilitaryUnitOrder;
+    std::vector<int> _customDockUnitOrder;
     int _activeViewMode = 0; // 0=Resource Output, 1=Units Present, 2=Building (Make)
     int _layoutOverride = -1;
     bool _alwaysShowNumbers = false; // Toggled by 'N' key in colony screen

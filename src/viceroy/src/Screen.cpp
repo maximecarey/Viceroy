@@ -141,10 +141,31 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
 
     if (!_dialogRenderer) {
         if (event.type == SDL_KEYDOWN) {
-            if (event.key.keysym.sym == SDLK_ESCAPE ||
-                event.key.keysym.sym == SDLK_RETURN ||
+            if (event.key.keysym.sym == SDLK_ESCAPE) {
+                if (onDismiss) {
+                    onDismiss();
+                }
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_RETURN ||
                 event.key.keysym.sym == SDLK_KP_ENTER ||
                 event.key.keysym.sym == SDLK_SPACE) {
+                if (dialog.hasInputField() && dialog.getOptions().empty()) {
+                    dialog.activateOption(0);
+                    if (onActivated) {
+                        onActivated(0);
+                    }
+                    return true;
+                }
+                if (!dialog.getOptions().empty()) {
+                    int sel = dialog.getSelectedIndex();
+                    if (dialog.activateSelectedOption()) {
+                        if (onActivated) {
+                            onActivated(sel);
+                        }
+                        return true;
+                    }
+                }
                 if (onDismiss) {
                     onDismiss();
                 }
@@ -227,6 +248,13 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                     dialog.activateSelectedOption();
                     if (onActivated) {
                         onActivated(dialog.getSelectedIndex());
+                    }
+                    return true;
+                }
+                if (dialog.hasInputField() && dialog.getOptions().empty()) {
+                    dialog.activateOption(0);
+                    if (onActivated) {
+                        onActivated(0);
                     }
                     return true;
                 }

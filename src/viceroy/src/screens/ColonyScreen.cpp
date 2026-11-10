@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
+#include <unordered_set>
 
 namespace Viceroy {
 
@@ -157,7 +158,7 @@ static const BuildingLayout kBuildingLayouts[6] = {
 
 } // namespace
 
-ColonyScreen::ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode, std::function<void()> onClose)
+ColonyScreen::ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode, std::function<void()> onClose, int initialGateUnitGlobalIndex)
     : _topBarWidget(*this)
     , _lotWidget(*this)
     , _surroundingsWidget(*this)
@@ -165,6 +166,7 @@ ColonyScreen::ColonyScreen(GameState* gameState, int colonyIndex, int initialVie
     , _warehouseWidget(*this)
     , _gameState(gameState)
     , _colonyIndex(colonyIndex)
+    , _initialGateUnitGlobalIndex(initialGateUnitGlobalIndex)
     , _onClose(std::move(onClose)) {
     if (initialViewMode >= 0) {
         _activeViewMode = initialViewMode;
@@ -242,10 +244,25 @@ void ColonyScreen::onEnter() {
     Screen::onEnter();
     updatePlayerColonyList();
     _selectedDockUnitIndex = 0;
+    _selectedCarrierSlot = 0;
     _selectedCitizenIndex = 0;
     _selectedMilitaryUnitIndex = 0;
     _activeUnitType = ActiveUnitType::Citizen;
     _focusTarget = FocusTarget::GrassCitizen;
+
+    if (_initialGateUnitGlobalIndex >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+        const auto& col = _gameState->getColonies()[_colonyIndex];
+        auto gateUnits = getGateUnits(col);
+        for (size_t i = 0; i < gateUnits.size(); ++i) {
+            if (gateUnits[i].globalUnitIndex == _initialGateUnitGlobalIndex) {
+                _activeUnitType = ActiveUnitType::MilitaryUnit;
+                _selectedMilitaryUnitIndex = gateUnits[i].index;
+                _focusTarget = FocusTarget::SettlementSentry;
+                break;
+            }
+        }
+        _initialGateUnitGlobalIndex = -1;
+    }
 
     if (_assetManager) {
         _assetManager->loadPicture("COLONY.PIK");
@@ -274,16 +291,597 @@ int ColonyScreen::getUnitCargoCapacity(uint8_t unitType) const {
     return Colony::getCarrierCargoCapacity(unitType, gd);
 }
 
-bool ColonyScreen::transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot) {
+bool ColonyScreen::transferCargoToCarrier(Colonize::ColonyData& colony, int cargoBin, int carrierUnitIndex, int targetSlot, int customAmount) {
     if (!_gameState) return false;
     const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
-    return Colony::transferCargoToCarrier(colony, *_gameState, cargoBin, carrierUnitIndex, targetSlot, gd);
+    return Colony::transferCargoToCarrier(colony, *_gameState, cargoBin, carrierUnitIndex, targetSlot, gd, customAmount);
 }
 
-bool ColonyScreen::unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot) {
+bool ColonyScreen::unloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, int customAmount) {
     if (!_gameState) return false;
     const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
-    return Colony::unloadCargoFromCarrier(colony, *_gameState, carrierUnitIndex, slot, gd);
+    return Colony::unloadCargoFromCarrier(colony, *_gameState, carrierUnitIndex, slot, gd, customAmount);
+}
+
+bool ColonyScreen::tryUnloadCargoFromCarrier(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, int customAmount) {
+    if (!_gameState) return false;
+    if (carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) {
+        return false;
+    }
+    const auto* carrier = _gameState->getUnit(carrierUnitIndex);
+    if (!carrier || carrier->type == 0xFF || slot < 0 || slot >= 6) {
+        return false;
+    }
+    if (carrier->cargoHold[slot] == 0) {
+        return false;
+    }
+
+    uint8_t item = carrier->getCargoItem(slot);
+    uint8_t amt = (customAmount > 0) ? static_cast<uint8_t>(std::min<int>(carrier->cargoHold[slot], customAmount)) : carrier->cargoHold[slot];
+    int cap = Colony::getWarehouseCapacity(colony);
+
+    // Food (item == 0) is exempt from warehouse capacity limits per FUN_2810_0000:0x2A6A8
+    if (item != 0 && item < 16 && (colony.stock[item] + amt > cap)) {
+        promptWarehouseFullDialog(colony, carrierUnitIndex, slot, item, amt, cap);
+        return false;
+    }
+
+    return unloadCargoFromCarrier(colony, carrierUnitIndex, slot, customAmount);
+}
+
+void ColonyScreen::promptWarehouseFullDialog(Colonize::ColonyData& colony, int carrierUnitIndex, int slot, uint8_t item, uint8_t amt, int cap) {
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("WAREHOUSEFULL") : nullptr;
+    if (dlg) {
+        const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+        std::string cargoName = (gd && item < gd->getCargos().size()) ? gd->getCargos()[item].name : "Goods";
+
+        dlg->setPortraitAsset("MSS4.SS");
+        dlg->setPlaceholder("%STRING0", std::string(colony.name));
+        dlg->setPlaceholder("%NUMBER0", std::to_string(colony.stock[item]));
+        dlg->setPlaceholder("%STRING1", cargoName);
+        dlg->setPlaceholder("%NUMBER1", std::to_string(cap));
+        dlg->setPlaceholder("%NUMBER2", std::to_string(amt));
+
+        dlg->setOptionActivatedCallback([this, carrierUnitIndex, slot, amt](Dialog& /*dialog*/, int optionIndex) {
+            if (optionIndex == 1) { // Unload the %STRING1 anyway.
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    unloadCargoFromCarrier(col, carrierUnitIndex, slot, amt);
+                }
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+
+void ColonyScreen::promptColonyUnitOrdersDialog(int unitIndex) {
+    if (!_gameState || unitIndex < 0 || unitIndex >= static_cast<int>(_gameState->getUnits().size())) return;
+    auto& u = _gameState->getUnits()[unitIndex];
+    if (u.type == 0xFF) return;
+
+    std::string unitName = "Unit";
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    if (gd && u.type < gd->getUnits().size()) {
+        unitName = gd->getUnits()[u.type].name;
+    }
+
+    DialogSpec spec;
+    spec.name = "COLONYUNIT";
+    spec.width = 190;
+
+    std::string titleTemplate = "Options for {%STRING0%STRING1}:";
+    if (getDialogManager()) {
+        if (const auto* entry = getDialogManager()->getEntry("COLONYUNIT")) {
+            if (!entry->lines.empty()) {
+                titleTemplate = entry->lines[0].getFormattedText();
+            }
+        }
+    }
+    std::string title = titleTemplate;
+    size_t p0 = title.find("%STRING0");
+    if (p0 != std::string::npos) title.replace(p0, 8, unitName);
+    size_t p1 = title.find("%STRING1");
+    if (p1 != std::string::npos) title.replace(p1, 8, "");
+    spec.lines.push_back(title);
+
+    std::vector<std::string> optLabels = {
+        "Move to front.",
+        "Clear orders.",
+        "Sentry / Board ship.",
+        "Fortify.",
+        "No changes."
+    };
+    if (getDialogManager()) {
+        if (const auto* entry = getDialogManager()->getEntry("UNITOPTIONS")) {
+            if (entry->lines.size() >= 5) {
+                optLabels.clear();
+                for (size_t i = 0; i < 5 && i < entry->lines.size(); ++i) {
+                    optLabels.push_back(entry->lines[i].getFormattedText());
+                }
+            }
+        }
+    }
+
+    bool isFirst = false;
+    if (_colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+        auto mil = getColonyMilitaryUnitIndices(_gameState->getColonies()[_colonyIndex]);
+        if (!mil.empty() && mil.front() == unitIndex) {
+            isFirst = true;
+        }
+    }
+
+    // Option 0: Move to front.
+    DialogSpec::Option opt0;
+    opt0.text = optLabels[0];
+    opt0.enabled = !isFirst;
+    spec.options.push_back(opt0);
+
+    // Option 1: Clear orders.
+    DialogSpec::Option opt1;
+    opt1.text = optLabels[1];
+    opt1.enabled = (u.order != 0);
+    spec.options.push_back(opt1);
+
+    // Option 2: Sentry / Board ship.
+    DialogSpec::Option opt2;
+    opt2.text = optLabels[2];
+    opt2.enabled = (u.order != 1);
+    spec.options.push_back(opt2);
+
+    // Option 3: Fortify.
+    DialogSpec::Option opt3;
+    opt3.text = optLabels[3];
+    opt3.enabled = (u.order != 5 && u.order != 6);
+    spec.options.push_back(opt3);
+
+    // Option 4: No changes.
+    DialogSpec::Option opt4;
+    opt4.text = optLabels[4];
+    opt4.enabled = true;
+    spec.options.push_back(opt4);
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (dlg) {
+        dlg->setOptionActivatedCallback([this, unitIndex](Dialog& /*dialog*/, int optionIndex) {
+            if (!_gameState || unitIndex < 0 || unitIndex >= static_cast<int>(_gameState->getUnits().size())) {
+                _activeDialog.reset();
+                return;
+            }
+            auto& unit = _gameState->getUnits()[unitIndex];
+            if (optionIndex == 0) { // Move to front
+                if (_colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto mil = getColonyMilitaryUnitIndices(_gameState->getColonies()[_colonyIndex]);
+                    _customMilitaryUnitOrder.clear();
+                    _customMilitaryUnitOrder.push_back(unitIndex);
+                    for (int m : mil) {
+                        if (m != unitIndex) _customMilitaryUnitOrder.push_back(m);
+                    }
+                    _selectedMilitaryUnitIndex = 0;
+                    _gameState->setActiveUnitIndex(unitIndex);
+                }
+            } else if (optionIndex == 1) { // Clear orders
+                unit.order = 0;
+            } else if (optionIndex == 2) { // Sentry / Board ship
+                bool boarded = false;
+                if (_gameData && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto dockUnits = getColonyDockUnitIndices(_gameState->getColonies()[_colonyIndex]);
+                    for (int shipIdx : dockUnits) {
+                        if (MovementSystem::boardUnitOntoShip(*_gameState, *_gameData, unitIndex, shipIdx)) {
+                            boarded = true;
+                            break;
+                        }
+                    }
+                }
+                if (!boarded) {
+                    unit.order = 1; // Sentry
+                }
+            } else if (optionIndex == 3) { // Fortify
+                unit.order = 5; // Fortify
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
+    if (!_gameState || carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) return;
+    auto& u = _gameState->getUnits()[carrierUnitIndex];
+    if (u.type == 0xFF) return;
+
+    std::string shipName = getShipOrWagonName(u.type);
+
+    DialogSpec spec;
+    spec.name = "COLONYUNIT";
+    spec.width = 190;
+
+    std::string titleTemplate = "Options for {%STRING0%STRING1}:";
+    if (getDialogManager()) {
+        if (const auto* entry = getDialogManager()->getEntry("COLONYUNIT")) {
+            if (!entry->lines.empty()) {
+                titleTemplate = entry->lines[0].getFormattedText();
+            }
+        }
+    }
+    std::string title = titleTemplate;
+    size_t p0 = title.find("%STRING0");
+    if (p0 != std::string::npos) title.replace(p0, 8, shipName);
+    size_t p1 = title.find("%STRING1");
+    if (p1 != std::string::npos) title.replace(p1, 8, "");
+    spec.lines.push_back(title);
+
+    std::vector<std::string> optLabels = {
+        "Move to front.",
+        "Clear orders.",
+        "Sentry.",
+        "Anchor in harbor (\"Fortify\").",
+        "Unload all cargo.",
+        "No changes."
+    };
+    if (getDialogManager()) {
+        if (const auto* entry = getDialogManager()->getEntry("SHIPOPTIONS")) {
+            if (entry->lines.size() >= 6) {
+                optLabels.clear();
+                for (size_t i = 0; i < 6 && i < entry->lines.size(); ++i) {
+                    optLabels.push_back(entry->lines[i].getFormattedText());
+                }
+            }
+        }
+    }
+
+    bool isFirst = false;
+    if (_colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+        auto dock = getColonyDockUnitIndices(_gameState->getColonies()[_colonyIndex]);
+        if (!dock.empty() && dock.front() == carrierUnitIndex) {
+            isFirst = true;
+        }
+    }
+
+    bool hasCargo = (u.holdsOccupied > 0);
+    for (int s = 0; s < 6; ++s) {
+        if (u.cargoHold[s] > 0) hasCargo = true;
+    }
+
+    // Option 0: Move to front.
+    DialogSpec::Option opt0;
+    opt0.text = optLabels[0];
+    opt0.enabled = !isFirst;
+    spec.options.push_back(opt0);
+
+    // Option 1: Clear orders.
+    DialogSpec::Option opt1;
+    opt1.text = optLabels[1];
+    opt1.enabled = (u.order != 0);
+    spec.options.push_back(opt1);
+
+    // Option 2: Sentry.
+    DialogSpec::Option opt2;
+    opt2.text = optLabels[2];
+    opt2.enabled = (u.order != 1);
+    spec.options.push_back(opt2);
+
+    // Option 3: Anchor in harbor ("Fortify").
+    DialogSpec::Option opt3;
+    opt3.text = optLabels[3];
+    opt3.enabled = (u.order != 5);
+    spec.options.push_back(opt3);
+
+    // Option 4: Unload all cargo.
+    DialogSpec::Option opt4;
+    opt4.text = optLabels[4];
+    opt4.enabled = hasCargo;
+    spec.options.push_back(opt4);
+
+    // Option 5: No changes.
+    DialogSpec::Option opt5;
+    opt5.text = optLabels[5];
+    opt5.enabled = true;
+    spec.options.push_back(opt5);
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (dlg) {
+        dlg->setOptionActivatedCallback([this, carrierUnitIndex](Dialog& /*dialog*/, int optionIndex) {
+            if (!_gameState || carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) {
+                _activeDialog.reset();
+                return;
+            }
+            auto& ship = _gameState->getUnits()[carrierUnitIndex];
+            if (optionIndex == 0) { // Move to front
+                if (_colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto dock = getColonyDockUnitIndices(_gameState->getColonies()[_colonyIndex]);
+                    _customDockUnitOrder.clear();
+                    _customDockUnitOrder.push_back(carrierUnitIndex);
+                    for (int d : dock) {
+                        if (d != carrierUnitIndex) _customDockUnitOrder.push_back(d);
+                    }
+                    _selectedDockUnitIndex = 0;
+                }
+            } else if (optionIndex == 1) { // Clear orders
+                ship.order = 0;
+            } else if (optionIndex == 2) { // Sentry
+                ship.order = 1;
+            } else if (optionIndex == 3) { // Anchor in harbor ("Fortify")
+                ship.order = 5;
+            } else if (optionIndex == 4) { // Unload all cargo
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    int cap = Colony::getCarrierCargoCapacity(ship, _gameData.get());
+                    for (int s = 0; s < cap; ++s) {
+                        if (ship.cargoHold[s] > 0) {
+                            tryUnloadCargoFromCarrier(col, carrierUnitIndex, s);
+                        }
+                    }
+                }
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+void ColonyScreen::promptCustomHouseDialog() {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    auto& col = _gameState->getColonies()[_colonyIndex];
+
+    DialogSpec spec;
+    spec.name = "CUSTOM";
+    spec.width = 190;
+    spec.checkbox = true;
+    spec.smallFont = true;
+
+    std::string promptText = "Which cargos shall our {Custom House} export?";
+    if (getDialogManager()) {
+        if (const auto* entry = getDialogManager()->getEntry("CUSTOM")) {
+            if (!entry->lines.empty()) {
+                promptText = entry->lines[0].getFormattedText();
+            }
+        }
+    }
+    spec.lines.push_back(promptText);
+
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
+    uint16_t customHouseBits = *reinterpret_cast<const uint16_t*>(&col.customHouse);
+
+    for (int i = 0; i < 16; ++i) {
+        DialogSpec::Option opt;
+        std::string cargoName = "Cargo";
+        if (gd && i < static_cast<int>(gd->getCargos().size())) {
+            cargoName = gd->getCargos()[i].name;
+        }
+        opt.text = cargoName;
+        opt.checked = ((customHouseBits >> i) & 1) != 0;
+        opt.enabled = true;
+        spec.options.push_back(opt);
+    }
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (dlg) {
+        dlg->setOptionActivatedCallback([this](Dialog& dialog, int /*optionIndex*/) {
+            if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+                return;
+            }
+            auto& colony = _gameState->getColonies()[_colonyIndex];
+            uint16_t newBits = 0;
+            const auto& opts = dialog.getOptions();
+            for (size_t i = 0; i < opts.size() && i < 16; ++i) {
+                if (opts[i].checked) {
+                    newBits |= (1 << i);
+                }
+            }
+            *reinterpret_cast<uint16_t*>(&colony.customHouse) = newBits;
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+void ColonyScreen::promptRenameColonyDialog() {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    const auto& col = _gameState->getColonies()[_colonyIndex];
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("RENAMECOLONY") : nullptr;
+    if (dlg) {
+        dlg->setInputText(col.name);
+        dlg->setOptionActivatedCallback([this](Dialog& dialog, int /*optionIndex*/) {
+            if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+                _activeDialog.reset();
+                return;
+            }
+            std::string newName = dialog.getInputText();
+            while (!newName.empty() && std::isspace(static_cast<unsigned char>(newName.front()))) {
+                newName.erase(newName.begin());
+            }
+            while (!newName.empty() && std::isspace(static_cast<unsigned char>(newName.back()))) {
+                newName.pop_back();
+            }
+            if (!newName.empty()) {
+                auto& colony = _gameState->getColonies()[_colonyIndex];
+                std::strncpy(colony.name, newName.c_str(), sizeof(colony.name) - 1);
+                colony.name[sizeof(colony.name) - 1] = '\0';
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+
+void ColonyScreen::loadMostValuableCargo() {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    auto& col = _gameState->getColonies()[_colonyIndex];
+    auto dockUnits = getColonyDockUnitIndices(col);
+    if (dockUnits.empty()) return;
+    int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+
+    // Priority based on European selling price, excluding defense cargo (Horses=8, Tools=14, Muskets=15)
+    int bestCargo = -1;
+    int bestPrice = -1;
+
+    for (int c = 0; c < 16; ++c) {
+        if (c == static_cast<int>(Colonize::CargoType::Horses) ||
+            c == static_cast<int>(Colonize::CargoType::Tools) ||
+            c == static_cast<int>(Colonize::CargoType::Muskets)) {
+            continue;
+        }
+        if (col.stock[c] > 0) {
+            int price = _gameState->getEuroPrice(static_cast<Colonize::Nation>(col.nation), static_cast<Colonize::CargoType>(c));
+            if (price > bestPrice) {
+                bestPrice = price;
+                bestCargo = c;
+            }
+        }
+    }
+
+    if (bestCargo >= 0) {
+        transferCargoToCarrier(col, bestCargo, carrierIdx);
+    }
+}
+
+void ColonyScreen::unloadAllFromSelectedCarrier() {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    auto& col = _gameState->getColonies()[_colonyIndex];
+    auto dockUnits = getColonyDockUnitIndices(col);
+    if (dockUnits.empty()) return;
+    int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+    auto* s = _gameState->getUnit(carrierIdx);
+    if (!s) return;
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
+    int cap = Colony::getCarrierCargoCapacity(*s, gd);
+    for (int slot = 0; slot < cap; ++slot) {
+        if (s->cargoHold[slot] > 0) {
+            tryUnloadCargoFromCarrier(col, carrierIdx, slot);
+        }
+    }
+}
+
+void ColonyScreen::promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex) {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    auto& col = _gameState->getColonies()[_colonyIndex];
+    if (cargoBin < 0 || cargoBin >= 16 || col.stock[cargoBin] <= 0) return;
+    if (carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) return;
+    auto* carrier = _gameState->getUnit(carrierUnitIndex);
+    if (!carrier || carrier->type == 0xFF) return;
+
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
+    int cap = Colony::getCarrierCargoCapacity(*carrier, gd);
+    if (cap <= 0) return;
+
+    int space = 0;
+    for (int s = 0; s < cap; ++s) {
+        if (carrier->cargoHold[s] > 0 && carrier->getCargoItem(s) == cargoBin && carrier->cargoHold[s] < 100) {
+            space = 100 - carrier->cargoHold[s];
+            break;
+        }
+    }
+    if (space == 0) {
+        auto contained = gd ? MovementSystem::getContainedUnits(*_gameState, *gd, carrierUnitIndex)
+                            : MovementSystem::getContainedUnits(*_gameState, carrierUnitIndex);
+        int passengerHolds = 0;
+        for (int pIdx : contained) {
+            const auto* u = _gameState->getUnit(pIdx);
+            if (u && u->type != 0xFF) {
+                passengerHolds += (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+            }
+        }
+        int commodityHolds = 0;
+        for (int s = 0; s < cap; ++s) {
+            if (carrier->cargoHold[s] > 0) commodityHolds++;
+        }
+        if (passengerHolds + commodityHolds < cap) {
+            space = 100;
+        }
+    }
+
+    if (space <= 0) return;
+
+    int maxLoadable = std::min<int>(col.stock[cargoBin], space);
+    if (maxLoadable <= 0) return;
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("HOWMUCH1") : nullptr;
+    if (dlg) {
+        std::string cargoName = (gd && cargoBin < static_cast<int>(gd->getCargos().size())) ? gd->getCargos()[cargoBin].name : "Goods";
+        std::string carrierName = (gd && carrier->type < gd->getUnits().size()) ? gd->getUnits()[carrier->type].name : "Ship";
+
+        dlg->setPlaceholder("%STRING0", cargoName);
+        dlg->setPlaceholder("%STRING1", carrierName);
+        dlg->setPlaceholder("%NUMBER0", std::to_string(maxLoadable));
+        dlg->setInputText(std::to_string(maxLoadable));
+
+        dlg->setOptionActivatedCallback([this, cargoBin, carrierUnitIndex, maxLoadable](Dialog& dialog, int /*optionIndex*/) {
+            if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+                _activeDialog.reset();
+                return;
+            }
+            std::string text = dialog.getInputText();
+            int amt = 0;
+            try {
+                amt = std::stoi(text);
+            } catch (...) {
+                amt = 0;
+            }
+            if (amt > 0) {
+                amt = std::min(amt, maxLoadable);
+                auto& colony = _gameState->getColonies()[_colonyIndex];
+                transferCargoToCarrier(colony, cargoBin, carrierUnitIndex, -1, amt);
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
+}
+
+void ColonyScreen::promptHowMuchUnloadDialog(int carrierUnitIndex, int slot) {
+    if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) return;
+    auto& col = _gameState->getColonies()[_colonyIndex];
+    if (carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) return;
+    auto* carrier = _gameState->getUnit(carrierUnitIndex);
+    if (!carrier || carrier->type == 0xFF || slot < 0 || slot >= 6) return;
+    if (slot >= carrier->holdsOccupied || carrier->cargoHold[slot] == 0) return;
+
+    int maxUnloadable = carrier->cargoHold[slot];
+    uint8_t item = carrier->getCargoItem(slot);
+
+    const Colonize::GameData* gd = _gameData ? _gameData.get() : _gameState->getGameData();
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("HOWMUCH2") : nullptr;
+    if (dlg) {
+        std::string cargoName = (gd && item < gd->getCargos().size()) ? gd->getCargos()[item].name : "Goods";
+        std::string carrierName = (gd && carrier->type < gd->getUnits().size()) ? gd->getUnits()[carrier->type].name : "Ship";
+
+        dlg->setPlaceholder("%STRING0", cargoName);
+        dlg->setPlaceholder("%STRING1", carrierName);
+        dlg->setPlaceholder("%STRING2", std::string(col.name));
+        dlg->setPlaceholder("%NUMBER0", std::to_string(maxUnloadable));
+        dlg->setInputText(std::to_string(maxUnloadable));
+
+        dlg->setOptionActivatedCallback([this, carrierUnitIndex, slot, maxUnloadable](Dialog& dialog, int /*optionIndex*/) {
+            if (!_gameState || _colonyIndex < 0 || _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+                _activeDialog.reset();
+                return;
+            }
+            std::string text = dialog.getInputText();
+            int amt = 0;
+            try {
+                amt = std::stoi(text);
+            } catch (...) {
+                amt = 0;
+            }
+            if (amt > 0) {
+                amt = std::min(amt, maxUnloadable);
+                auto& colony = _gameState->getColonies()[_colonyIndex];
+                tryUnloadCargoFromCarrier(colony, carrierUnitIndex, slot, amt);
+            }
+            _activeDialog.reset();
+        });
+        _ignoreDialogMouseUp = true;
+        _activeDialog = std::move(dlg);
+    }
 }
 
 std::string ColonyScreen::getShipOrWagonName(uint8_t unitType) const {
@@ -307,6 +905,22 @@ std::vector<int> ColonyScreen::getColonyDockUnitIndices(const Colonize::ColonyDa
                 indices.push_back(static_cast<int>(u));
             }
         }
+    }
+    if (!_customDockUnitOrder.empty() && indices.size() > 1) {
+        std::vector<int> sorted;
+        std::unordered_set<int> remaining(indices.begin(), indices.end());
+        for (int idx : _customDockUnitOrder) {
+            if (remaining.count(idx)) {
+                sorted.push_back(idx);
+                remaining.erase(idx);
+            }
+        }
+        for (int idx : indices) {
+            if (remaining.count(idx)) {
+                sorted.push_back(idx);
+            }
+        }
+        return sorted;
     }
     return indices;
 }
@@ -423,6 +1037,22 @@ std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(const Colonize::Colo
                 indices.push_back(static_cast<int>(u));
             }
         }
+    }
+    if (!_customMilitaryUnitOrder.empty() && indices.size() > 1) {
+        std::vector<int> sorted;
+        std::unordered_set<int> remaining(indices.begin(), indices.end());
+        for (int idx : _customMilitaryUnitOrder) {
+            if (remaining.count(idx)) {
+                sorted.push_back(idx);
+                remaining.erase(idx);
+            }
+        }
+        for (int idx : indices) {
+            if (remaining.count(idx)) {
+                sorted.push_back(idx);
+            }
+        }
+        return sorted;
     }
     return indices;
 }
@@ -706,6 +1336,145 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent& keyEvent) {
             _alwaysShowNumbers = !_alwaysShowNumbers;
             return ScreenResult::Continue;
 
+        case SDLK_m:
+            _activeViewMode = (_activeViewMode + 1) % 3;
+            return ScreenResult::Continue;
+
+        case SDLK_l:
+            loadMostValuableCargo();
+            return ScreenResult::Continue;
+
+        case SDLK_u:
+            unloadAllFromSelectedCarrier();
+            return ScreenResult::Continue;
+
+        case SDLK_EQUALS: {
+            if ((keyEvent.keysym.mod & KMOD_SHIFT) != 0) {
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    auto dockUnits = getColonyDockUnitIndices(col);
+                    if (!dockUnits.empty()) {
+                        int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                        promptHowMuchLoadDialog(_selectedCargoBin, carrierIdx);
+                    }
+                }
+            } else {
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    auto dockUnits = getColonyDockUnitIndices(col);
+                    if (!dockUnits.empty()) {
+                        int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                        transferCargoToCarrier(col, _selectedCargoBin, carrierIdx);
+                    }
+                }
+            }
+            return ScreenResult::Continue;
+        }
+
+        case SDLK_PLUS:
+        case SDLK_KP_PLUS: {
+            if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                auto& col = _gameState->getColonies()[_colonyIndex];
+                auto dockUnits = getColonyDockUnitIndices(col);
+                if (!dockUnits.empty()) {
+                    int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                    promptHowMuchLoadDialog(_selectedCargoBin, carrierIdx);
+                }
+            }
+            return ScreenResult::Continue;
+        }
+
+        case SDLK_MINUS: {
+            if ((keyEvent.keysym.mod & KMOD_SHIFT) != 0) {
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    auto dockUnits = getColonyDockUnitIndices(col);
+                    if (!dockUnits.empty()) {
+                        int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                        auto* carrier = _gameState->getUnit(carrierIdx);
+                        if (carrier) {
+                            int targetSlot = _selectedCarrierSlot;
+                            if (targetSlot < 0 || targetSlot >= 6 || carrier->cargoHold[targetSlot] == 0) {
+                                for (int s = 0; s < 6; ++s) {
+                                    if (carrier->cargoHold[s] > 0) { targetSlot = s; break; }
+                                }
+                            }
+                            if (targetSlot >= 0 && targetSlot < 6 && carrier->cargoHold[targetSlot] > 0) {
+                                promptHowMuchUnloadDialog(carrierIdx, targetSlot);
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                    auto& col = _gameState->getColonies()[_colonyIndex];
+                    auto dockUnits = getColonyDockUnitIndices(col);
+                    if (!dockUnits.empty()) {
+                        int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                        auto* carrier = _gameState->getUnit(carrierIdx);
+                        if (carrier) {
+                            int targetSlot = _selectedCarrierSlot;
+                            if (targetSlot < 0 || targetSlot >= 6 || carrier->cargoHold[targetSlot] == 0) {
+                                for (int s = 0; s < 6; ++s) {
+                                    if (carrier->cargoHold[s] > 0) { targetSlot = s; break; }
+                                }
+                            }
+                            if (targetSlot >= 0 && targetSlot < 6 && carrier->cargoHold[targetSlot] > 0) {
+                                tryUnloadCargoFromCarrier(col, carrierIdx, targetSlot);
+                            }
+                        }
+                    }
+                }
+            }
+            return ScreenResult::Continue;
+        }
+
+        case SDLK_KP_MINUS: {
+            if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                auto& col = _gameState->getColonies()[_colonyIndex];
+                auto dockUnits = getColonyDockUnitIndices(col);
+                if (!dockUnits.empty()) {
+                    int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                    auto* carrier = _gameState->getUnit(carrierIdx);
+                    if (carrier) {
+                        int targetSlot = _selectedCarrierSlot;
+                        if (targetSlot < 0 || targetSlot >= 6 || carrier->cargoHold[targetSlot] == 0) {
+                            for (int s = 0; s < 6; ++s) {
+                                if (carrier->cargoHold[s] > 0) { targetSlot = s; break; }
+                            }
+                        }
+                        if (targetSlot >= 0 && targetSlot < 6 && carrier->cargoHold[targetSlot] > 0) {
+                            tryUnloadCargoFromCarrier(col, carrierIdx, targetSlot);
+                        }
+                    }
+                }
+            }
+            return ScreenResult::Continue;
+        }
+
+        case SDLK_UNDERSCORE: {
+            if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+                auto& col = _gameState->getColonies()[_colonyIndex];
+                auto dockUnits = getColonyDockUnitIndices(col);
+                if (!dockUnits.empty()) {
+                    int carrierIdx = dockUnits[_selectedDockUnitIndex < static_cast<int>(dockUnits.size()) ? _selectedDockUnitIndex : 0];
+                    auto* carrier = _gameState->getUnit(carrierIdx);
+                    if (carrier) {
+                        int targetSlot = _selectedCarrierSlot;
+                        if (targetSlot < 0 || targetSlot >= 6 || carrier->cargoHold[targetSlot] == 0) {
+                            for (int s = 0; s < 6; ++s) {
+                                if (carrier->cargoHold[s] > 0) { targetSlot = s; break; }
+                            }
+                        }
+                        if (targetSlot >= 0 && targetSlot < 6 && carrier->cargoHold[targetSlot] > 0) {
+                            promptHowMuchUnloadDialog(carrierIdx, targetSlot);
+                        }
+                    }
+                }
+            }
+            return ScreenResult::Continue;
+        }
+
         default:
             break;
     }
@@ -732,14 +1501,20 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
             return ScreenResult::PopScreen;
         }
 
-        // 3. Click on top bar colony cycling arrows (vy <= 14)
-        if (_playerColonyIndices.size() > 1 && vy <= 14) {
-            if (vx >= 2 && vx <= 22) {
-                previousColony();
-                return ScreenResult::Continue;
+        // 3. Click on top bar colony cycling arrows or colony name (vy <= 14)
+        if (vy <= 14) {
+            if (_playerColonyIndices.size() > 1) {
+                if (vx >= 2 && vx <= 22) {
+                    previousColony();
+                    return ScreenResult::Continue;
+                }
+                if (vx >= 300 && vx <= 318) {
+                    nextColony();
+                    return ScreenResult::Continue;
+                }
             }
-            if (vx >= 300 && vx <= 318) {
-                nextColony();
+            if (vx >= 25 && vx <= 295) {
+                promptRenameColonyDialog();
                 return ScreenResult::Continue;
             }
         }
@@ -969,6 +1744,14 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
                         }
                     }
                 }
+                // Custom House export settings dialog
+                if (col.buildings.customHouse > 0) {
+                    if (vx >= layout.customHouse.x && vx < layout.customHouse.x + 23 &&
+                        vy >= layout.customHouse.y && vy < layout.customHouse.y + 27) {
+                        promptCustomHouseDialog();
+                        return ScreenResult::Continue;
+                    }
+                }
             }
 
             // 10. Click on Military Units in Tab 1 (vx in 206..303, vy in 128..179 when _activeViewMode == 1)
@@ -1086,7 +1869,12 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
                                 return ScreenResult::Continue;
                             }
                         }
-                        _selectedDockUnitIndex = i;
+                        _focusTarget = FocusTarget::DockCarrier;
+                        if (_selectedDockUnitIndex == i) {
+                            promptShipOrdersDialog(dockUnits[i]);
+                        } else {
+                            _selectedDockUnitIndex = i;
+                        }
                         return ScreenResult::Continue;
                     }
                     curShipX += kDockShipStepX;
@@ -1109,7 +1897,12 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
                                     return ScreenResult::Continue;
                                 }
                             }
-                            _selectedDockUnitIndex = static_cast<int>(i);
+                            _focusTarget = FocusTarget::DockCarrier;
+                            if (_selectedDockUnitIndex == static_cast<int>(i)) {
+                                promptShipOrdersDialog(dockUnits[i]);
+                            } else {
+                                _selectedDockUnitIndex = static_cast<int>(i);
+                            }
                             return ScreenResult::Continue;
                         }
                         boatX += kMiniBoatStepX;
@@ -1129,6 +1922,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
                     int shipIdx = dockUnits[_selectedDockUnitIndex];
                     int slot = (vx - kCargoSlotStartX) / kCargoSlotSpacing;
                     if (slot >= 0 && slot < 6) {
+                        _selectedCarrierSlot = slot;
                         auto* ship = _gameState->getUnit(shipIdx);
                         if (ship && slot < ship->holdsOccupied && ship->cargoHold[slot] > 0) {
                             _isDragging = true;
@@ -1399,8 +2193,14 @@ ScreenResult ColonyScreen::handleClickWithoutDrag(int draggedCitizen, int dragge
     } else if (draggedOutsideUnit >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
         const auto& col = _gameState->getColonies()[_colonyIndex];
         auto militaryUnits = getColonyMilitaryUnitIndices(col);
-        if (_focusTarget == FocusTarget::SettlementSentry && militaryUnits.size() > 1) {
-            _selectedMilitaryUnitIndex = (_selectedMilitaryUnitIndex + 1) % militaryUnits.size();
+        if (_focusTarget == FocusTarget::MilitaryTabUnit) {
+            promptColonyUnitOrdersDialog(draggedOutsideUnit);
+        } else if (_focusTarget == FocusTarget::SettlementSentry) {
+            if (militaryUnits.size() > 1) {
+                _selectedMilitaryUnitIndex = (_selectedMilitaryUnitIndex + 1) % militaryUnits.size();
+            } else {
+                promptColonyUnitOrdersDialog(draggedOutsideUnit);
+            }
         }
     } else if (draggedCargo >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
         auto& col = _gameState->getColonies()[_colonyIndex];
@@ -1414,8 +2214,9 @@ ScreenResult ColonyScreen::handleClickWithoutDrag(int draggedCitizen, int dragge
             }
         }
     } else if (draggedCarrierSlot >= 0 && draggedCarrierUnit >= 0 && _gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+        _selectedCarrierSlot = draggedCarrierSlot;
         auto& col = _gameState->getColonies()[_colonyIndex];
-        unloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
+        tryUnloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
     }
     return ScreenResult::Continue;
 }
@@ -1432,7 +2233,8 @@ ScreenResult ColonyScreen::handleMouseDrop(int vx, int vy, int draggedCitizen, i
 
             if (draggedCarrierSlot >= 0 && draggedCarrierUnit >= 0) {
                 if (vy >= 170 || vx < 120 || vx > 205) {
-                    unloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
+                    _selectedCarrierSlot = draggedCarrierSlot;
+                    tryUnloadCargoFromCarrier(col, draggedCarrierUnit, draggedCarrierSlot);
                     return ScreenResult::Continue;
                 }
             }

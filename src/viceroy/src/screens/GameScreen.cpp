@@ -102,6 +102,14 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                     });
                     return;
                 }
+                if (alert.kind == TurnAlertKind::NewColonistBorn && alert.colonyIndex >= 0) {
+                    openColonyScreen(alert.colonyIndex, -1, [this]() {
+                        if (_processingTurnAlerts) {
+                            processNextTurnAlert();
+                        }
+                    }, alert.targetUnitIndex);
+                    return;
+                }
             }
             if (_processingTurnAlerts) {
                 processNextTurnAlert();
@@ -517,9 +525,9 @@ void GameScreen::pushStubScreen(const std::string& title) {
     pushScreen(std::make_unique<StubScreen>(title));
 }
 
-void GameScreen::openColonyScreen(int colonyIndex, int initialViewMode, std::function<void()> onClose) {
+void GameScreen::openColonyScreen(int colonyIndex, int initialViewMode, std::function<void()> onClose, int initialSelectedUnit) {
     if (!_gameState) return;
-    pushScreen(std::make_unique<ColonyScreen>(_gameState.get(), colonyIndex, initialViewMode, std::move(onClose)));
+    pushScreen(std::make_unique<ColonyScreen>(_gameState.get(), colonyIndex, initialViewMode, std::move(onClose), initialSelectedUnit));
 }
 
 void GameScreen::dispatch(const Action& action) {
@@ -1090,6 +1098,9 @@ void GameScreen::processNextTurnAlert() {
         }
 
         if (dlg) {
+            if (alert.kind == TurnAlertKind::NewColonistBorn) {
+                dlg->setPortraitAsset("MSS4.SS");
+            }
             if (!alert.placeholderString0.empty()) {
                 dlg->setPlaceholder("%STRING0", alert.placeholderString0);
             }

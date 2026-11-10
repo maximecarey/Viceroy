@@ -253,6 +253,13 @@ public:
     bool hasDialog(const std::string& name) const;
     
     /**
+     * Get raw TextEntry for an entry name.
+     */
+    const Colonize::TextEntry* getEntry(const std::string& name) const {
+        return _textFile.getEntry(name);
+    }
+
+    /**
      * Get all available dialog names.
      */
     std::vector<std::string> getDialogNames() const;

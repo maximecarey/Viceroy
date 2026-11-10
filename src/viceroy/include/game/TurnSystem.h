@@ -40,6 +40,7 @@ struct TurnAlert {
     int colonyIndex = -1;
     int tileX = -1;
     int tileY = -1;
+    int targetUnitIndex = -1;
     WoodcutEvent woodcutEvent = WoodcutEvent::NewWorld;
 };
 

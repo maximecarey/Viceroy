@@ -45,10 +45,6 @@ bool TurnSystem::hasMovableUnits(const GameState& state, const Colonize::GameDat
     return false;
 }
 
-static void applyBuildingUpgrade(Colonize::BuildingFlags& b, int buildingIndex) {
-    Colony::applyBuildingUpgrade(b, buildingIndex);
-}
-
 TurnExecutionResult TurnSystem::advanceTurn(
     GameState& state,
     const Colonize::GameData& gameData
@@ -299,21 +295,26 @@ TurnExecutionResult TurnSystem::advanceTurn(
         const int foodIdx = static_cast<int>(Colonize::CargoType::Food);
         if (col.stock[foodIdx] >= 200) {
             col.stock[foodIdx] -= 200;
-            if (col.population < 32) {
-                col.occupation[col.population] = 19; // Free Colonist
-                col.profession[col.population] = 19;
-                col.population++;
+            Colonize::UnitData unit{};
+            unit.x = col.x;
+            unit.y = col.y;
+            unit.owner = col.nation;
+            unit.moves = 0;
+            unit.order = 0;
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+            state.addUnit(unit);
+            const int newUnitIdx = static_cast<int>(state.getUnits().size()) - 1;
 
-                if (isHumanColony) {
-                    TurnAlert alert;
-                    alert.kind = TurnAlertKind::NewColonistBorn;
-                    alert.dialogName = "NEWCOLONIST";
-                    alert.placeholderString0 = std::string(col.name);
-                    alert.colonyIndex = static_cast<int>(cIdx);
-                    alert.tileX = col.x;
-                    alert.tileY = col.y;
-                    result.alerts.push_back(alert);
-                }
+            if (isHumanColony) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::NewColonistBorn;
+                alert.dialogName = "NEWCOLONIST";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                alert.targetUnitIndex = newUnitIdx;
+                result.alerts.push_back(alert);
             }
         } else if (col.stock[foodIdx] < 0) {
             col.stock[foodIdx] = 0;
@@ -353,17 +354,17 @@ TurnExecutionResult TurnSystem::advanceTurn(
             result.alerts.push_back(alert);
         }
 
-        // D. Warehouse capacity & Cargo spoilage (exempt if Custom House built)
+        // D. Warehouse capacity & Cargo spoilage (exempt if Custom House built; Cargo 0 / Food exempt per FUN_2810_0000:0x2E727)
         if (col.buildings.customHouse == 0) {
             const int cap = Colony::getWarehouseCapacity(col);
-            for (int s = 0; s < 16; ++s) {
+            for (int s = 1; s < 16; ++s) {
                 if (col.stock[s] > cap) {
                     int excess = col.stock[s] - cap;
                     col.stock[s] = static_cast<int16_t>(cap);
                     if (isHumanColony) {
                         TurnAlert alert;
                         alert.kind = TurnAlertKind::WarehouseExceeded;
-                        alert.dialogName = "SPOIL1";
+                        alert.dialogName = (col.buildings.warehouse >= 2) ? "SPOIL3" : "SPOIL1";
                         alert.placeholderString0 = std::string(col.name);
                         alert.placeholderNumber0 = excess;
                         alert.placeholderString1 = (s < static_cast<int>(gameData.getCargos().size()))

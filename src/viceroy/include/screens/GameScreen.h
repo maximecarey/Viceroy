@@ -78,7 +78,7 @@ public:
     void openPickIndependenceDialog();
     void openPickMilitaryDialog();
     void openPickIndianDialog();
-    void openColonyScreen(int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr);
+    void openColonyScreen(int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialSelectedUnit = -1);
     void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
     void endTurn();
 

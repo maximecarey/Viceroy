@@ -6,6 +6,7 @@
 #include "models/Colony.h"
 #include "screens/GameScreen.h"
 #include "screens/WoodcutScreen.h"
+#include "screens/ColonyScreen.h"
 #include "colonize/GameData.h"
 #include "colonize/MadsPack.h"
 #include "colonize/SpriteSheet.h"
@@ -138,7 +139,8 @@ void test_turn_alerts_and_colony_lifecycle() {
     col.hammers = 70; // Cost is 64
 
     // Food growth scenario (stock = 200)
-    col.stock[static_cast<int>(Colonize::CargoType::Food)] = 200;
+    const int foodIdx = static_cast<int>(Colonize::CargoType::Food);
+    col.stock[foodIdx] = 200;
 
     // Spoilage scenario (tobacco stock = 150, warehouse capacity = 100)
     const int tobaccoIdx = static_cast<int>(Colonize::CargoType::Tobacco);
@@ -154,8 +156,14 @@ void test_turn_alerts_and_colony_lifecycle() {
     assert(updatedCol.buildingInProduction == 255);
     assert(updatedCol.hammers == 0);
 
-    // Colonist should be born (population increased to 4, stock reduced by 200)
-    assert(updatedCol.population == 4);
+    // Colonist should be born (spawned at colony tile, food stock reduced by 200)
+    assert(updatedCol.population == 3);
+    assert(updatedCol.stock[foodIdx] >= 0);
+    assert(!state.getUnits().empty());
+    const auto& bornColonist = state.getUnits().back();
+    assert(bornColonist.type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+    assert(bornColonist.x == updatedCol.x && bornColonist.y == updatedCol.y);
+    assert(bornColonist.owner == updatedCol.nation);
 
     // Spoilage should have capped tobacco at 100
     assert(updatedCol.stock[tobaccoIdx] == 100);
@@ -175,6 +183,7 @@ void test_turn_alerts_and_colony_lifecycle() {
             foundNewColonist = true;
             assert(alert.dialogName == "NEWCOLONIST");
             assert(alert.placeholderString0 == "Jamestown");
+            assert(alert.targetUnitIndex == static_cast<int>(state.getUnits().size()) - 1);
         }
         if (alert.kind == TurnAlertKind::WarehouseExceeded) {
             foundSpoil = true;
@@ -670,6 +679,7 @@ void test_warehouse_capacities_and_spoilage() {
             if (alert.kind == TurnAlertKind::WarehouseExceeded) {
                 foundSpoil = true;
                 assert(alert.placeholderNumber0 == 50);
+                assert(alert.dialogName == "SPOIL1");
             }
         }
         assert(foundSpoil);
@@ -734,12 +744,95 @@ void test_warehouse_capacities_and_spoilage() {
             if (alert.kind == TurnAlertKind::WarehouseExceeded) {
                 foundSpoil = true;
                 assert(alert.placeholderNumber0 == 40);
+                assert(alert.dialogName == "SPOIL3");
             }
         }
         assert(foundSpoil);
     }
 
     std::cout << "[PASS] test_warehouse_capacities_and_spoilage" << std::endl;
+}
+
+static void test_population_growth_and_gate_unit_selection() {
+    std::cout << "Testing natural population growth and gate unit selection..." << std::endl;
+    Colonize::GameData gameData = loadGameData();
+    GameState state;
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Plymouth");
+    col.nation = 0; // Human English
+    col.x = 15;
+    col.y = 18;
+    col.population = 2;
+    col.occupation[0] = 19;
+    col.profession[0] = 19;
+    col.occupation[1] = 19;
+    col.profession[1] = 19;
+
+    const int foodIdx = static_cast<int>(Colonize::CargoType::Food);
+    col.stock[foodIdx] = 205; // Eligible for growth
+
+    state.addColony(col);
+
+    auto result = TurnSystem::advanceTurn(state, gameData);
+
+    // Verify food consumed by 200
+    const auto& updatedCol = state.getColonies()[0];
+    assert(updatedCol.stock[foodIdx] < 200);
+
+    // Verify unit created on map at colony coordinate
+    assert(!state.getUnits().empty());
+    int createdUnitIdx = -1;
+    for (size_t i = 0; i < state.getUnits().size(); ++i) {
+        const auto& u = state.getUnits()[i];
+        if (u.x == updatedCol.x && u.y == updatedCol.y && u.owner == updatedCol.nation &&
+            u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
+            createdUnitIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    assert(createdUnitIdx >= 0);
+
+    // Verify TurnAlert
+    bool foundAlert = false;
+    int alertTargetUnit = -1;
+    for (const auto& alert : result.alerts) {
+        if (alert.kind == TurnAlertKind::NewColonistBorn) {
+            foundAlert = true;
+            assert(alert.dialogName == "NEWCOLONIST");
+            assert(alert.placeholderString0 == "Plymouth");
+            assert(alert.targetUnitIndex == createdUnitIdx);
+            alertTargetUnit = alert.targetUnitIndex;
+        }
+    }
+    assert(foundAlert);
+
+    // Verify ColonyScreen opens with new unit selected at gate
+    ColonyScreen colonyScreen(&state, 0, -1, nullptr, alertTargetUnit);
+    colonyScreen.onEnter();
+
+    assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+    assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+
+    auto gateUnits = colonyScreen.getGateUnits(updatedCol);
+    assert(!gateUnits.empty());
+    bool foundInGate = false;
+    for (const auto& gu : gateUnits) {
+        if (gu.globalUnitIndex == alertTargetUnit) {
+            foundInGate = true;
+            assert(colonyScreen.getSelectedMilitaryUnitIndex() == gu.index);
+            break;
+        }
+    }
+    assert(foundInGate);
+
+    // Assigning the unit from the gate into the colony increases colony population
+    assert(Colony::canAddUnitToColony(state.getColonies()[0], alertTargetUnit, state));
+    int citizenIdx = Colony::addUnitToColony(state.getColonies()[0], state, alertTargetUnit);
+    assert(citizenIdx == 2);
+    assert(state.getColonies()[0].population == 3);
+
+    std::cout << "[PASS] test_population_growth_and_gate_unit_selection" << std::endl;
 }
 
 int main() {
@@ -756,6 +849,7 @@ int main() {
     test_gamescreen_keyboard_e_and_auto_end_turn();
     test_need_tools_and_already_have_alerts();
     test_warehouse_capacities_and_spoilage();
+    test_population_growth_and_gate_unit_selection();
 
     std::cout << "========================================" << std::endl;
     std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

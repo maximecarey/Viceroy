@@ -1404,6 +1404,8 @@ void test_colony_cargo_drag_and_transfer() {
 
     // 2. UI Drag-and-Drop via ColonyScreen handleEvent
     ColonyScreen screen(&state, colIdx);
+    auto dialogManager = loadDialogManager();
+    screen.setDialogManager(&dialogManager);
     screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
     screen.setSelectedDockUnitIndex(1); // Select Wagon Train
 
@@ -1460,6 +1462,57 @@ void test_colony_cargo_drag_and_transfer() {
     assert(colRef.stock[6] == 20); // Ore restored to colony stock!
     assert(state.getUnits()[wagonIdx].cargoHold[1] == 0);
     assert(state.getUnits()[wagonIdx].holdsOccupied == 1);
+
+    // 3. Test Warehouse Capacity Warning (@WAREHOUSEFULL) on unload
+    // Set colony stock to 90 Ore (capacity is 100)
+    colRef.stock[6] = 90;
+    // Load 20 Ore into Wagon Train slot 1
+    state.getUnits()[wagonIdx].setCargoItem(1, 6);
+    state.getUnits()[wagonIdx].cargoHold[1] = 20;
+    state.getUnits()[wagonIdx].holdsOccupied = 2;
+
+    // Unload slot 1 (20 Ore): 90 + 20 = 110 > 100 -> triggers WAREHOUSEFULL confirmation dialog
+    screen.handleEvent(slotDown);
+    screen.handleEvent(slotUp);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "WAREHOUSEFULL");
+
+    // Cancel with Option 0: "Never mind."
+    screen.getActiveDialog()->activateOption(0);
+    screen.closeActiveDialog();
+    assert(screen.getActiveDialog() == nullptr);
+    assert(colRef.stock[6] == 90); // Unchanged!
+    assert(state.getUnits()[wagonIdx].cargoHold[1] == 20);
+
+    // Try again and confirm with Option 1: "Unload anyway."
+    screen.handleEvent(slotDown);
+    screen.handleEvent(slotUp);
+    assert(screen.getActiveDialog() != nullptr);
+    screen.getActiveDialog()->activateOption(1);
+    screen.closeActiveDialog();
+    assert(screen.getActiveDialog() == nullptr);
+    assert(colRef.stock[6] == 110); // Unloaded despite exceeding capacity!
+    assert(state.getUnits()[wagonIdx].cargoHold[1] == 0);
+
+    // Food (cargo 0) is exempt from warehouse capacity warning: unloads directly even if > 100
+    colRef.stock[0] = 90;
+    state.getUnits()[wagonIdx].setCargoItem(0, 0); // Food
+    state.getUnits()[wagonIdx].cargoHold[0] = 50;  // 90 + 50 = 140 > 100
+    SDL_Event foodSlotDown{};
+    foodSlotDown.type = SDL_MOUSEBUTTONDOWN;
+    foodSlotDown.button.button = SDL_BUTTON_LEFT;
+    foodSlotDown.button.x = 128; // slot 0
+    foodSlotDown.button.y = 166;
+    screen.handleEvent(foodSlotDown);
+    SDL_Event foodSlotUp{};
+    foodSlotUp.type = SDL_MOUSEBUTTONUP;
+    foodSlotUp.button.button = SDL_BUTTON_LEFT;
+    foodSlotUp.button.x = 128;
+    foodSlotUp.button.y = 166;
+    screen.handleEvent(foodSlotUp);
+    assert(screen.getActiveDialog() == nullptr); // No warning dialog for food!
+    assert(colRef.stock[0] == 140);
+    assert(state.getUnits()[wagonIdx].cargoHold[0] == 0);
 
     std::cout << "  -> Passed!" << std::endl;
 }
@@ -2205,6 +2258,390 @@ void test_lower_left_food_fish_and_town_hall_bells() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+static void test_colony_unit_and_ship_orders_menu() {
+    std::cout << "Testing Colony Unit & Ship Orders Menu (@COLONYUNIT)..." << std::endl;
+
+    GameState state;
+    Colonize::ColonyData colData{};
+    std::strncpy(colData.name, "New Amsterdam", sizeof(colData.name));
+    colData.nation = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    colData.x = 10;
+    colData.y = 10;
+    colData.population = 2;
+    colData.occupation[0] = 0; // Farmer
+    colData.occupation[1] = 17; // Statesman
+    colData.profession[0] = 19;
+    colData.profession[1] = 17;
+    colData.buildings.townHall = 1;
+    colData.buildings.warehouse = 0;
+    int colIdx = state.addColony(colData);
+
+    // Add 2 military units on colony tile
+    Colonize::UnitData unitA{};
+    unitA.x = 10;
+    unitA.y = 10;
+    unitA.owner = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    unitA.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    unitA.order = 0;
+    int unitAIdx = state.addUnit(unitA);
+
+    Colonize::UnitData unitB{};
+    unitB.x = 10;
+    unitB.y = 10;
+    unitB.owner = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    unitB.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    unitB.order = 0;
+    int unitBIdx = state.addUnit(unitB);
+
+    // Add a docked Caravel with cargo
+    Colonize::UnitData caravel{};
+    caravel.x = 10;
+    caravel.y = 10;
+    caravel.owner = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.order = 0;
+    caravel.holdsOccupied = 1;
+    caravel.setCargoItem(0, 4); // Furs
+    caravel.cargoHold[0] = 50;
+    int caravelIdx = state.addUnit(caravel);
+
+    auto gameData = loadGameData();
+    auto dialogManager = loadDialogManager();
+
+    ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
+    screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+
+    // 1. Verify military unit orders dialog (@COLONYUNIT with @UNITOPTIONS)
+    screen.promptColonyUnitOrdersDialog(unitAIdx);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "COLONYUNIT");
+    assert(screen.getActiveDialog()->getOptions().size() == 5);
+    // Option 0: Move to front (disabled because unitA is already first)
+    assert(!screen.getActiveDialog()->getOptions()[0].enabled);
+    // Option 1: Clear orders (disabled because order is already 0)
+    assert(!screen.getActiveDialog()->getOptions()[1].enabled);
+    // Option 2: Sentry (enabled)
+    assert(screen.getActiveDialog()->getOptions()[2].enabled);
+    // Option 3: Fortify (enabled)
+    assert(screen.getActiveDialog()->getOptions()[3].enabled);
+
+    // Fortify Unit A
+    screen.getActiveDialog()->activateOption(3);
+    screen.closeActiveDialog();
+    assert(screen.getActiveDialog() == nullptr);
+    assert(state.getUnits()[unitAIdx].order == 5); // Fortify!
+
+    // Open dialog for Unit B (Dragoon, at index 1)
+    screen.promptColonyUnitOrdersDialog(unitBIdx);
+    assert(screen.getActiveDialog() != nullptr);
+    // Option 0: Move to front (enabled for Unit B)
+    assert(screen.getActiveDialog()->getOptions()[0].enabled);
+    // Option 2: Sentry / Board ship (enabled)
+    assert(screen.getActiveDialog()->getOptions()[2].enabled);
+
+    // Move Unit B to front!
+    screen.getActiveDialog()->activateOption(0);
+    screen.closeActiveDialog();
+    auto mil = screen.getColonyMilitaryUnitIndices(state.getColonies()[colIdx]);
+    assert(mil.size() == 2);
+    assert(mil[0] == unitBIdx); // Unit B is now first!
+    assert(mil[1] == unitAIdx);
+    assert(mil[0] == unitBIdx); // Unit B is now first!
+    assert(mil[1] == unitAIdx);
+
+    // 2. Verify ship orders dialog (@COLONYUNIT with @SHIPOPTIONS)
+    screen.promptShipOrdersDialog(caravelIdx);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "COLONYUNIT");
+    assert(screen.getActiveDialog()->getOptions().size() == 6);
+    // Option 3: Anchor in harbor ("Fortify")
+    assert(screen.getActiveDialog()->getOptions()[3].enabled);
+    // Option 4: Unload all cargo (enabled because holdsOccupied == 1)
+    assert(screen.getActiveDialog()->getOptions()[4].enabled);
+
+    // Anchor ship
+    screen.getActiveDialog()->activateOption(3);
+    screen.closeActiveDialog();
+    assert(state.getUnits()[caravelIdx].order == 5); // Anchored!
+
+    // Reopen and Unload all cargo
+    screen.promptShipOrdersDialog(caravelIdx);
+    assert(screen.getActiveDialog() != nullptr);
+    screen.getActiveDialog()->activateOption(4);
+    screen.closeActiveDialog();
+    assert(state.getUnits()[caravelIdx].cargoHold[0] == 0); // Furs unloaded into colony!
+    assert(state.getColonies()[colIdx].stock[4] == 50);
+
+    // 3. Test clicking on already-selected docked ship opens ship orders dialog
+    screen.setSelectedDockUnitIndex(0);
+    SDL_Event shipClick{};
+    shipClick.type = SDL_MOUSEBUTTONDOWN;
+    shipClick.button.button = SDL_BUTTON_LEFT;
+    shipClick.button.x = 135; // Caravel on dock (kDockStartX = 130)
+    shipClick.button.y = 150;
+    screen.handleEvent(shipClick);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "COLONYUNIT");
+    screen.closeActiveDialog();
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+static void test_custom_house_export_dialog() {
+    std::cout << "Testing Custom House Export Schedule Dialog (@CUSTOM)..." << std::endl;
+
+    GameState state;
+    Colonize::ColonyData colData{};
+    std::strncpy(colData.name, "New Amsterdam", sizeof(colData.name));
+    colData.nation = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    colData.x = 10;
+    colData.y = 10;
+    colData.population = 2;
+    colData.buildings.townHall = 1;
+    colData.buildings.customHouse = 1; // Custom House built!
+    colData.customHouse.furs = 0;
+    colData.customHouse.rum = 0;
+    int colIdx = state.addColony(colData);
+
+    auto gameData = loadGameData();
+    auto dialogManager = loadDialogManager();
+
+    ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
+    screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+
+    // 1. Click on Custom House building in layout 4 (New Amsterdam: customHouse at x=140, y=17, 23x27)
+    const auto& layout = screen.getBuildingLayout(screen.getBuildingLayoutIndex(colIdx, state.getColonies()[colIdx]));
+    SDL_Event chClick{};
+    chClick.type = SDL_MOUSEBUTTONDOWN;
+    chClick.button.button = SDL_BUTTON_LEFT;
+    chClick.button.x = layout.customHouse.x + 5;
+    chClick.button.y = layout.customHouse.y + 5;
+    screen.handleEvent(chClick);
+
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "CUSTOM");
+    assert(screen.getActiveDialog()->isCheckbox());
+    assert(screen.getActiveDialog()->getOptions().size() == 16);
+
+    // Initial state: Furs (slot 4) and Rum (slot 9) are unchecked
+    assert(!screen.getActiveDialog()->getOptions()[4].checked);
+    assert(!screen.getActiveDialog()->getOptions()[9].checked);
+
+    // Toggle Furs (index 4)
+    screen.getActiveDialog()->activateOption(4);
+    assert(state.getColonies()[colIdx].customHouse.furs == 1);
+
+    // Toggle Rum (index 9)
+    screen.getActiveDialog()->activateOption(9);
+    assert(state.getColonies()[colIdx].customHouse.rum == 1);
+
+    screen.closeActiveDialog();
+    assert(screen.getActiveDialog() == nullptr);
+
+    // 2. Reopen and verify persistent checked state
+    screen.handleEvent(chClick);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getOptions()[4].checked);
+    assert(screen.getActiveDialog()->getOptions()[9].checked);
+
+    // Toggle Furs off
+    screen.getActiveDialog()->activateOption(4);
+    assert(state.getColonies()[colIdx].customHouse.furs == 0);
+    assert(state.getColonies()[colIdx].customHouse.rum == 1);
+    screen.closeActiveDialog();
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+static void test_colony_renaming_dialog() {
+    std::cout << "Testing Colony Renaming Dialog (@RENAMECOLONY)..." << std::endl;
+
+    GameState state;
+    Colonize::ColonyData colData{};
+    std::strncpy(colData.name, "New Amsterdam", sizeof(colData.name));
+    colData.nation = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    colData.x = 10;
+    colData.y = 10;
+    colData.population = 2;
+    int colIdx = state.addColony(colData);
+
+    auto gameData = loadGameData();
+    auto dialogManager = loadDialogManager();
+
+    ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
+    screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+
+    // 1. Click on top bar title to rename colony (x=160, y=5)
+    SDL_Event topBarClick{};
+    topBarClick.type = SDL_MOUSEBUTTONDOWN;
+    topBarClick.button.button = SDL_BUTTON_LEFT;
+    topBarClick.button.x = 160;
+    topBarClick.button.y = 5;
+    screen.handleEvent(topBarClick);
+
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "RENAMECOLONY");
+    assert(screen.getActiveDialog()->getInputText() == "New Amsterdam");
+
+    // 2. Type new name "New York" and confirm
+    screen.getActiveDialog()->setInputText("New York");
+    screen.getActiveDialog()->activateOption(0);
+    screen.closeActiveDialog();
+
+    assert(screen.getActiveDialog() == nullptr);
+    assert(std::string(state.getColonies()[colIdx].name) == "New York");
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+static void test_colony_keyboard_shortcuts_and_howmuch() {
+    std::cout << "Testing Colony Keyboard Shortcuts & HowMuch Dialogs (M, L, U, =, -, +, _)..." << std::endl;
+
+    GameState state;
+    Colonize::ColonyData colData{};
+    std::strncpy(colData.name, "New Amsterdam", sizeof(colData.name));
+    colData.nation = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    colData.x = 10;
+    colData.y = 10;
+    colData.population = 2;
+    colData.stock[static_cast<int>(Colonize::CargoType::Food)] = 50;
+    colData.stock[static_cast<int>(Colonize::CargoType::Furs)] = 60;
+    colData.stock[static_cast<int>(Colonize::CargoType::Silver)] = 80;
+    colData.stock[static_cast<int>(Colonize::CargoType::Horses)] = 50;
+    colData.stock[static_cast<int>(Colonize::CargoType::Tools)] = 50;
+    int colIdx = state.addColony(colData);
+
+    // Set European prices: Silver (19) > Furs (5) > Food (1)
+    state.setEuroPrice(Colonize::Nation::Dutch, Colonize::CargoType::Food, 1);
+    state.setEuroPrice(Colonize::Nation::Dutch, Colonize::CargoType::Furs, 5);
+    state.setEuroPrice(Colonize::Nation::Dutch, Colonize::CargoType::Silver, 19);
+
+    // Add docked Caravel
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = static_cast<uint8_t>(Colonize::Nation::Dutch);
+    ship.x = 10;
+    ship.y = 10;
+    int shipIdx = state.addUnit(ship);
+    (void)shipIdx;
+
+    auto gameData = loadGameData();
+    auto dialogManager = loadDialogManager();
+
+    ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
+    screen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+
+    // 1. Test M hotkey (View Mode cycle: 0 -> 1 -> 2 -> 0)
+    assert(screen.getActiveViewMode() == 0);
+    SDL_Event mKey{};
+    mKey.type = SDL_KEYDOWN;
+    mKey.key.keysym.sym = SDLK_m;
+    screen.handleEvent(mKey);
+    assert(screen.getActiveViewMode() == 1);
+    screen.handleEvent(mKey);
+    assert(screen.getActiveViewMode() == 2);
+    screen.handleEvent(mKey);
+    assert(screen.getActiveViewMode() == 0);
+
+    // 2. Test L hotkey (Load most valuable cargo - Silver is highest price, defense items Horses/Tools excluded)
+    SDL_Event lKey{};
+    lKey.type = SDL_KEYDOWN;
+    lKey.key.keysym.sym = SDLK_l;
+    screen.handleEvent(lKey);
+
+    const auto* uShip = state.getUnit(shipIdx);
+    assert(uShip != nullptr);
+    assert(uShip->cargoHold[0] == 80);
+    assert(uShip->getCargoItem(0) == static_cast<int>(Colonize::CargoType::Silver));
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Silver)] == 0);
+
+    // Second L load loads next most valuable cargo (Furs)
+    screen.handleEvent(lKey);
+    assert(uShip->cargoHold[1] == 60);
+    assert(uShip->getCargoItem(1) == static_cast<int>(Colonize::CargoType::Furs));
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Furs)] == 0);
+
+    // 3. Test U hotkey (Unload all cargo from selected carrier)
+    SDL_Event uKey{};
+    uKey.type = SDL_KEYDOWN;
+    uKey.key.keysym.sym = SDLK_u;
+    screen.handleEvent(uKey);
+
+    assert(uShip->cargoHold[0] == 0);
+    assert(uShip->cargoHold[1] == 0);
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Silver)] == 80);
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Furs)] == 60);
+
+    // 4. Test [=] hotkey (Load all of selected cargo bin into carrier)
+    screen.setSelectedCargoBin(static_cast<int>(Colonize::CargoType::Furs));
+    SDL_Event eqKey{};
+    eqKey.type = SDL_KEYDOWN;
+    eqKey.key.keysym.sym = SDLK_EQUALS;
+    screen.handleEvent(eqKey);
+
+    assert(uShip->cargoHold[0] == 60);
+    assert(uShip->getCargoItem(0) == static_cast<int>(Colonize::CargoType::Furs));
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Furs)] == 0);
+
+    // 5. Test [-] hotkey (Unload all of selected cargo hold)
+    screen.setSelectedCarrierSlot(0);
+    SDL_Event minusKey{};
+    minusKey.type = SDL_KEYDOWN;
+    minusKey.key.keysym.sym = SDLK_MINUS;
+    screen.handleEvent(minusKey);
+
+    assert(uShip->cargoHold[0] == 0);
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Furs)] == 60);
+
+    // 6. Test [+] hotkey (Load partial cargo with @HOWMUCH1)
+    screen.setSelectedCargoBin(static_cast<int>(Colonize::CargoType::Silver)); // Stock = 80
+    SDL_Event plusKey{};
+    plusKey.type = SDL_KEYDOWN;
+    plusKey.key.keysym.sym = SDLK_PLUS;
+    screen.handleEvent(plusKey);
+
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "HOWMUCH1");
+    assert(screen.getActiveDialog()->getInputText() == "80");
+
+    // Enter partial amount 25 and submit
+    screen.getActiveDialog()->setInputText("25");
+    SDL_Event enterKey{};
+    enterKey.type = SDL_KEYDOWN;
+    enterKey.key.keysym.sym = SDLK_RETURN;
+    screen.handleEvent(enterKey);
+
+    assert(screen.getActiveDialog() == nullptr);
+    assert(uShip->cargoHold[0] == 25);
+    assert(uShip->getCargoItem(0) == static_cast<int>(Colonize::CargoType::Silver));
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Silver)] == 55);
+
+    // 7. Test [_] hotkey (Unload partial cargo with @HOWMUCH2)
+    screen.setSelectedCarrierSlot(0);
+    SDL_Event underKey{};
+    underKey.type = SDL_KEYDOWN;
+    underKey.key.keysym.sym = SDLK_UNDERSCORE;
+    screen.handleEvent(underKey);
+
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "HOWMUCH2");
+    assert(screen.getActiveDialog()->getInputText() == "25");
+
+    // Enter partial amount 10 and submit
+    screen.getActiveDialog()->setInputText("10");
+    screen.handleEvent(enterKey);
+
+    assert(screen.getActiveDialog() == nullptr);
+    assert(uShip->cargoHold[0] == 15);
+    assert(state.getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Silver)] == 65);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -2226,6 +2663,10 @@ int main() {
     test_barrier_profession_selection_dialog();
     test_gate_units_outside_colonists_and_reassignment();
     test_lower_left_food_fish_and_town_hall_bells();
+    test_colony_unit_and_ship_orders_menu();
+    test_custom_house_export_dialog();
+    test_colony_renaming_dialog();
+    test_colony_keyboard_shortcuts_and_howmuch();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

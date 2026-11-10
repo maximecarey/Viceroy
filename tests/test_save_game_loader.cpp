@@ -1779,6 +1779,13 @@ TEST(test_in_game_load_save_game_rebinding_and_render) {
         gameScreen->render(renderer);
 
         // Click anywhere to dismiss confirmation dialog
+        SDL_Event downEv;
+        downEv.type = SDL_MOUSEBUTTONDOWN;
+        downEv.button.button = SDL_BUTTON_LEFT;
+        downEv.button.x = 320;
+        downEv.button.y = 200;
+        gameScreen->handleEvent(downEv);
+
         SDL_Event clickEv;
         clickEv.type = SDL_MOUSEBUTTONUP;
         clickEv.button.button = SDL_BUTTON_LEFT;

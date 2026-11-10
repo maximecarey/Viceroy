@@ -96,13 +96,40 @@ $$\Delta \text{Food} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 ### Growth & Starvation Rules
 1. **Growth:**
    - Food accumulates in the colony warehouse.
-   - When $\text{Warehouse Food} \ge 200$:
-     - A new colonist is generated (Free Colonist, or Indentured Servant / Petty Criminal depending on difficulty/modifiers).
+   - When $\text{Warehouse Food} \ge 200$ (evaluated at turn start in `TurnSystem`):
      - Warehouse Food decreases by $200$: $\text{Food} \leftarrow \text{Food} - 200$.
+     - A new `Free Colonist` unit (`type = 0`) is spawned on the map at the colony tile `(col.x, col.y)` with full movement allowance (`unit.moves = 0`).
+     - A turn notification alert (`@NEWCOLONIST`) is enqueued, presenting the colony Domestic / Colony Advisor portrait (`MSS4.SS`) and dialog message: *"Population increase in %STRING0. New colonist now available."*
+     - Upon dismissing or activating the alert dialog, the player is automatically transitioned into the `ColonyScreen` for that colony.
+     - The newly born colonist is positioned outside at the fort/fence opening (the gate), with `_activeUnitType = ActiveUnitType::MilitaryUnit`, `_focusTarget = FocusTarget::SettlementSentry`, and highlighted by a blinking green selection border, waiting to be dragged and assigned to an indoor building or outdoor resource tile.
 2. **Starvation:**
    - If $\Delta \text{Food} < 0$ and $\text{Warehouse Food} < |\Delta \text{Food}|$:
      - A colonist is permanently lost due to famine (`STARVE1`, `STARVE2`).
      - Warehouse food resets to $0$.
+
+### Warehouse Storage Capacities, Spoilage & Carrier Transfers
+1. **Storage Capacity Limits (`Colony::getWarehouseCapacity`):**
+   - Base capacity (no warehouse): $100$ tons per commodity.
+   - Warehouse (`buildings.warehouse == 1`): $200$ tons per commodity.
+   - Warehouse Expansion (`buildings.warehouse == 2`): $300$ tons per commodity.
+2. **Turn Spoilage (`TurnSystem`):**
+   - Food (`item == 0`) is explicitly exempt from warehouse capacity spoilage (accumulates up to 200 for natural population growth).
+   - At turn start, non-food commodities ($1..15$) exceeding storage capacity are clamped to current capacity.
+   - Triggers advisor notification: `@SPOIL1` (when warehouse is absent or level 1) or `@SPOIL3` (when warehouse expansion is present).
+3. **Carrier Cargo Transfers & Warehouse Capacity Check (`ColonyScreen`):**
+   - Unloading a cargo hold into colony warehouse checks: $\text{Current Stock} + \text{Unload Amount} > \text{Capacity}$.
+   - Food is exempt from warehouse capacity warning checks.
+   - For non-food commodities, triggers `@WAREHOUSEFULL` confirmation dialog with Domestic Advisor portrait (`MSS4.SS`):
+     - Option 0 (*"Never mind."*): Cancels unloading.
+     - Option 1 (*"Unload the %STRING1 anyway."*): Completes unload despite exceeding capacity.
+4. **Colony Screen Keyboard Shortcuts & Dialog Actions:**
+   - `M`: Toggle view mode (cycles through Tab 0: Resource Output, Tab 1: Units Present, Tab 2: Building Production).
+   - `L`: Load up to $100$ tons of the most valuable cargo in the colony onto the selected docked carrier (prioritized by European price via `GameState::getEuroPrice`, excluding military defense goods: Horses [8], Tools [14], Muskets [15]).
+   - `U`: Unload all cargo holds from the selected carrier into the colony warehouse.
+   - `[=]`: Load up to $100$ tons of the selected warehouse cargo bin into the carrier.
+   - `[+]` / `[Shift+=]`: Prompt `@HOWMUCH1` partial load dialog (`How much %STRING0 should be loaded onto %STRING1 (0-%NUMBER0)`).
+   - `[-]`: Unload the selected cargo hold into the colony warehouse.
+   - `[_]` / `[Shift+-]`: Prompt `@HOWMUCH2` partial unload dialog (`How much %STRING0 should be unloaded from %STRING1 to %STRING2 (0-%NUMBER0)`).
 
 ---
 

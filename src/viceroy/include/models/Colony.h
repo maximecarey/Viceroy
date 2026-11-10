@@ -146,12 +146,14 @@ public:
                                        int cargoBin,
                                        int carrierUnitIndex,
                                        int targetSlot = -1,
-                                       const Colonize::GameData* gameData = nullptr);
+                                       const Colonize::GameData* gameData = nullptr,
+                                       int customAmount = -1);
     static bool unloadCargoFromCarrier(Colonize::ColonyData& colony,
                                        GameState& gameState,
                                        int carrierUnitIndex,
                                        int slot,
-                                       const Colonize::GameData* gameData = nullptr);
+                                       const Colonize::GameData* gameData = nullptr,
+                                       int customAmount = -1);
 
     // --- Education & Specialty Training (Story 2.9) ---
     struct SchoolSlot {

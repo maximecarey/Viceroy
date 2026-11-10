@@ -62,7 +62,7 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
         _inputText = entry.ui.defaultText.value();
     }
 
-    if (_name == "LEADERNAME" || _name == "COLONY" || _name == "RENAMECOLONY" || _name == "LANDHO") {
+    if (_name == "LEADERNAME" || _name == "COLONY" || _name == "RENAMECOLONY" || _name == "LANDHO" || _name == "HOWMUCH1" || _name == "HOWMUCH2") {
         _compactInputLayout = true;
         _hasInputField = true;
     }
@@ -76,7 +76,7 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _y = spec.y;
     _smallFont = spec.smallFont;
     _isCheckbox = spec.checkbox;
-    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY") || (spec.name == "LANDHO");
+    _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY") || (spec.name == "LANDHO") || (spec.name == "HOWMUCH1") || (spec.name == "HOWMUCH2");
     _compactOptionSpacing = spec.compactOptionSpacing;
     _portraitAsset = spec.portraitAsset;
     _placeholders = spec.placeholders;

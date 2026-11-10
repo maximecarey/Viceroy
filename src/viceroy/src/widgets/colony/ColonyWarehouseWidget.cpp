@@ -61,7 +61,8 @@ void ColonyWarehouseWidget::render(SDL_Renderer* renderer, const Colonize::Colon
         int textX = binX + (20 - textW) / 2;
         const int textY = 194;
 
-        if (stockQty > capacity) {
+        const int binCapacity = (i == 0) ? 200 : capacity;
+        if (stockQty > binCapacity) {
             // Above stocking capability: entire number is dark red
             _screen.drawTextVirtual(s, textX, textY, darkRedCol, FontType::Tiny, TextAlign::Left);
         } else if (stockQty >= 100) {

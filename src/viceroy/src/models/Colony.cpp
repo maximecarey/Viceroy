@@ -2098,7 +2098,8 @@ bool Colony::isCarrierUnit(const Colonize::UnitData &unit,
 bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
                                     GameState &gameState, int cargoBin,
                                     int carrierUnitIndex, int targetSlot,
-                                    const Colonize::GameData *gameData) {
+                                    const Colonize::GameData *gameData,
+                                    int customAmount) {
   if (!gameData) {
     gameData = gameState.getGameData();
   }
@@ -2160,6 +2161,7 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
         carrier->cargoHold[targetSlot] < 100) {
       int space = 100 - carrier->cargoHold[targetSlot];
       int moveAmt = std::min(availableStock, space);
+      if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
       if (moveAmt >= 1) {
         carrier->cargoHold[targetSlot] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
@@ -2169,6 +2171,7 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     } else if (carrier->cargoHold[targetSlot] == 0) {
       if (passengerHolds + commodityHolds < capacity) {
         int moveAmt = std::min(100, availableStock);
+        if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
         if (moveAmt >= 1) {
           carrier->setCargoItem(targetSlot, static_cast<uint8_t>(cargoBin));
           carrier->cargoHold[targetSlot] = static_cast<uint8_t>(moveAmt);
@@ -2186,6 +2189,7 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
         carrier->cargoHold[s] < 100) {
       int space = 100 - carrier->cargoHold[s];
       int moveAmt = std::min(availableStock, space);
+      if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
       if (moveAmt >= 1) {
         carrier->cargoHold[s] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
@@ -2200,6 +2204,7 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     for (int s = 0; s < capacity; ++s) {
       if (carrier->cargoHold[s] == 0) {
         int moveAmt = std::min(100, availableStock);
+        if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
         if (moveAmt >= 1) {
           carrier->setCargoItem(s, static_cast<uint8_t>(cargoBin));
           carrier->cargoHold[s] = static_cast<uint8_t>(moveAmt);
@@ -2217,7 +2222,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
 bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
                                     GameState &gameState, int carrierUnitIndex,
                                     int slot,
-                                    const Colonize::GameData *gameData) {
+                                    const Colonize::GameData *gameData,
+                                    int customAmount) {
   if (!gameData) {
     gameData = gameState.getGameData();
   }
@@ -2230,16 +2236,19 @@ bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
     return false;
   if (slot < 0 || slot >= 6)
     return false;
-  if (slot >= carrier->holdsOccupied || carrier->cargoHold[slot] == 0)
+  if (carrier->cargoHold[slot] == 0)
     return false;
 
   uint8_t item = carrier->getCargoItem(slot);
   uint8_t amt = carrier->cargoHold[slot];
+  uint8_t actualAmt = (customAmount > 0) ? static_cast<uint8_t>(std::min<int>(amt, customAmount)) : amt;
   if (item < 16) {
-    colony.stock[item] += amt;
+    colony.stock[item] += actualAmt;
   }
-  carrier->cargoHold[slot] = 0;
-  carrier->setCargoItem(slot, 0);
+  carrier->cargoHold[slot] -= actualAmt;
+  if (carrier->cargoHold[slot] == 0) {
+    carrier->setCargoItem(slot, 0);
+  }
 
   auto contained =
       gameData ? MovementSystem::getContainedUnits(gameState, *gameData,

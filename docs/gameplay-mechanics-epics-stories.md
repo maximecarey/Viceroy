@@ -38,7 +38,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
 - **Colony Management, Economy & Turn Lifecycle (Epic 2 & Epic 9 — `[COMPLETE]`):**
   - Colony founding flow (`B`) with coastal (`@NOPORT`), native land (`@INDIANLAND`), and sequential `COLONY.TXT` naming (`UnitActionSystem`).
   - Interactive citizen drag-and-drop assignment across outdoor tiles, indoor workshops, harbor docks, fence gate sentry posts, and warehouse equipment bins, plus stockade minimum population floor (`@KEEPSTOCKADE`) and colony abandonment (`@ABANDON`) (`Colony`, `ColonyScreen`).
-  - Data-driven outdoor resource harvesting, indoor workshop manufacturing, building/unit construction queues, rush-buying (`@BUYME0`/`@BUYME1`), food consumption/growth/starvation, Sons of Liberty bonuses and Tory inefficiency penalties, church crosses, and Schoolhouse/College/University specialty training (`Colony`, `TurnSystem`).
+  - Data-driven outdoor resource harvesting, indoor workshop manufacturing, building/unit construction queues, rush-buying (`@BUYME0`/`@BUYME1`), food consumption/growth/starvation, Sons of Liberty bonuses and Tory inefficiency penalties, church crosses, Schoolhouse/College/University specialty training, and warehouse carrier cargo drag-and-drop transfer with warehouse capacity warnings (`@WAREHOUSEFULL`) (`Colony`, `ColonyScreen`, `TurnSystem`).
   - Two-phase calendar progression (1492–1600 annual, 1600–1850 seasonal), sequential turn-start alert queues, and `WoodcutScreen` overlays (`TurnSystem`).
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
@@ -547,9 +547,9 @@ flowchart TD
 - **So that** colony demographics evolve authentically.
 - **Acceptance Criteria:**
   - Food consumption: $2 \times \text{Colony Population}$ per turn.
-  - Surplus food accumulates in warehouse up to 199. When food reaches 200, a free colonist is generated on the colony grass and 200 food is consumed.
+  - Surplus food accumulates in warehouse up to 199. When food reaches 200, 200 food is consumed, a new Free Colonist unit is spawned at the colony coordinate (stationed outside at the fence gate), a `@NEWCOLONIST` alert with Domestic Advisor portrait (`MSS4.SS`) is displayed, and dismissing it automatically opens the colony view with the new colonist preselected at the gate ready for assignment.
   - If food deficit occurs and warehouse food is depleted, display `STARVE1`/`STARVE2` famine alert and permanently lose one colonist.
-  - Warehouse capacity limits: 100 tons (basic), 200 tons (Warehouse), 300 tons (Warehouse Expansion). Surplus cargo beyond capacity rots unless Custom House is present.
+  - Warehouse capacity limits: 100 tons (basic), 200 tons (Warehouse), 300 tons (Warehouse Expansion). Surplus cargo beyond capacity rots unless Custom House is present. Food (Cargo 0) is explicitly exempt from warehouse capacity spoilage (accumulating up to 200 for population growth). Non-food commodities exceeding capacity are clamped to capacity at turn start, triggering `@SPOIL1` (no warehouse or warehouse level 1) or `@SPOIL3` (warehouse expansion present).
 
 ##### Story 2.7: Sons of Liberty (SoL %) & Tory Inefficiency `[COMPLETED]`
 - **As a** Player,
@@ -622,7 +622,7 @@ flowchart TD
         - Clicking `(Previous)` navigates back to the previous page.
     - The menu remains open until a selection is made, Escape is pressed, or the user clicks outside.
 
-##### Story 2.11: Warehouse Commodity Loading, Hold Capacity & Unloading
+##### Story 2.11: Warehouse Commodity Loading, Hold Capacity & Unloading `[COMPLETED]`
 - **As a** Player,
 - **I want** to drag commodities from the colony warehouse bottom bar onto docked ships or wagon trains,
 - **So that** I can load goods for transport, trade, or transfer between settlements.
@@ -637,6 +637,56 @@ flowchart TD
     - Transferred quantity is between 1 and 100 units (`std::min(colonyStock, remainingHoldCapacity)`).
     - Colony stock is debited synchronously in `GameState`, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated.
   - **Cargo Unloading:** Clicking on an occupied cargo hold on the pier or dragging it back to the warehouse unloads the commodity into the colony stock and frees the hold.
+  - **Warehouse Capacity Warning on Unload (`@WAREHOUSEFULL`):**
+    - When unloading cargo from a carrier hold into the colony, if the commodity is not food (`item != 0`) and would cause colony stock to exceed current warehouse capacity (`stock + amount > capacity`), an advisory confirmation dialog (`@WAREHOUSEFULL`) is displayed with Domestic/Colony Advisor portrait (`MSS4.SS`).
+    - Placeholders populated: `%STRING0` (colony name), `%STRING1` (cargo name), `%NUMBER0` (current stock), `%NUMBER1` (warehouse capacity), and `%NUMBER2` (amount to unload).
+    - **Option 0:** *"Never mind."* cancels the unload, leaving the cargo intact in the carrier hold.
+    - **Option 1:** *"Unload the %STRING1 anyway."* unloads into the warehouse despite exceeding capacity.
+    - Food (`item == 0`) is explicitly exempt from warehouse capacity warnings and unloads directly without triggering confirmation.
+
+##### Story 2.12: Stationed Unit & Docked Ship Orders Menus (`@COLONYUNIT`) `[COMPLETED]`
+- **As a** Player,
+- **I want** to click on stationed military units at the gate, inside the military garrison tab, or docked ships/carriers at the pier,
+- **So that** I can change orders, toggle sentry/fortify status, reorder units, or board vessels directly from the colony screen.
+- **Acceptance Criteria:**
+  - **Stationed Military Units (`@UNITOPTIONS`):**
+    - Options: *Move to front*, *Clear orders*, *Sentry / Board ship*, *Fortify*, *No changes*.
+    - Reorders the active unit to the front of the garrison stack, clears orders (`order = 0`), sentries the unit (`order = 1`), fortifies the unit (`order = 2`), or cancels without changes.
+  - **Docked Ships & Wagon Trains (`@SHIPOPTIONS`):**
+    - Options: *Move to front*, *Clear orders*, *Sentry*, *Anchor in harbor ("Fortify")*, *Unload all cargo*, *No changes*.
+    - Allows cycling the active docked transport, putting ships in sentry mode, anchoring them (`order = 5`), or batch-unloading all cargo into the warehouse.
+
+##### Story 2.13: Custom House Automated Export Configuration (`@CUSTOM`) `[COMPLETED]`
+- **As a** Player,
+- **I want** to click on the Custom House building in the settlement lot view,
+- **So that** I can toggle automated European export schedules for each commodity.
+- **Acceptance Criteria:**
+  - Settlement lot hit-test detects clicks on the Custom House sprite (Sprite 18, 23x27) at `layout.customHouse`.
+  - Displays dialog `@CUSTOM` (`@checkbox`, `@smallfont`) populated with all 16 commodity types loaded dynamically from `Colonize::GameData`.
+  - Current export states are reflected as checkboxes based on the colony's 16-bit `customHouse` bitmask flags.
+  - Toggling items updates the bitmask flags synchronously in `ColonyData.customHouse`.
+
+##### Story 2.14: Colony Renaming Workflow (`@RENAMECOLONY`) `[COMPLETED]`
+- **As a** Player,
+- **I want** to click on the colony title in the top status bar,
+- **So that** I can rename the settlement at any time.
+- **Acceptance Criteria:**
+  - Clicking within the top bar title area (`vx in 25..295, vy in 0..14`) activates dialog `@RENAMECOLONY`.
+  - Input field is prepopulated with the settlement's current name.
+  - Confirmed input trims leading and trailing whitespace and writes the updated name into `colony.name`.
+
+##### Story 2.15: Keyboard Shortcuts & Partial Cargo Loading (`@HOWMUCH1`/`@HOWMUCH2`) `[COMPLETED]`
+- **As a** Player,
+- **I want** to use official Colonization keyboard shortcuts and specify custom commodity amounts,
+- **So that** I can manage colony views and transport cargo efficiently.
+- **Acceptance Criteria:**
+  - `M`: Toggle view mode (cycles Tab 0 -> Tab 1 -> Tab 2 -> Tab 0).
+  - `L`: Load most valuable cargo into the selected docked carrier (prioritized by European price via `GameState::getEuroPrice`, excluding defense goods Horses, Tools, and Muskets).
+  - `U`: Unload all cargo from the selected docked carrier into the colony warehouse.
+  - `[=]`: Load all of the selected warehouse cargo bin (up to 100 tons) into the docked carrier.
+  - `[+]` / `[Shift+=]`: Open `@HOWMUCH1` partial loading dialog (`How much %STRING0 should be loaded onto %STRING1 (0-%NUMBER0).`), allowing the player to enter a custom amount.
+  - `[-]`: Unload all cargo from the selected carrier hold into the warehouse.
+  - `[_]` / `[Shift+-]`: Open `@HOWMUCH2` partial unloading dialog (`How much %STRING0 should be unloaded from %STRING1 to %STRING2 (0-%NUMBER0).`), allowing the player to enter a custom amount.
 
 ---
 
