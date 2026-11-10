@@ -532,7 +532,7 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
     for (int i = 0; i < numIcons; ++i) {
         int ix = iconsStartX + i * step;
         size_t sIdx = spriteIndices[i];
-        int spriteDrawY = (sIdx == 22) ? (startY - 2) : (startY - 1);
+        int spriteDrawY = startY - 1;
         drawSprite(renderer, assetManager, sheetName, sIdx, ix, spriteDrawY, scaleX, scaleY);
         if (overlaySpriteIdx >= 0) {
             drawSprite(renderer, assetManager, sheetName, static_cast<size_t>(overlaySpriteIdx), ix, spriteDrawY, scaleX, scaleY);
