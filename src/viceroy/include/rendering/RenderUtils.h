@@ -221,6 +221,43 @@ int drawResourceIcons(SDL_Renderer* renderer,
                       int defaultStep = 0,
                       int minStep = 0);
 
+/**
+ * Draws a heterogeneous sequence of repeating resource icons horizontally with space fitting.
+ *
+ * @param renderer SDL renderer.
+ * @param assetManager Asset manager to load sprites.
+ * @param fontManager Font manager for number mode.
+ * @param textCache Text cache for text rendering.
+ * @param sheetName Sprite sheet name (e.g. "ICONS.SS").
+ * @param spriteIndices Vector of sprite indices for each icon.
+ * @param startX Starting X position in virtual coordinates.
+ * @param startY Starting Y position in virtual coordinates.
+ * @param availableWidth Maximum width allowed for this group.
+ * @param drawNumber True if count badge should be drawn over the icons.
+ * @param scaleX Horizontal render scale.
+ * @param scaleY Vertical render scale.
+ * @param overlaySpriteIdx Optional overlay sprite index (-1 for none).
+ * @param center Center icons within availableWidth if total span < availableWidth.
+ * @param defaultStep Default spacing between consecutive icon origins.
+ * @param minStep Minimum allowable spacing between icon origins when compressed.
+ * @return Virtual width consumed by the rendered icons.
+ */
+int drawResourceIconSequence(SDL_Renderer* renderer,
+                             AssetManager* assetManager,
+                             FontManager* fontManager,
+                             TextCache* textCache,
+                             const std::string& sheetName,
+                             const std::vector<size_t>& spriteIndices,
+                             int startX, int startY,
+                             int availableWidth,
+                             bool drawNumber = false,
+                             float scaleX = 1.0f,
+                             float scaleY = 1.0f,
+                             int overlaySpriteIdx = -1,
+                             bool center = false,
+                             int defaultStep = 0,
+                             int minStep = 0);
+
 // ========================================================================
 // Text Rendering & Measurement
 // ========================================================================

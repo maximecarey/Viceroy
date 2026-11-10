@@ -452,32 +452,33 @@ int drawOption(SDL_Renderer* renderer,
     return lineHeight;
 }
 
-int drawResourceIcons(SDL_Renderer* renderer,
-                      AssetManager* assetManager,
-                      FontManager* fontManager,
-                      TextCache* textCache,
-                      const std::string& sheetName,
-                      size_t spriteIdx,
-                      int count,
-                      int startX, int startY,
-                      int availableWidth,
-                      bool drawNumber,
-                      float scaleX,
-                      float scaleY,
-                      int overlaySpriteIdx,
-                      bool center,
-                      int defaultStep,
-                      int minStep) {
-    if (!renderer || count <= 0 || availableWidth <= 0) {
+int drawResourceIconSequence(SDL_Renderer* renderer,
+                             AssetManager* assetManager,
+                             FontManager* fontManager,
+                             TextCache* textCache,
+                             const std::string& sheetName,
+                             const std::vector<size_t>& spriteIndices,
+                             int startX, int startY,
+                             int availableWidth,
+                             bool drawNumber,
+                             float scaleX,
+                             float scaleY,
+                             int overlaySpriteIdx,
+                             bool center,
+                             int defaultStep,
+                             int minStep) {
+    if (!renderer || spriteIndices.empty() || availableWidth <= 0) {
         return 0;
     }
+
+    int count = static_cast<int>(spriteIndices.size());
 
     // 1. Determine sprite dimensions from sprite sheet
     int spriteW = 8;
     if (assetManager) {
         auto sheet = assetManager->loadSpriteSheet(sheetName);
-        if (sheet && sheet->data && spriteIdx < sheet->data->getSpriteCount()) {
-            spriteW = sheet->data->getSprite(spriteIdx).getWidth();
+        if (sheet && sheet->data && !spriteIndices.empty() && spriteIndices[0] < sheet->data->getSpriteCount()) {
+            spriteW = sheet->data->getSprite(spriteIndices[0]).getWidth();
         }
     }
 
@@ -503,7 +504,6 @@ int drawResourceIcons(SDL_Renderer* renderer,
     }
 
     int iconsStartX = actualStartX;
-    int spriteDrawY = (spriteIdx == 22) ? (startY - 2) : (startY - 1);
 
     int numIcons = count;
     int step = defaultStep;
@@ -531,7 +531,9 @@ int drawResourceIcons(SDL_Renderer* renderer,
     // 3. Draw repeating resource icons (unindented, starting at actualStartX)
     for (int i = 0; i < numIcons; ++i) {
         int ix = iconsStartX + i * step;
-        drawSprite(renderer, assetManager, sheetName, spriteIdx, ix, spriteDrawY, scaleX, scaleY);
+        size_t sIdx = spriteIndices[i];
+        int spriteDrawY = (sIdx == 22) ? (startY - 2) : (startY - 1);
+        drawSprite(renderer, assetManager, sheetName, sIdx, ix, spriteDrawY, scaleX, scaleY);
         if (overlaySpriteIdx >= 0) {
             drawSprite(renderer, assetManager, sheetName, static_cast<size_t>(overlaySpriteIdx), ix, spriteDrawY, scaleX, scaleY);
         }
@@ -554,6 +556,30 @@ int drawResourceIcons(SDL_Renderer* renderer,
 
     int finalSpan = std::max(totalSpan, shouldDrawNumber ? boxW : 0);
     return std::min(finalSpan, availableWidth);
+}
+
+int drawResourceIcons(SDL_Renderer* renderer,
+                      AssetManager* assetManager,
+                      FontManager* fontManager,
+                      TextCache* textCache,
+                      const std::string& sheetName,
+                      size_t spriteIdx,
+                      int count,
+                      int startX, int startY,
+                      int availableWidth,
+                      bool drawNumber,
+                      float scaleX,
+                      float scaleY,
+                      int overlaySpriteIdx,
+                      bool center,
+                      int defaultStep,
+                      int minStep) {
+    if (count <= 0) return 0;
+    std::vector<size_t> indices(count, spriteIdx);
+    return drawResourceIconSequence(renderer, assetManager, fontManager, textCache,
+                                    sheetName, indices, startX, startY, availableWidth,
+                                    drawNumber, scaleX, scaleY, overlaySpriteIdx,
+                                    center, defaultStep, minStep);
 }
 
 } // namespace Viceroy

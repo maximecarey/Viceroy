@@ -442,6 +442,24 @@ int Screen::drawResourceIcons(const std::string& sheetName,
                              drawNumber, getScaleX(), getScaleY(), overlaySpriteIdx, center, defaultStep, minStep);
 }
 
+int Screen::drawResourceIconSequence(SDL_Renderer* renderer,
+                                     const std::string& sheetName,
+                                     const std::vector<size_t>& spriteIndices,
+                                     int startX, int startY,
+                                     int availableWidth,
+                                     bool drawNumber,
+                                     float scaleX,
+                                     float scaleY,
+                                     int overlaySpriteIdx,
+                                     bool center,
+                                     int defaultStep,
+                                     int minStep) {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    return Viceroy::drawResourceIconSequence(targetRenderer, _assetManager, _fontManager.get(), _textCache.get(),
+                                             sheetName, spriteIndices, startX, startY, availableWidth,
+                                             drawNumber, scaleX, scaleY, overlaySpriteIdx, center, defaultStep, minStep);
+}
+
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
     assert(_renderer != nullptr && "Screen::fillTiledTexture called without an active renderer");
     Viceroy::fillTiledTexture(_renderer, texture, rect, srcTile, getScaleX(), getScaleY());

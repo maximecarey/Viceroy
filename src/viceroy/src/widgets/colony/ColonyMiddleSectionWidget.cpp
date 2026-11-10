@@ -140,6 +140,7 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   int requiredFood = static_cast<int>(colony.population) * 2;
   int totalFood = colonyModel.calculateGrossFoodProduction();
   int totalFish = colonyModel.calculateGrossFishProduction();
+  int totalCorn = std::max(0, totalFood - totalFish);
   int horseCapacity = 0;
   int horsesBred = colonyModel.calculateHorseBreeding(horseCapacity);
   int totalConsumed = requiredFood + horsesBred;
@@ -149,37 +150,53 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   int crossCount = colonyModel.calculateCrossProduction();
   int bellCount = colonyModel.calculateBellProduction();
 
+  int consumedCorn = std::min(totalCorn, consumedFood);
+  int consumedFish = consumedFood - consumedCorn;
+  int surplusCorn = totalCorn - consumedCorn;
+  int surplusFish = totalFish - consumedFish;
+
   const size_t cornSprite = static_cast<size_t>(Colonize::Icons::Cargo::Food);
   const size_t fishSprite = static_cast<size_t>(Colonize::Icons::Production::Fish);
   const size_t crossSprite = static_cast<size_t>(Colonize::Icons::Production::Cross);
   const size_t bellSprite = static_cast<size_t>(Colonize::Icons::Production::Bell);
 
   struct ResourceGroup {
-    size_t spriteIdx;
-    int count;
+    std::vector<size_t> spriteIndices;
     int overlaySpriteIdx = -1;
   };
   std::vector<ResourceGroup> groups;
 
   if (consumedFood > 0) {
-    size_t consumedSprite = (totalFish >= (totalFood - totalFish)) ? fishSprite : cornSprite;
-    groups.push_back({consumedSprite, consumedFood, -1});
+    ResourceGroup g;
+    g.spriteIndices.reserve(consumedFood);
+    for (int i = 0; i < consumedCorn; ++i) g.spriteIndices.push_back(cornSprite);
+    for (int i = 0; i < consumedFish; ++i) g.spriteIndices.push_back(fishSprite);
+    groups.push_back(std::move(g));
   }
 
   if (missingFood > 0) {
-    groups.push_back({cornSprite, missingFood, 55});
+    ResourceGroup g;
+    g.spriteIndices.assign(missingFood, cornSprite);
+    g.overlaySpriteIdx = 55;
+    groups.push_back(std::move(g));
   } else if (surplusFood > 0) {
-    int consumedFish = std::min(consumedFood, totalFish);
-    size_t surplusSprite = (totalFish > consumedFish) ? fishSprite : cornSprite;
-    groups.push_back({surplusSprite, surplusFood, -1});
+    ResourceGroup g;
+    g.spriteIndices.reserve(surplusFood);
+    for (int i = 0; i < surplusCorn; ++i) g.spriteIndices.push_back(cornSprite);
+    for (int i = 0; i < surplusFish; ++i) g.spriteIndices.push_back(fishSprite);
+    groups.push_back(std::move(g));
   }
 
   if (crossCount > 0) {
-    groups.push_back({crossSprite, crossCount, -1});
+    ResourceGroup g;
+    g.spriteIndices.assign(crossCount, crossSprite);
+    groups.push_back(std::move(g));
   }
 
   if (bellCount > 0) {
-    groups.push_back({bellSprite, bellCount, -1});
+    ResourceGroup g;
+    g.spriteIndices.assign(bellCount, bellSprite);
+    groups.push_back(std::move(g));
   }
 
   if (groups.empty()) {
@@ -202,7 +219,8 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   std::vector<int> naturalW(numGroups);
   int totalNatural = 0;
   for (int i = 0; i < numGroups; ++i) {
-    naturalW[i] = (groups[i].count == 1) ? baseGroupW : (baseGroupW + (groups[i].count - 1) * 8);
+    int count = static_cast<int>(groups[i].spriteIndices.size());
+    naturalW[i] = (count == 1) ? baseGroupW : (baseGroupW + (count - 1) * 8);
     totalNatural += naturalW[i];
   }
 
@@ -258,8 +276,8 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     }
     avail = std::max(baseGroupW, avail);
 
-    int used = _screen.drawResourceIcons(
-        renderer, "ICONS.SS", g.spriteIdx, g.count, curX, 163, avail,
+    int used = _screen.drawResourceIconSequence(
+        renderer, "ICONS.SS", g.spriteIndices, curX, 163, avail,
         showNums, scaleX, scaleY, g.overlaySpriteIdx, false, 8, 2);
 
     int advance = (used > 0) ? used : allocW[i];

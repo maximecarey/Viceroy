@@ -398,6 +398,19 @@ public:
                           int defaultStep = 0,
                           int minStep = 0);
 
+    int drawResourceIconSequence(SDL_Renderer* renderer,
+                                 const std::string& sheetName,
+                                 const std::vector<size_t>& spriteIndices,
+                                 int startX, int startY,
+                                 int availableWidth,
+                                 bool drawNumber = false,
+                                 float scaleX = 1.0f,
+                                 float scaleY = 1.0f,
+                                 int overlaySpriteIdx = -1,
+                                 bool center = false,
+                                 int defaultStep = 0,
+                                 int minStep = 0);
+
     /**
      * Tile a sprite from a sprite sheet across a target rectangle.
      * @param rect Target rectangle (in virtual 320x200 coordinates).

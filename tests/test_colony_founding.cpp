@@ -2122,6 +2122,73 @@ void test_lower_left_food_fish_and_town_hall_bells() {
         }
     }
 
+    // Test mixed food and fish consumption and surplus accounting
+    {
+        // Scenario A: 2 corn produced, 4 fish produced, 2 pop (needs 4 food)
+        int totalFood = 6;
+        int totalFish = 4;
+        int totalCorn = totalFood - totalFish; // 2
+        int consumedFood = 4;
+        int surplusFood = 2;
+        int consumedCorn = std::min(totalCorn, consumedFood); // 2
+        int consumedFish = consumedFood - consumedCorn; // 2
+        int surplusCorn = totalCorn - consumedCorn; // 0
+        int surplusFish = totalFish - consumedFish; // 2
+
+        assert(consumedCorn == 2);
+        assert(consumedFish == 2);
+        assert(surplusCorn == 0);
+        assert(surplusFish == 2);
+        assert(consumedCorn + consumedFish == consumedFood);
+        assert(surplusCorn + surplusFish == surplusFood);
+        assert(consumedCorn + surplusCorn == totalCorn);
+        assert(consumedFish + surplusFish == totalFish);
+
+        std::vector<size_t> consumedGroup;
+        for (int i = 0; i < consumedCorn; ++i) consumedGroup.push_back(22);
+        for (int i = 0; i < consumedFish; ++i) consumedGroup.push_back(57);
+        assert(consumedGroup.size() == 4);
+        assert(consumedGroup[0] == 22 && consumedGroup[1] == 22 && consumedGroup[2] == 57 && consumedGroup[3] == 57);
+
+        std::vector<size_t> surplusGroup;
+        for (int i = 0; i < surplusCorn; ++i) surplusGroup.push_back(22);
+        for (int i = 0; i < surplusFish; ++i) surplusGroup.push_back(57);
+        assert(surplusGroup.size() == 2);
+        assert(surplusGroup[0] == 57 && surplusGroup[1] == 57);
+
+        // Scenario B: 5 corn produced, 2 fish produced, 2 pop (needs 4 food)
+        totalFood = 7;
+        totalFish = 2;
+        totalCorn = 5;
+        consumedFood = 4;
+        surplusFood = 3;
+        consumedCorn = std::min(totalCorn, consumedFood); // 4
+        consumedFish = consumedFood - consumedCorn; // 0
+        surplusCorn = totalCorn - consumedCorn; // 1
+        surplusFish = totalFish - consumedFish; // 2
+
+        assert(consumedCorn == 4);
+        assert(consumedFish == 0);
+        assert(surplusCorn == 1);
+        assert(surplusFish == 2);
+        assert(consumedCorn + consumedFish == consumedFood);
+        assert(surplusCorn + surplusFish == surplusFood);
+        assert(consumedCorn + surplusCorn == totalCorn);
+        assert(consumedFish + surplusFish == totalFish);
+
+        consumedGroup.clear();
+        for (int i = 0; i < consumedCorn; ++i) consumedGroup.push_back(22);
+        for (int i = 0; i < consumedFish; ++i) consumedGroup.push_back(57);
+        assert(consumedGroup.size() == 4);
+        for (size_t s : consumedGroup) assert(s == 22);
+
+        surplusGroup.clear();
+        for (int i = 0; i < surplusCorn; ++i) surplusGroup.push_back(22);
+        for (int i = 0; i < surplusFish; ++i) surplusGroup.push_back(57);
+        assert(surplusGroup.size() == 3);
+        assert(surplusGroup[0] == 22 && surplusGroup[1] == 57 && surplusGroup[2] == 57);
+    }
+
     std::cout << "  -> Passed!" << std::endl;
 }
 
