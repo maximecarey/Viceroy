@@ -252,6 +252,7 @@ private:
     TerrainBlender _terrainBlender;
     std::shared_ptr<const CachedSpriteSheet> _iconsSheet;
     std::shared_ptr<Dialog> _activeDialog;
+    bool _ignoreDialogMouseUp = false;
 
     // Drag-and-drop state
     bool _isDragging = false;

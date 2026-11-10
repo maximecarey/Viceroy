@@ -715,6 +715,7 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent& keyEvent) {
 ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
     if (button == SDL_BUTTON_RIGHT) {
         if (_activeUnitType == ActiveUnitType::Citizen && _selectedCitizenIndex >= 0) {
+            _ignoreDialogMouseUp = true;
             promptClearSpecialtyDialog(_selectedCitizenIndex);
             return ScreenResult::Continue;
         }
@@ -745,6 +746,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
 
         // 4. Click on construction controls in Tab 2 (vx in 206..303, vy in 128..178 when _activeViewMode == 2)
         if (_activeViewMode == 2 && vx >= 206 && vx <= 303 && vy >= 128 && vy <= 178) {
+            _ignoreDialogMouseUp = true;
             if (vx >= 212 && vx <= 245 && vy >= 135 && vy <= 152) {
                 promptRushBuyDialog();
             } else {
@@ -1458,6 +1460,12 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event& event) {
     }
 
     if (_activeDialog) {
+        if (event.type == SDL_MOUSEBUTTONUP && _ignoreDialogMouseUp) {
+            _ignoreDialogMouseUp = false;
+            return ScreenResult::Continue;
+        }
+        _ignoreDialogMouseUp = false;
+
         Dialog* currentDialogPtr = _activeDialog.get();
         auto onDismiss = [this]() {
             _activeDialog.reset();

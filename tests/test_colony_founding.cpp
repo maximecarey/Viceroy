@@ -955,6 +955,14 @@ void test_colony_view_modes_and_buttons() {
     clickEvent.button.y = 140;
     colonyScreen.handleEvent(clickEvent);
     assert(colonyScreen.getActiveDialog() != nullptr);
+    // Mouse button release must NOT immediately dismiss the dialog
+    SDL_Event releaseEvent{};
+    releaseEvent.type = SDL_MOUSEBUTTONUP;
+    releaseEvent.button.button = SDL_BUTTON_LEFT;
+    releaseEvent.button.x = 220;
+    releaseEvent.button.y = 140;
+    colonyScreen.handleEvent(releaseEvent);
+    assert(colonyScreen.getActiveDialog() != nullptr);
     colonyScreen.closeActiveDialog();
     assert(colonyScreen.getActiveDialog() == nullptr);
 
@@ -962,6 +970,11 @@ void test_colony_view_modes_and_buttons() {
     clickEvent.button.x = 280;
     clickEvent.button.y = 140;
     colonyScreen.handleEvent(clickEvent);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    // Mouse button release must NOT immediately dismiss the dialog
+    releaseEvent.button.x = 280;
+    releaseEvent.button.y = 140;
+    colonyScreen.handleEvent(releaseEvent);
     assert(colonyScreen.getActiveDialog() != nullptr);
     colonyScreen.closeActiveDialog();
     assert(colonyScreen.getActiveDialog() == nullptr);
