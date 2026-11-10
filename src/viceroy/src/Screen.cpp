@@ -134,6 +134,11 @@ const Colonize::TextFile* Screen::getMenuText() const {
 bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                                std::function<void()> onDismiss,
                                std::function<void(int optionIndex)> onActivated) {
+    if (&dialog != _lastModalDialog) {
+        _lastModalDialog = &dialog;
+        _modalMouseDownReceived = false;
+    }
+
     if (!_dialogRenderer) {
         if (event.type == SDL_KEYDOWN) {
             if (event.key.keysym.sym == SDLK_ESCAPE ||
@@ -163,6 +168,7 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     }
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        _modalMouseDownReceived = true;
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
         if (optionIndex.has_value() && *optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
             dialog.getOptions()[*optionIndex].enabled) {
@@ -174,6 +180,12 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     }
 
     if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+        if (!_modalMouseDownReceived) {
+            // Ignore stray mouse up from the click that originally triggered opening this dialog
+            return true;
+        }
+        _modalMouseDownReceived = false;
+
         if (dialog.getOptions().empty()) {
             if (onDismiss) {
                 onDismiss();
