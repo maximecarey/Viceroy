@@ -173,6 +173,19 @@ static size_t getSpriteIndexForCargo(Colonize::CargoType cargo) {
   return 22;
 }
 
+static int calculateColonySolPct(const Colonize::ColonyData &colony,
+                                const GameState &gameState) {
+  uint32_t rebels = colony.rebelDividend;
+  uint32_t divisor = colony.rebelDivisor;
+  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
+  // Simon Bolivar (Story 4.4): Increases Sons of Liberty sentiment by +20% across all colonies
+  if (gameState.hasFoundingFather(colony.nation,
+                                  Colonize::FoundingFatherId::SimonBolivar)) {
+    solPct += 20;
+  }
+  return std::clamp(solPct, 0, 100);
+}
+
 TileYield Colony::calculateWorkedTileYield(const Colonize::ColonyData &colony,
                                            int offsetIdx,
                                            const GameState &gameState,
@@ -363,6 +376,10 @@ TileYield Colony::calculatePotentialWorkedTileYield(
     // Expert specialist (Farmer, Planters, Miner, Fisherman, etc.) doubles base
     // yield
     multipliedYield = effectiveBase * 2;
+    // Henry Hudson: Expert Fur Trapper yield +100% (doubles specialist output)
+    if (prof == 4 && gameState.hasFoundingFather(colony.nation, Colonize::FoundingFatherId::HenryHudson)) {
+      multipliedYield = effectiveBase * 4;
+    }
   } else if (prof == 27) {
     // Indian Convert (27): +1 to outdoor gathering (FUN_15d9_18be)
     if (job <= 8 && effectiveBase > 0) {
@@ -538,10 +555,7 @@ TileYield Colony::calculatePotentialWorkedTileYield(
 
   // Sons of Liberty (SoL) & Tory Sentiment modifiers
   int solBonus = 0;
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = calculateColonySolPct(colony, gameState);
 
   if (solPct == 100) {
     solBonus += 2;
@@ -622,10 +636,7 @@ Colony::calculateCenterTileYield(const Colonize::ColonyData &colony,
   }
 
   // SoL / Tory modifier on food
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = calculateColonySolPct(colony, gameState);
   if (solPct == 100)
     foodYield += 2;
   else if (solPct >= 50)
@@ -953,10 +964,7 @@ int Colony::calculateCrossProduction(const Colonize::ColonyData &colony,
   int crosses = baseCrosses + preacherCrosses;
 
   // Sons of Liberty bonus
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = calculateColonySolPct(colony, gameState);
   if (solPct == 100)
     crosses += 2;
   else if (solPct >= 50)
@@ -1003,10 +1011,7 @@ int Colony::calculateBellProduction(const Colonize::ColonyData &colony,
   }
 
   // Sons of Liberty bonus
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = calculateColonySolPct(colony, gameState);
   if (solPct == 100)
     bells += 2;
   else if (solPct >= 50)
@@ -1485,10 +1490,7 @@ int Colony::calculateIndoorWorkerProduction(
     const Colonize::ColonyData &colony, uint8_t occupation,
     uint8_t citizenProfession, const GameState &gameState,
     const Colonize::GameData * /*gameData*/) {
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = calculateColonySolPct(colony, gameState);
 
   if (occupation >= 9 && occupation <= 15) {
     int tier = getBuildingTierForOccupation(colony.buildings, occupation);
@@ -1619,6 +1621,10 @@ Colony::getAvailableConstructionProjects(const Colonize::ColonyData &colony,
     if (def.requiresCoastal && !coastal)
       continue;
     if (def.requiresAdamSmith && !hasAdamSmith)
+      continue;
+    if (def.family == BuildingFamily::CustomHouse &&
+        !gameState.hasFoundingFather(colony.nation,
+                                     Colonize::FoundingFatherId::PeterStuyvesant))
       continue;
 
     if (getBuildingFamilyLevel(colony.buildings, def.family) == def.tier - 1) {

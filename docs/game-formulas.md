@@ -524,24 +524,87 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 
 There are 25 Founding Fathers across 5 categories (Exploration, Trade, Military, Political, Religious).
 
-### Founding Father Bell Requirement Curve
-The total national Liberty Bells required to elect the $M$-th Founding Father ($M = 1, 2, \dots, 25$):
+### Founding Father Bell Requirement Curve (Reverse-Engineered `VICEROY.EXE:0x3c0b6`)
+The total national Liberty Bells required to elect the next Founding Father is determined by difficulty $D \in [0, 4]$, current count of elected fathers $C$, and century era milestones:
 
-$$\text{Bells Required}(M) = B_0 + M \times (M - 1) \times \text{Scale}_{\text{diff}}$$
+1. **Base Scale ($S$):**
+   - **Human Players:** $S = (D + 3) \times 16$
+   - **AI Powers:** $S = (14 - D) \times 8$
 
-Standard difficulty progression table:
-$$\text{Cost Sequence} = [20, 40, 80, 140, 220, 320, 440, 580, 740, 920, 1120, 1340, \dots]$$
+2. **Era Milestone Multipliers (50-Year Milestones):**
+   For each milestone passed ($\text{Year} \ge 1600, 1650, 1700, 1750$):
+   $$S \leftarrow \lfloor S \times 1.5 \rfloor = S + \lfloor S / 2 \rfloor$$
+
+3. **Pre-Independence Requirement:**
+   $$\text{Bells Required} = (C + 1) \times S + 1$$
+   *Exception:* For the very first Founding Father ($C = 0$), the requirement is halved:
+   $$\text{First Father Required} = \left\lfloor \frac{S + 1}{2} \right\rfloor$$
+
+4. **Post-Declaration of Independence:**
+   Once independence is declared, election requirements shift to:
+   $$\text{Bells Required} = D \times 1500 + 2000$$
+
+Standard Discoverer ($D=0$) Pre-1600 Progression:
+- $S = 48$
+- 1st Father ($C=0$): $\lfloor 49 / 2 \rfloor = 24$
+- 2nd Father ($C=1$): $2 \times 48 + 1 = 97$
+- 3rd Father ($C=2$): $3 \times 48 + 1 = 145$
+- 4th Father ($C=3$): $4 \times 48 + 1 = 193$
 
 ### Key Numerical Effects of Selected Fathers
 - **Peter Minuit:** Native land purchases cost $0$ gold.
 - **Hernando de Soto:** Lost City Rumor exploration always yields positive outcomes; unit sight radius $+1$.
-- **Henry Hudson:** Fur Trapper output $+100\%$.
+- **Ferdinand Magellan:** Naval movement points $+1$ (+3 sub-movement points); transatlantic transit time reduced.
+- **Francisco de Coronado:** All existing colonies revealed on map along with a $3 \times 3$ tile perimeter.
+- **Henry Hudson:** Expert Fur Trapper output $+100\%$ ($4\times$ base yield).
+- **Jakob Fugger:** Erases memory of boycotts; back-taxes forgiven and boycott bitmap reset.
+- **Peter Stuyvesant:** Enables construction of Custom Houses.
+- **Adam Smith:** Enables construction of factory-level buildings.
+- **Jan de Witt:** Enables trade with foreign European colonies.
+- **Sieur de La Salle:** All new or growing colonies automatically receive a stockade upon reaching population 3.
+- **Hernan Cortes:** Conquered native settlements always yield treasure, and more of it.
+- **Francis Drake:** Increases combat strength of all privateers by $+50\%$.
+- **John Paul Jones:** Grants an immediate free Frigate.
 - **Paul Revere:** When an unarmed colonist inside a fortified colony is attacked, if muskets exist in the warehouse, they automatically equip muskets to defend as a Soldier.
-- **John Paul Jones:** Grants a free Frigate.
-- **Benjamin Franklin:** Foreign European powers always accept peace proposals; native wars dampened.
-- **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn.
-- **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$.
 - **George Washington:** Promotes non-veteran soldiers to Veteran Soldiers after winning combat without needing an academy.
+- **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$.
+- **Benjamin Franklin:** Foreign European powers always accept peace proposals; native wars dampened.
+- **Thomas Jefferson:** Increases statesman Liberty Bell production by $+50\%$.
+- **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn.
+- **Pocahontas:** All Indian tensions reduced to content; alarm generated half as fast.
+- **Father Jean de Brebeuf:** All missionaries function as experts.
+- **William Brewster:** Player chooses dock immigrants; removes criminals/servants from dock queue.
+- **Bartolome de Las Casas:** All currently existing Indian converts in colonies instantly assimilate into free colonists.
+- **William Penn:** Cross production increased by $+50\%$ across all colonies.
+- **Juan de Sepulveda:** Increases chance that subjugated Indians convert.
+
+### Continental Congress Sprite Layout & Layering Order (`VICEROY.EXE:0x1eafa`)
+The Continental Congress screen composites all 25 fathers onto `CCBKGD.PIK` in the following exact Z-index back-to-front rendering order:
+1. Francisco de Coronado (`CC-06.SS` at $x=5, y=33$)
+2. William Brewster (`CC-20.SS` at $x=73, y=39$)
+3. Jakob Fugger (`CC-01.SS` at $x=110, y=41$)
+4. Juan de Sepulveda (`CC-23.SS` at $x=168, y=44$)
+5. Bartolome de Las Casas (`CC-24.SS` at $x=197, y=39$)
+6. Jean de Brebeuf (`CC-22.SS` at $x=228, y=42$)
+7. Hernando de Soto (`CC-07.SS` at $x=282, y=32$)
+8. Peter Stuyvesant (`CC-03.SS` at $x=39, y=40$)
+9. Henry Hudson (`CC-08.SS` at $x=97, y=46$)
+10. Simon Bolivar (`CC-18.SS` at $x=184, y=37$)
+11. Jan de Witt (`CC-04.SS` at $x=242, y=34$)
+12. William Penn (`CC-21.SS` at $x=15, y=47$)
+13. Hernan Cortes (`CC-10.SS` at $x=131, y=39$)
+14. Francis Drake (`CC-13.SS` at $x=190, y=53$)
+15. Adam Smith (`CC-00.SS` at $x=253, y=46$)
+16. Thomas Paine (`CC-17.SS` at $x=0, y=53$)
+17. Ferdinand Magellan (`CC-05.SS` at $x=50, y=54$)
+18. Paul Revere (`CC-12.SS` at $x=0, y=64$)
+19. Thomas Jefferson (`CC-15.SS` at $x=96, y=56$)
+20. George Washington (`CC-11.SS` at $x=154, y=60$)
+21. Peter Minuit (`CC-02.SS` at $x=268, y=61$)
+22. Sieur de La Salle (`CC-09.SS` at $x=39, y=65$)
+23. John Paul Jones (`CC-14.SS` at $x=225, y=64$)
+24. Benjamin Franklin (`CC-19.SS` at $x=118, y=86$)
+25. Pocahontas (`CC-16.SS` at $x=243, y=67$)
 
 ---
 

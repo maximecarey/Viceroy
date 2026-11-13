@@ -46,13 +46,18 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Dynamic commodity trading and price fluctuations: bid/ask pricing, tax deductions, volume accumulation in `TradeData`, price drop/rise thresholds down to floors and up to ceilings, and Dutch market stability trait.
   - Royal tax hikes and Boston Tea Party boycotts: periodic King tax demands (`@KINGTAX`), player choices to kiss pinky ring or hold a Tea Party boycott (`@TEAPARTY`), cargo dumped into sea at colonial harbor, parliamentary boycott flags, and boycott resolution via back-taxes (`@KISSUP`) or *Jakob Fugger* in Continental Congress.
   - Immigrant recruitment, specialist university training (`@KINGRECRUIT`), shipyard purchases (`@PURCHASE`), dock colonist orders (`@EUROPEARM`), and escalating artillery costs.
+- **Continental Congress & Founding Fathers System (Epic 4 — `[COMPLETE]`):**
+  - National liberty bell accumulation from colony turn ticks into `libertyBellsTotal` and `libertyBellsLastTurn`.
+  - Ground-truth reverse-engineered election threshold formulas (`VICEROY.EXE:0x3c0b6`) factoring difficulty, prior father count, 50-year century milestones, and post-declaration threshold.
+  - Founding father nomination dialogs (`@WHICHFREEDOM`) and election announcements (`@FREEDOM`) associated with the Political Advisor.
+  - Full passive and immediate traits implemented across all 25 Founding Fathers (Fugger boycott clearance, John Paul Jones frigate gift, Las Casas native convert assimilation, Coronado colony visibility, Hudson fur yield, Stuyvesant Custom House unlock, Bolivar SoL boost, Magellan naval MP bonus, Paine tax bells, La Salle stockade, etc.).
+  - Interactive `CongressScreen` (`F3` hotkey / menu) with ground-truth Z-index compositing (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, 3, and 9 completed, the remaining gameplay implementation spans Epics 4–8 and 10–12:
+With Epics 1, 2, 3, 4, and 9 completed, the remaining gameplay implementation spans Epics 5–8 and 10–12:
 
-1. **Continental Congress & Founding Fathers (Epic 4):** Liberty bell election curve, Founding Father nomination dialogs, `CongressScreen`, and the remaining passive traits of all 25 Founding Fathers.
-2. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
+1. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
 3. **Combat Resolution & Naval Engagements (Epic 6):** Combat odds evaluation, terrain/fortification modifiers, probabilistic battle resolution, unit demotion/loss cascade, colony sieges, and privateer commerce raiding.
 4. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
 5. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
@@ -838,14 +843,24 @@ flowchart TD
   - **William Penn:** Cross production increased by $+50\%$ across all colonies.
   - **Juan de Sepulveda:** Increases chance that subjugated Indians convert.
 
-##### Story 4.5: Continental Congress Status Screen (`CongressScreen`)
+##### Story 4.5: Continental Congress Status Screen (`CongressScreen`) `[COMPLETED]`
 - **As a** Player,
-- **I want** an interactive Congress status screen showing all elected Founding Fathers and current progress toward the next election,
-- **So that** I can review my political cabinet at any time.
+- **I want** an interactive Congress status sequence showing national activities followed by the assembled Congress chamber,
+- **So that** I can review my political progress, expeditionary threat, and political cabinet at any time.
 - **Acceptance Criteria:**
-  - Screen displays 5 category columns (Exploration, Trade, Military, Political, Religious) with portraits of elected fathers.
-  - Progress bar showing current national bells vs next requirement threshold.
-  - Accessible via `F3` hotkey and `REPORTS/Continental Congress` menu item.
+  - **Screen 1 (`REPORT3.PIK` - Continental Congress Activities):**
+    - Rendered using authentic `FONTTINY.FF` (`FontType::Tiny`) with mixed-case text support.
+    - Title: `"CONTINENTAL CONGRESS ACTIVITIES"` centered in White at $x = 160, y = 5$.
+    - Next session candidate name in Gold at $x = 4, y = 24$ with Liberty Bell compacted progress row (`ICONS.SS:62`) and black count badge (`drawResourceIcons`).
+    - National Rebel Sentiment % vs Tory Sentiment % in Gold at $x = 4, y = 58$ with 15 sentiment icons (Flag `ICONS.SS:123` / Crown `ICONS.SS:124`) at $y = 68$.
+    - Royal Expeditionary Force nationality composition title in Gold at $x = 4, y = 90$ with unit sprites and black count badges (`drawResourceIcons` for Regulars: 125, Cavalry: 126, Artillery: 9, Man-O-War: 127).
+    - Listing of elected Founding Fathers, wrapped and spaced in White at $x = 4, y = 134$.
+    - Red outlined `"OK"` button at bottom right ($x: 286, y: 184$) in Gold text.
+  - **Screen 2 (`CCBKGD.PIK` - Assembly Chamber):**
+    - Clicking anywhere or pressing any key on Screen 1 transitions immediately to the Congress room.
+    - Composites all elected Founding Fathers in authentic reverse-engineered Z-index order (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
+    - Clean chamber rendering matching ground truth; any keypress or click returns to previous screen.
+  - Accessible via `F3` hotkey and `REPORTS/F3 Continental Congress` menu item.
 
 ---
 
@@ -874,6 +889,9 @@ flowchart TD
   - Pale green = friendly; Yellow = restless; Red = hostile (will attack on sight).
   - If a village is alarmed by a rival European power instead of the player, exclams appear on a background of that European nation's color.
   - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries.
+  - **Pocahontas Founding Father Trait:**
+    - Electing Pocahontas immediately resets all native village alarm levels back to `Content` / `Peaceful` (pale green).
+    - Alarm generated from colonial encroachment, nearby armed units, and forest clearing increases at half the normal rate ($-50\%$).
 
 ##### Story 5.3: Scout Emissaries & Chieftain Audiences
 - **As a** Player,
@@ -904,6 +922,11 @@ flowchart TD
   - **Denouncing as Heresy:** If village contains a rival European mission, missionary can denounce heresy $\to$ native council decides $\to$ one missionary burned at the stake!
   - **Inciting Indians:** Missionary can pay gold to incite tribe to attack rival European colonies (price depends on mission count and tribal attitude).
   - **Loss of Faith:** Native converts must be put to work in a colony within 8 turns of conversion, or they lose faith and return to their tribe.
+  - **Father Jean de Brebeuf Founding Father Trait:**
+    - With Father Jean de Brebeuf in Continental Congress, all missionaries function with expert Jesuit Missionary efficiency regardless of whether the colonist unit possesses expert status.
+    - Heresy trials initiated by the player's missionaries are guaranteed not to result in martyrdom, and native settlements never burn player missions.
+  - **Juan de Sepulveda Founding Father Trait:**
+    - With Juan de Sepulveda in Continental Congress, the probability of obtaining Indian Converts from established missions, tribal visits, and skirmishes is doubled ($+100\%$).
 
 ##### Story 5.6: Tribal Trade Bartering & Consecutive Trade Rule
 - **As a** Player,
@@ -915,6 +938,9 @@ flowchart TD
   - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row, with the sole exception of muskets (which they almost always accept).
   - Trading muskets or horses upgrades braves to Armed Braves or Mounted Warriors.
   - Ship trade restrictions: Indians will not trade with ships unless introduced by land units first, and will not trade with ships if yellow/restless.
+  - **Jan de Witt Founding Father Trait:**
+    - With Jan de Witt in Continental Congress, player merchant vessels and wagon trains are permitted to conduct direct trade with foreign European colonies.
+    - Foreign colonial markets buy and sell goods at local price indices; foreign trade transactions do not trigger diplomatic protest.
 
 ##### Story 5.7: Treasure Caravans & Inca / Aztec Gold Transport
 - **As a** Player,
@@ -924,6 +950,9 @@ flowchart TD
   - Conquering high-tier Indian cities yields a Treasure unit ($5,000$–$20,000$ gold).
   - Treasure unit moves slowly (1 MP) and must be loaded into a Galleon (requires 6 cargo holds).
   - If parked in a coastal colony, King offers to send a Royal Galleon to transport treasure for a $50\%$ commission fee.
+  - **Hernan Cortes Founding Father Trait:**
+    - Conquering any native settlement (camps, villages, cities) is guaranteed to yield a Treasure Caravan, and the gold value is increased by $+50\%$.
+    - The King provides free galleon naval transport directly to Europe for all Treasure Caravans without deducting the $50\%$ royal commission fee.
 
 ---
 
@@ -946,6 +975,8 @@ flowchart TD
   - Native Ambush Bonus: Natives receive terrain defense bonus attacking or defending in mountains, hills, forests.
   - Colonial Forces Ambush Bonus: Colonial forces receive ambush bonus against King's regulars in countryside.
   - Combat Analysis option displays odds breakdown before confirming attack (dialog strings from `GAME.TXT`).
+  - **Francis Drake Founding Father Trait:**
+    - With Francis Drake in Continental Congress, all Privateer units receive a permanent $+50\%$ combat strength bonus (attack and defense increased from 8 to 12).
 
 ##### Story 6.2: Probabilistic Battle Resolution & Loss Cascade Hierarchy
 - **As a** Player,
@@ -961,6 +992,8 @@ flowchart TD
     - Ship $\to$ damaged and placed in nearest drydock (home country port or colonial drydock).
     - Privateer $\to$ sunk permanently.
   - Battle consumes all remaining moves; unit cannot move further in that turn.
+  - **George Washington Founding Father Trait:**
+    - With George Washington in Continental Congress, any non-veteran Soldier or Dragoon that wins a combat engagement is guaranteed ($100\%$ probability) to be promoted to Veteran Soldier or Veteran Dragoon without needing an academy or normal random chance.
 
 ##### Story 6.3: Colony Sieges & Capturing Settlements
 - **As a** Player,
@@ -970,7 +1003,8 @@ flowchart TD
   - Strongest defender automatically selected to absorb attack.
   - Coastal forts and fortresses open fire upon enemy ships moving through adjacent sea squares!
   - If all military defenders and colonists are defeated, colony is captured intact.
-  - *Paul Revere* triggers arming of unarmed citizens from warehouse muskets during surprise attacks.
+  - **Paul Revere Founding Father Trait:**
+    - If a colony containing no armed military defenders is attacked, and at least 50 muskets are present in the colony's warehouse stock, an unarmed colonist inside the settlement automatically equips 50 muskets to defend as a Soldier (minuteman) during the combat engagement.
 
 ##### Story 6.4: Naval Warfare & Privateer Commerce Raiding
 - **As a** Player,
@@ -1117,6 +1151,9 @@ flowchart TD
 - **Acceptance Criteria:**
   - Evaluates WarScore: $\text{WarScore} = 25 \times A_{\text{lead}} + 30 \times (\frac{\text{AI Strength}}{\text{Target Strength}} - 1.0) + \text{Friction}_{\text{border}} + \text{Tension}_{\text{treaty}} - 40 \times \text{TreatyActive}$.
   - Leader personality traits applied: Walter Raleigh (Aggressive $+1$), Jacques Cartier (Expansionist $+1$), Christopher Columbus (Aggressive $+1$), Michiel De Ruyter (Militaristic $+1$).
+  - **Benjamin Franklin Founding Father Trait:**
+    - With Benjamin Franklin in Continental Congress, King's European Wars (announced by royal decrees `@KINGWAR`) have no effect in the New World (no automatic declaration of war between colonies).
+    - Foreign European leaders always agree to negotiate peace treaties during diplomatic audiences and offer peace when tension is low.
 
 ##### Story 8.5: Native American Tribal Behavior & Raiding State Machine
 - **As a** Developer,
@@ -1272,11 +1309,12 @@ flowchart TD
 | **Phase 1: Core Field Loop** | Epic 1 | Unit Movement & MP Rules, A* Pathfinding, Fog of War, Unit Orders, Pioneer Improvements, Transport Chains, Lost City Rumors, Smooth Animation | **Completed** |
 | **Phase 2: Colony Economics & Turn Lifecycle** | Epic 2, Epic 9 | Colony Founding, Interactive Citizen Drag-and-Drop, Outdoor Harvesting, Indoor Manufacturing, Construction & Rush Buy, Growth/Starvation, SoL/Tory Sentiment, Churches, Education, Calendar & Turn Alerts, Woodcut Events | **Completed** |
 | **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | **Completed** |
-| **Phase 4: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering & Treasure Caravans | Planned |
-| **Phase 5: Warfare & Politics** | Epic 4, Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding, Continental Congress & 25 Founding Fathers | Planned |
-| **Phase 6: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
-| **Phase 7: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
-| **Phase 8: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | Planned |
+| **Phase 4: Continental Congress** | Epic 4 | National Liberty Bell Accumulation, Election Threshold Engine, Candidate Selection Dialogs, 25 Founding Father Traits, Interactive `CongressScreen` | **Completed** |
+| **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering & Treasure Caravans | Planned |
+| **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | Planned |
+| **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
+| **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
+| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | Planned |
 
 ---
 

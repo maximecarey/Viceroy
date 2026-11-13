@@ -103,7 +103,7 @@ bool UnitActionSystem::isUnitMovable(
     }
 
     const auto* gd = state.getGameData();
-    const int maxSubPoints = gd ? MovementSystem::getMaxSubPoints(*gd, u->type) : 3;
+    const int maxSubPoints = gd ? MovementSystem::getMaxSubPoints(*gd, *u, state) : 3;
     if (u->moves >= maxSubPoints) {
         return false;
     }

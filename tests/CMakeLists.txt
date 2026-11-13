@@ -105,4 +105,31 @@ target_include_directories(colony_founding_tests
 add_test(NAME colony_founding_test COMMAND colony_founding_tests)
 set_tests_properties(colony_founding_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
+add_executable(congress_tests
+    test_congress_system.cpp
+)
+
+target_link_libraries(congress_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(congress_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME congress_system_test COMMAND congress_tests)
+set_tests_properties(congress_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
 

@@ -70,6 +70,7 @@ add_library(viceroy_lib STATIC
     src/screens/GameScreen.cpp
     src/screens/GameScreenDialogs.cpp
     src/screens/EuropeScreen.cpp
+    src/screens/CongressScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
     src/rendering/AnimationCompositor.cpp
@@ -86,6 +87,7 @@ add_library(viceroy_lib STATIC
     src/game/ExplorationSystem.cpp
     src/game/UnitSelectionDialog.cpp
     src/game/TurnSystem.cpp
+    src/game/CongressSystem.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC

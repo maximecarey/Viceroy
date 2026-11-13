@@ -64,6 +64,7 @@ public:
      * @return Total sub-points (e.g. 1 MP -> 3, 4 MP -> 12).
      */
     static int getMaxSubPoints(const Colonize::GameData& gameData, uint8_t unitType);
+    static int getMaxSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state);
 
     /**
      * Get remaining movement sub-points for a unit (maxSubPoints - moves).
@@ -73,6 +74,7 @@ public:
      * @return Remaining sub-points (0 if unit has exhausted its moves).
      */
     static int getRemainingSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit);
+    static int getRemainingSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state);
 
     /**
      * Check if a unit has any remaining movement sub-points left this turn.

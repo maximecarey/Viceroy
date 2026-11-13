@@ -509,19 +509,23 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
     int step = defaultStep;
     int maxPossible = (availableWidth >= spriteW) ? (1 + (availableWidth - spriteW) / std::max(1, minStep)) : 1;
     numIcons = std::clamp(count, 1, maxPossible);
+    int availableSpan = availableWidth - spriteW;
+    bool smoothFit = false;
+    int totalSpan = spriteW;
+
     if (numIcons > 1) {
         int totalWithDef = (numIcons - 1) * defaultStep;
-        if (totalWithDef <= (availableWidth - spriteW)) {
+        if (totalWithDef <= availableSpan) {
             step = defaultStep;
+            totalSpan = spriteW + totalWithDef;
         } else {
-            int fitStep = (availableWidth - spriteW) / (numIcons - 1);
-            step = std::clamp(fitStep, minStep, defaultStep);
+            smoothFit = true;
+            totalSpan = availableWidth;
         }
     } else {
         step = 0;
     }
 
-    int totalSpan = (numIcons > 1) ? (spriteW + (numIcons - 1) * step) : spriteW;
     if (center && totalSpan < availableWidth) {
         int centerShift = (availableWidth - totalSpan) / 2;
         actualStartX += centerShift;
@@ -530,7 +534,14 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
 
     // 3. Draw repeating resource icons (unindented, starting at actualStartX)
     for (int i = 0; i < numIcons; ++i) {
-        int ix = iconsStartX + i * step;
+        int ix = iconsStartX;
+        if (numIcons > 1) {
+            if (smoothFit) {
+                ix = iconsStartX + (i * availableSpan) / (numIcons - 1);
+            } else {
+                ix = iconsStartX + i * step;
+            }
+        }
         size_t sIdx = spriteIndices[i];
         int spriteDrawY = startY - 1;
         drawSprite(renderer, assetManager, sheetName, sIdx, ix, spriteDrawY, scaleX, scaleY);

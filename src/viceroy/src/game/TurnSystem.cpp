@@ -1,4 +1,5 @@
 #include "game/TurnSystem.h"
+#include "game/CongressSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/FogOfWarSystem.h"
@@ -52,6 +53,11 @@ TurnExecutionResult TurnSystem::advanceTurn(
     TurnExecutionResult result;
     const int humanNation = state.getHumanPlayerIndex();
 
+    // Reset liberty bells produced last turn across all nations
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        state.setLibertyBellsLastTurn(static_cast<Colonize::Nation>(n), 0);
+    }
+
     // 1. Process colony turn production, growth, starvation, spoilage, and construction
     auto& colonies = state.getColonies();
     for (size_t cIdx = 0; cIdx < colonies.size(); ++cIdx) {
@@ -75,6 +81,20 @@ TurnExecutionResult TurnSystem::advanceTurn(
         int crosses = Colony::calculateCrossProduction(col, state, &gameData);
         if (col.nation < 4) {
             state.getNation(col.nation).crosses += static_cast<uint16_t>(crosses);
+        }
+
+        // Liberty Bell national accumulation (Story 4.1)
+        int bells = Colony::calculateBellProduction(col, state, &gameData);
+        if (col.nation < 4) {
+            auto nat = static_cast<Colonize::Nation>(col.nation);
+            state.setLibertyBellsTotal(nat, state.getLibertyBellsTotal(nat) + bells);
+            state.setLibertyBellsLastTurn(nat, state.getLibertyBellsLastTurn(nat) + bells);
+        }
+
+        // Sieur de La Salle (Story 4.3): All new/growing colonies automatically receive a stockade when population reaches 3
+        if (state.hasFoundingFather(col.nation, Colonize::FoundingFatherId::SieurDeLaSalle) &&
+            col.population >= 3 && col.buildings.stockade == 0) {
+            col.buildings.stockade = 1;
         }
 
         // Post-turn SoL and Tory tracking (Story 2.7)
@@ -520,7 +540,45 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
         // Thomas Paine: Generates national Liberty Bells equal to current tax rate each turn
         if (state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::ThomasPaine)) {
-            state.setLibertyBellsTotal(nation, state.getLibertyBellsTotal(nation) + state.getTaxRate(nation));
+            uint16_t taxBells = state.getTaxRate(nation);
+            state.setLibertyBellsTotal(nation, state.getLibertyBellsTotal(nation) + taxBells);
+            state.setLibertyBellsLastTurn(nation, state.getLibertyBellsLastTurn(nation) + taxBells);
+        }
+
+        // Continental Congress & Founding Father Election checks (Epic 4)
+        if (CongressSystem::isElectionThresholdReached(state, nation)) {
+            int fid = state.getNation(n).nextFoundingFather;
+            if (fid >= 0 && fid < 25) {
+                auto fatherId = static_cast<Colonize::FoundingFatherId>(fid);
+                CongressSystem::electFather(state, nation, fatherId, gameData);
+
+                if (static_cast<int>(nation) == humanNation) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::FoundingFatherElected;
+                    alert.dialogName = "FREEDOM";
+                    alert.fatherId = fid;
+                    if (fid < static_cast<int>(gameData.getFoundingFathers().size())) {
+                        alert.placeholderString0 = gameData.getFoundingFathers()[fid].name;
+                    }
+                    alert.placeholderString1 = state.getPlayer(n).country;
+                    result.alerts.push_back(alert);
+                }
+            }
+        }
+
+        if (CongressSystem::isNominationNeeded(state, nation)) {
+            auto candidates = CongressSystem::getEligibleCandidates(state, nation, gameData);
+            if (!candidates.empty()) {
+                if (static_cast<int>(nation) == humanNation) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::FoundingFatherNomination;
+                    alert.dialogName = "WHICHFREEDOM";
+                    result.alerts.push_back(alert);
+                } else {
+                    // AI nominates best candidate
+                    CongressSystem::nominateCandidate(state, nation, candidates.front());
+                }
+            }
         }
     }
 

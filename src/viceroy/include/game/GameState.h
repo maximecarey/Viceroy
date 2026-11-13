@@ -22,7 +22,7 @@ namespace Viceroy {
  */
 class GameState {
 public:
-    GameState() = default;
+    GameState();
     ~GameState() = default;
     
     // Non-copyable, movable

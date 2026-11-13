@@ -26,6 +26,8 @@ enum class TurnAlertKind {
     NeedTools,
     AlreadyHave,
     TaxHikeDemand,
+    FoundingFatherNomination,
+    FoundingFatherElected,
     GameOver
 };
 
@@ -44,6 +46,7 @@ struct TurnAlert {
     int tileX = -1;
     int tileY = -1;
     int targetUnitIndex = -1;
+    int fatherId = -1;
     WoodcutEvent woodcutEvent = WoodcutEvent::NewWorld;
 };
 

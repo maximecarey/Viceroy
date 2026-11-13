@@ -126,6 +126,8 @@ AdvisorType getAdvisorTypeForDialog(const std::string& dialogName) {
         {"CAPTURED2", AdvisorType::Political},
         {"OTHERMIGHT", AdvisorType::Political},
         {"OTHERLESS", AdvisorType::Political},
+        {"WHICHFREEDOM", AdvisorType::Political},
+        {"FREEDOM", AdvisorType::Political},
 
         // 3: Exploration Advisor (MSS3.SS - Frontiersman / Trapper)
         {"LANDHO", AdvisorType::Exploration},

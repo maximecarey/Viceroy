@@ -37,9 +37,6 @@ TerrainInfoScreen::TerrainInfoScreen()
 ReligiousAdviserScreen::ReligiousAdviserScreen()
     : StaticBackgroundScreen("Religious Adviser", "REPORT2.PIK") {}
 
-CongressScreen::CongressScreen()
-    : StaticBackgroundScreen("Continental Congress", "CCBKGD.PIK") {}
-
 LaborAdviserScreen::LaborAdviserScreen()
     : StaticBackgroundScreen("Labor Adviser", "REPORT4.PIK") {}
 

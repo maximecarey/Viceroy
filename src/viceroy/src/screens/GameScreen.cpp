@@ -2,12 +2,14 @@
 
 #include "screens/EuropeScreen.h"
 #include "screens/ColonyScreen.h"
+#include "screens/CongressScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
 #include "MovementSystem.h"
 #include "FogOfWarSystem.h"
 #include "UnitActionSystem.h"
 #include "ExplorationSystem.h"
+#include "game/CongressSystem.h"
 #include "game/UnitSelectionDialog.h"
 #include "managers/AssetManager.h"
 #include "colonize/SpriteSheet.h"
@@ -457,6 +459,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_F1:
             openRuntimeToolsDialog();
             break;
+        case SDLK_F3:
+            pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
         case SDLK_c: {
@@ -668,7 +673,7 @@ void GameScreen::reduce(const Action& action) {
             pushScreen(std::make_unique<ReligiousAdviserScreen>());
             break;
         case ActionId::OpenCongressScreen:
-            pushScreen(std::make_unique<CongressScreen>());
+            pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::OpenLaborAdviserScreen:
             pushScreen(std::make_unique<LaborAdviserScreen>());
@@ -1231,6 +1236,89 @@ void GameScreen::processNextTurnAlert() {
                 }
             };
 
+            dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+            if (!dlg) {
+                dlg = std::make_unique<Dialog>(spec);
+            }
+        } else if (alert.kind == TurnAlertKind::FoundingFatherNomination) {
+            const auto nation = gameState().getHumanNation();
+            auto candidates = getGameData() ? CongressSystem::getEligibleCandidates(gameState(), nation, *getGameData())
+                                            : std::vector<Colonize::FoundingFatherId>{};
+            DialogSpec spec;
+            spec.name = "WHICHFREEDOM";
+            spec.width = 240;
+            if (getGameData() && getGameData()->hasGameEntry("WHICHFREEDOM")) {
+                const auto* entry = getGameData()->getGameEntry("WHICHFREEDOM");
+                for (const auto& line : entry->lines) {
+                    std::string t = line.getPlainText();
+                    if (!t.empty() && t[0] != ';') spec.lines.push_back(t);
+                }
+            }
+            if (spec.lines.empty()) {
+                spec.lines = {
+                    "The Continental Congress will expand during its next session, Your Excellency.  Which Founding Father shall we appoint as its next member?"
+                };
+            }
+            static const char* kCategoryNames[5] = {
+                "Trade", "Exploration", "Military", "Political", "Religious"
+            };
+            for (auto cand : candidates) {
+                DialogSpec::Option opt;
+                int fid = static_cast<int>(cand);
+                std::string name = (getGameData() && fid < static_cast<int>(getGameData()->getFoundingFathers().size()))
+                    ? getGameData()->getFoundingFathers()[fid].name : ("Father " + std::to_string(fid));
+                int cat = CongressSystem::getFatherCategory(cand);
+                std::string catName = (cat >= 0 && cat < 5) ? kCategoryNames[cat] : "";
+                opt.text = name + " (" + catName + ")";
+                spec.options.push_back(opt);
+            }
+            spec.optionActivatedCallback = [this, candidates, nation](Dialog&, int optionIndex) {
+                if (optionIndex >= 0 && optionIndex < static_cast<int>(candidates.size())) {
+                    CongressSystem::nominateCandidate(gameState(), nation, candidates[optionIndex]);
+                }
+                closeActiveDialog();
+                processNextTurnAlert();
+            };
+            dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+            if (!dlg) {
+                dlg = std::make_unique<Dialog>(spec);
+            }
+        } else if (alert.kind == TurnAlertKind::FoundingFatherElected) {
+            DialogSpec spec;
+            spec.name = "FREEDOM";
+            spec.width = 220;
+            if (getGameData() && getGameData()->hasGameEntry("FREEDOM")) {
+                const auto* entry = getGameData()->getGameEntry("FREEDOM");
+                std::unordered_map<std::string, std::string> replacements = {
+                    {"%STRING0", alert.placeholderString0},
+                    {"%STRING1", alert.placeholderString1}
+                };
+                for (const auto& line : entry->lines) {
+                    std::string t = line.getPlainText();
+                    if (!t.empty() && t[0] != ';') {
+                        for (const auto& [k, v] : replacements) {
+                            size_t p = 0;
+                            while ((p = t.find(k, p)) != std::string::npos) {
+                                t.replace(p, k.length(), v);
+                                p += v.length();
+                            }
+                        }
+                        spec.lines.push_back(t);
+                    }
+                }
+            }
+            if (spec.lines.empty()) {
+                spec.lines = {
+                    alert.placeholderString1 + " Founding Fathers announce that {" + alert.placeholderString0 + "} has joined the Continental Congress!"
+                };
+            }
+            DialogSpec::Option okOpt;
+            okOpt.text = "~OK";
+            spec.options.push_back(okOpt);
+            spec.optionActivatedCallback = [this](Dialog&, int) {
+                closeActiveDialog();
+                processNextTurnAlert();
+            };
             dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
             if (!dlg) {
                 dlg = std::make_unique<Dialog>(spec);

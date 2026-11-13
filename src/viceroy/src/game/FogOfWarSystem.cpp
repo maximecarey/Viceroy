@@ -61,6 +61,28 @@ bool FogOfWarSystem::isTileVisible(
     return (visByte & playerMask) != 0;
 }
 
+bool FogOfWarSystem::revealTile(
+    GameState& state,
+    int playerNation,
+    int x, int y
+) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    if (playerNation < 0 || playerNation >= Colonize::NUM_NATIONS) {
+        return false;
+    }
+
+    const uint8_t playerMask = static_cast<uint8_t>(0x10 << playerNation);
+    auto t3 = state.getTile(3, x, y);
+    if ((t3.full & playerMask) == 0) {
+        t3.full |= playerMask;
+        state.setTile(3, x, y, t3);
+        return true;
+    }
+    return false;
+}
+
 bool FogOfWarSystem::revealTilesAround(
     GameState& state,
     const Colonize::GameData& gameData,

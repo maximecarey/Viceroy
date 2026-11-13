@@ -18,8 +18,26 @@ int MovementSystem::getMaxSubPoints(const Colonize::GameData& gameData, uint8_t 
     return std::max(1, baseMp) * kSubPointsPerMove;
 }
 
+int MovementSystem::getMaxSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state) {
+    int maxSub = getMaxSubPoints(gameData, unit.type);
+    // Ferdinand Magellan (Story 4.3): Ship movement points +1 (+3 sub-points)
+    if (isNavalUnit(gameData, unit.type) &&
+        state.hasFoundingFather(unit.owner, Colonize::FoundingFatherId::FerdinandMagellan)) {
+        maxSub += kSubPointsPerMove;
+    }
+    return maxSub;
+}
+
 int MovementSystem::getRemainingSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit) {
     const int maxSub = getMaxSubPoints(gameData, unit.type);
+    if (unit.moves >= maxSub) {
+        return 0;
+    }
+    return maxSub - unit.moves;
+}
+
+int MovementSystem::getRemainingSubPoints(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state) {
+    const int maxSub = getMaxSubPoints(gameData, unit, state);
     if (unit.moves >= maxSub) {
         return 0;
     }

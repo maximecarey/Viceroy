@@ -31,6 +31,15 @@ static const uint32_t STARTING_GOLD[] = {
     0      // Viceroy
 };
 
+GameState::GameState() {
+    for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
+        _header.foundingFather[i] = -1;
+    }
+    for (int i = 0; i < Colonize::NUM_NATIONS; ++i) {
+        _nations[i].nextFoundingFather = -1;
+    }
+}
+
 std::unique_ptr<GameState> GameState::createNewGame(
     Colonize::Difficulty difficulty,
     Colonize::Nation nation,

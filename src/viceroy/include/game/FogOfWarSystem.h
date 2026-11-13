@@ -44,6 +44,16 @@ public:
     );
 
     /**
+     * Reveal a single tile for a specific player nation.
+     * @return True if the tile was previously hidden and is now revealed.
+     */
+    static bool revealTile(
+        GameState& state,
+        int playerNation,
+        int x, int y
+    );
+
+    /**
      * Reveal shroud around the given unit according to its sight radius.
      * Updates Layer 2 visibility bits and flags New World land discovery if first land sighted.
      * 
