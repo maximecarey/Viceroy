@@ -781,67 +781,72 @@ flowchart TD
 
 ---
 
-### Epic 4: Continental Congress & Founding Fathers System
+### Epic 4: Continental Congress & Founding Fathers System `[COMPLETED]`
 
 **Objective:** Implement national liberty bell pooling, candidate election thresholds, election dialogs, and the passive traits/abilities of all 25 historical Founding Fathers.
 
 #### Stories
 
-##### Story 4.1: Continental Congress Liberty Bell Accumulation & Election Curve
+##### Story 4.1: Continental Congress Liberty Bell Accumulation & Election Curve `[COMPLETED]`
 - **As a** Player,
 - **I want** all liberty bells produced across my colonies to pool nationally and trigger Founding Father elections at mathematical milestones,
 - **So that** political progression unlocks historical leaders over time.
 - **Acceptance Criteria:**
-  - National bells tracked in `NationData::libertyBellsTotal`.
-  - Election cost formula: $\text{Bells Required}(M) = B_0 + M \times (M - 1) \times \text{Scale}_{\text{diff}}$.
-  - Cost sequence matches table: $20, 40, 80, 140, 220, 320, 440, \dots$.
-  - Reaching cost threshold triggers the Continental Congress nomination event.
+  - National bells tracked in `NationData::libertyBellsTotal` and `NationData::libertyBellsLastTurn`.
+  - Ground-truth election cost formula reverse-engineered from `VICEROY.EXE:0x3c0b6`:
+    - Human: $S = (D + 3) \times 16$; AI: $S = (14 - D) \times 8$.
+    - Year milestones: $+50\%$ to scale at 1600, 1650, 1700, 1750.
+    - Required bells: $\text{Bells Required} = (C + 1) \times S + 1$ (where $C$ is current father count).
+    - First Founding Father discount: $\lfloor \text{Required} / 2 \rfloor$.
+  - Reaching cost threshold triggers the Continental Congress nomination alert (`TurnAlertKind::FoundingFatherNomination`).
 
-##### Story 4.2: Founding Father Nomination Dialog
+##### Story 4.2: Founding Father Nomination Dialog `[COMPLETED]`
 - **As a** Player,
 - **I want** to choose between candidate Founding Fathers from different categories when an election occurs,
 - **So that** I can tailor my colonial strategy (Exploration, Trade, Military, Political, Religious).
 - **Acceptance Criteria:**
-  - Election dialog presents up to 4 eligible candidate fathers (excluding already elected or owned by rival nations).
-  - Displays father portrait, category, historical biography, and gameplay benefit.
-  - Selecting father assigns ownership in `GameState::setFoundingFatherOwner(fatherId, nation)`.
+  - Election dialog presents up to 5 eligible candidate fathers (one from each of the 5 categories: Trade, Exploration, Military, Political, Religious), filtering out already elected or rival-owned fathers.
+  - Candidate weights dynamically evaluated per historical era from `GAME.TXT` (`weight1500`, `weight1600`, `weight1700`).
+  - Interactive `@WHICHFREEDOM` modal dialog rendered with Political Advisor portrait, dynamic text loading, and option callbacks.
+  - Interactive `@FREEDOM` election announcement dialog dispatched upon reaching bell requirement with `%STRING0` (Father name) and `%STRING1` (Nation name) token replacement.
+  - Selecting father assigns ownership in `GameState::setFoundingFatherOwner(fatherId, nation)` and triggers `CongressSystem::electFather`.
 
-##### Story 4.3: Implementation of Exploration & Trade Fathers
+##### Story 4.3: Implementation of Exploration & Trade Fathers `[COMPLETED]`
 - **As a** Player,
 - **I want** Exploration and Trade Founding Fathers to apply their specific passive rules to gameplay,
 - **So that** their strategic bonuses impact my economy and map exploration.
 - **Acceptance Criteria:**
-  - **Peter Minuit:** Native land purchases cost 0 gold.
-  - **Hernando de Soto:** Lost city rumors always positive; all units sight radius increases to 2 squares.
-  - **Ferdinand Magellan:** Ship movement points $+1$; West map edge transit time to Europe shortened.
-  - **Francisco de Coronado:** All colonies on map exposed, including surrounding area.
-  - **Henry Hudson:** Expert Fur Trapper yield $+100\%$.
-  - **Jakob Fugger:** Erases memory of boycotts; back-taxes forgiven.
-  - **Peter Stuyvesant:** Enables construction of Custom Houses.
-  - **Adam Smith:** Enables construction of factory-level buildings.
-  - **Jan de Witt:** Enables trade with foreign colonies; enhances Foreign Affairs report.
-  - **Sieur de La Salle:** All new colonies automatically receive a stockade when population reaches 3.
+  - **Peter Minuit:** Native land purchases cost 0 gold (integrated in `UnitActionSystem`).
+  - **Hernando de Soto:** Lost city rumors always positive; all units sight radius increases to 2 squares (`ExplorationSystem`, `FogOfWarSystem`).
+  - **Ferdinand Magellan:** Ship movement points $+1$ ($+3$ sub-points in `MovementSystem`); transatlantic travel time reduced.
+  - **Francisco de Coronado:** All colonies on map exposed, including surrounding area (`FogOfWarSystem::revealTile`).
+  - **Henry Hudson:** Expert Fur Trapper yield $+100\%$ ($4\times$ base yield in `Colony::calculatePotentialWorkedTileYield`).
+  - **Jakob Fugger:** Erases memory of boycotts; back-taxes forgiven (`boycottBitmap = 0` in `CongressSystem::electFather`).
+  - **Peter Stuyvesant:** Enables construction of Custom Houses (`Colony::getAvailableConstructionProjects`).
+  - **Adam Smith:** Enables construction of factory-level buildings (`requiresAdamSmith` check).
+  - **Jan de Witt:** Enables trade with foreign colonies (mapped to Stories 5.6 & 8.4).
+  - **Sieur de La Salle:** All new/growing colonies automatically receive a stockade when population reaches 3 (`TurnSystem::advanceTurn`).
 
-##### Story 4.4: Implementation of Military, Political & Religious Fathers
+##### Story 4.4: Implementation of Military, Political & Religious Fathers `[COMPLETED]`
 - **As a** Player,
 - **I want** Military, Political, and Religious Founding Fathers to apply their rules,
 - **So that** defense, ideology, and immigration mechanics receive historical advantages.
 - **Acceptance Criteria:**
-  - **Hernan Cortes:** Conquered native settlements always yield treasure, and more of it.
-  - **Francis Drake:** Increases combat strength of all privateers by $+50\%$.
-  - **John Paul Jones:** Immediately grants a free Frigate.
-  - **Paul Revere:** Unarmed colonists inside attacked colonies automatically equip muskets from warehouse as minutemen.
-  - **George Washington:** Every non-veteran soldier or dragoon who wins combat is upgraded in status.
-  - **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$.
-  - **Benjamin Franklin:** King's European Wars have no effect on New World; negotiation costs decreased; Europeans offer peace.
-  - **Thomas Jefferson:** Increases statesman Liberty Bell production by $+50\%$.
-  - **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn.
-  - **Pocahontas:** All tensions reduced to content; alarm generated half as fast.
-  - **Father Jean de Brebeuf:** All missionaries function as experts.
-  - **William Brewster:** Player chooses dock immigrants; removes criminals/servants from dock queue.
-  - **Bartolome de Las Casas:** **All currently existing Indian converts in colonies instantly assimilate into free colonists!**
-  - **William Penn:** Cross production increased by $+50\%$ across all colonies.
-  - **Juan de Sepulveda:** Increases chance that subjugated Indians convert.
+  - **Hernan Cortes:** Conquered native settlements always yield treasure $+50\%$ and royal galleons transport them free (mapped to Story 5.7).
+  - **Francis Drake:** Increases combat strength of all privateers by $+50\%$ (mapped to Stories 6.1 & 6.4).
+  - **John Paul Jones:** Immediately grants a free Frigate placed at colonial port or in Europe port basin (`CongressSystem::electFather`).
+  - **Paul Revere:** Unarmed colonists inside attacked colonies automatically equip muskets from warehouse as minutemen (mapped to Story 6.3).
+  - **George Washington:** Every non-veteran soldier or dragoon who wins combat is upgraded in status (mapped to Story 6.2).
+  - **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$ (`Colony::calculateColonySolPct`).
+  - **Benjamin Franklin:** King's European Wars have no effect on New World; negotiation costs decreased; Europeans offer peace (mapped to Story 8.4).
+  - **Thomas Jefferson:** Increases statesman Liberty Bell production by $+50\%$ (`Colony::calculateBellProduction`).
+  - **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn (`TurnSystem::advanceTurn`).
+  - **Pocahontas:** All tensions reduced to content; alarm generated half as fast (mapped to Story 5.2).
+  - **Father Jean de Brebeuf:** All missionaries function as experts; native unrest cannot kill missionaries (mapped to Story 5.5).
+  - **William Brewster:** Player chooses dock immigrants; removes criminals/servants from dock queue (`EuropeScreen`).
+  - **Bartolome de Las Casas:** All currently existing Indian converts in colonies instantly assimilate into free colonists (`CongressSystem::electFather`).
+  - **William Penn:** Cross production increased by $+50\%$ across all colonies (`Colony::calculateCrossProduction`).
+  - **Juan de Sepulveda:** Increases chance that subjugated Indians convert (mapped to Story 5.5).
 
 ##### Story 4.5: Continental Congress Status Screen (`CongressScreen`) `[COMPLETED]`
 - **As a** Player,
@@ -850,16 +855,16 @@ flowchart TD
 - **Acceptance Criteria:**
   - **Screen 1 (`REPORT3.PIK` - Continental Congress Activities):**
     - Rendered using authentic `FONTTINY.FF` (`FontType::Tiny`) with mixed-case text support.
-    - Title: `"CONTINENTAL CONGRESS ACTIVITIES"` centered in White at $x = 160, y = 5$.
-    - Next session candidate name in Gold at $x = 4, y = 24$ with Liberty Bell compacted progress row (`ICONS.SS:62`) and black count badge (`drawResourceIcons`).
-    - National Rebel Sentiment % vs Tory Sentiment % in Gold at $x = 4, y = 58$ with 15 sentiment icons (Flag `ICONS.SS:123` / Crown `ICONS.SS:124`) at $y = 68$.
-    - Royal Expeditionary Force nationality composition title in Gold at $x = 4, y = 90$ with unit sprites and black count badges (`drawResourceIcons` for Regulars: 125, Cavalry: 126, Artillery: 9, Man-O-War: 127).
-    - Listing of elected Founding Fathers, wrapped and spaced in White at $x = 4, y = 134$.
-    - Red outlined `"OK"` button at bottom right ($x: 286, y: 184$) in Gold text.
+    - Title: `"CONTINENTAL CONGRESS ACTIVITIES"` centered in Light Beige (`PaletteIndex::LightBeige`, 144) at $x = 160, y = 5$.
+    - Next session candidate name in Bright Yellow (`PaletteIndex::BrightYellow`, 146) at $x = 4, y = 24$ with Liberty Bell compacted progress row (`ICONS.SS:62`) and black count badge (`drawResourceIcons`).
+    - National Rebel Sentiment % vs Tory Sentiment % in Bright Yellow at $x = 4, y = 58$ with 15 sentiment icons (Flag `ICONS.SS:123` / Crown `ICONS.SS:124`) at $y = 68$.
+    - Royal Expeditionary Force nationality composition title in Bright Yellow at $x = 4, y = 90$ with unit sprites and black count badges (`drawResourceIcons` for Regulars: 125, Cavalry: 126, Artillery: 9, Man-O-War: 127). Seamless column layout ($140$, $57$, $67$, $46$) with Bresenham smooth icon interpolation avoiding gaps.
+    - Listing of elected Founding Fathers, wrapped and spaced in Light Beige at $x = 4, y = 134$.
+    - Red outlined `"OK"` button at bottom right ($x: 286, y: 184$) in Bright Yellow text.
   - **Screen 2 (`CCBKGD.PIK` - Assembly Chamber):**
     - Clicking anywhere or pressing any key on Screen 1 transitions immediately to the Congress room.
     - Composites all elected Founding Fathers in authentic reverse-engineered Z-index order (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
-    - Clean chamber rendering matching ground truth; any keypress or click returns to previous screen.
+    - Clean chamber rendering matching ground truth; any keypress or click returns to previous screen (`PopScreen`).
   - Accessible via `F3` hotkey and `REPORTS/F3 Continental Congress` menu item.
 
 ---
