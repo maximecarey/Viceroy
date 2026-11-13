@@ -1228,7 +1228,12 @@ flowchart TD
   - **F1 Terrain Information:** Inspect selected tile yields, river, defense bonus, road/plow potential.
   - **F2 Religious Adviser:** National crosses, immigrant progress, preacher roster.
   - **F3 Continental Congress:** Elected fathers, candidate options, bell progress.
-  - **F4 Labor Adviser:** Full census of all colonists, locations, and professions.
+  - **F4 Labor Adviser `[COMPLETED]`:** Full census of all player colonists across 26 professions over `REPORT4.PIK`:
+    - Authentic 3-column layout ($105\text{px}$ separation: $x = 14, 119, 224$), $18\text{px}$ row height from $y = 26 \dots 170$.
+    - Text titles in `BrightYellow` (146), count numbers centered below in `LightBeige` (144), citizen sprites via `EntityRenderer::getCitizenSpriteIndex(prof)`.
+    - Zero hardcoded text: Title `LABOR ADVISER REPORT` (`LABELS.TXT @MISC 49`), `(Click on item to zoom)` (`@MISC 56`), `OK` (`@MISC 46`), and profession titles from `NAMES.TXT @JOB expertTitle`.
+    - Interactive zoom-to-location dialog displaying colonist locations (`In Colonies`, `On Mapboard`, `Off Mapboard (Europe)`) with deep-link navigation to open the colony or focus the world map unit.
+    - Bound to `F4` hotkey and `REPORTS/F4 Labor Adviser` menu item.
   - **F5 Economic Adviser:** Traded volume, profits (green) / losses (red), European price trends, active boycotts.
   - **F6 Colony Adviser:** Tabulated overview of all colonies, food balance, current construction, turns remaining, SoL %.
   - **F7 Naval Adviser:** List of all ships, coordinates, cargo hold contents, voyage progress.

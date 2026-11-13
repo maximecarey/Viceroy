@@ -3,6 +3,7 @@
 #include "screens/EuropeScreen.h"
 #include "screens/ColonyScreen.h"
 #include "screens/CongressScreen.h"
+#include "screens/LaborAdviserScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
 #include "MovementSystem.h"
@@ -462,6 +463,22 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_F3:
             pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
             break;
+        case SDLK_F4:
+            pushScreen(std::make_unique<LaborAdviserScreen>(
+                gameState(),
+                getGameData().get(),
+                [this](int colonyIdx) {
+                    openColonyScreen(colonyIdx);
+                },
+                [this](int unitIdx) {
+                    if (unitIdx >= 0 && unitIdx < static_cast<int>(gameState().getUnits().size())) {
+                        const auto& u = gameState().getUnits()[unitIdx];
+                        _mapViewport.centerOnTile(u.x, u.y);
+                        gameState().setActiveUnitIndex(unitIdx);
+                    }
+                }
+            ));
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
         case SDLK_c: {
@@ -676,7 +693,20 @@ void GameScreen::reduce(const Action& action) {
             pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::OpenLaborAdviserScreen:
-            pushScreen(std::make_unique<LaborAdviserScreen>());
+            pushScreen(std::make_unique<LaborAdviserScreen>(
+                gameState(),
+                getGameData().get(),
+                [this](int colonyIdx) {
+                    openColonyScreen(colonyIdx);
+                },
+                [this](int unitIdx) {
+                    if (unitIdx >= 0 && unitIdx < static_cast<int>(gameState().getUnits().size())) {
+                        const auto& u = gameState().getUnits()[unitIdx];
+                        _mapViewport.centerOnTile(u.x, u.y);
+                        gameState().setActiveUnitIndex(unitIdx);
+                    }
+                }
+            ));
             break;
         case ActionId::OpenEconomicAdviserScreen:
             pushScreen(std::make_unique<EconomicAdviserScreen>());

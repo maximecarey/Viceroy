@@ -33,11 +33,6 @@ public:
     ReligiousAdviserScreen();
 };
 
-class LaborAdviserScreen : public StaticBackgroundScreen {
-public:
-    LaborAdviserScreen();
-};
-
 class EconomicAdviserScreen : public StaticBackgroundScreen {
 public:
     EconomicAdviserScreen();

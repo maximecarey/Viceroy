@@ -71,6 +71,7 @@ add_library(viceroy_lib STATIC
     src/screens/GameScreenDialogs.cpp
     src/screens/EuropeScreen.cpp
     src/screens/CongressScreen.cpp
+    src/screens/LaborAdviserScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
     src/rendering/AnimationCompositor.cpp

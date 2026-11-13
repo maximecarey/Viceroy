@@ -37,9 +37,6 @@ TerrainInfoScreen::TerrainInfoScreen()
 ReligiousAdviserScreen::ReligiousAdviserScreen()
     : StaticBackgroundScreen("Religious Adviser", "REPORT2.PIK") {}
 
-LaborAdviserScreen::LaborAdviserScreen()
-    : StaticBackgroundScreen("Labor Adviser", "REPORT4.PIK") {}
-
 EconomicAdviserScreen::EconomicAdviserScreen()
     : StaticBackgroundScreen("Economic Adviser", "REPORT5.PIK") {}
 
