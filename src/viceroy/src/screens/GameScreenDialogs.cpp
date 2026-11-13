@@ -363,7 +363,6 @@ void GameScreen::triggerNewWorldDiscovery() {
 void GameScreen::promptLandHoDialog() {
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("LANDHO") : nullptr;
     if (dlg) {
-        dlg->setPortraitAsset("MSS3.SS");
         if (dlg->getInputText().empty()) {
             dlg->setInputText("America");
         }
@@ -381,6 +380,121 @@ void GameScreen::promptLandHoDialog() {
         _activeDialog = std::move(dlg);
         _mapViewport.markMapDirty();
     }
+}
+
+void GameScreen::promptSailHomeDialog(int unitIndex) {
+    if (!getGameData()) return;
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog("SAILHOME") : nullptr;
+    if (!dlg) {
+        DialogSpec spec;
+        spec.name = "SAILHOME";
+        spec.width = 190;
+        spec.lines = {
+            "We have reached the {high seas}, Your",
+            "Excellency.  Shall we sail for",
+            "Europe?"
+        };
+        DialogSpec::Option opt0;
+        opt0.text = "Yes, steady as she goes.";
+        spec.options.push_back(opt0);
+        DialogSpec::Option opt1;
+        opt1.text = "No, let us remain in these waters.";
+        spec.options.push_back(opt1);
+        dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+        if (!dlg) {
+            dlg = std::make_unique<Dialog>(spec);
+        }
+    }
+
+    dlg->useSmallFont(false);
+    dlg->setOptionActivatedCallback([this, unitIndex](Dialog&, int optionIndex) {
+        if (optionIndex == 0) { // "Yes, steady as she goes."
+            MovementSystem::sendShipToEurope(gameState(), *getGameData(), unitIndex);
+            closeActiveDialog();
+            focusNextMovableUnit();
+            _mapViewport.markMapDirty();
+        } else { // "No, let us remain in these waters."
+            closeActiveDialog();
+            const auto* u = gameState().getUnit(unitIndex);
+            if (!u || !MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                focusNextMovableUnit();
+            }
+        }
+    });
+    _activeDialog = std::move(dlg);
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::promptLandfallDialog(int shipUnitIndex, int targetX, int targetY) {
+    if (!getGameData()) return;
+
+    const bool hasRiver = MovementSystem::hasRiverAt(gameState(), targetX, targetY);
+    const bool useLandfall2 = hasRiver && !gameState().isRiverNavigationAllowed();
+    const std::string dialogName = useLandfall2 ? "LANDFALL2" : "LANDFALL";
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(dialogName) : nullptr;
+    if (!dlg) {
+        DialogSpec spec;
+        spec.name = dialogName;
+        spec.width = 190;
+        spec.defaultOption = 1;
+        if (useLandfall2) {
+            spec.lines = {
+                "Our ships cannot navigate up this river,",
+                "Excellency.  Shall we make landfall",
+                "and leave the ships behind?"
+            };
+        } else {
+            spec.lines = {
+                "Shall we make landfall, Your Excellency,",
+                "and leave the ships behind?"
+            };
+        }
+        DialogSpec::Option opt0;
+        opt0.text = "Stay With Ships";
+        spec.options.push_back(opt0);
+        DialogSpec::Option opt1;
+        opt1.text = "Make Landfall";
+        spec.options.push_back(opt1);
+        dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+        if (!dlg) {
+            dlg = std::make_unique<Dialog>(spec);
+        }
+    }
+
+    dlg->useSmallFont(false);
+    dlg->setOptionActivatedCallback([this, shipUnitIndex, targetX, targetY](Dialog&, int optionIndex) {
+        if (optionIndex == 1) { // "Make Landfall"
+            // 1. Clear sentry orders from all units inside the boat
+            auto contained = MovementSystem::getContainedUnits(gameState(), *getGameData(), shipUnitIndex);
+            for (int cargoIdx : contained) {
+                if (auto* u = gameState().getUnit(cargoIdx)) {
+                    u->order = UnitActionSystem::kOrderNone;
+                }
+            }
+
+            // 2. The first unit on the boat becomes active and moves ashore onto targetX, targetY
+            if (!contained.empty()) {
+                const int firstUnit = contained.front();
+                gameState().setActiveUnitIndex(firstUnit);
+                if (const auto* ship = gameState().getUnit(shipUnitIndex)) {
+                    gameState().setActiveUnitMapPosition(ship->x, ship->y);
+                    _mapViewport.setSelectedTile(ship->x, ship->y);
+                    _mapViewport.centerOnSelectedTile();
+
+                    startUnitMoveAnimation(firstUnit, ship->x, ship->y, targetX, targetY, {}, false);
+                }
+            }
+            closeActiveDialog();
+            _mapViewport.markMapDirty();
+        } else { // "Stay With Ships" (option 0)
+            closeActiveDialog();
+            _mapViewport.markMapDirty();
+        }
+    });
+
+    _activeDialog = std::move(dlg);
+    _mapViewport.markMapDirty();
 }
 
 void GameScreen::openSailToPortDialog() {
@@ -933,7 +1047,6 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
     }
 
     dialog->useSmallFont(false);
-    dialog->setPortraitAsset("MSS3.SS");
 
     // Populate options with current 3 recruit slots
     std::vector<DialogOption> options;
@@ -958,15 +1071,15 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
             selectedSlot = 0;
         }
 
-        // 1. Spawn unit freely at European harbor dock (x=0, y=0)
+        // 1. Spawn unit on European harbor dock with Sentry order
         uint8_t chosenProf = gameState().getRecruit(nation, selectedSlot);
         Colonize::UnitData unit{};
-        unit.x = 0;
-        unit.y = 0;
         unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
         unit.owner = static_cast<uint8_t>(nation);
         unit.profession = chosenProf;
         unit.moves = 0;
+        unit.order = UnitActionSystem::kOrderSentry;
+        unit.setEuropeTransitState(Colonize::EuropeTransitState::Docks, static_cast<uint8_t>(nation));
         unit.transportChain.prevUnitIdx = -1;
         unit.transportChain.nextUnitIdx = -1;
         gameState().addUnit(unit);

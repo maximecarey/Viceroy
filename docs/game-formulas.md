@@ -577,6 +577,30 @@ At periodic intervals (governed by turn count and gold in treasury):
    - **Accept:** Current tax rate increases: $\text{Tax Rate} \leftarrow \text{Tax Rate} + \Delta \text{Tax}$.
    - **Refuse (Boston Tea Party):** The King institutes a **Boycott** on a specific cargo type. The player cannot buy or sell that commodity in Europe until back-taxes are paid or *Jacob Fugger* is in Congress.
 
+### European Dock Colonist Orders & Equipping Engine (`@EUROPEARM` / `@ARMOPTIONS`)
+When clicking an actively selected colonist or double-clicking on a dock colonist in Europe, the `@EUROPEARM` modal dialog opens displaying the unit composite icon (16×16 with national emblem badge) in the top-left of the dialog box alongside the prompt `"European dock options:"`.
+
+All units arriving at the European dock—including recruited immigrants (`openRecruitDialog`), purchased artillery (`openPurchaseDialog`), trained specialists from the Royal University (`openTrainDialog`), and natural religious cross immigrant milestones (`TurnSystem::advanceTurn`)—are initialized with the **Sentry** order (`order = 1` / `UnitActionSystem::kOrderSentry`) by default, enabling automatic boarding onto the next departing ship.
+
+#### Format Token Substitutions
+- `%NUMBER0$`: If unit is Soldier or Dragoon, set to $50 \times \text{bidPrice}(\text{Muskets})$ (selling amount). Otherwise, set to $50 \times \text{askPrice}(\text{Muskets})$ (equipping cost).
+- `%NUMBER1$`: If unit is Pioneer, set to $100 \times \text{bidPrice}(\text{Tools})$ (selling amount). Otherwise, set to $100 \times \text{askPrice}(\text{Tools})$ (equipping cost).
+- `%NUMBER2$`: If unit is Scout or Dragoon, set to $50 \times \text{bidPrice}(\text{Horses})$ (selling amount). Otherwise, set to $50 \times \text{askPrice}(\text{Horses})$ (equipping cost).
+
+#### Option Availability & Mutation Rules
+1. **Don't get on next ship (`actionId = 0`):** Available when `order == 1` (default dock state: Sentry / Board next ship). Sets `order = 0` (cancels sentry duty so unit remains on dock).
+2. **Board next ship (`actionId = 1`):** Available when `order != 1`. Sets `order = 1` (restores sentry duty to board next departing ship).
+3. **Move to front of dock (`actionId = 2`):** Available when dock position index $> 0$. Swaps unit to front of dock.
+4. **Arm with Muskets (`actionId = 3`):** Available when `type \in {Colonist, Scout}`, `profession != IndianConvert`, and Muskets not boycotted. Costs $50 \times \text{askPrice}(\text{Muskets})$ (disabled if treasury insufficient). Colonist $\to$ Soldier; Scout $\to$ Dragoon.
+5. **Sell Muskets (`actionId = 4`):** Available when `type \in {Soldier, Dragoon}` and Muskets not boycotted. Gains $50 \times \text{bidPrice}(\text{Muskets})$. Soldier $\to$ Colonist; Dragoon $\to$ Scout.
+6. **Equip with Tools (`actionId = 5`):** Available when `type == Colonist`, `profession != IndianConvert`, and Tools not boycotted. Costs $100 \times \text{askPrice}(\text{Tools})$ (disabled if treasury insufficient). Colonist $\to$ Pioneer (tools = 100).
+7. **Sell Tools (`actionId = 6`):** Available when `type == Pioneer` and Tools not boycotted. Gains $100 \times \text{bidPrice}(\text{Tools})$. Pioneer $\to$ Colonist.
+8. **Equip with Horses (`actionId = 7`):** Available when `type \in {Colonist, Soldier}`, `profession != IndianConvert`, and Horses not boycotted. Costs $50 \times \text{askPrice}(\text{Horses})$ (disabled if treasury insufficient). Colonist $\to$ Scout; Soldier $\to$ Dragoon.
+9. **Sell Horses (`actionId = 8`):** Available when `type \in {Scout, Dragoon}` and Horses not boycotted. Gains $50 \times \text{bidPrice}(\text{Horses})$. Scout $\to$ Colonist; Dragoon $\to$ Soldier.
+10. **Bless as Missionaries (`actionId = 9`):** Available when `type == Colonist` and `profession != IndianConvert`. Colonist $\to$ Missionary.
+11. **Cancel Missionary Status (`actionId = 10`):** Available when `type == Missionary` and `profession != JesuitMissionary (24)`. Missionary $\to$ Colonist.
+12. **No changes (`actionId = 11`):** Always available. Exits dialog.
+
 ---
 
 ## 10. Unit Movement & Pathfinding Rules
@@ -695,6 +719,14 @@ Pioneers (colonists equipped with 100 Tools) perform overland engineering improv
   When multiple friendly ships occupy the same tile, each ship strictly moves only the units associated with its own transport chain. Sentry units belonging to one ship will not be moved by or transferred to another ship.
 - **Disembarkation:**
   Disembarking onto an adjacent land tile or into a colony unlinks the unit from the transport chain, decrements `holdsOccupied`, sets `order = kOrderNone`, and exhausts remaining movement points ($S \leftarrow 0$).
+- **Coastal Landfall Prompt & Passenger Activation:**
+  When a naval transport with embarked units attempts to move into an eligible coastal land tile (via directional input or GoTo move order), the ship sails to the adjacent water tile and triggers the landfall prompt featuring the Exploration Advisor portrait (`MSS3.SS`):
+  $$\text{Dialog} = \begin{cases} \text{@LANDFALL2}, & \text{if tile has river and } \neg\text{allowRiverNavigation} \\ \text{@LANDFALL}, & \text{otherwise} \end{cases}$$
+  - **Landfall Eligibility & Exceptions:** Landfalls can only be made on coastal land tiles (`hasShore`). Landfalls **cannot** be made onto foreign colonies (`col.nation != ownerNation`) or Indian settlements (`TribeData` at `(x, y)`).
+  - **Option 0 ("Stay With Ships"):** No state change occurs; the transport remains on the adjacent water tile.
+  - **Option 1 ("Make Landfall"):** Embarked units aboard have their orders cleared from sentry ($\text{order} \leftarrow \text{kOrderNone}$), and the first passenger unit is activated and automatically moves/disembarks onto the target land tile ($\text{activeUnit} \leftarrow \text{passenger}_0$, disembarking and consuming all movement points). Subsequent turn completions or wait/skips sequentially cycle through the remaining passenger units until all have acted.
+- **River Navigation Flag:**
+  A configurable gameplay flag (`isRiverNavigationAllowed()`, default `false`) governs whether ships can traverse river tiles or must make landfall using `@LANDFALL2`. (TODO: configurable gameplay option for future expansions).
 
 ---
 
@@ -710,7 +742,7 @@ Upon entering an unvisited rumor tile (Layer 2 nibble $= 0x0F$), the exploration
 
 | Outcome Code | Dialog Name | Description & Gameplay Effects | Sound Track | Placeholders / Artifacts |
 | :---: | :--- | :--- | :---: | :--- |
-| **1** | `@LOSTCITY1` | **Fountain of Youth**: European docks swell with religious pilgrims and immigrants. Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first discovery) and an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` selection dialogs from the European recruitment pool (`recruit[0..2]`). Refilled slot rolls authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; Brewster excludes Criminals and Servants, rolling 55% Free Colonist, 45% Specialists). 0 gold charged and no recruit penalty incremented. | `55` (`0x37`) | Fountain of Youth fanfare |
+| **1** | `@LOSTCITY1` | **Fountain of Youth**: European docks swell with religious pilgrims and immigrants. Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first discovery) and an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` selection dialogs from the European recruitment pool (`recruit[0..2]`). Refilled slot rolls authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; Brewster excludes Criminals and Servants, rolling 55% Free Colonist, 45% Specialists). 0 gold charged, no recruit penalty incremented, and each chosen colonist is placed directly on the European dock (`EuropeTransitState::Docks`) with the default Sentry order (`order = 1`). | `55` (`0x37`) | Fountain of Youth fanfare |
 | **2** | `@LOSTCITY2` | **Seven Cities of Cibola**: Massive treasure cache ($1,000$–$5,000$ gold). Spawns a loaded Treasure Train unit on the tile. | `60` (`0x3c`) | `%NUMBER1$` (Gold amount) |
 | **3** | `@LOSTCITY3` | **Ruins of Lost Civilization**: Modest ancient treasure ($100$–$500$ gold) deposited directly into national treasury. | — | `%NUMBER0$` (Gold amount) |
 | **4** | `@LOSTCITY4` | **Indian Burial Mounds (Choice)**: Prompts 2 options: Option 0 "Let us search for treasure!" (escalates Indian alarm massively, then resolves burial outcome), Option 1 "Stay clear of those!" (nothing happens). | `51` (`0x33`) | Follow-up `@BURIAL1..3` on Option 0 |
@@ -735,7 +767,15 @@ When *Hernando de Soto* is elected to the Continental Congress:
 - All negative outcomes (`@LOSTCITY4`, `@LOSTCITY5`, `@LOSTCITY8`, `@SCREWED`) are completely eliminated from the random selection pool.
 - Explorations always resolve to positive discoveries (Fountain of Youth, Cibola treasure, ruins gold, friendly gifts, or colony survivors).
 #### Advisor & Portrait Dialog Layout Positioning Math
-In `VICEROY.EXE` (`0x6D1AE`–`0x6D320`), advisor and portrait layouts are determined by metadata stored in the sprite asset header (`animHeader` / MadsPack Item 0, words 7–9: `overlapY`, `alignment`, `overlapX`). Dialog frames are rendered first, and portraits are rendered on top, overlapping the upper boundary of the message box.
+In `VICEROY.EXE` (`0x6D1AE`–`0x6D320`), advisor associations are resolved from an internal lookup table mapping dialog entry names to advisor IDs (`0`..`5`) and assets (`MSS0.SS`..`MSS5.SS`):
+- **`AdvisorType::Religious` (`MSS0.SS`, ID 0):** High seas navigation, naval combat, disbanding, routing (`SAILHOME`, `SHIPCOMBAT`, `DISBANDSHIP`, `ROUTELOOP`, etc.).
+- **`AdvisorType::Economic` (`MSS1.SS`, ID 1):** Taxation, trade boycotts, continental congress, embargoes, revolts (`TEAPARTY`, `INDEPENDENCE`, `KINGBUY`, `KINGMOBILIZE`, etc.).
+- **`AdvisorType::Political` (`MSS2.SS`, ID 2):** Court, European dock recruitment, royal purchases, treaties, wars (`RECRUIT`, `PURCHASE`, `SUCCESSION`, `DECLAREWAR`, `SIGNTREATY`, etc.).
+- **`AdvisorType::Exploration` (`MSS3.SS`, ID 3):** Landfalls, discovery, terrain improvements, rumors (`LANDHO`, `LANDFALL`, `LANDFALL2`, `NOPLOW`, `NOROAD`, `LOSTCITY0..9`, `BURIAL1..3`, etc.).
+- **`AdvisorType::Military` (`MSS4.SS`, ID 4):** Combat losses, colony unrest, dead converts, heresy (`UNREST`, `DEADCONVERTS`, `HERESY0..1`, `NEWCOLONIST`, etc.).
+- **`AdvisorType::IndianAffairs` (`MSS5.SS`, ID 5):** Native diplomacy, clear-cutting complaints, warehouse overflows, raids (`CLEARCUT`, `WAREHOUSEFULL`, `KEEPSTOCKADE`, `RAIDSTORES..GOLD`, etc.).
+
+Dialog layouts are determined by metadata stored in the sprite asset header (`animHeader` / MadsPack Item 0, words 7–9: `overlapY`, `alignment`, `overlapX`). Dialog frames are rendered first, and portraits are rendered on top, overlapping the upper boundary of the message box.
 
 ##### Vertical Positioning & Overlap Formula
 Dialog frames maintain standard vertical centering on the $320 \times 200$ screen:
@@ -763,10 +803,10 @@ Standard dialog frames center horizontally: $x_{\text{dialog}} = \lfloor \frac{3
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | `MSS0.SS` | Naval Advisor (Admiralty Uniform) | $75 \times 91$ | `0` (Left) | $71\text{ px}$ | $20\text{ px}$ | Overlaps left side of dialog box |
 | `MSS1.SS` | Military Advisor (Soldier with Musket) | $72 \times 139$ | `2` (Right) | $55\text{ px}$ | $62\text{ px}$ | Overlaps right side of dialog box |
-| `MSS2.SS` | Foreign Advisor (Desk Writing) | $122 \times 84$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
+| `MSS2.SS` | Immigration / Court Advisor (Purple Beret & Feather) | $122 \times 84$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
 | `MSS3.SS` | Exploration Advisor (Fur Trapper with Musket) | $149 \times 95$ | `1` (Center) | $0\text{ px}$ | $8\text{ px}$ | Centered horizontally above dialog box |
 | `MSS4.SS` | Religious Advisor (Priest with Crucifix) | $93 \times 59$ | `1` (Center) | $0\text{ px}$ | $7\text{ px}$ | Centered horizontally above dialog box |
-| `MSS5.SS` | Colony / Labor Advisor (Puritan Woman) | $60 \times 68$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
+| `MSS5.SS` | Immigration / Labor / Colony Advisor (Puritan Woman) | $60 \times 68$ | `1` (Center) | $0\text{ px}$ | $6\text{ px}$ | Centered horizontally above dialog box |
 | `MYR0.SS` | English Mayor | $96 \times 93$ | `2` (Right) | $87\text{ px}$ | $36\text{ px}$ | Overlaps right side of dialog box |
 | `MYR1.SS` | French Mayor | $67 \times 85$ | `1` (Center) | $0\text{ px}$ | $7\text{ px}$ | Centered horizontally above dialog box |
 | `MYR2.SS` | Spanish Mayor | $74 \times 73$ | `1` (Center) | $0\text{ px}$ | $13\text{ px}$ | Centered horizontally above dialog box |

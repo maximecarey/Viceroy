@@ -186,8 +186,11 @@ enum class Profession : uint8_t {
     SeasonsedScout = 23,
     VeteranDragoon = 24,
     ServantPettyNobility = 25,  // "Servant" / Petty Criminal -> "Indentured Servant"
+    IndenturedServant = 25,
+    PettyCriminal = 26,
+    IndianConvert = 27,
     // Additional professions
-    Count = 26
+    Count = 28
 };
 
 /**
@@ -487,6 +490,19 @@ struct TransportChain {
 };
 
 /**
+ * Transatlantic voyage and European location states.
+ * Encoded in unit coordinates (x == y == 228 + 4 * state + nation).
+ */
+enum class EuropeTransitState : uint8_t {
+    ExpectedSoonInAmerica = 0,   // x = 228 + nation (1 turn away from America sea lane, "Expected Soon")
+    BoundForAmerica = 1,         // x = 232 + nation (sailing from Europe to America, "Bound For <Colony>")
+    Docks = 2,                   // x = 236 + nation (immigrants waiting on dock, or damaged ships)
+    InPort = 3,                  // x = 240 + nation (docked in European harbor basin)
+    BoundForEurope = 4,          // x = 244 + nation (sailing from America to Europe)
+    None = 255
+};
+
+/**
  * Unit data (28 bytes).
  */
 struct UnitData {
@@ -494,7 +510,7 @@ struct UnitData {
     uint8_t type;                     // UnitType enum
     uint8_t owner : 4;                // Nation or Indian nation
     uint8_t unk04 : 4;
-    uint8_t unk05;                    // Bit 7 (0x80): Damaged flag; Bits 0-6: state/counter flags
+    uint8_t unk05;                    // Bit 7 (0x80): Damaged flag; Bits 4-6: Transit turns counter; Bits 0-3: flags
     uint8_t moves;                    // Accumulated moves
     uint8_t unk06;
     uint8_t unk07;
@@ -519,6 +535,30 @@ struct UnitData {
         } else {
             unk05 &= ~0x80;
         }
+    }
+
+    bool isInEuropeOrTransit() const { return x >= 228; }
+
+    EuropeTransitState getEuropeTransitState() const {
+        if (x < 228) return EuropeTransitState::None;
+        int s = (x - 228) / 4;
+        if (s >= 0 && s <= 4) return static_cast<EuropeTransitState>(s);
+        return EuropeTransitState::None;
+    }
+
+    void setEuropeTransitState(EuropeTransitState state, uint8_t nation) {
+        if (state == EuropeTransitState::None) return;
+        uint8_t coord = static_cast<uint8_t>(228 + static_cast<uint8_t>(state) * 4 + (nation & 3));
+        x = coord;
+        y = coord;
+    }
+
+    int getTransitTurns() const {
+        return (unk05 >> 4) & 0x07;
+    }
+
+    void setTransitTurns(int turns) {
+        unk05 = static_cast<uint8_t>((unk05 & 0x8F) | ((turns & 0x07) << 4));
     }
 
     uint8_t getCargoItem(int slot) const {

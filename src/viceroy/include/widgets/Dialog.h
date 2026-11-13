@@ -42,6 +42,23 @@ struct DialogResult {
 class Dialog;
 
 /**
+ * Authentic Colonization Advisor types corresponding to MSS0..MSS5 spritesheets.
+ */
+enum class AdvisorType {
+    None = -1,
+    Religious = 0,     // MSS0.SS (Minister / Priest)
+    Economic = 1,      // MSS1.SS (Merchant / Trade Advisor)
+    Political = 2,     // MSS2.SS (Court / Immigration Advisor)
+    Exploration = 3,   // MSS3.SS (Frontiersman / Trapper)
+    Military = 4,      // MSS4.SS (General / Tactician)
+    IndianAffairs = 5  // MSS5.SS (Indian Affairs Advisor)
+};
+
+AdvisorType getAdvisorTypeForDialog(const std::string& dialogName);
+std::string getAdvisorAsset(AdvisorType type);
+std::string getAdvisorAssetForDialog(const std::string& dialogName);
+
+/**
  * Runtime dialog specification for creating dialogs without a backing text entry.
  */
 struct DialogSpec {
@@ -73,6 +90,8 @@ struct DialogSpec {
     bool compactInputLayout = false;
     bool compactOptionSpacing = false;
     std::string portraitAsset;
+    std::optional<Colonize::UnitData> headerUnitIcon;
+    int headerUnitNation = 0;
     std::unordered_map<std::string, std::string> placeholders;
     std::function<void(Dialog&, int)> optionActivatedCallback;
 };
@@ -127,6 +146,15 @@ public:
     // Portrait / Advisor Sprite Sheet
     const std::string& getPortraitAsset() const { return _portraitAsset; }
     void setPortraitAsset(const std::string& asset) { _portraitAsset = asset; }
+    AdvisorType getAdvisorType() const { return getAdvisorTypeForDialog(_name); }
+
+    // Header Unit Icon
+    const std::optional<Colonize::UnitData>& getHeaderUnitIcon() const { return _headerUnitIcon; }
+    void setHeaderUnitIcon(const std::optional<Colonize::UnitData>& icon, int nation = 0) {
+        _headerUnitIcon = icon;
+        _headerUnitNation = nation;
+    }
+    int getHeaderUnitNation() const { return _headerUnitNation; }
     
     // Selection state
     int getSelectedIndex() const { return _selectedIndex; }
@@ -189,6 +217,8 @@ private:
     bool _compactInputLayout = false;
     bool _compactOptionSpacing = false;
     std::string _portraitAsset;
+    std::optional<Colonize::UnitData> _headerUnitIcon;
+    int _headerUnitNation = 0;
     
     // Runtime state
     int _selectedIndex = 0;

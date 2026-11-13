@@ -80,6 +80,7 @@ public:
     void openPickIndianDialog();
     void openColonyScreen(int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialSelectedUnit = -1);
     void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
+    void promptLandfallDialog(int shipUnitIndex, int targetX, int targetY);
     void endTurn();
 
 private:
@@ -124,6 +125,7 @@ private:
     void finalizeFoundColony(int unitIndex, const std::string& name);
     void triggerNewWorldDiscovery();
     void promptLandHoDialog();
+    void promptSailHomeDialog(int unitIndex);
     void onSailToPortDialogActivated(Dialog& dialog, int optionIndex);
     void onTravelPlaceDialogActivated(Dialog& dialog, int optionIndex);
     void onTradeStartDialogActivated(Dialog& dialog, int optionIndex);
@@ -164,7 +166,14 @@ private:
         bool isGoTo = false;
         int gotoTargetX = -1;
         int gotoTargetY = -1;
+        bool isLandfall = false;
+        int landfallTargetX = -1;
+        int landfallTargetY = -1;
         RumorResolution pendingRumor;
+        bool pendingSailHome = false;
+        int sailHomeUnitIndex = -1;
+        bool pendingLandfall = false;
+        int landfallUnitIndex = -1;
 
         bool isActive() const { return phase != Phase::None; }
 
@@ -189,7 +198,8 @@ private:
     bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
     void startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
                                 const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
-                                int gotoTargetX = -1, int gotoTargetY = -1);
+                                int gotoTargetX = -1, int gotoTargetY = -1,
+                                bool isLandfall = false, int landfallTargetX = -1, int landfallTargetY = -1);
     void updateUnitMoveAnimation(float deltaTime);
     void finishUnitMoveAnimation();
     void focusNextMovableUnit();

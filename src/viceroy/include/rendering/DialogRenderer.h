@@ -165,6 +165,11 @@ public:
     };
 
     DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
+    int calculateTextWidth(const std::string& text, const Colonize::Font& font) const;
+    std::vector<Colonize::FormattedText> wrapFormattedLines(
+        const std::vector<Colonize::FormattedText>& lines,
+        int maxWidth,
+        const Colonize::Font& font) const;
 
 private:
 
@@ -193,7 +198,6 @@ private:
                       bool selected, bool isCheckbox, const Colonize::Font& font);
     
     // Calculate dimensions
-    int calculateTextWidth(const std::string& text, const Colonize::Font& font);
     int calculateDialogHeight(const Dialog& dialog, int width) const;
     const Colonize::Font& getDialogFont(const Dialog& dialog) const;
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;

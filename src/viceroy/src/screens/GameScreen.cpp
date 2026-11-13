@@ -337,10 +337,18 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                 const int targetX = u->x + dx;
                 const int targetY = u->y + dy;
                 if (targetX >= 0 && targetX < Colonize::MAP_WIDTH &&
-                    targetY >= 0 && targetY < Colonize::MAP_HEIGHT &&
-                    MovementSystem::canTraverse(gameState(), *getGameData(), *u, targetX, targetY)) {
-                    startUnitMoveAnimation(activeUnit, u->x, u->y, targetX, targetY, {}, false);
-                    return true;
+                    targetY >= 0 && targetY < Colonize::MAP_HEIGHT) {
+                    if (MovementSystem::canTraverse(gameState(), *getGameData(), *u, targetX, targetY)) {
+                        startUnitMoveAnimation(activeUnit, u->x, u->y, targetX, targetY, {}, false);
+                        return true;
+                    } else if (MovementSystem::isNavalUnit(*getGameData(), u->type) &&
+                               !MovementSystem::isWaterTile(gameState(), targetX, targetY)) {
+                        auto contained = MovementSystem::getContainedUnits(gameState(), *getGameData(), activeUnit);
+                        if (!contained.empty() && MovementSystem::canMakeLandfallAt(gameState(), targetX, targetY, u->owner)) {
+                            promptLandfallDialog(activeUnit, targetX, targetY);
+                            return true;
+                        }
+                    }
                 }
             }
         }
@@ -640,8 +648,19 @@ void GameScreen::reduce(const Action& action) {
             std::cout << "View pieces" << std::endl;
             break;
         case ActionId::OpenEuropeScreen:
-            pushScreen(std::make_unique<EuropeScreen>());
+            pushScreen(std::make_unique<EuropeScreen>(&gameState()));
             break;
+        case ActionId::ReturnToEurope: {
+            const int active = gameState().getActiveUnitIndex();
+            if (active >= 0 && getGameData()) {
+                const auto* u = gameState().getUnit(active);
+                if (u && MovementSystem::isNavalUnit(*getGameData(), u->type) &&
+                    MovementSystem::isSeaLane(gameState(), u->x, u->y)) {
+                    promptSailHomeDialog(active);
+                }
+            }
+            break;
+        }
         case ActionId::OpenTerrainInfoScreen:
             pushScreen(std::make_unique<TerrainInfoScreen>());
             break;
@@ -834,6 +853,34 @@ void GameScreen::executeDragMove(int targetX, int targetY) {
         return;
     }
 
+    const bool isNaval = MovementSystem::isNavalUnit(*getGameData(), u->type);
+    const bool targetIsLand = !MovementSystem::isWaterTile(gameState(), targetX, targetY);
+    auto contained = isNaval ? MovementSystem::getContainedUnits(gameState(), *getGameData(), activeUnit) : std::vector<int>{};
+
+    if (isNaval && targetIsLand && !contained.empty() && MovementSystem::canMakeLandfallAt(gameState(), targetX, targetY, u->owner)) {
+        if (std::abs(static_cast<int>(u->x) - targetX) <= 1 &&
+            std::abs(static_cast<int>(u->y) - targetY) <= 1) {
+            promptLandfallDialog(activeUnit, targetX, targetY);
+            return;
+        }
+
+        auto path = MovementSystem::findPathToAdjacentWater(gameState(), *getGameData(), *u, targetX, targetY);
+        if (path.empty()) {
+            return;
+        }
+
+        const auto dest = path.back();
+        u->order = UnitActionSystem::kOrderGoTo;
+        u->setGotoTarget(static_cast<uint8_t>(dest.x), static_cast<uint8_t>(dest.y));
+
+        const auto firstStep = path.front();
+        std::vector<SDL_Point> remainingSteps(path.begin() + 1, path.end());
+
+        startUnitMoveAnimation(activeUnit, u->x, u->y, firstStep.x, firstStep.y,
+                               remainingSteps, true, dest.x, dest.y, true, targetX, targetY);
+        return;
+    }
+
     // Reachability check
     auto path = MovementSystem::findPath(gameState(), *getGameData(), *u, targetX, targetY);
     if (path.empty()) {
@@ -854,7 +901,8 @@ void GameScreen::executeDragMove(int targetX, int targetY) {
 
 void GameScreen::startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
                                         const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
-                                        int gotoTargetX, int gotoTargetY) {
+                                        int gotoTargetX, int gotoTargetY,
+                                        bool isLandfall, int landfallTargetX, int landfallTargetY) {
     _moveAnim.unitIndex = unitIndex;
     _moveAnim.fromX = fromX;
     _moveAnim.fromY = fromY;
@@ -868,6 +916,9 @@ void GameScreen::startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int
     _moveAnim.isGoTo = isGoTo;
     _moveAnim.gotoTargetX = (gotoTargetX >= 0) ? gotoTargetX : toX;
     _moveAnim.gotoTargetY = (gotoTargetY >= 0) ? gotoTargetY : toY;
+    _moveAnim.isLandfall = isLandfall;
+    _moveAnim.landfallTargetX = landfallTargetX;
+    _moveAnim.landfallTargetY = landfallTargetY;
     _moveAnim.phase = UnitMoveAnimation::Phase::Translating;
 
     // Unit begins translating from current cell; do not advance selection or mark map dirty yet
@@ -914,12 +965,25 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                 _mapViewport.markMapDirty();
 
                 if (res.status == MoveResultStatus::Boarded ||
-                    res.status == MoveResultStatus::LostCityDiscovered) {
+                    res.status == MoveResultStatus::LostCityDiscovered ||
+                    res.reachedHighSeas) {
                     _moveAnim.remainingSteps.clear();
                 }
 
                 if (res.status == MoveResultStatus::LostCityDiscovered) {
                     _moveAnim.pendingRumor = res.rumor;
+                }
+                if (res.reachedHighSeas) {
+                    _moveAnim.pendingSailHome = true;
+                    _moveAnim.sailHomeUnitIndex = _moveAnim.unitIndex;
+                }
+                if (_moveAnim.isLandfall) {
+                    if (std::abs(_moveAnim.toX - _moveAnim.landfallTargetX) <= 1 &&
+                        std::abs(_moveAnim.toY - _moveAnim.landfallTargetY) <= 1) {
+                        _moveAnim.pendingLandfall = true;
+                        _moveAnim.landfallUnitIndex = _moveAnim.unitIndex;
+                        _moveAnim.remainingSteps.clear();
+                    }
                 }
             } else {
                 _moveAnim.remainingSteps.clear();
@@ -966,6 +1030,20 @@ void GameScreen::finishUnitMoveAnimation() {
 
     auto rumor = _moveAnim.pendingRumor;
     _moveAnim.pendingRumor = {};
+    const bool sailHome = _moveAnim.pendingSailHome;
+    const int sailHomeUnit = _moveAnim.sailHomeUnitIndex;
+    _moveAnim.pendingSailHome = false;
+    _moveAnim.sailHomeUnitIndex = -1;
+
+    const bool landfall = _moveAnim.pendingLandfall;
+    const int landfallUnit = _moveAnim.landfallUnitIndex;
+    const int landfallTargetX = _moveAnim.landfallTargetX;
+    const int landfallTargetY = _moveAnim.landfallTargetY;
+    _moveAnim.pendingLandfall = false;
+    _moveAnim.landfallUnitIndex = -1;
+    _moveAnim.isLandfall = false;
+    _moveAnim.landfallTargetX = -1;
+    _moveAnim.landfallTargetY = -1;
 
     auto* u = gameState().getUnit(_moveAnim.unitIndex);
     if (u) {
@@ -974,38 +1052,51 @@ void GameScreen::finishUnitMoveAnimation() {
             pushScreen(std::make_unique<WoodcutScreen>(*optWc));
         }
 
-        if (_moveAnim.isGoTo) {
-            if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
-                // Reached destination within turn!
-                u->order = UnitActionSystem::kOrderNone;
-                u->setGotoTarget(0, 0);
-                if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+        if (landfall) {
+            u->order = UnitActionSystem::kOrderNone;
+            u->setGotoTarget(0, 0);
+        }
+
+        if (!sailHome && !landfall) {
+            if (_moveAnim.isGoTo) {
+                if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
+                    // Reached destination within turn!
+                    u->order = UnitActionSystem::kOrderNone;
+                    u->setGotoTarget(0, 0);
+                    if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                        focusNextMovableUnit();
+                    }
+                } else {
+                    // Did not reach destination within turn: spend all remaining move points
+                    if (u->order == UnitActionSystem::kOrderGoTo) {
+                        const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
+                        u->moves = static_cast<uint8_t>(maxSub);
+                    }
                     focusNextMovableUnit();
                 }
             } else {
-                // Did not reach destination within turn: spend all remaining move points
-                if (u->order == UnitActionSystem::kOrderGoTo) {
-                    const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
-                    u->moves = static_cast<uint8_t>(maxSub);
+                // Single-step keyboard move
+                if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+                    focusNextMovableUnit();
                 }
-                focusNextMovableUnit();
-            }
-        } else {
-            // Single-step keyboard move
-            if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
-                focusNextMovableUnit();
             }
         }
     } else {
         // Unit vanished or was disbanded
-        focusNextMovableUnit();
+        if (!sailHome && !landfall) {
+            focusNextMovableUnit();
+        }
     }
 
     _moveAnim.phase = UnitMoveAnimation::Phase::None;
     _moveAnim.unitIndex = -1;
     _moveAnim.remainingSteps.clear();
 
-    if (rumor.type != RumorOutcomeType::None) {
+    if (sailHome && sailHomeUnit >= 0) {
+        promptSailHomeDialog(sailHomeUnit);
+    } else if (landfall && landfallUnit >= 0) {
+        promptLandfallDialog(landfallUnit, landfallTargetX, landfallTargetY);
+    } else if (rumor.type != RumorOutcomeType::None) {
         presentRumorDialog(rumor);
     } else if (gameState().hasPendingNewWorldDiscovery()) {
         triggerNewWorldDiscovery();
@@ -1081,7 +1172,70 @@ void GameScreen::processNextTurnAlert() {
         }
 
         std::unique_ptr<Dialog> dlg;
-        if (!alert.dialogName.empty() && getDialogManager()) {
+        if (alert.kind == TurnAlertKind::TaxHikeDemand) {
+            DialogSpec spec;
+            spec.name = "KINGTAX";
+            spec.width = 190;
+            spec.lines = {
+                "\"It is essential that the Crown receive proper recompense for its efforts on your behalf. Therefore we have graciously decided to raise your tax rate by {" + std::to_string(alert.placeholderNumber0) + "%}. The tax rate is now {" + std::to_string(alert.placeholderNumber1) + "%}. If you wish, you may kiss our royal pinky ring.\""
+            };
+
+            DialogSpec::Option opt0;
+            opt0.text = "Kiss pinky ring.";
+            spec.options.push_back(opt0);
+
+            DialogSpec::Option opt1;
+            opt1.text = "Hold '" + alert.placeholderString3 + " Party.'";
+            spec.options.push_back(opt1);
+
+            spec.optionActivatedCallback = [this, alert](Dialog&, int optionIndex) {
+                const auto nation = gameState().getHumanNation();
+                if (optionIndex == 0) {
+                    gameState().setTaxRate(nation, static_cast<uint8_t>(alert.placeholderNumber1));
+                    closeActiveDialog();
+                    processNextTurnAlert();
+                } else {
+                    const int cargoType = alert.targetUnitIndex;
+                    int dumpedTons = 100;
+                    if (alert.colonyIndex >= 0 && alert.colonyIndex < static_cast<int>(gameState().getColonies().size())) {
+                        auto& col = gameState().getColonies()[alert.colonyIndex];
+                        int available = col.stock[cargoType];
+                        dumpedTons = std::min(100, available > 0 ? available : 100);
+                        col.stock[cargoType] = std::max<int16_t>(0, static_cast<int16_t>(col.stock[cargoType] - dumpedTons));
+                    }
+                    gameState().setCargoBoycotted(nation, static_cast<Colonize::CargoType>(cargoType), true);
+
+                    if (getSoundManager()) {
+                        getSoundManager()->playSound(Colonize::SoundId::GoodsBoycottTeaParty);
+                    }
+
+                    DialogSpec teaSpec;
+                    teaSpec.name = "TEAPARTY";
+                    teaSpec.width = 220;
+                    teaSpec.lines = {
+                        "{" + alert.placeholderString3 + " Party}!  Sons of Liberty throw {" + std::to_string(dumpedTons) + "} tons of " + alert.placeholderString0 + " into the sea at " + alert.placeholderString1 + "!  Colonists refuse to pay new tax.  Parliament announces boycott of " + alert.placeholderString0 + ".  " + alert.placeholderString0 + " cannot be traded in " + alert.placeholderString2 + " until boycott is lifted."
+                    };
+                    DialogSpec::Option okOpt;
+                    okOpt.text = "~OK";
+                    teaSpec.options.push_back(okOpt);
+                    teaSpec.optionActivatedCallback = [this](Dialog&, int) {
+                        closeActiveDialog();
+                        processNextTurnAlert();
+                    };
+
+                    _activeDialog = getDialogManager() ? getDialogManager()->createDialog(teaSpec) : nullptr;
+                    if (!_activeDialog) {
+                        _activeDialog = std::make_unique<Dialog>(teaSpec);
+                    }
+                    _mapViewport.markMapDirty();
+                }
+            };
+
+            dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+            if (!dlg) {
+                dlg = std::make_unique<Dialog>(spec);
+            }
+        } else if (!alert.dialogName.empty() && getDialogManager()) {
             dlg = getDialogManager()->createDialog(alert.dialogName);
         }
 

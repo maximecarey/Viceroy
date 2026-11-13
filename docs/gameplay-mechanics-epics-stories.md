@@ -40,18 +40,23 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Interactive citizen drag-and-drop assignment across outdoor tiles, indoor workshops, harbor docks, fence gate sentry posts, and warehouse equipment bins, plus stockade minimum population floor (`@KEEPSTOCKADE`) and colony abandonment (`@ABANDON`) (`Colony`, `ColonyScreen`).
   - Data-driven outdoor resource harvesting, indoor workshop manufacturing, building/unit construction queues, rush-buying (`@BUYME0`/`@BUYME1`), food consumption/growth/starvation, Sons of Liberty bonuses and Tory inefficiency penalties, church crosses, Schoolhouse/College/University specialty training, and warehouse carrier cargo drag-and-drop transfer with warehouse capacity warnings (`@WAREHOUSEFULL`) (`Colony`, `ColonyScreen`, `TurnSystem`).
   - Two-phase calendar progression (1492–1600 annual, 1600–1850 seasonal), sequential turn-start alert queues, and `WoodcutScreen` overlays (`TurnSystem`).
+- **European Commerce & Transatlantic Transit (Epic 3 — `[COMPLETE]`):**
+  - Fully interactive `EuropeScreen` matching `EUROPE.PIK` composition: Top info bar (home port, nation gold, tax rate, net trading summary), 3 transit/harbor boxes ("Bound for America", "Expected Soon", and Harbor Port with 6 cargo hold slots), quayside docks with waiting immigrants, 16 commodity trading bays ($x: 0..303, y: 179..199$) with bid/ask prices and boycott flags, Exit button ($x: 304..320, y: 180..200$), and action shortcuts (`R`, `P`, `T`, `E`/`ESC`).
+  - Atlantic sea voyages and transatlantic state machine (`BoundForEurope`, `BoundForAmerica`, `ExpectedSoonInAmerica`, `InPort`, `Docks`) using MicroProse coordinate-space encoding ($x \ge 228$), mid-voyage reversal between "Expected Soon" and "Bound for America", high sea lane confirmation prompt (`@SAILHOME`), port departure (`@SAILPORT`), and New World sea lane re-entry.
+  - Dynamic commodity trading and price fluctuations: bid/ask pricing, tax deductions, volume accumulation in `TradeData`, price drop/rise thresholds down to floors and up to ceilings, and Dutch market stability trait.
+  - Royal tax hikes and Boston Tea Party boycotts: periodic King tax demands (`@KINGTAX`), player choices to kiss pinky ring or hold a Tea Party boycott (`@TEAPARTY`), cargo dumped into sea at colonial harbor, parliamentary boycott flags, and boycott resolution via back-taxes (`@KISSUP`) or *Jakob Fugger* in Continental Congress.
+  - Immigrant recruitment, specialist university training (`@KINGRECRUIT`), shipyard purchases (`@PURCHASE`), dock colonist orders (`@EUROPEARM`), and escalating artillery costs.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, and 9 completed, the remaining gameplay implementation spans Epics 3–8 and 10–12:
+With Epics 1, 2, 3, and 9 completed, the remaining gameplay implementation spans Epics 4–8 and 10–12:
 
-1. **European Commerce & Transatlantic Transit (Epic 3):** Interactive `EuropeScreen` cargo trading, dynamic commodity price drift, Atlantic high seas voyage transit, Royal tax hikes, Boston Tea Party boycotts, dock recruitment, and Royal University / shipyard purchases.
-2. **Continental Congress & Founding Fathers (Epic 4):** Liberty bell election curve, Founding Father nomination dialogs, `CongressScreen`, and the remaining passive traits of all 25 Founding Fathers.
-3. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
-4. **Combat Resolution & Naval Engagements (Epic 6):** Combat odds evaluation, terrain/fortification modifiers, probabilistic battle resolution, unit demotion/loss cascade, colony sieges, and privateer commerce raiding.
-5. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
-6. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
-7. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** The 10 interactive adviser screens (`F1`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
+1. **Continental Congress & Founding Fathers (Epic 4):** Liberty bell election curve, Founding Father nomination dialogs, `CongressScreen`, and the remaining passive traits of all 25 Founding Fathers.
+2. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
+3. **Combat Resolution & Naval Engagements (Epic 6):** Combat odds evaluation, terrain/fortification modifiers, probabilistic battle resolution, unit demotion/loss cascade, colony sieges, and privateer commerce raiding.
+4. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
+5. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
+6. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** The 10 interactive adviser screens (`F1`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
 
 ---
 
@@ -347,6 +352,13 @@ flowchart TD
   - **Colony Entry Awakening:** When a boat enters a colony tile, all sentry units aboard automatically lose their orders and are refreshed with full moves to be played in the turn.
   - **Orders Restrictions at Sea:** The only order permitted for a unit on a boat at sea is Sentry.
   - **Boat-to-Boat Transfer:** A unit can move directly from one boat to another adjacent friendly boat with available cargo capacity.
+  - **Coastal Landfall Prompt & Passenger Activation:** Moving a ship carrying units towards a coastal land tile (via directional input or GoTo order) navigates the vessel to the adjacent water tile and triggers the landfall prompt featuring the Exploration Advisor portrait (`MSS3.SS`):
+    - **Landfall Eligibility & Exceptions:** Landfalls can only be made on coastal land tiles (`hasShore`). Landfalls **cannot** be made onto foreign colonies or Indian settlements.
+    - `@LANDFALL` ("Shall we make landfall, Your Excellency, and leave the ships behind?"): Displayed when target tile has no river, or river navigation is enabled.
+    - `@LANDFALL2` ("Our ships cannot navigate up this river, Excellency.  Shall we make landfall and leave the ships behind?"): Displayed when target tile contains a river and river navigation is disabled.
+    - Option 0 ("Stay With Ships"): Cancels landfall; the transport remains on the adjacent water tile.
+    - Option 1 ("Make Landfall"): Clears sentry order (`order = kOrderNone`) for all passenger units aboard, activates the first passenger unit, and immediately moves it ashore onto the target land tile. When the active passenger finishes its turn (disembarking ashore) or waits/skips, subsequent passengers are sequentially activated via `focusNextMovableUnit`.
+  - **River Navigation Flag:** Configurable flag (`GameState::isRiverNavigationAllowed()`, default `false`) controlling naval river transit (TODO: future gameplay options).
   - Wagon trains and ships cannot board other carriers.
 
 ##### Story 1.7: Lost City Rumors, Burial Grounds & Fountain of Youth `[COMPLETED]`
@@ -355,7 +367,7 @@ flowchart TD
 - **So that** exploration offers authentic risk/reward opportunities with faithful dialogue, portrait presentation, and audio cues.
 - **Acceptance Criteria:**
   - Moving onto a Lost City Rumor tile resolves one outcome with full `GAME.TXT` dialogue specifications:
-    1. `@LOSTCITY1` (**Fountain of Youth**): Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first time) and fanfare track 55 / `0x37`. European docks swell with immigrants, triggering an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` ("Which of the following individuals shall we recruit?"). The player selects from the 3 active recruit pool slots (`recruit[0..2]`); the chosen colonist is spawned at European docks for 0 gold (without incrementing the `recruitCount` price escalation penalty), the chosen slot is refilled with a freshly rolled colonist, and the other two slots remain in place. Refills roll authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; with William Brewster, Criminals and Servants are excluded and roll 55% Free Colonist, 45% Specialists).
+    1. `@LOSTCITY1` (**Fountain of Youth**): Triggers `WoodcutScreen(WoodcutEvent::FountainOfYouth)` (first time) and fanfare track 55 / `0x37`. European docks swell with immigrants, triggering an interactive recruitment wave of **8 free colonists** via `@LOSTCITY0` ("Which of the following individuals shall we recruit?"). The player selects from the 3 active recruit pool slots (`recruit[0..2]`); the chosen colonist is placed on European docks (`EuropeTransitState::Docks`) with the Sentry order (`order = 1`) for 0 gold (without incrementing the `recruitCount` price escalation penalty), the chosen slot is refilled with a freshly rolled colonist, and the other two slots remain in place. Refills roll authentic probabilities (20% Petty Criminal, 25% Indentured Servant, 30% Free Colonist, 25% Specialists; with William Brewster, Criminals and Servants are excluded and roll 55% Free Colonist, 45% Specialists).
     2. `@LOSTCITY2` (**Seven Cities of Cibola**): Massive treasure cache ($1,000$–$5,000$ gold) formatted into `%NUMBER1$`; creates a loaded Treasure Train unit on the tile (sound track 60 / `0x3c`).
     3. `@LOSTCITY3` (**Ruins of Lost Civilization**): Modest ancient treasure ($100$–$500$ gold) formatted into `%NUMBER0$`; deposited directly into national treasury.
     4. `@LOSTCITY4` (**Indian Burial Mounds**): Prompts two choices: Option 0 "Let us search for treasure!" (massively escalates Indian alarm, then chains to burial resolution) vs. Option 1 "Stay clear of those!" (nothing happens; sound track 51 / `0x33`).
@@ -690,7 +702,7 @@ flowchart TD
 
 ---
 
-### Epic 3: European Port, Global Economy & Maritime Commerce
+### Epic 3: European Port, Global Economy & Maritime Commerce `[COMPLETE]`
 
 **Objective:** Implement the fully interactive European harbor screen (`EuropeScreen`), Atlantic sea voyage transit, dynamic commodity pricing, King's taxation and boycotts, immigrant recruitment, and shipyard purchases.
 
@@ -758,8 +770,9 @@ flowchart TD
 - **So that** I can reinforce my military and merchant marine.
 - **Acceptance Criteria:**
   - Train button (`T`): Select specific specialist from Royal University; costs escalate with repeat hires.
-  - Purchase button (`P`): Buy Caravel, Merchantman, Galleon, Privateer, Frigate, or Artillery at market prices.
-  - Purchased units placed directly in Europe port or boarded onto docked ships.
+  - Purchase button (`P`): Buy Caravel, Merchantman, Galleon, Privateer, Frigate, or Artillery at market prices. Items are listed with `None` as the first option followed by Artillery, Caravel, Merchantman, Privateer, Galleon, and Frigate in base-price order.
+  - Purchased ships placed in European harbor basin (`InPort`); purchased artillery placed on docks.
+  - Recruited colonists, purchased artillery, trained colonists, and natural cross immigrants all arrive on the European docks with the Sentry order (`order = 1` / `kOrderSentry`) by default.
 
 ---
 
@@ -1258,7 +1271,7 @@ flowchart TD
 | :--- | :--- | :--- | :---: |
 | **Phase 1: Core Field Loop** | Epic 1 | Unit Movement & MP Rules, A* Pathfinding, Fog of War, Unit Orders, Pioneer Improvements, Transport Chains, Lost City Rumors, Smooth Animation | **Completed** |
 | **Phase 2: Colony Economics & Turn Lifecycle** | Epic 2, Epic 9 | Colony Founding, Interactive Citizen Drag-and-Drop, Outdoor Harvesting, Indoor Manufacturing, Construction & Rush Buy, Growth/Starvation, SoL/Tory Sentiment, Churches, Education, Calendar & Turn Alerts, Woodcut Events | **Completed** |
-| **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | Planned |
+| **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | **Completed** |
 | **Phase 4: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering & Treasure Caravans | Planned |
 | **Phase 5: Warfare & Politics** | Epic 4, Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding, Continental Congress & 25 Founding Fathers | Planned |
 | **Phase 6: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |

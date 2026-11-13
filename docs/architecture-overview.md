@@ -148,7 +148,7 @@ Stateless or state-operating domain services that mutate `GameState` while query
 
 #### F. UI Widgets (`include/widgets/` & `src/widgets/`)
 - **Overworld & General UI:**
-  - [`Dialog.h`](../src/viceroy/include/widgets/Dialog.h) / `Dialog.cpp`: Runtime dialog model and `DialogManager` supporting both `GAME.TXT`-backed dialogs and programmatic `DialogSpec` dialogs.
+  - [`Dialog.h`](../src/viceroy/include/widgets/Dialog.h) / `Dialog.cpp`: Runtime dialog model and `DialogManager` supporting both `GAME.TXT`-backed dialogs and programmatic `DialogSpec` dialogs. Features an authentic advisor association table (`getAdvisorTypeForDialog`, `getAdvisorAssetForDialog`) mapping dialog entries directly to their canonical advisors (`MSS0.SS` Religious, `MSS1.SS` Economic, `MSS2.SS` Political, `MSS3.SS` Exploration, `MSS4.SS` Military, `MSS5.SS` Indian Affairs) upon instantiation.
   - [`GameMenu.h`](../src/viceroy/include/widgets/GameMenu.h) / `GameMenu.cpp`: Top bar drop-down menu driven by `MENU.TXT` with hotkey matching and checkmark/disabled states.
   - [`MapViewportWidget.h`](../src/viceroy/include/widgets/MapViewportWidget.h) / `MapViewportWidget.cpp`: Master map texture caching, 8-pass world map rendering (including one-way Fog of War shroud dither blending), subpixel unit movement interpolation (`setAnimatingUnit`), active unit blinking, and click/drag-to-move interaction.
   - [`MapCameraController.h`](../src/viceroy/include/widgets/MapCameraController.h) / `MapCameraController.cpp`: Viewport scroll clamping, zoom level calculations ($15\times12$ to $120\times96$), and selection blink timing.

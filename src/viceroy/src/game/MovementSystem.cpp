@@ -47,12 +47,175 @@ bool MovementSystem::isWaterTile(const GameState& state, int x, int y) {
     return (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
 }
 
+bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    const uint8_t l0 = state.getTile(0, x, y).full;
+    return ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) &&
+           ((l0 & Colonize::TerrainFeature::TerrainTypeMask) == 2);
+}
+
+int MovementSystem::calculateTransatlanticTransitTurns(
+    const GameState& state,
+    const Colonize::GameData& /*gameData*/,
+    const Colonize::UnitData& unit,
+    int departureX, int /*departureY*/
+) {
+    // Pacific (West edge) voyage without Magellan takes 4 turns; with Magellan takes 2 turns.
+    // Atlantic (East edge) voyage takes 2 turns.
+    if (departureX < 15) {
+        if (state.hasFoundingFather(unit.owner, Colonize::FoundingFatherId::FerdinandMagellan)) {
+            return 2;
+        }
+        return 4;
+    }
+    return 2;
+}
+
+void MovementSystem::sendShipToEurope(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || !isNavalUnit(gameData, unit->type)) return;
+
+    int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, unit->x, unit->y);
+    unit->setGotoTarget(unit->x, unit->y);
+    unit->setTransitTurns(turns);
+    unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
+    unit->moves = static_cast<uint8_t>(getMaxSubPoints(gameData, unit->type));
+    unit->order = UnitActionSystem::kOrderNone;
+
+    auto contained = getContainedUnits(state, gameData, unitIndex);
+    for (int cargoIdx : contained) {
+        if (auto* c = state.getUnit(cargoIdx)) {
+            c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
+            c->setGotoTarget(unit->x, unit->y);
+        }
+    }
+}
+
+void MovementSystem::sendShipToAmerica(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex,
+    int destX, int destY
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || !isNavalUnit(gameData, unit->type)) return;
+
+    if (destX < 0 || destY < 0) {
+        destX = unit->getGotoX();
+        destY = unit->getGotoY();
+        if (destX == 0 && destY == 0) {
+            destX = Colonize::MAP_WIDTH - 2;
+            destY = Colonize::MAP_HEIGHT / 2;
+        }
+    }
+
+    int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, destX, destY);
+    unit->setGotoTarget(static_cast<uint8_t>(destX), static_cast<uint8_t>(destY));
+    unit->setTransitTurns(turns);
+    unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
+    unit->moves = static_cast<uint8_t>(getMaxSubPoints(gameData, unit->type));
+
+    auto contained = getContainedUnits(state, gameData, unitIndex);
+    for (int cargoIdx : contained) {
+        if (auto* c = state.getUnit(cargoIdx)) {
+            c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
+            c->setGotoTarget(static_cast<uint8_t>(destX), static_cast<uint8_t>(destY));
+        }
+    }
+}
+
+void MovementSystem::reverseShipVoyage(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || !isNavalUnit(gameData, unit->type)) return;
+
+    auto curState = unit->getEuropeTransitState();
+    int curTurns = unit->getTransitTurns();
+    int maxTurns = calculateTransatlanticTransitTurns(state, gameData, *unit, unit->getGotoX(), unit->getGotoY());
+    int elapsed = maxTurns - curTurns;
+    int reversedTurns = (elapsed <= 0) ? maxTurns : elapsed;
+
+    if (curState == Colonize::EuropeTransitState::BoundForEurope) {
+        unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
+        unit->setTransitTurns(reversedTurns);
+        auto contained = getContainedUnits(state, gameData, unitIndex);
+        for (int cargoIdx : contained) {
+            if (auto* c = state.getUnit(cargoIdx)) {
+                c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
+            }
+        }
+    } else if (curState == Colonize::EuropeTransitState::BoundForAmerica ||
+               curState == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
+        unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
+        unit->setTransitTurns(reversedTurns);
+        auto contained = getContainedUnits(state, gameData, unitIndex);
+        for (int cargoIdx : contained) {
+            if (auto* c = state.getUnit(cargoIdx)) {
+                c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
+            }
+        }
+    }
+}
+
 bool MovementSystem::hasRiverAt(const GameState& state, int x, int y) {
     if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
         return false;
     }
     const uint8_t l0 = state.getTile(0, x, y).full;
     return ((l0 & 0x40) != 0) || ((l0 & 0xC0) == 0xC0);
+}
+
+bool MovementSystem::hasShore(const GameState& state, int x, int y) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    if (isWaterTile(state, x, y)) {
+        return false;
+    }
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int nx = x + dx;
+            const int ny = y + dy;
+            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+                if (isWaterTile(state, nx, ny)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool MovementSystem::canMakeLandfallAt(const GameState& state, int x, int y, uint8_t ownerNation) {
+    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        return false;
+    }
+    if (!hasShore(state, x, y)) {
+        return false;
+    }
+    // Landfalls cannot be made onto foreign colonies
+    for (const auto& col : state.getColonies()) {
+        if (col.x == x && col.y == y && col.nation != ownerNation) {
+            return false;
+        }
+    }
+    // Landfalls cannot be made onto Indian settlements
+    for (const auto& tr : state.getTribes()) {
+        if (tr.x == x && tr.y == y) {
+            return false;
+        }
+    }
+    return true;
 }
 
 int MovementSystem::calculateMovementCost(
@@ -414,8 +577,12 @@ bool MovementSystem::boardUnitOntoShip(
 
     const int oldCarrier = getCarrierUnitIndex(state, gameData, cargoUnitIdx);
     if (oldCarrier == shipUnitIdx) {
-        cargo->order = UnitActionSystem::kOrderSentry;
-        return true; // Already aboard this ship
+        bool isLinked = (cargo->transportChain.prevUnitIdx >= 0 || cargo->transportChain.nextUnitIdx >= 0 ||
+                         ship->transportChain.nextUnitIdx == cargoUnitIdx || ship->transportChain.prevUnitIdx == cargoUnitIdx);
+        if (isLinked) {
+            cargo->order = UnitActionSystem::kOrderSentry;
+            return true; // Already aboard and linked in this ship's chain
+        }
     }
 
     const int holdsNeeded = (cargo->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
@@ -425,6 +592,7 @@ bool MovementSystem::boardUnitOntoShip(
     const auto currentContained = getContainedUnits(state, gameData, shipUnitIdx);
     int currentHoldsUsed = 0;
     for (int idx : currentContained) {
+        if (idx == cargoUnitIdx) continue; // Don't double count the cargo unit being boarded
         const auto* u = state.getUnit(idx);
         if (u && u->type != 0xFF) {
             currentHoldsUsed += (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
@@ -537,6 +705,10 @@ bool MovementSystem::canTraverse(
 
     if (isNaval) {
         if (destWater) {
+            return true;
+        }
+        // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
+        if (state.isRiverNavigationAllowed() && hasRiverAt(state, toX, toY)) {
             return true;
         }
         // Naval units can enter friendly coastal colonies (must be adjacent to water)
@@ -719,6 +891,9 @@ MoveResult MovementSystem::executeMove(
         result.status = MoveResultStatus::LostCityDiscovered;
     } else {
         result.status = MoveResultStatus::Success;
+        if (isNavalUnit(gameData, unit->type) && !isSeaLane(state, result.fromX, result.fromY) && isSeaLane(state, toX, toY)) {
+            result.reachedHighSeas = true;
+        }
     }
 
     // Reveal shroud
@@ -810,6 +985,49 @@ std::vector<SDL_Point> MovementSystem::findPath(
     }
 
     return path;
+}
+
+std::vector<SDL_Point> MovementSystem::findPathToAdjacentWater(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int targetX, int targetY
+) {
+    std::vector<SDL_Point> bestPath;
+    if (targetX < 0 || targetX >= Colonize::MAP_WIDTH || targetY < 0 || targetY >= Colonize::MAP_HEIGHT) {
+        return bestPath;
+    }
+    if (!isNavalUnit(gameData, unit.type)) {
+        return bestPath;
+    }
+    if (!canMakeLandfallAt(state, targetX, targetY, unit.owner)) {
+        return bestPath;
+    }
+
+    if (isWaterTile(state, unit.x, unit.y) &&
+        std::abs(static_cast<int>(unit.x) - targetX) <= 1 &&
+        std::abs(static_cast<int>(unit.y) - targetY) <= 1) {
+        return bestPath;
+    }
+
+    size_t minSteps = std::numeric_limits<size_t>::max();
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int nx = targetX + dx;
+            const int ny = targetY + dy;
+            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+                if (isWaterTile(state, nx, ny) && canTraverse(state, gameData, unit, nx, ny)) {
+                    auto p = findPath(state, gameData, unit, nx, ny);
+                    if (!p.empty() && p.size() < minSteps) {
+                        minSteps = p.size();
+                        bestPath = std::move(p);
+                    }
+                }
+            }
+        }
+    }
+    return bestPath;
 }
 
 } // namespace Viceroy

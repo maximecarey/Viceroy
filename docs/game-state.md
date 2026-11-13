@@ -268,9 +268,13 @@ Units can exist in several location contexts:
 | **On Map** | Walking/sailing on the world map | `x`, `y` = map coordinates (0-57, 0-71) |
 | **In Colony** | Working or garrisoned in a colony | `x`, `y` = colony coordinates |
 | **On Transport** | Aboard a ship or wagon train | `x`, `y` = transport's coordinates, linked via `transportChain` |
-| **In Europe** | At the European port | `x` = 255 (special marker), `y` = port state |
-| **At Sea (to Europe)** | Sailing to Europe | En route, tracked separately |
-| **At Sea (from Europe)** | Sailing from Europe | En route, tracked separately |
+| **Bound for America** | Sailing toward America (Atlantic mid-ocean) | $x = y = 228 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Expected Soon** | Approaching American sea lanes | $x = y = 232 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **On Europe Docks** | Immigrants & units waiting on port quayside | $x = y = 236 + \text{nation}$ |
+| **In Europe Port** | Docked ships at European quayside basin | $x = y = 240 + \text{nation}$ |
+| **Bound for Europe** | Sailing eastward across the Atlantic | $x = y = 244 + \text{nation}$; transit turns in `unk05 >> 4` |
+
+*Note: In authentic MicroProse save files, European entity locations are encoded via $x = y = 228 + 4 \times \text{state} + \text{nation}$. Bits 4–6 of `unk05` (`(unk05 >> 4) & 0x07`) track remaining transit voyage turns; `unk08[0]` and `unk08[1]` store arrival/departure destination sea lane coordinates.*
 
 #### Unit Equipment & Transformation
 

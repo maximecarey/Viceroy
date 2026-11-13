@@ -413,6 +413,117 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
     UnitActionSystem::advanceTurnUnits(state, gameData);
 
+    // Transatlantic Voyages Progression (Story 3.2)
+    for (size_t i = 0; i < state.getUnits().size(); ++i) {
+        auto& u = state.getUnits()[i];
+        if (u.type == 0xFF || !MovementSystem::isNavalUnit(gameData, u.type)) continue;
+        if (!u.isInEuropeOrTransit()) continue;
+
+        const auto transitState = u.getEuropeTransitState();
+        const int turns = u.getTransitTurns();
+
+        if (transitState == Colonize::EuropeTransitState::BoundForEurope) {
+            if (turns > 1) {
+                u.setTransitTurns(turns - 1);
+            } else {
+                // Arrives in European port harbor basin!
+                u.setTransitTurns(0);
+                u.setEuropeTransitState(Colonize::EuropeTransitState::InPort, u.owner);
+                auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                for (int cargoIdx : contained) {
+                    if (auto* c = state.getUnit(cargoIdx)) {
+                        c->setEuropeTransitState(Colonize::EuropeTransitState::InPort, u.owner);
+                    }
+                }
+            }
+        } else if (transitState == Colonize::EuropeTransitState::BoundForAmerica ||
+                   transitState == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
+            if (turns > 1) {
+                u.setTransitTurns(turns - 1);
+                if (turns - 1 == 1) {
+                    u.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, u.owner);
+                    auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                    for (int cargoIdx : contained) {
+                        if (auto* c = state.getUnit(cargoIdx)) {
+                            c->setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, u.owner);
+                        }
+                    }
+                }
+            } else {
+                // Arrives back in the New World!
+                int destX = u.getGotoX();
+                int destY = u.getGotoY();
+                if (destX < 0 || destX >= Colonize::MAP_WIDTH || destY < 0 || destY >= Colonize::MAP_HEIGHT ||
+                    (destX == 0 && destY == 0)) {
+                    destX = Colonize::MAP_WIDTH - 2;
+                    destY = Colonize::MAP_HEIGHT / 2;
+                }
+                u.x = static_cast<uint8_t>(destX);
+                u.y = static_cast<uint8_t>(destY);
+                u.moves = 0;
+                u.setTransitTurns(0);
+
+                auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                for (int cargoIdx : contained) {
+                    if (auto* c = state.getUnit(cargoIdx)) {
+                        c->x = static_cast<uint8_t>(destX);
+                        c->y = static_cast<uint8_t>(destY);
+                    }
+                }
+                FogOfWarSystem::revealTilesAround(state, gameData, static_cast<int>(i));
+            }
+        }
+    }
+
+    // Immigration & Cross Milestones (Story 3.5)
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        auto nation = static_cast<Colonize::Nation>(n);
+        uint16_t currentCrosses = state.getCrosses(nation);
+        uint16_t required = 10 + state.getRecruitCount(nation) * 10;
+        while (currentCrosses >= required) {
+            currentCrosses -= required;
+            state.setCrosses(nation, currentCrosses);
+            state.setRecruitCount(nation, state.getRecruitCount(nation) + 1);
+
+            // Spawn new immigrant recruit on the docks
+            Colonize::UnitData recruitUnit{};
+            recruitUnit.owner = static_cast<uint8_t>(nation);
+            recruitUnit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+            recruitUnit.profession = state.getRecruit(nation, 0);
+            recruitUnit.order = UnitActionSystem::kOrderSentry;
+            recruitUnit.setEuropeTransitState(Colonize::EuropeTransitState::Docks, static_cast<uint8_t>(nation));
+            state.addUnit(recruitUnit);
+
+            // Shift recruit queue and generate new recruit for slot 2
+            state.setRecruit(nation, 0, state.getRecruit(nation, 1));
+            state.setRecruit(nation, 1, state.getRecruit(nation, 2));
+
+            const bool hasBrewster = state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::WilliamBrewster);
+            uint8_t newCandidate = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+            int roll = std::rand() % 100;
+            if (!hasBrewster && roll < 30) {
+                newCandidate = static_cast<uint8_t>(Colonize::Profession::IndenturedServant);
+            } else if (!hasBrewster && roll < 50) {
+                newCandidate = static_cast<uint8_t>(Colonize::Profession::PettyCriminal);
+            } else if (roll < 80) {
+                newCandidate = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+            } else {
+                static const uint8_t kSpecialistJobs[] = {
+                    0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
+                };
+                newCandidate = kSpecialistJobs[std::rand() % sizeof(kSpecialistJobs)];
+            }
+            state.setRecruit(nation, 2, newCandidate);
+
+            required = 10 + state.getRecruitCount(nation) * 10;
+        }
+
+        // Thomas Paine: Generates national Liberty Bells equal to current tax rate each turn
+        if (state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::ThomasPaine)) {
+            state.setLibertyBellsTotal(nation, state.getLibertyBellsTotal(nation) + state.getTaxRate(nation));
+        }
+    }
+
     // 3. Milestone & Woodcut Event Flags
     if (humanNation >= 0) {
         // A. Building a Colony milestone
@@ -452,6 +563,81 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
     // 4. Calendar Progression
     advanceCalendar(state);
+
+    // 4.5. Royal Tax Hike Demand (Story 3.4)
+    if (humanNation >= 0) {
+        const auto nat = static_cast<Colonize::Nation>(humanNation);
+        const uint8_t curTax = state.getTaxRate(nat);
+        if (state.getTurn() > 0 && (state.getTurn() % 25 == 0) && curTax < 75) {
+            int deltaTax = 1 + (std::rand() % 4);
+            int newTax = std::min(75, static_cast<int>(curTax) + deltaTax);
+            deltaTax = newTax - curTax;
+
+            if (deltaTax > 0) {
+                // Find candidate cargo for Boston Tea Party boycott:
+                // Prefer heavily traded cargo from TradeData, or export goods
+                int chosenCargo = -1;
+                int32_t maxTons = -1;
+                const auto& trade = state.getTradeData(nat);
+                for (int c = 0; c < 16; ++c) {
+                    if (!state.isCargoBoycotted(nat, static_cast<Colonize::CargoType>(c))) {
+                        if (trade.tons[c] > maxTons) {
+                            maxTons = trade.tons[c];
+                            chosenCargo = c;
+                        }
+                    }
+                }
+                if (chosenCargo < 0) {
+                    static const int kFallbacks[] = {7, 3, 2, 5, 6, 8, 9};
+                    for (int fb : kFallbacks) {
+                        if (!state.isCargoBoycotted(nat, static_cast<Colonize::CargoType>(fb))) {
+                            chosenCargo = fb;
+                            break;
+                        }
+                    }
+                    if (chosenCargo < 0) chosenCargo = 0; // Food
+                }
+
+                std::string cargoName = "Goods";
+                if (chosenCargo >= 0 && chosenCargo < static_cast<int>(gameData.getCargos().size())) {
+                    cargoName = gameData.getCargos()[chosenCargo].name;
+                }
+
+                int targetColony = -1;
+                std::string colonyName = "Colony";
+                int maxStock = -1;
+                for (size_t ci = 0; ci < state.getColonies().size(); ++ci) {
+                    const auto& col = state.getColonies()[ci];
+                    if (col.nation == static_cast<uint8_t>(humanNation)) {
+                        if (targetColony < 0 || col.stock[chosenCargo] > maxStock) {
+                            maxStock = col.stock[chosenCargo];
+                            targetColony = static_cast<int>(ci);
+                            colonyName = col.name;
+                        }
+                    }
+                }
+
+                std::string homePort = "Port";
+                const auto* country = gameData.getCountryByIndex(humanNation);
+                if (country) {
+                    homePort = country->homePort;
+                }
+
+                TurnAlert taxAlert;
+                taxAlert.kind = TurnAlertKind::TaxHikeDemand;
+                taxAlert.dialogName = "KINGTAX";
+                taxAlert.placeholderNumber0 = deltaTax;
+                taxAlert.placeholderNumber1 = newTax;
+                taxAlert.placeholderString0 = cargoName;
+                taxAlert.placeholderString1 = colonyName;
+                taxAlert.placeholderString2 = homePort;
+                taxAlert.placeholderString3 = cargoName;
+                taxAlert.colonyIndex = targetColony;
+                taxAlert.targetUnitIndex = chosenCargo;
+                result.alerts.push_back(taxAlert);
+            }
+        }
+    }
 
     result.turn = state.getTurn();
     result.year = state.getYear();

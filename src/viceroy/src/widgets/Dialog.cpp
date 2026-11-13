@@ -6,6 +6,229 @@
 namespace Viceroy {
 
 // ============================================================================
+// Authentic Colonization Advisor Association Table
+// ============================================================================
+
+AdvisorType getAdvisorTypeForDialog(const std::string& dialogName) {
+    if (dialogName.empty()) {
+        return AdvisorType::None;
+    }
+    std::string key = dialogName;
+    if (key.front() == '@') {
+        key.erase(0, 1);
+    }
+
+    static const std::unordered_map<std::string, AdvisorType> kDialogAdvisorMap = {
+        // 0: Religious Advisor (MSS0.SS - Minister / Priest)
+        {"SAILHOME", AdvisorType::Religious},
+        {"SHIPCOMBAT", AdvisorType::Religious},
+        {"SHIPLAKE", AdvisorType::Religious},
+        {"LANDFIRST", AdvisorType::Religious},
+        {"SEACOLONY", AdvisorType::Religious},
+        {"DISBANDSHIP", AdvisorType::Religious},
+        {"ROUTELOOP", AdvisorType::Religious},
+        {"REFIT", AdvisorType::Religious},
+        {"SEIZURE", AdvisorType::Religious},
+        {"SEIZURESEA", AdvisorType::Religious},
+        {"CARGOCAPTURE", AdvisorType::Religious},
+        {"SHIPDAMAGE", AdvisorType::Religious},
+        {"SHIPSUNK", AdvisorType::Religious},
+        {"SHIPRUN", AdvisorType::Religious},
+        {"SHIPSLOW", AdvisorType::Religious},
+        {"EVASIVE", AdvisorType::Religious},
+        {"FORTFIRE", AdvisorType::Religious},
+        {"TRADENONE", AdvisorType::Religious},
+        {"VANISH", AdvisorType::Religious},
+        {"TUTORIAL1", AdvisorType::Religious},
+        {"TUTORIAL2", AdvisorType::Religious},
+        {"TUTORIAL5", AdvisorType::Religious},
+        {"TUTORIAL6", AdvisorType::Religious},
+        {"TUTORIAL11", AdvisorType::Religious},
+
+        // 1: Economic / Trade Advisor (MSS1.SS - Merchant / Trade Advisor)
+        {"TEAPARTY", AdvisorType::Economic},
+        {"INDEPENDENCE", AdvisorType::Economic},
+        {"KINGBUY", AdvisorType::Economic},
+        {"KINGMOBILIZE", AdvisorType::Economic},
+        {"MOBILIZE", AdvisorType::Economic},
+        {"MOBILIZE2", AdvisorType::Economic},
+        {"CANTMOBILIZE", AdvisorType::Economic},
+        {"MERCENARIES", AdvisorType::Economic},
+        {"MERCS", AdvisorType::Economic},
+        {"REBELUP", AdvisorType::Economic},
+        {"REBELUP50", AdvisorType::Economic},
+        {"REBELDOWN", AdvisorType::Economic},
+        {"ALREADYREVOLUTION", AdvisorType::Economic},
+        {"TOOTORY", AdvisorType::Economic},
+        {"DECLARE", AdvisorType::Economic},
+        {"CANNOTATTACK", AdvisorType::Economic},
+        {"WHACKINDIANS", AdvisorType::Economic},
+        {"HAVETREATY", AdvisorType::Economic},
+        {"CANCELPEACE", AdvisorType::Economic},
+        {"SNEAK", AdvisorType::Economic},
+        {"AMBUSHHINT", AdvisorType::Economic},
+        {"CONSIDER", AdvisorType::Economic},
+        {"SEIZURELAND", AdvisorType::Economic},
+        {"TORYUPRISING", AdvisorType::Economic},
+        {"INVASION", AdvisorType::Economic},
+        {"INTERVENE", AdvisorType::Economic},
+        {"INTERVENTION", AdvisorType::Economic},
+        {"FRIEND", AdvisorType::Economic},
+        {"DEMOTE", AdvisorType::Economic},
+        {"ARTILLERY", AdvisorType::Economic},
+        {"ARTILLERY2", AdvisorType::Economic},
+        {"LOOT", AdvisorType::Economic},
+        {"LOOT2", AdvisorType::Economic},
+        {"LOOTCAPTURE", AdvisorType::Economic},
+        {"WAGONCAPTURE", AdvisorType::Economic},
+        {"COLONISTCAPTURE", AdvisorType::Economic},
+        {"COLONISTCAPTURE2", AdvisorType::Economic},
+        {"INDIANBURN", AdvisorType::Economic},
+        {"INDIANSURPRISE", AdvisorType::Economic},
+        {"INDIANWARFARE", AdvisorType::Economic},
+        {"INDIANLOSE", AdvisorType::Economic},
+        {"INDIANSLAVES", AdvisorType::Economic},
+        {"INDIANWINCOLONY", AdvisorType::Economic},
+        {"INDIANBURNCOLONY", AdvisorType::Economic},
+        {"CAPTURED", AdvisorType::Economic},
+        {"CAPTURED3", AdvisorType::Economic},
+        {"BURNED", AdvisorType::Economic},
+        {"BURNED2", AdvisorType::Economic},
+        {"EUROPEWIN", AdvisorType::Economic},
+        {"EUROPELOSE", AdvisorType::Economic},
+        {"HOWTOWIN", AdvisorType::Economic},
+        {"VALOR", AdvisorType::Economic},
+        {"VETERAN", AdvisorType::Economic},
+        {"CONTINENTAL", AdvisorType::Economic},
+        {"NOMAYORSDURINGREV", AdvisorType::Economic},
+        {"NOCOLONIESEITHER", AdvisorType::Economic},
+        {"FOREIGNNOTAVAIL", AdvisorType::Economic},
+        {"TUTORIAL7", AdvisorType::Economic},
+        {"TUTORIAL14", AdvisorType::Economic},
+
+        // 2: Political / Immigration / Court Advisor (MSS2.SS - Court Advisor in Beret)
+        {"RECRUIT", AdvisorType::Political},
+        {"PURCHASE", AdvisorType::Political},
+        {"SUCCESSION", AdvisorType::Political},
+        {"DECLAREWAR", AdvisorType::Political},
+        {"SIGNTREATY", AdvisorType::Political},
+        {"CANCELTREATY", AdvisorType::Political},
+        {"PRICEUP", AdvisorType::Political},
+        {"PRICEDOWN", AdvisorType::Political},
+        {"SOMEBOYCOTT", AdvisorType::Political},
+        {"KISSUP", AdvisorType::Political},
+        {"KISSSORRY", AdvisorType::Political},
+        {"REALLYBUY", AdvisorType::Political},
+        {"LOOTCASH", AdvisorType::Political},
+        {"LOOTFOREIGN", AdvisorType::Political},
+        {"CASHTREASURE", AdvisorType::Political},
+        {"BURNED3", AdvisorType::Political},
+        {"CAPTURED2", AdvisorType::Political},
+        {"OTHERMIGHT", AdvisorType::Political},
+        {"OTHERLESS", AdvisorType::Political},
+
+        // 3: Exploration Advisor (MSS3.SS - Frontiersman / Trapper)
+        {"LANDHO", AdvisorType::Exploration},
+        {"LANDFALL", AdvisorType::Exploration},
+        {"LANDFALL2", AdvisorType::Exploration},
+        {"NOPLOW", AdvisorType::Exploration},
+        {"NOROAD", AdvisorType::Exploration},
+        {"NOPORT", AdvisorType::Exploration},
+        {"TOOMOUNTAIN", AdvisorType::Exploration},
+        {"TOONEARBUILD", AdvisorType::Exploration},
+        {"USEDUPTOOLS", AdvisorType::Exploration},
+        {"EXTINCT", AdvisorType::Exploration},
+        {"KILLWAGONS", AdvisorType::Exploration},
+        {"WELLSEASONED", AdvisorType::Exploration},
+        {"SCOUTCOLONY", AdvisorType::Exploration},
+        {"LOSTOURSCOUTS", AdvisorType::Exploration},
+        {"LOSTTHEIRSCOUTS", AdvisorType::Exploration},
+        {"SCREWED", AdvisorType::Exploration},
+        {"RAIDWREAK", AdvisorType::Exploration},
+        {"INDIANWINCOLONY2", AdvisorType::Exploration},
+        {"INDIANBURNCOLONY2", AdvisorType::Exploration},
+        {"LOSTCITY0", AdvisorType::Exploration},
+        {"LOSTCITY1", AdvisorType::Exploration},
+        {"LOSTCITY2", AdvisorType::Exploration},
+        {"LOSTCITY3", AdvisorType::Exploration},
+        {"LOSTCITY4", AdvisorType::Exploration},
+        {"LOSTCITY5", AdvisorType::Exploration},
+        {"LOSTCITY6", AdvisorType::Exploration},
+        {"LOSTCITY7", AdvisorType::Exploration},
+        {"LOSTCITY8", AdvisorType::Exploration},
+        {"LOSTCITY9", AdvisorType::Exploration},
+        {"BURIAL1", AdvisorType::Exploration},
+        {"BURIAL2", AdvisorType::Exploration},
+        {"BURIAL3", AdvisorType::Exploration},
+        {"TUTORIAL3", AdvisorType::Exploration},
+        {"TUTORIAL9", AdvisorType::Exploration},
+        {"TUTORIAL10", AdvisorType::Exploration},
+        {"TUTORIAL13", AdvisorType::Exploration},
+        {"TUTNOLUMBER", AdvisorType::Exploration},
+        {"TUTNOSPACES", AdvisorType::Exploration},
+
+        // 4: Military Advisor (MSS4.SS - General / Armor)
+        {"UNREST", AdvisorType::Military},
+        {"DEADCONVERTS", AdvisorType::Military},
+        {"HERESY0", AdvisorType::Military},
+        {"HERESY1", AdvisorType::Military},
+        {"NEWCOLONIST", AdvisorType::Military},
+        {"TUTORIAL19", AdvisorType::Military},
+
+        // 5: Indian Affairs Advisor (MSS5.SS - Indian Affairs Advisor)
+        {"CLEARCUT", AdvisorType::IndianAffairs},
+        {"WAREHOUSEFULL", AdvisorType::IndianAffairs},
+        {"KEEPSTOCKADE", AdvisorType::IndianAffairs},
+        {"LOBOTOMIZE", AdvisorType::IndianAffairs},
+        {"BUYME0", AdvisorType::IndianAffairs},
+        {"BUYME1", AdvisorType::IndianAffairs},
+        {"RAIDSTORES", AdvisorType::IndianAffairs},
+        {"RAIDBURN", AdvisorType::IndianAffairs},
+        {"RAIDSHIP", AdvisorType::IndianAffairs},
+        {"RAIDGOLD", AdvisorType::IndianAffairs},
+        {"RAIDNOTHING", AdvisorType::IndianAffairs},
+        {"TOONEAR", AdvisorType::IndianAffairs},
+        {"NOTEACHER", AdvisorType::IndianAffairs},
+        {"NEEDCOLLEGE", AdvisorType::IndianAffairs},
+        {"NEEDUNIVERSITY", AdvisorType::IndianAffairs},
+        {"FULL", AdvisorType::IndianAffairs},
+        {"GRADUATE", AdvisorType::IndianAffairs},
+        {"ASSEMBLY", AdvisorType::IndianAffairs},
+        {"MEETINGHALL", AdvisorType::IndianAffairs},
+        {"TOWNHALL", AdvisorType::IndianAffairs},
+        {"SCHOOL1", AdvisorType::IndianAffairs},
+        {"COLLEGE2", AdvisorType::IndianAffairs},
+        {"TUTORIAL4", AdvisorType::IndianAffairs},
+        {"TUTORIAL8", AdvisorType::IndianAffairs},
+        {"TUTORIAL12", AdvisorType::IndianAffairs},
+        {"TUTORIAL15", AdvisorType::IndianAffairs},
+    };
+
+    auto it = kDialogAdvisorMap.find(key);
+    if (it != kDialogAdvisorMap.end()) {
+        return it->second;
+    }
+    return AdvisorType::None;
+}
+
+std::string getAdvisorAsset(AdvisorType type) {
+    switch (type) {
+        case AdvisorType::Religious:     return "MSS0.SS";
+        case AdvisorType::Economic:      return "MSS1.SS";
+        case AdvisorType::Political:     return "MSS2.SS";
+        case AdvisorType::Exploration:   return "MSS3.SS";
+        case AdvisorType::Military:      return "MSS4.SS";
+        case AdvisorType::IndianAffairs: return "MSS5.SS";
+        default:                         return "";
+    }
+}
+
+std::string getAdvisorAssetForDialog(const std::string& dialogName) {
+    AdvisorType type = getAdvisorTypeForDialog(dialogName);
+    return getAdvisorAsset(type);
+}
+
+// ============================================================================
 // Dialog implementation
 // ============================================================================
 
@@ -27,6 +250,9 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
     _y = entry.ui.y;
     _smallFont = entry.ui.smallFont;
     _isCheckbox = entry.ui.checkbox;
+    
+    // Automatic advisor portrait lookup from authentic game table
+    _portraitAsset = getAdvisorAssetForDialog(_name);
     
     // Copy content lines
     _lines = entry.lines;
@@ -57,6 +283,18 @@ void Dialog::parseFromEntry(const Colonize::TextEntry& entry) {
         }
     }
     
+    // Ensure selected option is enabled
+    if (_selectedIndex >= 0 && _selectedIndex < static_cast<int>(_options.size()) && !_options[_selectedIndex].enabled) {
+        int firstEnabled = -1;
+        for (size_t i = 0; i < _options.size(); ++i) {
+            if (_options[i].enabled) {
+                firstEnabled = static_cast<int>(i);
+                break;
+            }
+        }
+        _selectedIndex = firstEnabled;
+    }
+    
     // Set default input text if provided
     if (entry.ui.defaultText.has_value()) {
         _inputText = entry.ui.defaultText.value();
@@ -78,7 +316,9 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
     _isCheckbox = spec.checkbox;
     _compactInputLayout = spec.compactInputLayout || (spec.name == "LEADERNAME") || (spec.name == "COLONY") || (spec.name == "RENAMECOLONY") || (spec.name == "LANDHO") || (spec.name == "HOWMUCH1") || (spec.name == "HOWMUCH2");
     _compactOptionSpacing = spec.compactOptionSpacing;
-    _portraitAsset = spec.portraitAsset;
+    _portraitAsset = spec.portraitAsset.empty() ? getAdvisorAssetForDialog(spec.name) : spec.portraitAsset;
+    _headerUnitIcon = spec.headerUnitIcon;
+    _headerUnitNation = spec.headerUnitNation;
     _placeholders = spec.placeholders;
 
     _lines.clear();
@@ -134,6 +374,18 @@ void Dialog::parseFromSpec(const DialogSpec& spec) {
         _selectedIndex = -1;
     } else {
         _selectedIndex = 0;
+    }
+
+    // Ensure selected option is enabled
+    if (_selectedIndex >= 0 && _selectedIndex < static_cast<int>(_options.size()) && !_options[_selectedIndex].enabled) {
+        int firstEnabled = -1;
+        for (size_t i = 0; i < _options.size(); ++i) {
+            if (_options[i].enabled) {
+                firstEnabled = static_cast<int>(i);
+                break;
+            }
+        }
+        _selectedIndex = firstEnabled;
     }
 
     if (spec.defaultText.has_value()) {

@@ -19,6 +19,8 @@
 #include "SidePanelWidget.h"
 #include "rendering/EntityRenderer.h"
 #include "PaletteConstants.h"
+#include "screens/GameScreen.h"
+#include "widgets/Dialog.h"
 
 
 
@@ -788,17 +790,20 @@ TEST(test_fountain_of_youth_recruitment_mechanics) {
         int pickedSlot = 1;
         uint8_t pickedProf = state->getRecruit(Colonize::Nation::English, pickedSlot);
 
-        // Spawn unit at Europe docks (x=0, y=0)
+        // Spawn unit at Europe docks with Sentry order
         Colonize::UnitData unit{};
-        unit.x = 0;
-        unit.y = 0;
         unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
         unit.owner = static_cast<uint8_t>(Colonize::Nation::English);
         unit.profession = pickedProf;
         unit.moves = 0;
+        unit.order = Viceroy::UnitActionSystem::kOrderSentry;
+        unit.setEuropeTransitState(Colonize::EuropeTransitState::Docks, static_cast<uint8_t>(Colonize::Nation::English));
         unit.transportChain.prevUnitIdx = -1;
         unit.transportChain.nextUnitIdx = -1;
         state->addUnit(unit);
+
+        assert(state->getUnits().back().getEuropeTransitState() == Colonize::EuropeTransitState::Docks);
+        assert(state->getUnits().back().order == Viceroy::UnitActionSystem::kOrderSentry);
 
         // Verify slot 0 and slot 2 remain unchanged before refill
         assert(state->getRecruit(Colonize::Nation::English, 0) == 0);
@@ -1492,6 +1497,204 @@ TEST(test_fortified_defense_bonus_and_nation_dark_colors) {
     assert(c2.r == 0 && c2.g == 0 && c2.b == 168); // French dark blue
 }
 
+void test_landfall_mechanics_and_river_flag_runner() {
+    gTestsRun++;
+    Colonize::GameData gameData = loadTestGameData();
+
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer,
+        Colonize::Nation::Spanish,
+        "Columbus"
+    );
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+
+    const uint8_t spanishOwner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+
+    // Setup map:
+    // (10, 10) = Water (Ocean)
+    // (10, 11) = Coastal land tile (Grassland) with a shore
+    // (10, 12) = Inland land tile (Grassland) surrounded by land
+    // (11, 11) = Coastal land tile with River
+    Colonize::MapTile oceanTile{};
+    oceanTile.full = Colonize::TerrainFeature::Sea | 0; // Sea
+    state->setTile(0, 10, 10, oceanTile);
+
+    Colonize::MapTile coastTile{};
+    coastTile.full = 4; // Grassland, no sea, no river
+    state->setTile(0, 10, 11, coastTile);
+
+    Colonize::MapTile inlandTile{};
+    inlandTile.full = 4; // Grassland
+    state->setTile(0, 10, 12, inlandTile);
+    // Ensure all 8 neighbors of (10, 12) are land
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            Colonize::MapTile t{};
+            t.full = 4;
+            state->setTile(0, 10 + dx, 12 + dy, t);
+        }
+    }
+
+    Colonize::MapTile riverCoastTile{};
+    riverCoastTile.full = 4 | 0x40; // Grassland with River
+    state->setTile(0, 11, 11, riverCoastTile);
+
+    // 1. Verify hasShore and canMakeLandfallAt
+    assert(Viceroy::MovementSystem::hasShore(*state, 10, 11) == true);
+    assert(Viceroy::MovementSystem::hasShore(*state, 10, 10) == false); // Water tile is not shore
+    assert(Viceroy::MovementSystem::hasShore(*state, 10, 12) == false); // Inland land is not shore
+
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 11, spanishOwner) == true);
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 10, spanishOwner) == false);
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 12, spanishOwner) == false);
+
+    // Exception 1: Indian settlement on coastal tile -> cannot make landfall
+    Colonize::TribeData tribeSettlement{};
+    tribeSettlement.x = 10;
+    tribeSettlement.y = 11;
+    state->getTribes().push_back(tribeSettlement);
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 11, spanishOwner) == false);
+    state->getTribes().clear();
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 11, spanishOwner) == true);
+
+    // Exception 2: Foreign colony on coastal tile -> cannot make landfall
+    Colonize::ColonyData foreignColony{};
+    foreignColony.x = 10;
+    foreignColony.y = 11;
+    foreignColony.nation = static_cast<uint8_t>(Colonize::Nation::English);
+    state->getColonies().push_back(foreignColony);
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 11, spanishOwner) == false);
+    state->getColonies().clear();
+    assert(Viceroy::MovementSystem::canMakeLandfallAt(*state, 10, 11, spanishOwner) == true);
+
+    // 2. Verify river detection and river navigation flag
+    assert(Viceroy::MovementSystem::hasRiverAt(*state, 11, 11) == true);
+    assert(Viceroy::MovementSystem::hasRiverAt(*state, 10, 11) == false);
+    assert(state->isRiverNavigationAllowed() == false);
+
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = spanishOwner;
+    ship.x = 10;
+    ship.y = 10;
+    ship.moves = 0;
+    ship.order = Viceroy::UnitActionSystem::kOrderNone;
+    ship.transportChain.prevUnitIdx = -1;
+    ship.transportChain.nextUnitIdx = -1;
+
+    // By default without river navigation, naval unit cannot traverse river land tile
+    assert(Viceroy::MovementSystem::canTraverse(*state, gameData, ship, 11, 11) == false);
+
+    // Enabling river navigation allows naval unit to traverse river land tile
+    state->setRiverNavigationAllowed(true);
+    assert(state->isRiverNavigationAllowed() == true);
+    assert(Viceroy::MovementSystem::canTraverse(*state, gameData, ship, 11, 11) == true);
+    state->setRiverNavigationAllowed(false);
+    assert(Viceroy::MovementSystem::canTraverse(*state, gameData, ship, 11, 11) == false);
+
+    // 3. Test findPathToAdjacentWater
+    // (10, 10) is ocean. Set (9, 10) and (8, 10) as ocean so ship at (8, 10) can pathfind to water adjacent to (10, 11)
+    state->setTile(0, 9, 10, oceanTile);
+    state->setTile(0, 8, 10, oceanTile);
+    Colonize::UnitData farShip = ship;
+    farShip.x = 8;
+    farShip.y = 10;
+    auto path = Viceroy::MovementSystem::findPathToAdjacentWater(*state, gameData, farShip, 10, 11);
+    assert(!path.empty());
+    const auto dest = path.back();
+    assert(std::abs(dest.x - 10) <= 1 && std::abs(dest.y - 11) <= 1);
+    assert(Viceroy::MovementSystem::isWaterTile(*state, dest.x, dest.y));
+
+    // 4. Test Landfall unit boarding and activation
+    // The ship has spent its movement arriving at the shore
+    ship.moves = static_cast<uint8_t>(Viceroy::MovementSystem::getMaxSubPoints(gameData, ship.type));
+    int shipIdx = state->addUnit(ship);
+
+    Colonize::UnitData colA{};
+    colA.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colA.owner = spanishOwner;
+    colA.x = 10;
+    colA.y = 10;
+    colA.moves = 0;
+    colA.order = Viceroy::UnitActionSystem::kOrderSentry;
+    colA.transportChain.prevUnitIdx = -1;
+    colA.transportChain.nextUnitIdx = -1;
+    int colAIdx = state->addUnit(colA);
+
+    Colonize::UnitData colB{};
+    colB.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colB.owner = spanishOwner;
+    colB.x = 10;
+    colB.y = 10;
+    colB.moves = 0;
+    colB.order = Viceroy::UnitActionSystem::kOrderSentry;
+    colB.transportChain.prevUnitIdx = -1;
+    colB.transportChain.nextUnitIdx = -1;
+    int colBIdx = state->addUnit(colB);
+
+    bool boardedA = Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, colAIdx, shipIdx);
+    bool boardedB = Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, colBIdx, shipIdx);
+    assert(boardedA && boardedB);
+
+    auto contained = Viceroy::MovementSystem::getContainedUnits(*state, gameData, shipIdx);
+    assert(contained.size() == 2);
+    assert(state->getUnit(colAIdx)->order == Viceroy::UnitActionSystem::kOrderSentry);
+    assert(state->getUnit(colBIdx)->order == Viceroy::UnitActionSystem::kOrderSentry);
+
+    // In sentry mode, passenger units are NOT considered movable
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, colAIdx) == false);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, colBIdx) == false);
+
+    // Simulate "Make Landfall" option:
+    // 1. Clear sentry order on all units aboard
+    for (int cargoIdx : contained) {
+        if (auto* u = state->getUnit(cargoIdx)) {
+            u->order = Viceroy::UnitActionSystem::kOrderNone;
+        }
+    }
+    // 2. First unit becomes active
+    const int firstUnit = contained.front();
+    const int secondUnit = contained.back();
+    state->setActiveUnitIndex(firstUnit);
+
+    assert(state->getActiveUnitIndex() == firstUnit);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, firstUnit) == true);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, secondUnit) == true);
+
+    // First unit disembarks onto land tile (10, 11)
+    auto moveRes = Viceroy::MovementSystem::executeMove(*state, gameData, firstUnit, 10, 11);
+    assert(moveRes.status == Viceroy::MoveResultStatus::Disembarked);
+    assert(state->getUnit(firstUnit)->x == 10 && state->getUnit(firstUnit)->y == 11);
+    assert(Viceroy::MovementSystem::getContainedUnits(*state, gameData, shipIdx).size() == 1);
+
+    // After first unit finishes its turn (consumed all MP upon disembarking), focusNextMovableUnit focuses second unit
+    int nextUnit = Viceroy::UnitActionSystem::focusNextMovableUnit(*state);
+    assert(nextUnit == secondUnit);
+    assert(state->getActiveUnitIndex() == secondUnit);
+
+    // Second unit can now disembark onto land tile (10, 11) as well
+    auto moveResB = Viceroy::MovementSystem::executeMove(*state, gameData, secondUnit, 10, 11);
+    assert(moveResB.status == Viceroy::MoveResultStatus::Disembarked);
+    assert(state->getUnit(secondUnit)->x == 10 && state->getUnit(secondUnit)->y == 11);
+    assert(Viceroy::MovementSystem::getContainedUnits(*state, gameData, shipIdx).empty());
+
+    // Verify promptLandfallDialog creates dialog with exploration advisor portrait ("MSS3.SS")
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameData.getGameText());
+    Viceroy::GameScreen gameScreen(std::move(state));
+    gameScreen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+    gameScreen.setDialogManager(&dialogManager);
+    gameScreen.promptLandfallDialog(shipIdx, 10, 11);
+    assert(gameScreen.getActiveDialog() != nullptr);
+    assert(gameScreen.getActiveDialog()->getPortraitAsset() == "MSS3.SS");
+    assert(gameScreen.getActiveDialog()->getName() == "LANDFALL");
+    assert(gameScreen.getActiveDialog()->getOptions().size() == 2);
+    assert(gameScreen.getActiveDialog()->getSelectedIndex() == 0);
+
+    gTestsPassed++;
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -1516,6 +1719,7 @@ int main() {
     test_exploration_advisor_sprite_asset_runner();
     test_boat_passenger_activation_orders_and_transfer_runner();
     test_fortified_defense_bonus_and_nation_dark_colors_runner();
+    test_landfall_mechanics_and_river_flag_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

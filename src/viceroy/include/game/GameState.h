@@ -381,6 +381,10 @@ public:
     void setCombatAnalysisEnabled(bool enabled) { _header.gameOptions.combatAnalysis = enabled ? 1 : 0; }
     bool isWaterColorCyclingEnabled() const { return _header.gameOptions.waterColorCycling != 0; }
     void setWaterColorCyclingEnabled(bool enabled) { _header.gameOptions.waterColorCycling = enabled ? 1 : 0; }
+
+    // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
+    bool isRiverNavigationAllowed() const { return _allowRiverNavigation; }
+    void setRiverNavigationAllowed(bool allowed) { _allowRiverNavigation = allowed; }
     bool isShowForeignMovesEnabled() const { return _header.gameOptions.showForeignMoves != 0; }
     void setShowForeignMovesEnabled(bool enabled) { _header.gameOptions.showForeignMoves = enabled ? 1 : 0; }
     bool isShowIndianMovesEnabled() const { return _header.gameOptions.showIndianMoves != 0; }
@@ -472,6 +476,8 @@ private:
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;
+    // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
+    bool _allowRiverNavigation = false;
 };
 
 } // namespace Viceroy

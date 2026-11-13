@@ -11,6 +11,7 @@ constexpr uint8_t Black = 0;             // RGB(0, 0, 0) - Outer borders, font s
 constexpr uint8_t LightGray = 7;         // RGB(170, 170, 170) - Muted secondary requirements text
 constexpr uint8_t White = 15;            // RGB(255, 255, 255) - White text on active selections
 constexpr uint8_t TextGreen = 68;        // RGB(85, 149, 52) - Default UI body text & labels
+constexpr uint8_t TextDarkGreen = 69;    // RGB(52, 130, 32) - Darker green UI labels & transit headers
 constexpr uint8_t TextDisabled = 78;     // RGB(93, 101, 52) - Muted/disabled menu and option text
 constexpr uint8_t GoldEmphasis = 80;     // RGB(206, 149, 52) - Gold text emphasis and hotkeys
 constexpr uint8_t GoldHighlight = 145;   // RGB(255, 255, 141) - Map selection box

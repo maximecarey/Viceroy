@@ -15,168 +15,173 @@ constexpr int INPUT_FIELD_TOP_PADDING_EXTRA = 1;
 constexpr int COMPACT_INPUT_LABEL_SPACING = 2;
 
 bool sameColor(SDL_Color lhs, SDL_Color rhs) {
-    return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+  return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
 }
 
-SDL_Color colorFromPaletteIndex(const std::shared_ptr<Colonize::Palette>& palette, uint8_t index) {
-    assert(palette && "DialogRenderer palette must be set before rendering");
-    const auto c = palette->getColor(index);
-    return SDL_Color{c.r, c.g, c.b, 255};
+SDL_Color
+colorFromPaletteIndex(const std::shared_ptr<Colonize::Palette> &palette,
+                      uint8_t index) {
+  assert(palette && "DialogRenderer palette must be set before rendering");
+  const auto c = palette->getColor(index);
+  return SDL_Color{c.r, c.g, c.b, 255};
 }
-}
+} // namespace
 
-DialogRenderer::DialogRenderer(SDL_Renderer* renderer, int screenWidth, int screenHeight)
-    : _renderer(renderer)
-    , _screenWidth(screenWidth)
-    , _screenHeight(screenHeight) {
-    // Calculate initial scale factors
-    _scaleX = static_cast<float>(screenWidth) / ORIGINAL_WIDTH;
-    _scaleY = static_cast<float>(screenHeight) / ORIGINAL_HEIGHT;
+DialogRenderer::DialogRenderer(SDL_Renderer *renderer, int screenWidth,
+                               int screenHeight)
+    : _renderer(renderer), _screenWidth(screenWidth),
+      _screenHeight(screenHeight) {
+  // Calculate initial scale factors
+  _scaleX = static_cast<float>(screenWidth) / ORIGINAL_WIDTH;
+  _scaleY = static_cast<float>(screenHeight) / ORIGINAL_HEIGHT;
 }
 
 DialogRenderer::~DialogRenderer() {
-    clearCharCache();
-    EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
+  clearCharCache();
+  EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
 }
 
 void DialogRenderer::clearCharCache() {
-    for (auto& [key, charTex] : _charCache) {
-        if (charTex.texture) {
-            SDL_DestroyTexture(charTex.texture);
-        }
+  for (auto &[key, charTex] : _charCache) {
+    if (charTex.texture) {
+      SDL_DestroyTexture(charTex.texture);
     }
-    _charCache.clear();
+  }
+  _charCache.clear();
 }
 
 void DialogRenderer::setPalette(std::shared_ptr<Colonize::Palette> palette) {
-    _palette = std::move(palette);
-    updateColorsFromPalette();
+  _palette = std::move(palette);
+  updateColorsFromPalette();
 }
 
 void DialogRenderer::updateColorsFromPalette() {
-    if (!_palette) return;
-    _colors.background = colorFromPaletteIndex(_palette, PaletteIndex::Black);
-    _colors.border = colorFromPaletteIndex(_palette, PaletteIndex::BrownBorder);
-    _colors.borderHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
-    _colors.borderShadow = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
-    _colors.text = colorFromPaletteIndex(_palette, PaletteIndex::TextGreen);
-    _colors.textDisabled = colorFromPaletteIndex(_palette, PaletteIndex::TextDisabled);
-    _colors.textHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
-    _colors.emphasis = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
-    _colors.emphasisHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
-    _colors.hotkey = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
-    _colors.hotkeyHighlight = colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
-    _colors.fontShadow = colorFromPaletteIndex(_palette, PaletteIndex::Black);
-    _colors.selected = colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
-    _colors.selectedText = colorFromPaletteIndex(_palette, PaletteIndex::White);
-    _colors.checkbox = _colors.emphasis;
-    _colors.checkboxFill = _colors.emphasis;
-    clearCharCache();
+  if (!_palette)
+    return;
+  _colors.background = colorFromPaletteIndex(_palette, PaletteIndex::Black);
+  _colors.border = colorFromPaletteIndex(_palette, PaletteIndex::BrownBorder);
+  _colors.borderHighlight =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+  _colors.borderShadow =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
+  _colors.text = colorFromPaletteIndex(_palette, PaletteIndex::TextGreen);
+  _colors.textDisabled =
+      colorFromPaletteIndex(_palette, PaletteIndex::TextDisabled);
+  _colors.textHighlight =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+  _colors.emphasis =
+      colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
+  _colors.emphasisHighlight =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+  _colors.hotkey = colorFromPaletteIndex(_palette, PaletteIndex::GoldEmphasis);
+  _colors.hotkeyHighlight =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownHighlight);
+  _colors.fontShadow = colorFromPaletteIndex(_palette, PaletteIndex::Black);
+  _colors.selected =
+      colorFromPaletteIndex(_palette, PaletteIndex::BrownSelection);
+  _colors.selectedText = colorFromPaletteIndex(_palette, PaletteIndex::White);
+  _colors.checkbox = _colors.emphasis;
+  _colors.checkboxFill = _colors.emphasis;
+  clearCharCache();
 }
 
 void DialogRenderer::setFontManager(std::shared_ptr<FontManager> fontManager) {
-    _fontManager = std::move(fontManager);
-    updateColorsFromPalette();
+  _fontManager = std::move(fontManager);
+  updateColorsFromPalette();
 }
 
-void DialogRenderer::setAssetManager(AssetManager* assetManager) {
-    _assetManager = assetManager;
+void DialogRenderer::setAssetManager(AssetManager *assetManager) {
+  _assetManager = assetManager;
 }
 
 void DialogRenderer::setScreenSize(int width, int height) {
-    if (width <= 0 || height <= 0) {
-        return;
-    }
-    _screenWidth = width;
-    _screenHeight = height;
-    // Recalculate scale factors
-    _scaleX = static_cast<float>(width) / ORIGINAL_WIDTH;
-    _scaleY = static_cast<float>(height) / ORIGINAL_HEIGHT;
-    // Clear character cache since font sizes may change
-    clearCharCache();
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  _screenWidth = width;
+  _screenHeight = height;
+  // Recalculate scale factors
+  _scaleX = static_cast<float>(width) / ORIGINAL_WIDTH;
+  _scaleY = static_cast<float>(height) / ORIGINAL_HEIGHT;
+  // Clear character cache since font sizes may change
+  clearCharCache();
 }
 
 void DialogRenderer::updateScreenDimensions() const {
-    if (_renderer) {
-        int w = _screenWidth;
-        int h = _screenHeight;
-        SDL_GetRendererOutputSize(_renderer, &w, &h);
-        if (w > 0 && h > 0 && (w != _screenWidth || h != _screenHeight)) {
-            const_cast<DialogRenderer*>(this)->setScreenSize(w, h);
-        }
+  if (_renderer) {
+    int w = _screenWidth;
+    int h = _screenHeight;
+    SDL_GetRendererOutputSize(_renderer, &w, &h);
+    if (w > 0 && h > 0 && (w != _screenWidth || h != _screenHeight)) {
+      const_cast<DialogRenderer *>(this)->setScreenSize(w, h);
     }
+  }
 }
 
-DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog& dialog,
-                                                                   const Colonize::Font& font) const {
-    updateScreenDimensions();
-    DialogLayout layout;
+DialogRenderer::DialogLayout
+DialogRenderer::calculateDialogLayout(const Dialog &dialog,
+                                      const Colonize::Font &font) const {
+  updateScreenDimensions();
+  DialogLayout layout;
 
-    layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
-    int origWidth = layout.contentOrigWidth + 2 * PADDING;
-    int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
+  layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
+  int origWidth = layout.contentOrigWidth + 2 * TEXT_PADDING;
+  int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
 
-    layout.dialogWidth = scaleX(origWidth);
-    layout.dialogHeight = scaleY(origHeight);
+  layout.dialogWidth = scaleX(origWidth);
+  layout.dialogHeight = scaleY(origHeight);
 
-    if (dialog.getX().has_value()) {
-        layout.dialogX = scaleX(dialog.getX().value());
-    } else {
-        layout.dialogX = (_screenWidth - layout.dialogWidth) / 2;
+  if (dialog.getX().has_value()) {
+    layout.dialogX = scaleX(dialog.getX().value());
+  } else {
+    layout.dialogX = (_screenWidth - layout.dialogWidth) / 2;
+  }
+
+  if (dialog.getY().has_value()) {
+    layout.dialogY = scaleY(dialog.getY().value());
+  } else {
+    layout.dialogY = (_screenHeight - layout.dialogHeight) / 2;
+  }
+
+  int dialogX = dialog.getX().has_value() ? dialog.getX().value()
+                                          : (ORIGINAL_WIDTH - origWidth) / 2;
+  int dialogY = dialog.getY().has_value() ? dialog.getY().value()
+                                          : (ORIGINAL_HEIGHT - origHeight) / 2;
+
+  if (!dialog.getPortraitAsset().empty()) {
+    int pw = 149;
+    int ph = 95;
+    int overlapY = 8;
+    if (_assetManager) {
+      auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
+      if (sheet && sheet->getSpriteCount() > 0) {
+        if (sheet->sprites[0].width > 0)
+          pw = sheet->sprites[0].width;
+        if (sheet->sprites[0].height > 0)
+          ph = sheet->sprites[0].height;
+        overlapY = sheet->getOverlapY();
+      }
     }
 
-    if (dialog.getY().has_value()) {
-        layout.dialogY = scaleY(dialog.getY().value());
-    } else {
-        layout.dialogY = (_screenHeight - layout.dialogHeight) / 2;
+    // Standard dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
+    // with portrait anchored above it overlapping by overlapY pixels
+    int portraitY = dialogY - (ph - overlapY);
+    if (portraitY < 2) {
+      int shift = 2 - portraitY;
+      portraitY += shift;
+      dialogY += shift;
     }
 
-    int dialogX = dialog.getX().has_value() ? dialog.getX().value() : (ORIGINAL_WIDTH - origWidth) / 2;
-    int dialogY = dialog.getY().has_value() ? dialog.getY().value() : (ORIGINAL_HEIGHT - origHeight) / 2;
-
-    if (!dialog.getPortraitAsset().empty()) {
-        int pw = 149;
-        int ph = 95;
-        int overlapY = 8;
-        int alignment = 1; // 0 = Left, 1 = Center, 2 = Right
-        int overlapX = 0;
-        if (_assetManager) {
-            auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
-            if (sheet && sheet->getSpriteCount() > 0) {
-                if (sheet->sprites[0].width > 0) pw = sheet->sprites[0].width;
-                if (sheet->sprites[0].height > 0) ph = sheet->sprites[0].height;
-                overlapY = sheet->getOverlapY();
-                alignment = sheet->getAlignment();
-                overlapX = sheet->getOverlapX();
-            }
-        }
-
-        // Standard dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
-        // with portrait anchored above it overlapping by overlapY pixels
-        int portraitY = dialogY - (ph - overlapY);
-        if (portraitY < 2) {
-            int shift = 2 - portraitY;
-            portraitY += shift;
-            dialogY += shift;
-        }
-
-        int portraitX = 0;
-        if (alignment == 0) { // Left-aligned portrait (e.g. Naval Advisor MSS0.SS)
-            portraitX = dialogX - overlapX;
-            if (portraitX < 2) {
-                int shift = 2 - portraitX;
-                portraitX += shift;
-                dialogX += shift;
-            }
-        } else if (alignment == 2) { // Right-aligned portrait (e.g. Military Advisor MSS1.SS, Mayor MYR0.SS)
-            portraitX = dialogX + origWidth - pw + overlapX;
-            if (portraitX + pw > ORIGINAL_WIDTH - 2) {
-                int shift = (portraitX + pw) - (ORIGINAL_WIDTH - 2);
-                portraitX -= shift;
-                dialogX -= shift;
-            }
-        } else { // Centered portrait (alignment == 1)
-            portraitX = (ORIGINAL_WIDTH - pw) / 2;
+        // Center portrait horizontally above the dialog box
+        int portraitX = dialogX + (origWidth - pw) / 2;
+        if (portraitX < 2) {
+            int shift = 2 - portraitX;
+            portraitX += shift;
+            dialogX += shift;
+        } else if (portraitX + pw > ORIGINAL_WIDTH - 2) {
+            int shift = (portraitX + pw) - (ORIGINAL_WIDTH - 2);
+            portraitX -= shift;
+            dialogX -= shift;
         }
 
         layout.dialogX = scaleX(dialogX);
@@ -190,688 +195,931 @@ DialogRenderer::DialogLayout DialogRenderer::calculateDialogLayout(const Dialog&
         layout.hasPortrait = false;
     }
 
-    int scaledTextPadding = scaleX(TEXT_PADDING);
-    int scaledMenuPadding = scaleX(MENU_PADDING);
+  int scaledTextPadding = scaleX(TEXT_PADDING);
+  int scaledMenuPadding = scaleX(MENU_PADDING);
 
-    layout.contentX = layout.dialogX + scaledTextPadding;
-    layout.contentY = layout.dialogY + scaleY(TEXT_PADDING);
-    layout.contentWidth = scaleX(layout.contentOrigWidth);
-    layout.menuX = layout.dialogX + scaledMenuPadding;
-    layout.menuWidth = scaleX(layout.contentOrigWidth) + (scaledTextPadding - scaledMenuPadding) * 2;
-    layout.scaledFontHeight = scaleY(font.getMaxHeight());
-    layout.scaledLineSpacing = scaleY(LINE_SPACING);
-    layout.scaledOptionSpacing = scaleY(dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING);
+  layout.contentX = layout.dialogX + scaledTextPadding;
+  layout.contentY = layout.dialogY + scaleY(TEXT_PADDING);
+  layout.contentWidth = layout.dialogWidth - 2 * scaledTextPadding;
+  layout.menuX = layout.dialogX + scaledMenuPadding;
+  layout.menuWidth = layout.dialogWidth - 2 * scaledMenuPadding;
+  layout.scaledFontHeight = scaleY(font.getMaxHeight());
+  layout.scaledLineSpacing = scaleY(LINE_SPACING);
+  layout.scaledOptionSpacing =
+      scaleY(dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING);
 
-    return layout;
+  return layout;
 }
 
-std::vector<DialogOption> DialogRenderer::getRenderableOptions(const Dialog& dialog) const {
-    auto options = dialog.getOptions();
-    for (auto& option : options) {
-        if (!option.text.empty() && 
-            (option.text.find_first_not_of('_') == std::string::npos ||
-             option.isInputField ||
-             option.text == "Name:" ||
-             option.text.back() == ':')) {
-            option.isInputField = true;
-            option.inputText = dialog.getInputText();
-        }
+std::vector<DialogOption>
+DialogRenderer::getRenderableOptions(const Dialog &dialog) const {
+  auto options = dialog.getOptions();
+  for (auto &option : options) {
+    if (!option.text.empty() &&
+        (option.text.find_first_not_of('_') == std::string::npos ||
+         option.isInputField || option.text == "Name:" ||
+         option.text.back() == ':')) {
+      option.isInputField = true;
+      option.inputText = dialog.getInputText();
     }
-    return options;
+  }
+  return options;
 }
 
-std::vector<SDL_Rect> DialogRenderer::calculateOptionRects(const Dialog& dialog,
-                                                           const Colonize::Font& font,
-                                                           const DialogLayout& layout) const {
-    std::vector<SDL_Rect> optionRects;
-    optionRects.reserve(dialog.getOptions().size());
+std::vector<SDL_Rect>
+DialogRenderer::calculateOptionRects(const Dialog &dialog,
+                                     const Colonize::Font &font,
+                                     const DialogLayout &layout) const {
+  std::vector<SDL_Rect> optionRects;
+  optionRects.reserve(dialog.getOptions().size());
 
-    int contentY = layout.contentY;
-    const bool compactInputLabelLayout = dialog.isCompactInputLayout();
+  int contentY = layout.contentY;
+  const bool compactInputLabelLayout = dialog.isCompactInputLayout();
 
-    for (const auto& line : dialog.getProcessedLines()) {
-        if (line.underscore) {
-            if (compactInputLabelLayout) {
-                continue;
-            }
-            contentY += layout.scaledFontHeight / 2;
-            continue;
-        }
-
-        if (line.newParagraph) {
-            contentY += layout.scaledFontHeight;
-        }
-
-        contentY += layout.scaledFontHeight + layout.scaledLineSpacing;
+  auto wrappedLines = wrapFormattedLines(dialog.getProcessedLines(),
+                                         layout.contentOrigWidth, font);
+  int textHeight = 0;
+  for (const auto &line : wrappedLines) {
+    if (line.underscore) {
+      if (compactInputLabelLayout) {
+        continue;
+      }
+      textHeight += layout.scaledFontHeight / 2;
+      continue;
     }
 
-    if (!dialog.getOptions().empty()) {
-        int textToMenuSpacing = compactInputLabelLayout ? COMPACT_INPUT_LABEL_SPACING
-                                                        : TEXT_TO_MENU_SPACING;
-        contentY -= layout.scaledLineSpacing;
-        contentY += scaleY(textToMenuSpacing);
+    if (line.newParagraph) {
+      textHeight += layout.scaledFontHeight;
     }
 
-    for (const auto& option : getRenderableOptions(dialog)) {
-        int optionHeight = layout.scaledFontHeight;
-        if (option.unitIcon.has_value()) {
-            optionHeight = std::max(optionHeight, scaleY(16));
-        }
-        if (option.isInputField) {
-            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
-            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
-        }
+    textHeight += layout.scaledFontHeight + layout.scaledLineSpacing;
+  }
 
-        int top = option.isInputField ? contentY : (contentY - scaleY(MENU_HIGHLIGHT_PAD));
-        int height = option.isInputField ? optionHeight : (optionHeight + scaleY(MENU_HIGHLIGHT_PAD));
-        optionRects.push_back(SDL_Rect{layout.menuX, top, layout.menuWidth, height});
-        contentY += optionHeight + layout.scaledOptionSpacing;
+  if (dialog.getHeaderUnitIcon().has_value()) {
+    textHeight = std::max(textHeight, scaleY(16));
+  }
+  contentY += textHeight;
+
+  if (!dialog.getOptions().empty()) {
+    int textToMenuSpacing = compactInputLabelLayout
+                                ? COMPACT_INPUT_LABEL_SPACING
+                                : TEXT_TO_MENU_SPACING;
+    contentY -= layout.scaledLineSpacing;
+    contentY += scaleY(textToMenuSpacing);
+  }
+
+  for (const auto &option : getRenderableOptions(dialog)) {
+    int optionHeight = layout.scaledFontHeight;
+    if (option.unitIcon.has_value()) {
+      optionHeight = std::max(optionHeight, scaleY(16));
+    }
+    if (option.isInputField) {
+      optionHeight += std::max(
+          1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
+      optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
     }
 
-    return optionRects;
+    int top = option.isInputField ? contentY
+                                  : (contentY - scaleY(MENU_HIGHLIGHT_PAD));
+    int height = option.isInputField
+                     ? optionHeight
+                     : (optionHeight + scaleY(MENU_HIGHLIGHT_PAD));
+    optionRects.push_back(
+        SDL_Rect{layout.menuX, top, layout.menuWidth, height});
+    contentY += optionHeight + layout.scaledOptionSpacing;
+  }
+
+  return optionRects;
 }
 
-const Colonize::Font& DialogRenderer::getDialogFont(const Dialog& dialog) const {
-    const Colonize::Font* normalFont = _fontManager ? _fontManager->getNormalFont() : nullptr;
-    const Colonize::Font* tinyFont = _fontManager ? _fontManager->getTinyFont() : nullptr;
-    const Colonize::Font* smallFont = _fontManager ? _fontManager->getSmallFont() : nullptr;
-    const Colonize::Font* compactFont = tinyFont ? tinyFont : smallFont;
-    if (!compactFont) compactFont = normalFont;
-    bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
-    const Colonize::Font* selected = useSmallFont
-                                     ? compactFont
-                                     : (normalFont ? normalFont : compactFont);
-    assert(selected != nullptr && "DialogRenderer: no valid font available in FontManager");
-    return *selected;
+const Colonize::Font &
+DialogRenderer::getDialogFont(const Dialog &dialog) const {
+  const Colonize::Font *normalFont =
+      _fontManager ? _fontManager->getNormalFont() : nullptr;
+  const Colonize::Font *tinyFont =
+      _fontManager ? _fontManager->getTinyFont() : nullptr;
+  const Colonize::Font *smallFont =
+      _fontManager ? _fontManager->getSmallFont() : nullptr;
+  const Colonize::Font *compactFont = tinyFont ? tinyFont : smallFont;
+  if (!compactFont)
+    compactFont = normalFont;
+  bool useSmallFont = dialog.useSmallFont() && (tinyFont || smallFont);
+  const Colonize::Font *selected =
+      useSmallFont ? compactFont : (normalFont ? normalFont : compactFont);
+  assert(selected != nullptr &&
+         "DialogRenderer: no valid font available in FontManager");
+  return *selected;
 }
 
-void DialogRenderer::renderDialog(const Dialog& dialog, bool showFrame) {
-    assert(_renderer != nullptr && "DialogRenderer::renderDialog called with null renderer");
-    if (!_renderer) return;
-    if (!_fontManager || !_fontManager->isReady()) {
-        return;  // No fonts loaded
-    }
-    
-    const Colonize::Font& font = getDialogFont(dialog);
-    DialogLayout layout = calculateDialogLayout(dialog, font);
+void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
+  assert(_renderer != nullptr &&
+         "DialogRenderer::renderDialog called with null renderer");
+  if (!_renderer)
+    return;
+  if (!_fontManager || !_fontManager->isReady()) {
+    return; // No fonts loaded
+  }
 
-    // 1. Render dialog background
-    if(showFrame) {
-        renderDialogBox(layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight);
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+
+  // 1. Render dialog background
+  if (showFrame) {
+    renderDialogBox(layout.dialogX, layout.dialogY, layout.dialogWidth,
+                    layout.dialogHeight);
+  }
+
+  // 2. Render portrait on top of dialog box so it authentically overlaps
+  if (layout.hasPortrait && _assetManager) {
+    auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
+    if (sheet && sheet->getSpriteCount() > 0) {
+      SDL_Texture *tex = sheet->getSprite(0);
+      if (tex) {
+        SDL_Rect dest = {layout.portraitX, layout.portraitY,
+                         layout.portraitWidth, layout.portraitHeight};
+        SDL_RenderCopy(_renderer, tex, nullptr, &dest);
+      }
+    }
+  }
+
+  // Render header unit icon if specified
+  if (dialog.getHeaderUnitIcon().has_value()) {
+    int iconScreenX = layout.contentX;
+    int iconScreenY = layout.contentY;
+    if (_assetManager) {
+      auto icons = _assetManager->loadSpriteSheet("ICONS.SS");
+      const Colonize::Font *tinyFont =
+          _fontManager ? _fontManager->getTinyFont() : nullptr;
+      if (icons && tinyFont) {
+        EntityRenderer::renderUnitComposite(
+            _renderer, *icons, tinyFont, _orderGlyphCache, *dialog.getHeaderUnitIcon(),
+            iconScreenX, iconScreenY, 1.0f, _scaleX, _scaleY, false,
+            _palette.get(), _gameData, dialog.getHeaderUnitNation());
+      }
+    }
+  }
+
+  int contentY = layout.contentY;
+
+  const bool compactInputLabelLayout = dialog.isCompactInputLayout();
+
+  // Render text lines (with placeholder substitution and wrapping applied)
+  auto wrappedLines = wrapFormattedLines(dialog.getProcessedLines(),
+                                         layout.contentOrigWidth, font);
+  int textHeight = 0;
+  for (size_t lineIdx = 0; lineIdx < wrappedLines.size(); ++lineIdx) {
+    const auto &line = wrappedLines[lineIdx];
+    if (line.underscore) {
+      if (compactInputLabelLayout) {
+        continue;
+      }
+      // Spacing line
+      textHeight += layout.scaledFontHeight / 2;
+      continue;
     }
 
-    // 2. Render portrait on top of dialog box so it authentically overlaps
-    if (layout.hasPortrait && _assetManager) {
-        auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
-        if (sheet && sheet->getSpriteCount() > 0) {
-            SDL_Texture* tex = sheet->getSprite(0);
-            if (tex) {
-                SDL_Rect dest = { layout.portraitX, layout.portraitY, layout.portraitWidth, layout.portraitHeight };
-                SDL_RenderCopy(_renderer, tex, nullptr, &dest);
-            }
-        }
+    if (line.newParagraph) {
+      textHeight += layout.scaledFontHeight;
     }
 
-    int contentY = layout.contentY;
-    
-    const bool compactInputLabelLayout = dialog.isCompactInputLayout();
+    int lineX = layout.contentX;
+    if (lineIdx == 0 && dialog.getHeaderUnitIcon().has_value()) {
+      lineX += scaleX(21);
+    }
 
-    // Render text lines (with placeholder substitution applied)
-    for (const auto& line : dialog.getProcessedLines()) {
-        if (line.underscore) {
-            if (compactInputLabelLayout) {
-                continue;
-            }
-            // Spacing line
-            contentY += layout.scaledFontHeight / 2;
-            continue;
-        }
-        
-        if (line.newParagraph) {
-            contentY += layout.scaledFontHeight;
-        }
-        
-        renderFormattedLine(line, layout.contentX, contentY, layout.contentWidth, font);
-        contentY += layout.scaledFontHeight + layout.scaledLineSpacing;
+    renderFormattedLine(line, lineX, contentY + textHeight, layout.contentWidth,
+                        font);
+    textHeight += layout.scaledFontHeight + layout.scaledLineSpacing;
+  }
+
+  if (dialog.getHeaderUnitIcon().has_value()) {
+    textHeight = std::max(textHeight, scaleY(16));
+  }
+  contentY += textHeight;
+
+  // Add spacing before options (4 pixels from last text line baseline)
+  if (!dialog.getOptions().empty()) {
+    int textToMenuSpacing = compactInputLabelLayout
+                                ? COMPACT_INPUT_LABEL_SPACING
+                                : TEXT_TO_MENU_SPACING;
+    // Subtract line spacing that was added after last line, then add
+    // text-to-menu gap
+    contentY -= layout.scaledLineSpacing;
+    contentY += scaleY(textToMenuSpacing);
+  }
+
+  // Render options (use menu padding - closer to border)
+  auto options = getRenderableOptions(dialog);
+  for (size_t i = 0; i < options.size(); ++i) {
+    bool isSelected = (static_cast<int>(i) == dialog.getSelectedIndex());
+    renderOption(options[i], layout.menuX, contentY, layout.menuWidth,
+                 isSelected, dialog.isCheckbox(), font);
+    int optionHeight = layout.scaledFontHeight;
+    if (options[i].unitIcon.has_value()) {
+      optionHeight = std::max(optionHeight, scaleY(16));
     }
-    
-    // Add spacing before options (4 pixels from last text line baseline)
-    if (!dialog.getOptions().empty()) {
-        int textToMenuSpacing = compactInputLabelLayout ? COMPACT_INPUT_LABEL_SPACING
-                                                        : TEXT_TO_MENU_SPACING;
-        // Subtract line spacing that was added after last line, then add text-to-menu gap
-        contentY -= layout.scaledLineSpacing;
-        contentY += scaleY(textToMenuSpacing);
+    if (options[i].isInputField) {
+      optionHeight += std::max(
+          1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
+      optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
     }
-    
-    // Render options (use menu padding - closer to border)
-    auto options = getRenderableOptions(dialog);
-    for (size_t i = 0; i < options.size(); ++i) {
-        bool isSelected = (static_cast<int>(i) == dialog.getSelectedIndex());
-        renderOption(options[i], layout.menuX, contentY, layout.menuWidth,
-                     isSelected, dialog.isCheckbox(), font);
-        int optionHeight = layout.scaledFontHeight;
-        if (options[i].unitIcon.has_value()) {
-            optionHeight = std::max(optionHeight, scaleY(16));
-        }
-        if (options[i].isInputField) {
-            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
-            optionHeight += std::max(1, scaleY(INPUT_FIELD_PADDING));
-        }
-        contentY += optionHeight + layout.scaledOptionSpacing;
-    }
+    contentY += optionHeight + layout.scaledOptionSpacing;
+  }
 }
 
-std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog& dialog,
+std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog &dialog,
                                                          int screenX,
                                                          int screenY) const {
-    if (!_fontManager || !_fontManager->isReady()) {
-        return std::nullopt;
-    }
-
-    const Colonize::Font& font = getDialogFont(dialog);
-    DialogLayout layout = calculateDialogLayout(dialog, font);
-    auto optionRects = calculateOptionRects(dialog, font, layout);
-
-    for (size_t index = 0; index < optionRects.size(); ++index) {
-        SDL_Point point{screenX, screenY};
-        if (SDL_PointInRect(&point, &optionRects[index])) {
-            return static_cast<int>(index);
-        }
-    }
-
+  if (!_fontManager || !_fontManager->isReady()) {
     return std::nullopt;
+  }
+
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+  auto optionRects = calculateOptionRects(dialog, font, layout);
+
+  for (size_t index = 0; index < optionRects.size(); ++index) {
+    SDL_Point point{screenX, screenY};
+    if (SDL_PointInRect(&point, &optionRects[index])) {
+      return static_cast<int>(index);
+    }
+  }
+
+  return std::nullopt;
 }
 
-bool DialogRenderer::isPointInDialog(const Dialog& dialog, int screenX, int screenY) const {
-    if (!_fontManager || !_fontManager->isReady()) {
-        return false;
-    }
-
-    const Colonize::Font& font = getDialogFont(dialog);
-    DialogLayout layout = calculateDialogLayout(dialog, font);
-    SDL_Point point{screenX, screenY};
-    SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
-    if (SDL_PointInRect(&point, &dialogRect)) {
-        return true;
-    }
-    if (layout.hasPortrait) {
-        SDL_Rect portraitRect{layout.portraitX, layout.portraitY, layout.portraitWidth, layout.portraitHeight};
-        if (SDL_PointInRect(&point, &portraitRect)) {
-            return true;
-        }
-    }
+bool DialogRenderer::isPointInDialog(const Dialog &dialog, int screenX,
+                                     int screenY) const {
+  if (!_fontManager || !_fontManager->isReady()) {
     return false;
+  }
+
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+  SDL_Point point{screenX, screenY};
+  SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth,
+                      layout.dialogHeight};
+  if (SDL_PointInRect(&point, &dialogRect)) {
+    return true;
+  }
+  if (layout.hasPortrait) {
+    SDL_Rect portraitRect{layout.portraitX, layout.portraitY,
+                          layout.portraitWidth, layout.portraitHeight};
+    if (SDL_PointInRect(&point, &portraitRect)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
-    assert(_renderer != nullptr && "DialogRenderer::renderDialogBox called with null renderer");
-    if (!_renderer) return;
-    // Try to use wood tile background if asset manager is available
-    bool drewBackground = false;
-    
-    if (_assetManager) {
-        auto woodTile = _assetManager->loadSpriteSheet("WOODTILE.SS");
-        if (woodTile && woodTile->getSpriteCount() > 0) {
-            SDL_Texture* tileTexture = woodTile->getSprite(0);
-            if (tileTexture) {
-                SDL_Rect destRect = {x, y, width, height};
-                drewBackground = fillTiledTexture(_renderer, tileTexture, destRect, nullptr, _scaleX, _scaleY);
-            }
-        }
+  assert(_renderer != nullptr &&
+         "DialogRenderer::renderDialogBox called with null renderer");
+  if (!_renderer)
+    return;
+  // Try to use wood tile background if asset manager is available
+  bool drewBackground = false;
+
+  if (_assetManager) {
+    auto woodTile = _assetManager->loadSpriteSheet("WOODTILE.SS");
+    if (woodTile && woodTile->getSpriteCount() > 0) {
+      SDL_Texture *tileTexture = woodTile->getSprite(0);
+      if (tileTexture) {
+        SDL_Rect destRect = {x, y, width, height};
+        drewBackground = fillTiledTexture(_renderer, tileTexture, destRect,
+                                          nullptr, _scaleX, _scaleY);
+      }
     }
-    
-    // Fall back to solid color if wood tile not available
-    if (!drewBackground) {
-        drawFilledRect(_renderer, _colors.background, x, y, width, height);
-    }
-    
-    // Draw border
-    renderBorder(x, y, width, height, BORDER_THICKNESS);
+  }
+
+  // Fall back to solid color if wood tile not available
+  if (!drewBackground) {
+    drawFilledRect(_renderer, _colors.background, x, y, width, height);
+  }
+
+  // Draw border
+  renderBorder(x, y, width, height, BORDER_THICKNESS);
 }
 
-void DialogRenderer::renderBorder(int x, int y, int width, int height, int thickness) {
-    // Create a 3D beveled wood border effect
-    // From outside to inside (in native 320x200 pixels, scaled to screen):
-    // 1. 1 black pixel (outermost)
-    // 2. 1 brown pixel (84, 50, 42)
-    // 3. Top and right: lighter brown (114, 75, 56)
-    //    Left and bottom: darker brown (53, 33, 26)
-    
-    const SDL_Color black = colorFromPaletteIndex(_palette, 0);
-    const SDL_Color brown = _colors.border;
-    const SDL_Color lightBrown = _colors.borderHighlight;
-    const SDL_Color darkBrown = _colors.borderShadow;
-    
-    // Scale pixel sizes from native resolution
-    int p1 = std::max(1, scaleX(1));  // 1 native pixel scaled
-    int p2 = std::max(1, scaleX(2));  // 2 native pixels scaled
-    int p3 = std::max(1, scaleX(3));  // 3 native pixels scaled
-    
-    // Layer 1: Black outline (outermost, 1 native pixel)
-    drawStrokedRect(_renderer, black, p1, x, y, width, height);
-    
-    // Layer 2: Brown border (1 native pixel inward)
-    drawStrokedRect(_renderer, brown, p1, x + p1, y + p1, width - p2, height - p2);
-    
-    // Layer 3: Inner bevel (1 native pixel inward from brown)
-    // Top: light brown
-    drawFilledRect(_renderer, lightBrown, x + p2, y + p2, width - 2 * p2, p1);
-    // Right: light brown
-    drawFilledRect(_renderer, lightBrown, x + width - p3, y + p2, p1, height - 2 * p2);
-    
-    // Left: dark brown (start 1 pixel below top-left corner to keep it light)
-    drawFilledRect(_renderer, darkBrown, x + p2, y + p3, p1, height - p3 - p2);
-    // Bottom: dark brown
-    drawFilledRect(_renderer, darkBrown, x + p2, y + height - p3, width - 2 * p2, p1);
+void DialogRenderer::renderBorder(int x, int y, int width, int height,
+                                  int thickness) {
+  // Create a 3D beveled wood border effect
+  // From outside to inside (in native 320x200 pixels, scaled to screen):
+  // 1. 1 black pixel (outermost)
+  // 2. 1 brown pixel (84, 50, 42)
+  // 3. Top and right: lighter brown (114, 75, 56)
+  //    Left and bottom: darker brown (53, 33, 26)
+
+  const SDL_Color black = colorFromPaletteIndex(_palette, 0);
+  const SDL_Color brown = _colors.border;
+  const SDL_Color lightBrown = _colors.borderHighlight;
+  const SDL_Color darkBrown = _colors.borderShadow;
+
+  // Scale pixel sizes from native resolution
+  int p1 = std::max(1, scaleX(1)); // 1 native pixel scaled
+  int p2 = std::max(1, scaleX(2)); // 2 native pixels scaled
+  int p3 = std::max(1, scaleX(3)); // 3 native pixels scaled
+
+  // Layer 1: Black outline (outermost, 1 native pixel)
+  drawStrokedRect(_renderer, black, p1, x, y, width, height);
+
+  // Layer 2: Brown border (1 native pixel inward)
+  drawStrokedRect(_renderer, brown, p1, x + p1, y + p1, width - p2,
+                  height - p2);
+
+  // Layer 3: Inner bevel (1 native pixel inward from brown)
+  // Top: light brown
+  drawFilledRect(_renderer, lightBrown, x + p2, y + p2, width - 2 * p2, p1);
+  // Right: light brown
+  drawFilledRect(_renderer, lightBrown, x + width - p3, y + p2, p1,
+                 height - 2 * p2);
+
+  // Left: dark brown (start 1 pixel below top-left corner to keep it light)
+  drawFilledRect(_renderer, darkBrown, x + p2, y + p3, p1, height - p3 - p2);
+  // Bottom: dark brown
+  drawFilledRect(_renderer, darkBrown, x + p2, y + height - p3, width - 2 * p2,
+                 p1);
 }
 
-void DialogRenderer::renderFormattedLine(const Colonize::FormattedText& line, 
-                                          int x, int y, int maxWidth,
-                                          const Colonize::Font& font) {
-    // Calculate total width for centering (in scaled units)
-    int totalWidth = 0;
-    for (const auto& span : line.spans) {
-        totalWidth += scaleX(calculateTextWidth(span.text, font));
-    }
-    
-    int startX = x;
-    if (line.centered) {
-        startX = x + (maxWidth - totalWidth) / 2;
-    }
-    
-    int currentX = startX;
-    
-    for (const auto& span : line.spans) {
-        SDL_Color color = span.emphasized ? _colors.emphasis : _colors.text;
-        renderText(span.text, currentX, y, font, color, TextAlign::Left, &_colors.hotkey);
-        currentX += scaleX(calculateTextWidth(span.text, font));
-    }
+void DialogRenderer::renderFormattedLine(const Colonize::FormattedText &line,
+                                         int x, int y, int maxWidth,
+                                         const Colonize::Font &font) {
+  // Calculate total width for centering (in scaled units)
+  int totalWidth = 0;
+  for (const auto &span : line.spans) {
+    totalWidth += scaleX(calculateTextWidth(span.text, font));
+  }
+
+  int startX = x;
+  if (line.centered) {
+    startX = x + (maxWidth - totalWidth) / 2;
+  }
+
+  int currentX = startX;
+
+  for (const auto &span : line.spans) {
+    SDL_Color color = span.emphasized ? _colors.emphasis : _colors.text;
+    renderText(span.text, currentX, y, font, color, TextAlign::Left,
+               &_colors.hotkey);
+    currentX += scaleX(calculateTextWidth(span.text, font));
+  }
 }
 
-void DialogRenderer::renderText(const std::string& text, int x, int y,
-                                 const Colonize::Font& font, SDL_Color color,
-                                 TextAlign align, const SDL_Color* hotkeyColor) {
-    if (text.empty()) return;
-    
-    // Calculate scaled text width for alignment
-    int scaledTextWidth = 0;
-    if (align != TextAlign::Left) {
-        scaledTextWidth = scaleX(calculateTextWidth(text, font));
-    }
-    
-    int startX = x;
-    if (align == TextAlign::Center) {
-        startX = x - scaledTextWidth / 2;
-    } else if (align == TextAlign::Right) {
-        startX = x - scaledTextWidth;
-    }
-    
-    int currentX = startX;
-    int fontHeight = font.getMaxHeight();
-    int scaledFontHeight = scaleY(fontHeight);
-    bool highlightNext = false;
-    
-    for (size_t index = 0; index < text.size(); ++index) {
-        char c = text[index];
+void DialogRenderer::renderText(const std::string &text, int x, int y,
+                                const Colonize::Font &font, SDL_Color color,
+                                TextAlign align, const SDL_Color *hotkeyColor) {
+  if (text.empty())
+    return;
 
-        if (c == '~' && index + 1 < text.size()) {
-            highlightNext = true;
-            continue;
-        }
+  // Calculate scaled text width for alignment
+  int scaledTextWidth = 0;
+  if (align != TextAlign::Left) {
+    scaledTextWidth = scaleX(calculateTextWidth(text, font));
+  }
 
-        if (c == ' ') {
-            int spaceWidth = font.getCharWidth(' ');
-            if (spaceWidth == 0) spaceWidth = 4;  // Default space width
-            currentX += scaleX(spaceWidth);
-            highlightNext = false;
-            continue;
-        }
-        
-        const SDL_Color drawColor = (highlightNext && hotkeyColor) ? *hotkeyColor : color;
-        const SDL_Color* overrideHighlight = (highlightNext && hotkeyColor) ? &_colors.hotkeyHighlight : nullptr;
-        const CharacterTexture* charTex = getCharTextureInfo(c, font, drawColor, overrideHighlight);
-        if (charTex && charTex->texture) {
-            int charWidth = charTex->charWidth;
-            int scaledCharWidth = scaleX(charWidth);
-            int scaledTexWidth = scaleX(charTex->width);
-            // Destination rect uses actual texture width to include shadow
-            SDL_Rect dstRect = {currentX, y, scaledTexWidth, scaledFontHeight};
-            // Source rect is full texture
-            SDL_Rect srcRect = {0, 0, charTex->width, charTex->height};
-            SDL_RenderCopy(_renderer, charTex->texture, &srcRect, &dstRect);
-            // Advance by logical character width (not including shadow overlap)
-            currentX += scaledCharWidth;
-        }
+  int startX = x;
+  if (align == TextAlign::Center) {
+    startX = x - scaledTextWidth / 2;
+  } else if (align == TextAlign::Right) {
+    startX = x - scaledTextWidth;
+  }
 
-        highlightNext = false;
+  int currentX = startX;
+  int fontHeight = font.getMaxHeight();
+  int scaledFontHeight = scaleY(fontHeight);
+  bool highlightNext = false;
+
+  for (size_t index = 0; index < text.size(); ++index) {
+    char c = text[index];
+
+    if (c == '~' && index + 1 < text.size()) {
+      highlightNext = true;
+      continue;
     }
+
+    if (c == ' ') {
+      int spaceWidth = font.getCharWidth(' ');
+      if (spaceWidth == 0)
+        spaceWidth = 4; // Default space width
+      currentX += scaleX(spaceWidth);
+      highlightNext = false;
+      continue;
+    }
+
+    const SDL_Color drawColor =
+        (highlightNext && hotkeyColor) ? *hotkeyColor : color;
+    const SDL_Color *overrideHighlight =
+        (highlightNext && hotkeyColor) ? &_colors.hotkeyHighlight : nullptr;
+    const CharacterTexture *charTex =
+        getCharTextureInfo(c, font, drawColor, overrideHighlight);
+    if (charTex && charTex->texture) {
+      int charWidth = charTex->charWidth;
+      int scaledCharWidth = scaleX(charWidth);
+      int scaledTexWidth = scaleX(charTex->width);
+      // Destination rect uses actual texture width to include shadow
+      SDL_Rect dstRect = {currentX, y, scaledTexWidth, scaledFontHeight};
+      // Source rect is full texture
+      SDL_Rect srcRect = {0, 0, charTex->width, charTex->height};
+      SDL_RenderCopy(_renderer, charTex->texture, &srcRect, &dstRect);
+      // Advance by logical character width (not including shadow overlap)
+      currentX += scaledCharWidth;
+    }
+
+    highlightNext = false;
+  }
 }
 
 SDL_Color DialogRenderer::getFontHighlightColor(SDL_Color color) const {
-    if (sameColor(color, _colors.textDisabled)) {
-        return _colors.textDisabled;
-    }
-    if (sameColor(color, _colors.hotkey)) {
-        return _colors.hotkeyHighlight;
-    }
-    if (sameColor(color, _colors.emphasis)) {
-        return _colors.emphasisHighlight;
-    }
-    return _colors.textHighlight;
+  if (sameColor(color, _colors.textDisabled)) {
+    return _colors.textDisabled;
+  }
+  if (sameColor(color, _colors.hotkey)) {
+    return _colors.hotkeyHighlight;
+  }
+  if (sameColor(color, _colors.emphasis)) {
+    return _colors.emphasisHighlight;
+  }
+  return _colors.textHighlight;
 }
 
 SDL_Color DialogRenderer::getFontShadowColor(SDL_Color color) const {
-    return _colors.fontShadow;
+  return _colors.fontShadow;
 }
 
-const CharacterTexture* DialogRenderer::getCharTextureInfo(char c, const Colonize::Font& font, SDL_Color color,
-                                                           const SDL_Color* overrideHighlight) {
-    if (!_fontManager) return nullptr;
-    
-    // Create cache key from char, font pointer, and color
-    SDL_Color highlightColor = overrideHighlight ? *overrideHighlight : getFontHighlightColor(color);
-    SDL_Color shadowColor = getFontShadowColor(color);
-
-    auto hashCombine = [](uint64_t seed, uint64_t value) {
-        return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
-    };
-
-    uint64_t key = hashCombine(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&font)),
-                               static_cast<uint64_t>(static_cast<unsigned char>(c)));
-    key = hashCombine(key, static_cast<uint64_t>(color.r) << 24 | static_cast<uint64_t>(color.g) << 16 |
-                           static_cast<uint64_t>(color.b) << 8 | static_cast<uint64_t>(color.a));
-    key = hashCombine(key, static_cast<uint64_t>(highlightColor.r) << 24 |
-                           static_cast<uint64_t>(highlightColor.g) << 16 |
-                           static_cast<uint64_t>(highlightColor.b) << 8 |
-                           static_cast<uint64_t>(highlightColor.a));
-    key = hashCombine(key, static_cast<uint64_t>(shadowColor.r) << 24 |
-                           static_cast<uint64_t>(shadowColor.g) << 16 |
-                           static_cast<uint64_t>(shadowColor.b) << 8 |
-                           static_cast<uint64_t>(shadowColor.a));
-    
-    auto it = _charCache.find(key);
-    if (it != _charCache.end()) {
-        return &it->second;
-    }
-    
-    Colonize::TextRenderOptions renderOptions;
-    renderOptions.textColor = SDLUtil::toRGBA(color);
-    renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
-    renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
-
-    Colonize::RenderedText renderedText = font.renderText(std::string(1, c), renderOptions);
-    if (renderedText.width <= 0 || renderedText.height <= 0 || renderedText.pixels.empty()) {
-        return nullptr;
-    }
-    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
-    
-    if (texture) {
-        CharacterTexture charTex;
-        charTex.texture = texture;
-        charTex.width = renderedText.width;
-        charTex.height = renderedText.height;
-        charTex.charWidth = font.getCharWidth(c);  // Logical width for spacing
-        auto result = _charCache.emplace(key, charTex);
-        return &result.first->second;
-    }
-    
+const CharacterTexture *
+DialogRenderer::getCharTextureInfo(char c, const Colonize::Font &font,
+                                   SDL_Color color,
+                                   const SDL_Color *overrideHighlight) {
+  if (!_fontManager)
     return nullptr;
+
+  // Create cache key from char, font pointer, and color
+  SDL_Color highlightColor =
+      overrideHighlight ? *overrideHighlight : getFontHighlightColor(color);
+  SDL_Color shadowColor = getFontShadowColor(color);
+
+  auto hashCombine = [](uint64_t seed, uint64_t value) {
+    return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
+  };
+
+  uint64_t key =
+      hashCombine(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&font)),
+                  static_cast<uint64_t>(static_cast<unsigned char>(c)));
+  key = hashCombine(key, static_cast<uint64_t>(color.r) << 24 |
+                             static_cast<uint64_t>(color.g) << 16 |
+                             static_cast<uint64_t>(color.b) << 8 |
+                             static_cast<uint64_t>(color.a));
+  key = hashCombine(key, static_cast<uint64_t>(highlightColor.r) << 24 |
+                             static_cast<uint64_t>(highlightColor.g) << 16 |
+                             static_cast<uint64_t>(highlightColor.b) << 8 |
+                             static_cast<uint64_t>(highlightColor.a));
+  key = hashCombine(key, static_cast<uint64_t>(shadowColor.r) << 24 |
+                             static_cast<uint64_t>(shadowColor.g) << 16 |
+                             static_cast<uint64_t>(shadowColor.b) << 8 |
+                             static_cast<uint64_t>(shadowColor.a));
+
+  auto it = _charCache.find(key);
+  if (it != _charCache.end()) {
+    return &it->second;
+  }
+
+  Colonize::TextRenderOptions renderOptions;
+  renderOptions.textColor = SDLUtil::toRGBA(color);
+  renderOptions.highlightColor = SDLUtil::toRGBA(highlightColor);
+  renderOptions.shadowColor = SDLUtil::toRGBA(shadowColor);
+
+  Colonize::RenderedText renderedText =
+      font.renderText(std::string(1, c), renderOptions);
+  if (renderedText.width <= 0 || renderedText.height <= 0 ||
+      renderedText.pixels.empty()) {
+    return nullptr;
+  }
+  SDL_Texture *texture =
+      SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
+
+  if (texture) {
+    CharacterTexture charTex;
+    charTex.texture = texture;
+    charTex.width = renderedText.width;
+    charTex.height = renderedText.height;
+    charTex.charWidth = font.getCharWidth(c); // Logical width for spacing
+    auto result = _charCache.emplace(key, charTex);
+    return &result.first->second;
+  }
+
+  return nullptr;
 }
 
-void DialogRenderer::renderOption(const DialogOption& option, int x, int y, int width,
-                                   bool selected, bool isCheckbox, const Colonize::Font& font) {
-    // Scale dimensions
-    int scaledFontHeight = scaleY(font.getMaxHeight());
-    int scaledOptionHeight = option.unitIcon.has_value()
-        ? std::max(scaledFontHeight, scaleY(16))
-        : scaledFontHeight;
-    int scaledCheckboxWidth = scaleX(CHECKBOX_SIZE);
-    int scaledCheckboxHeight = scaleY(CHECKBOX_SIZE);
-    int scaledCheckboxIndent = scaleX(CHECKBOX_INDENT);
-    int scaledCheckboxMargin = scaleX(CHECKBOX_MARGIN);
-    int scaledMenuMargin = scaleX(MENU_MARGIN);
-    int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
-    int scaledHighlightPad = scaleY(MENU_HIGHLIGHT_PAD);
-    
-    // Handle input field options (text is all underscores or prompt label like "Name:")
-    if (option.isInputField) {
-        int borderThickness = std::max(1, scaleY(INPUT_FIELD_BORDER));
-        int innerPadX = std::max(1, scaleX(INPUT_FIELD_PADDING));
-        int innerPadTop = std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
-        int innerPadBottom = std::max(1, scaleY(INPUT_FIELD_PADDING));
-        
-        int promptLabelWidth = 0;
-        if (!option.text.empty() && option.text.find_first_not_of('_') != std::string::npos) {
-            renderText(option.text, x + scaledMenuTextIndent, y + innerPadTop, font, _colors.text);
-            promptLabelWidth = scaleX(calculateTextWidth(option.text + " ", font));
-        }
+void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
+                                  int width, bool selected, bool isCheckbox,
+                                  const Colonize::Font &font) {
+  // Scale dimensions
+  int scaledFontHeight = scaleY(font.getMaxHeight());
+  int scaledOptionHeight = option.unitIcon.has_value()
+                               ? std::max(scaledFontHeight, scaleY(16))
+                               : scaledFontHeight;
+  int scaledCheckboxWidth = scaleX(CHECKBOX_SIZE);
+  int scaledCheckboxHeight = scaleY(CHECKBOX_SIZE);
+  int scaledCheckboxIndent = scaleX(CHECKBOX_INDENT);
+  int scaledCheckboxMargin = scaleX(CHECKBOX_MARGIN);
+  int scaledMenuMargin = scaleX(MENU_MARGIN);
+  int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
+  int scaledHighlightPad = scaleY(MENU_HIGHLIGHT_PAD);
 
-        int inputFieldWidth = 0;
-        if (promptLabelWidth > 0) {
-            inputFieldWidth = std::max(scaleX(60), width - scaledMenuTextIndent * 2 - promptLabelWidth);
-        } else {
-            int textW = scaleX(calculateTextWidth(option.text, font));
-            inputFieldWidth = (textW > 0) ? (textW + 2 * innerPadX) : (width - scaledMenuTextIndent * 2);
-        }
-        int inputFieldHeight = scaledFontHeight + innerPadTop + innerPadBottom;
+  // Handle input field options (text is all underscores or prompt label like
+  // "Name:")
+  if (option.isInputField) {
+    int borderThickness = std::max(1, scaleY(INPUT_FIELD_BORDER));
+    int innerPadX = std::max(1, scaleX(INPUT_FIELD_PADDING));
+    int innerPadTop = std::max(
+        1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
+    int innerPadBottom = std::max(1, scaleY(INPUT_FIELD_PADDING));
 
-        int boxX = (promptLabelWidth > 0)
-            ? (x + scaledMenuTextIndent + promptLabelWidth)
-            : (x + (width - inputFieldWidth) / 2);
-        int boxY = y;
-        int textX = boxX + innerPadX;
-        int textY = boxY + innerPadTop;
-        
-        // Draw 1px border around input field
-        drawStrokedRect(_renderer, _colors.text, borderThickness, boxX, boxY, inputFieldWidth, inputFieldHeight);
-        
-        // Render input text inside the box
-        if (!option.inputText.empty()) {
-            renderText(option.inputText, textX, textY, font, _colors.text);
-        }
-        
-        // Draw cursor when selected
-        if (selected) {
-            int cursorX = textX + scaleX(calculateTextWidth(option.inputText, font));
-            renderText("_", cursorX, textY, font, _colors.text);
-        }
-        
-        return;
+    int promptLabelWidth = 0;
+    if (!option.text.empty() &&
+        option.text.find_first_not_of('_') != std::string::npos) {
+      renderText(option.text, x + scaledMenuTextIndent, y + innerPadTop, font,
+                 _colors.text);
+      promptLabelWidth = scaleX(calculateTextWidth(option.text + " ", font));
     }
-    
-    // Draw selection highlight (full width, 1 pixel padding above text)
+
+    int inputFieldWidth = 0;
+    if (promptLabelWidth > 0) {
+      inputFieldWidth = std::max(scaleX(60), width - scaledMenuTextIndent * 2 -
+                                                 promptLabelWidth);
+    } else {
+      int textW = scaleX(calculateTextWidth(option.text, font));
+      inputFieldWidth = (textW > 0) ? (textW + 2 * innerPadX)
+                                    : (width - scaledMenuTextIndent * 2);
+    }
+    int inputFieldHeight = scaledFontHeight + innerPadTop + innerPadBottom;
+
+    int boxX = (promptLabelWidth > 0)
+                   ? (x + scaledMenuTextIndent + promptLabelWidth)
+                   : (x + (width - inputFieldWidth) / 2);
+    int boxY = y;
+    int textX = boxX + innerPadX;
+    int textY = boxY + innerPadTop;
+
+    // Draw 1px border around input field
+    drawStrokedRect(_renderer, _colors.text, borderThickness, boxX, boxY,
+                    inputFieldWidth, inputFieldHeight);
+
+    // Render input text inside the box
+    if (!option.inputText.empty()) {
+      renderText(option.inputText, textX, textY, font, _colors.text);
+    }
+
+    // Draw cursor when selected
     if (selected) {
-        drawFilledRect(_renderer, _colors.selected, x, y - scaledHighlightPad, width, scaledOptionHeight + scaledHighlightPad);
+      int cursorX = textX + scaleX(calculateTextWidth(option.inputText, font));
+      renderText("_", cursorX, textY, font, _colors.text);
     }
-    
-    // Indent text within menu item
-    int textX = x + scaledMenuTextIndent;
 
-    if (option.unitIcon.has_value()) {
-        int iconScreenX = x + scaleX(2);
-        int iconScreenY = y + (scaledOptionHeight - scaleY(16)) / 2;
-        int iconScreenW = scaleX(16);
-        int iconScreenH = scaleY(16);
+    return;
+  }
 
-        if (_assetManager) {
-            auto icons = _assetManager->loadSpriteSheet("ICONS.SS");
-            const Colonize::Font* tinyFont = _fontManager ? _fontManager->getTinyFont() : nullptr;
-            if (icons && tinyFont) {
-                EntityRenderer::renderUnitComposite(_renderer, *icons, tinyFont, _orderGlyphCache,
-                                                    *option.unitIcon, iconScreenX, iconScreenY,
-                                                    1.0f, _scaleX, _scaleY, false, _palette.get(), _gameData,
-                                                    option.unitIcon->owner);
-            }
-        }
+  // Draw selection highlight (full width, 1 pixel padding above text)
+  if (selected) {
+    drawFilledRect(_renderer, _colors.selected, x, y - scaledHighlightPad,
+                   width, scaledOptionHeight + scaledHighlightPad);
+  }
 
-        // The active unit is surrounded by a white rectangle
-        if (option.isActiveUnit) {
-            const SDL_Color whiteColor = colorFromPaletteIndex(_palette, PaletteIndex::White);
-            const int borderThickness = std::max(1, scaleX(1));
-            drawStrokedRect(_renderer, whiteColor, borderThickness,
-                            iconScreenX, iconScreenY, iconScreenW, iconScreenH);
-        }
+  // Indent text within menu item
+  int textX = x + scaledMenuTextIndent;
 
-        textX = iconScreenX + iconScreenW + scaleX(4);
-    } else if (isCheckbox) {
-        int checkboxX = x + scaledCheckboxIndent;
-        int checkboxY = y + (scaledFontHeight - scaledCheckboxHeight) / 2;
-        
-        // Original DOS Colonization checkbox (7x7 footprint: 6x6 circle + 1px drop shadow/bevel)
-        // 0 = Transparent, 1 = Gold, 2 = Black (groove/shadow), 3 = Brown Highlight (bottom bevel)
-        static constexpr uint8_t kUncheckedPattern[7][7] = {
-            {0, 1, 1, 1, 1, 2, 0},
-            {1, 1, 2, 2, 1, 1, 2},
-            {1, 2, 2, 2, 2, 1, 2},
-            {1, 2, 2, 2, 2, 1, 2},
-            {1, 1, 2, 2, 1, 1, 2},
-            {3, 1, 1, 1, 1, 2, 0},
-            {0, 3, 3, 3, 3, 0, 0}
-        };
+  if (option.unitIcon.has_value()) {
+    int iconScreenX = x + scaleX(2);
+    int iconScreenY = y + (scaledOptionHeight - scaleY(16)) / 2;
+    int iconScreenW = scaleX(16);
+    int iconScreenH = scaleY(16);
 
-        static constexpr uint8_t kCheckedPattern[7][7] = {
-            {0, 1, 1, 1, 1, 2, 0},
-            {1, 1, 2, 2, 1, 1, 2},
-            {1, 2, 1, 1, 2, 1, 2},
-            {1, 2, 1, 1, 2, 1, 2},
-            {1, 1, 2, 2, 1, 1, 2},
-            {3, 1, 1, 1, 1, 2, 0},
-            {0, 3, 3, 3, 3, 0, 0}
-        };
-
-        const auto& pattern = option.checked ? kCheckedPattern : kUncheckedPattern;
-        const SDL_Color goldColor = _colors.checkbox;
-        const SDL_Color blackColor = _colors.fontShadow;
-        const SDL_Color highlightColor = _colors.textHighlight;
-
-        for (int row = 0; row < 7; ++row) {
-            int py0 = checkboxY + scaleY(row);
-            int py1 = checkboxY + scaleY(row + 1);
-            int rowHeight = py1 - py0;
-
-            int col = 0;
-            while (col < 7) {
-                uint8_t type = pattern[row][col];
-                if (type == 0) {
-                    ++col;
-                    continue;
-                }
-                int startCol = col;
-                while (col < 7 && pattern[row][col] == type) {
-                    ++col;
-                }
-                int px0 = checkboxX + scaleX(startCol);
-                int px1 = checkboxX + scaleX(col);
-                SDL_Rect spanRect = {px0, py0, px1 - px0, rowHeight};
-
-                if (type == 1) {
-                    drawFilledRect(_renderer, goldColor, spanRect);
-                } else if (type == 2) {
-                    drawFilledRect(_renderer, blackColor, spanRect);
-                } else if (type == 3) {
-                    drawFilledRect(_renderer, highlightColor, spanRect);
-                }
-            }
-        }
-        
-        textX = checkboxX + scaledCheckboxWidth + scaledCheckboxMargin;
+    if (_assetManager) {
+      auto icons = _assetManager->loadSpriteSheet("ICONS.SS");
+      const Colonize::Font *tinyFont =
+          _fontManager ? _fontManager->getTinyFont() : nullptr;
+      if (icons && tinyFont) {
+        EntityRenderer::renderUnitComposite(
+            _renderer, *icons, tinyFont, _orderGlyphCache, *option.unitIcon,
+            iconScreenX, iconScreenY, 1.0f, _scaleX, _scaleY, false,
+            _palette.get(), _gameData, option.unitIcon->owner);
+      }
     }
-    
-    // Draw option text (keep same color even when selected)
-    SDL_Color textColor = option.enabled ? _colors.text : _colors.textDisabled;
-    
-    // Handle hotkey highlighting
-    std::string displayText = option.text;
-    int textY = y + (scaledOptionHeight - scaledFontHeight) / 2;
-    renderText(displayText, textX, textY, font, textColor, TextAlign::Left, option.enabled ? &_colors.hotkey : nullptr);
 
-    if (!option.rightText.empty()) {
-        SDL_Color rightCol;
-        if (option.rightTextColor.has_value()) {
-            rightCol = *option.rightTextColor;
-        } else {
-            rightCol = option.enabled ? textColor : _colors.textDisabled;
-        }
-        int rightX = x + width - scaledMenuTextIndent;
-        renderText(option.rightText, rightX, textY, font, rightCol, TextAlign::Right);
+    // The active unit is surrounded by a white rectangle
+    if (option.isActiveUnit) {
+      const SDL_Color whiteColor =
+          colorFromPaletteIndex(_palette, PaletteIndex::White);
+      const int borderThickness = std::max(1, scaleX(1));
+      drawStrokedRect(_renderer, whiteColor, borderThickness, iconScreenX,
+                      iconScreenY, iconScreenW, iconScreenH);
     }
+
+    textX = iconScreenX + iconScreenW + scaleX(4);
+  } else if (isCheckbox) {
+    int checkboxX = x + scaledCheckboxIndent;
+    int checkboxY = y + (scaledFontHeight - scaledCheckboxHeight) / 2;
+
+    // Original DOS Colonization checkbox (7x7 footprint: 6x6 circle + 1px drop
+    // shadow/bevel) 0 = Transparent, 1 = Gold, 2 = Black (groove/shadow), 3 =
+    // Brown Highlight (bottom bevel)
+    static constexpr uint8_t kUncheckedPattern[7][7] = {
+        {0, 1, 1, 1, 1, 2, 0}, {1, 1, 2, 2, 1, 1, 2}, {1, 2, 2, 2, 2, 1, 2},
+        {1, 2, 2, 2, 2, 1, 2}, {1, 1, 2, 2, 1, 1, 2}, {3, 1, 1, 1, 1, 2, 0},
+        {0, 3, 3, 3, 3, 0, 0}};
+
+    static constexpr uint8_t kCheckedPattern[7][7] = {
+        {0, 1, 1, 1, 1, 2, 0}, {1, 1, 2, 2, 1, 1, 2}, {1, 2, 1, 1, 2, 1, 2},
+        {1, 2, 1, 1, 2, 1, 2}, {1, 1, 2, 2, 1, 1, 2}, {3, 1, 1, 1, 1, 2, 0},
+        {0, 3, 3, 3, 3, 0, 0}};
+
+    const auto &pattern = option.checked ? kCheckedPattern : kUncheckedPattern;
+    const SDL_Color goldColor = _colors.checkbox;
+    const SDL_Color blackColor = _colors.fontShadow;
+    const SDL_Color highlightColor = _colors.textHighlight;
+
+    for (int row = 0; row < 7; ++row) {
+      int py0 = checkboxY + scaleY(row);
+      int py1 = checkboxY + scaleY(row + 1);
+      int rowHeight = py1 - py0;
+
+      int col = 0;
+      while (col < 7) {
+        uint8_t type = pattern[row][col];
+        if (type == 0) {
+          ++col;
+          continue;
+        }
+        int startCol = col;
+        while (col < 7 && pattern[row][col] == type) {
+          ++col;
+        }
+        int px0 = checkboxX + scaleX(startCol);
+        int px1 = checkboxX + scaleX(col);
+        SDL_Rect spanRect = {px0, py0, px1 - px0, rowHeight};
+
+        if (type == 1) {
+          drawFilledRect(_renderer, goldColor, spanRect);
+        } else if (type == 2) {
+          drawFilledRect(_renderer, blackColor, spanRect);
+        } else if (type == 3) {
+          drawFilledRect(_renderer, highlightColor, spanRect);
+        }
+      }
+    }
+
+    textX = checkboxX + scaledCheckboxWidth + scaledCheckboxMargin;
+  }
+
+  // Draw option text (keep same color even when selected)
+  SDL_Color textColor = option.enabled ? _colors.text : _colors.textDisabled;
+
+  // Handle hotkey highlighting
+  std::string displayText = option.text;
+  int textY = y + (scaledOptionHeight - scaledFontHeight) / 2;
+  renderText(displayText, textX, textY, font, textColor, TextAlign::Left,
+             option.enabled ? &_colors.hotkey : nullptr);
+
+  if (!option.rightText.empty()) {
+    SDL_Color rightCol;
+    if (option.rightTextColor.has_value()) {
+      rightCol = *option.rightTextColor;
+    } else {
+      rightCol = option.enabled ? textColor : _colors.textDisabled;
+    }
+    int rightX = x + width - scaledMenuTextIndent;
+    renderText(option.rightText, rightX, textY, font, rightCol,
+               TextAlign::Right);
+  }
 }
 
-int DialogRenderer::calculateTextWidth(const std::string& text, const Colonize::Font& font) {
-    int width = 0;
-    for (size_t index = 0; index < text.size(); ++index) {
-        char c = text[index];
-        if (c == '~' && index + 1 < text.size()) {
-            continue;
-        }
-        int charWidth = font.getCharWidth(c);
-        if (charWidth == 0 && c == ' ') {
-            charWidth = 4;  // Default space width
-        }
-        width += charWidth;
+int DialogRenderer::calculateTextWidth(const std::string &text,
+                                       const Colonize::Font &font) const {
+  int width = 0;
+  for (size_t index = 0; index < text.size(); ++index) {
+    char c = text[index];
+    if (c == '~' && index + 1 < text.size()) {
+      continue;
     }
-    return width;
+    int charWidth = font.getCharWidth(c);
+    if (charWidth == 0 && c == ' ') {
+      charWidth = 4; // Default space width
+    }
+    width += charWidth;
+  }
+  return width;
 }
 
-int DialogRenderer::calculateDialogHeight(const Dialog& dialog, int width) const {
-    if (!_fontManager || !_fontManager->isReady()) {
-        // Estimate if no font loaded
-        return 100;
-    }
-    
-    const Colonize::Font& font = getDialogFont(dialog);
-    int fontHeight = font.getMaxHeight();
-    int height = TEXT_PADDING;  // Top padding for text section
-    
-    const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
+    const std::vector<Colonize::FormattedText> &lines, int maxWidth,
+    const Colonize::Font &font) const {
 
-    // Calculate height for text lines
-    for (const auto& line : dialog.getLines()) {
-        if (line.underscore) {
-            if (compactInputLabelLayout) {
-                continue;
-            }
-            height += fontHeight / 2;
+  if (maxWidth <= 0)
+    return lines;
+
+  std::vector<Colonize::FormattedText> result;
+  const int spaceWidth = calculateTextWidth(" ", font);
+
+  struct WordToken {
+    std::string text;
+    bool emphasized = false;
+    char hotkey = '\0';
+  };
+
+  size_t lineIdx = 0;
+  while (lineIdx < lines.size()) {
+    const auto &line = lines[lineIdx];
+
+    // Non-flowable lines (empty, underscore, centered): process individually
+    if (line.spans.empty() || line.underscore || line.centered) {
+      int totalWidth = 0;
+      for (const auto &span : line.spans) {
+        totalWidth += calculateTextWidth(span.text, font);
+      }
+      if (line.spans.empty() || line.underscore || totalWidth <= maxWidth) {
+        result.push_back(line);
+        lineIdx++;
+        continue;
+      }
+    }
+
+    // Collect all consecutive flowable lines in this paragraph
+    std::vector<WordToken> tokens;
+    bool isFirstLine = true;
+    Colonize::FormattedText paraHeader;
+    paraHeader.centered = line.centered;
+    paraHeader.newParagraph = line.newParagraph;
+    paraHeader.underscore = false;
+
+    while (lineIdx < lines.size()) {
+      const auto &curLine = lines[lineIdx];
+      if (curLine.spans.empty() || curLine.underscore || curLine.centered) {
+        break;
+      }
+      if (!isFirstLine && curLine.newParagraph) {
+        break;
+      }
+
+      for (const auto &span : curLine.spans) {
+        const std::string &str = span.text;
+        size_t pos = 0;
+        while (pos < str.size()) {
+          while (pos < str.size() && (str[pos] == ' ' || str[pos] == '\t')) {
+            pos++;
+          }
+          if (pos >= str.size())
+            break;
+          size_t wordStart = pos;
+          while (pos < str.size() && str[pos] != ' ' && str[pos] != '\t') {
+            pos++;
+          }
+          WordToken tok;
+          tok.text = str.substr(wordStart, pos - wordStart);
+          tok.emphasized = span.emphasized;
+          tok.hotkey = span.hotkey;
+          tokens.push_back(tok);
+        }
+      }
+
+      isFirstLine = false;
+      lineIdx++;
+    }
+
+    if (tokens.empty()) {
+      result.push_back(line);
+      continue;
+    }
+
+    Colonize::FormattedText currentLine;
+    currentLine.centered = paraHeader.centered;
+    currentLine.newParagraph = paraHeader.newParagraph;
+    currentLine.underscore = false;
+    int currentLineWidth = 0;
+
+    for (size_t i = 0; i < tokens.size(); ++i) {
+      const auto &tok = tokens[i];
+      int tokenWidth = calculateTextWidth(tok.text, font);
+
+      if (currentLine.spans.empty()) {
+        Colonize::TextSpan s;
+        s.text = tok.text;
+        s.emphasized = tok.emphasized;
+        s.hotkey = tok.hotkey;
+        currentLine.spans.push_back(s);
+        currentLineWidth = tokenWidth;
+      } else {
+        int addWidth = spaceWidth + tokenWidth;
+        if (currentLineWidth + addWidth <= maxWidth) {
+          if (currentLine.spans.back().emphasized == tok.emphasized &&
+              currentLine.spans.back().hotkey == tok.hotkey) {
+            currentLine.spans.back().text += " " + tok.text;
+          } else {
+            Colonize::TextSpan s;
+            s.text = " " + tok.text;
+            s.emphasized = tok.emphasized;
+            s.hotkey = tok.hotkey;
+            currentLine.spans.push_back(s);
+          }
+          currentLineWidth += addWidth;
         } else {
-            if (line.newParagraph) {
-                height += fontHeight;
-            }
-            height += fontHeight + LINE_SPACING;
+          result.push_back(currentLine);
+
+          currentLine = Colonize::FormattedText{};
+          currentLine.centered = paraHeader.centered;
+          currentLine.newParagraph = false;
+          currentLine.underscore = false;
+
+          Colonize::TextSpan s;
+          s.text = tok.text;
+          s.emphasized = tok.emphasized;
+          s.hotkey = tok.hotkey;
+          currentLine.spans.push_back(s);
+          currentLineWidth = tokenWidth;
         }
+      }
     }
-    
-    // Add spacing before options (replace line spacing with text-to-menu gap)
-    if (!dialog.getOptions().empty()) {
-        int textToMenuSpacing = compactInputLabelLayout ? COMPACT_INPUT_LABEL_SPACING
-                                                        : TEXT_TO_MENU_SPACING;
-        height -= LINE_SPACING;  // Remove last line spacing
-        height += textToMenuSpacing;  // Add text-to-menu gap
+
+    if (!currentLine.spans.empty()) {
+      result.push_back(currentLine);
     }
-    
-    // Calculate height for options
-    int numOptions = static_cast<int>(dialog.getOptions().size());
-    if (numOptions > 0) {
-        int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
-        for (const auto& option : dialog.getOptions()) {
-            bool isInputField = !option.text.empty() &&
-                                option.text.find_first_not_of('_') == std::string::npos;
-            int optionHeight = fontHeight;
-            if (option.unitIcon.has_value()) {
-                optionHeight = std::max(optionHeight, 16);
-            }
-            if (isInputField) {
-                optionHeight += (INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA) + INPUT_FIELD_PADDING;
-            }
-            height += optionHeight + optSpacing;
-        }
-        height -= optSpacing;  // Remove spacing after last option
+  }
+
+  return result;
+}
+
+int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
+                                          int width) const {
+  if (!_fontManager || !_fontManager->isReady()) {
+    // Estimate if no font loaded
+    return 100;
+  }
+
+  const Colonize::Font &font = getDialogFont(dialog);
+  int fontHeight = font.getMaxHeight();
+  int height = TEXT_PADDING; // Top padding for text section
+
+  const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+
+  int contentWidth =
+      width > 0 ? width
+                : dialog.getWidth().value_or(DEFAULT_WIDTH);
+  auto wrappedLines =
+      wrapFormattedLines(dialog.getProcessedLines(), contentWidth, font);
+
+  // Calculate height for text lines
+  int textHeight = 0;
+  for (const auto &line : wrappedLines) {
+    if (line.underscore) {
+      if (compactInputLabelLayout) {
+        continue;
+      }
+      textHeight += fontHeight / 2;
+    } else {
+      if (line.newParagraph) {
+        textHeight += fontHeight;
+      }
+      textHeight += fontHeight + LINE_SPACING;
     }
-    
-    // Bottom padding (menu uses smaller margin)
-    height += MENU_PADDING;
-    
-    return height;
+  }
+
+  if (dialog.getHeaderUnitIcon().has_value()) {
+    textHeight = std::max(textHeight, 16);
+  }
+  height += textHeight;
+
+  // Add spacing before options (replace line spacing with text-to-menu gap)
+  if (!dialog.getOptions().empty()) {
+    int textToMenuSpacing = compactInputLabelLayout
+                                ? COMPACT_INPUT_LABEL_SPACING
+                                : TEXT_TO_MENU_SPACING;
+    height -= LINE_SPACING;      // Remove last line spacing
+    height += textToMenuSpacing; // Add text-to-menu gap
+  }
+
+  // Calculate height for options
+  int numOptions = static_cast<int>(dialog.getOptions().size());
+  if (numOptions > 0) {
+    int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
+    for (const auto &option : dialog.getOptions()) {
+      bool isInputField = !option.text.empty() && option.text.find_first_not_of(
+                                                      '_') == std::string::npos;
+      int optionHeight = fontHeight;
+      if (option.unitIcon.has_value()) {
+        optionHeight = std::max(optionHeight, 16);
+      }
+      if (isInputField) {
+        optionHeight += (INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA) +
+                        INPUT_FIELD_PADDING;
+      }
+      height += optionHeight + optSpacing;
+    }
+    height -= optSpacing; // Remove spacing after last option
+  }
+
+  // Bottom padding (menu uses smaller margin)
+  height += MENU_PADDING;
+
+  return height;
 }
 
 } // namespace Viceroy

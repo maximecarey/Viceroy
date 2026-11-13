@@ -25,6 +25,7 @@ enum class TurnAlertKind {
     ColonistEducated,
     NeedTools,
     AlreadyHave,
+    TaxHikeDemand,
     GameOver
 };
 
@@ -35,6 +36,8 @@ struct TurnAlert {
     std::string message;
     std::string placeholderString0;
     std::string placeholderString1;
+    std::string placeholderString2;
+    std::string placeholderString3;
     uint32_t placeholderNumber0 = 0;
     uint32_t placeholderNumber1 = 0;
     int colonyIndex = -1;

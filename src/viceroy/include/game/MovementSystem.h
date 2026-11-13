@@ -22,6 +22,7 @@ enum class MoveResultStatus {
     BlockedTerrain,       ///< Tile is impassable for unit type (e.g. land unit into water with no transport).
     BlockedEnemy,         ///< Tile occupied by hostile entity (triggers combat check).
     NoMovementPoints,     ///< Unit has 0 remaining movement sub-points.
+    HighSeasReached,      ///< Naval unit reached a Sea Lane tile (prompts sail to Europe).
     InvalidTarget         ///< Coordinates out of bounds or non-adjacent.
 };
 
@@ -36,6 +37,7 @@ struct MoveResult {
     int toX = -1;
     int toY = -1;
     RumorResolution rumor;
+    bool reachedHighSeas = false;
 };
 
 
@@ -207,9 +209,73 @@ public:
     static bool isWaterTile(const GameState& state, int x, int y);
 
     /**
+     * Helper to check if a tile is a high seas / sea lane tile.
+     */
+    static bool isSeaLane(const GameState& state, int x, int y);
+
+    /**
+     * Calculate transit turns between American high seas and Europe.
+     */
+    static int calculateTransatlanticTransitTurns(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        const Colonize::UnitData& unit,
+        int departureX, int departureY
+    );
+
+    /**
+     * Dispatch a ship to Europe (sets state to BoundForEurope and initializes voyage transit timer).
+     */
+    static void sendShipToEurope(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex
+    );
+
+    /**
+     * Dispatch a ship from Europe to America (sets state to BoundForAmerica and initializes voyage transit timer).
+     */
+    static void sendShipToAmerica(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex,
+        int destX = -1, int destY = -1
+    );
+
+    /**
+     * Reverse a ship's mid-voyage direction between Bound for Europe and Bound for America.
+     */
+    static void reverseShipVoyage(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex
+    );
+
+    /**
      * Helper to check if a tile has a river (minor or major).
      */
     static bool hasRiverAt(const GameState& state, int x, int y);
+
+    /**
+     * Helper to check if a land tile has a shore (adjacent to at least one water tile).
+     */
+    static bool hasShore(const GameState& state, int x, int y);
+
+    /**
+     * Check if a land tile is eligible for making landfall.
+     * Must have a shore, and cannot be a foreign colony or an Indian settlement.
+     */
+    static bool canMakeLandfallAt(const GameState& state, int x, int y, uint8_t ownerNation);
+
+    /**
+     * Find path for a naval unit to the nearest adjacent water tile of a coastal target tile.
+     */
+    static std::vector<SDL_Point> findPathToAdjacentWater(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        const Colonize::UnitData& unit,
+        int targetX, int targetY
+    );
 
     /**
      * Helper to check if a unit is naval.
