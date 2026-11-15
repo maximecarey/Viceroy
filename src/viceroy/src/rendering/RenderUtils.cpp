@@ -490,7 +490,6 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
     }
 
     int actualStartX = startX;
-    bool shouldDrawNumber = drawNumber;
     int boxW = 0;
     int boxH = 7;
     int textOffsetX = 1;
@@ -503,54 +502,60 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
         boxW = (count < 10) ? 5 : (textW + 2);
     }
 
-    int iconsStartX = actualStartX;
+    int availableSpan = std::max(0, availableWidth - spriteW);
+    int minRequired = spriteW + (count - 1) * minStep;
+    bool isCompacted = (minStep > 1) && (count > 1) && (minRequired > availableWidth);
 
     int numIcons = count;
     int step = defaultStep;
-    int maxPossible = (availableWidth >= spriteW) ? (1 + (availableWidth - spriteW) / std::max(1, minStep)) : 1;
-    numIcons = std::clamp(count, 1, maxPossible);
-    int availableSpan = availableWidth - spriteW;
-    bool smoothFit = false;
+    int iconsStartX = actualStartX;
     int totalSpan = spriteW;
 
-    if (numIcons > 1) {
-        int totalWithDef = (numIcons - 1) * defaultStep;
-        if (totalWithDef <= availableSpan) {
-            step = defaultStep;
-            totalSpan = spriteW + totalWithDef;
-        } else {
-            smoothFit = true;
-            totalSpan = availableWidth;
+    if (isCompacted) {
+        numIcons = 1;
+        totalSpan = boxW + spriteW;
+        if (center && totalSpan < availableWidth) {
+            int centerShift = (availableWidth - totalSpan) / 2;
+            actualStartX += centerShift;
         }
+        iconsStartX = actualStartX + boxW;
     } else {
-        step = 0;
-    }
-
-    if (center && totalSpan < availableWidth) {
-        int centerShift = (availableWidth - totalSpan) / 2;
-        actualStartX += centerShift;
-        iconsStartX += centerShift;
-    }
-
-    // 3. Draw repeating resource icons (unindented, starting at actualStartX)
-    for (int i = 0; i < numIcons; ++i) {
-        int ix = iconsStartX;
         if (numIcons > 1) {
-            if (smoothFit) {
-                ix = iconsStartX + (i * availableSpan) / (numIcons - 1);
+            int totalWithDef = (numIcons - 1) * defaultStep;
+            if (totalWithDef <= availableSpan) {
+                step = defaultStep;
+                totalSpan = spriteW + totalWithDef;
             } else {
-                ix = iconsStartX + i * step;
+                step = std::max(minStep, availableSpan / (numIcons - 1));
+                totalSpan = spriteW + (numIcons - 1) * step;
             }
+        } else {
+            step = 0;
+            totalSpan = spriteW;
         }
+
+        if (center && totalSpan < availableWidth) {
+            int centerShift = (availableWidth - totalSpan) / 2;
+            actualStartX += centerShift;
+            iconsStartX += centerShift;
+        }
+    }
+
+    bool isCompressed = (numIcons > 1) && (step < defaultStep);
+    bool shouldDrawNumber = drawNumber || (overlaySpriteIdx == 55) || isCompacted || isCompressed;
+
+    // 3. Draw repeating resource icons
+    for (int i = 0; i < numIcons; ++i) {
+        int ix = iconsStartX + i * step;
         size_t sIdx = spriteIndices[i];
-        int spriteDrawY = startY - 1;
+        int spriteDrawY = (sIdx == 22) ? (startY - 2) : (startY - 1);
         drawSprite(renderer, assetManager, sheetName, sIdx, ix, spriteDrawY, scaleX, scaleY);
         if (overlaySpriteIdx >= 0) {
             drawSprite(renderer, assetManager, sheetName, static_cast<size_t>(overlaySpriteIdx), ix, spriteDrawY, scaleX, scaleY);
         }
     }
 
-    // 4. If drawNumber is requested, draw solid black badge with count in white tiny font on top of the icons
+    // 4. If drawNumber is requested or item is compacted, draw solid black badge
     if (shouldDrawNumber && fontManager) {
         int boxX = actualStartX;
         int boxY = startY;

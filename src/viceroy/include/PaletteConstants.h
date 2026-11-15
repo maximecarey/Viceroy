@@ -24,6 +24,11 @@ constexpr uint8_t TransparentMask = 255; // RGB(206, 206, 206) - Upper layer spr
 
 // UI elements in ColonyScreen & Views (from VICEROY.PAL)
 constexpr uint8_t SelectionGreen = 10;   // RGB(85, 255, 85) - Worked tile & colonist selection border
+constexpr uint8_t SelectionGreenDark = 2; // RGB(0, 170, 0) - Dark green village exclamation indicator
+constexpr uint8_t ExclamCyanDark = 3;    // RGB(0, 170, 170) - Dark cyan village exclamation indicator
+constexpr uint8_t ExclamCyanBright = 11; // RGB(85, 255, 255) - Bright cyan village exclamation indicator (Uneasy)
+constexpr uint8_t ExclamYellowDark = 6;  // RGB(170, 85, 0) - Dark yellow/brown village exclamation indicator
+constexpr uint8_t ExclamYellowBright = 14; // RGB(255, 255, 85) - Bright yellow village exclamation indicator (Restless)
 constexpr uint8_t LightBlue = 56;        // RGB(76, 101, 174) - "No Ships In Port" harbor text
 constexpr uint8_t StockBlue = 61;        // RGB(24, 28, 125) - Warehouse stock count (<100)
 constexpr uint8_t StockYellow = 147;     // RGB(255, 226, 44) - Warehouse stock hundred digit (>=100)

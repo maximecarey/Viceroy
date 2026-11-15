@@ -741,11 +741,47 @@ static_assert(sizeof(MapData) == MAP_WIDTH * MAP_HEIGHT * 4, "MapData must be 16
 
 /**
  * Tail section (614 bytes).
+ * Located immediately after MapData (16,704 bytes) and before optional TradeRouteData.
+ * In original MS-DOS VICEROY.EXE, loaded into DGROUP at 0x8AC6..0x8D2B.
  */
 struct TailData {
-    uint8_t unknown[614];
+    uint8_t mapTileBitmask[522];             // 0x000..0x209: Global 58x72 map tile bitmask (4176 bits, 1 bit per tile)
+    uint8_t reservedPadding[19];            // 0x20A..0x21C: Reserved / alignment padding (all zeroes)
+    uint8_t sessionCounters[9];             // 0x21D..0x225: Exploration and game session state counters
+    uint16_t tribeTrackers[12];             // 0x226..0x23D: Native relations, treaty status, and alarm trackers
+    uint16_t commodityTradeAccumulators[15]; // 0x23E..0x25B: European trade volume / market price drift accumulators
+    uint8_t engineFlags[4];                 // 0x25C..0x25F: Engine state and rules configuration flags
+    uint32_t seedBase;                      // 0x260..0x263: Master PRNG seed for procedural colony building lot layout
+    uint8_t mapFeatureSeed;                 // 0x264: Natural resource (low nibble) and Lost City Rumor (high nibble) seed
+    uint8_t checksum;                       // 0x265: Trailing checksum / state byte
+
+    // Convenience accessors
+    uint8_t getPrimeResourceOffset() const {
+        return (mapFeatureSeed != 0) ? (mapFeatureSeed & 0x0F) : (mapTileBitmask[0x6C] & 0x0F);
+    }
+    uint8_t getLostCityRumorOffset() const {
+        return (mapFeatureSeed != 0) ? ((mapFeatureSeed >> 4) & 0x0F) : ((mapTileBitmask[0x6C] >> 4) & 0x0F);
+    }
+    uint8_t getMapFeatureSeed() const {
+        return (mapFeatureSeed != 0) ? mapFeatureSeed : mapTileBitmask[0x6C];
+    }
+    uint8_t getRawByte(size_t index) const {
+        return (index < 614) ? reinterpret_cast<const uint8_t*>(this)[index] : 0;
+    }
+    uint8_t operator[](size_t index) const {
+        return getRawByte(index);
+    }
 };
 static_assert(sizeof(TailData) == 614, "TailData must be 614 bytes");
+static_assert(offsetof(TailData, mapTileBitmask) == 0x000, "mapTileBitmask offset must be 0x000");
+static_assert(offsetof(TailData, reservedPadding) == 0x20A, "reservedPadding offset must be 0x20A");
+static_assert(offsetof(TailData, sessionCounters) == 0x21D, "sessionCounters offset must be 0x21D");
+static_assert(offsetof(TailData, tribeTrackers) == 0x226, "tribeTrackers offset must be 0x226");
+static_assert(offsetof(TailData, commodityTradeAccumulators) == 0x23E, "commodityTradeAccumulators offset must be 0x23E");
+static_assert(offsetof(TailData, engineFlags) == 0x25C, "engineFlags offset must be 0x25C");
+static_assert(offsetof(TailData, seedBase) == 0x260, "seedBase offset must be 0x260");
+static_assert(offsetof(TailData, mapFeatureSeed) == 0x264, "mapFeatureSeed offset must be 0x264");
+static_assert(offsetof(TailData, checksum) == 0x265, "checksum offset must be 0x265");
 
 /**
  * Trade route cargo selection (3 bytes for 6 items, 4 bits each).

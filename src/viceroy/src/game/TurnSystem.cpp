@@ -1,5 +1,6 @@
 #include "game/TurnSystem.h"
 #include "game/CongressSystem.h"
+#include "game/NativeSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/FogOfWarSystem.h"
@@ -695,6 +696,18 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 result.alerts.push_back(taxAlert);
             }
         }
+    }
+
+    // 4.7. Native American Missions, Convert Generation & Loss of Faith (Epic 5)
+    std::vector<int> newConverts;
+    std::vector<int> lostFaithConverts;
+    NativeSystem::processMissionConvertsTurn(state, gameData, newConverts, lostFaithConverts);
+
+    if (!lostFaithConverts.empty() && humanNation >= 0) {
+        TurnAlert alert;
+        alert.kind = TurnAlertKind::ConvertsLostFaith;
+        alert.dialogName = "DEADCONVERTS";
+        result.alerts.push_back(alert);
     }
 
     result.turn = state.getTurn();

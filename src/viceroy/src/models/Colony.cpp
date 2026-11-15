@@ -72,21 +72,11 @@ int Colony::getWorkerCitizenIndex(int offsetIdx) const {
   return (offsetIdx >= 0 && offsetIdx < 8) ? _data.tiles[offsetIdx] : -1;
 }
 
-static int getToryInefficiencyPenalty(int pop, int solPct,
-                                      Colonize::Difficulty difficulty) {
-  int diff = static_cast<int>(difficulty);
-  int toryThreshold = std::clamp(10 - diff, 6, 10);
-  int rebelColonists = (pop * solPct) / 100;
-  int tories = std::max(0, pop - rebelColonists);
-  if (tories >= toryThreshold) {
-    return tories / toryThreshold;
-  }
-  return 0;
-}
-
 static const Colonize::TerrainType *
 getTerrainAtTile(int tileX, int tileY, const GameState &gameState,
                  const Colonize::GameData *gameData) {
+  if (!gameData)
+    gameData = gameState.getGameData();
   if (!gameData)
     return nullptr;
   if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 ||
@@ -174,16 +164,189 @@ static size_t getSpriteIndexForCargo(Colonize::CargoType cargo) {
 }
 
 static int calculateColonySolPct(const Colonize::ColonyData &colony,
-                                const GameState &gameState) {
+                                 const GameState &gameState) {
   uint32_t rebels = colony.rebelDividend;
   uint32_t divisor = colony.rebelDivisor;
   int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  // Simon Bolivar (Story 4.4): Increases Sons of Liberty sentiment by +20% across all colonies
+  // Simon Bolivar (Story 4.4): Increases Sons of Liberty sentiment by +20%
+  // across all colonies
   if (gameState.hasFoundingFather(colony.nation,
                                   Colonize::FoundingFatherId::SimonBolivar)) {
     solPct += 20;
   }
   return std::clamp(solPct, 0, 100);
+}
+
+static void getColonySentimentBonuses(const Colonize::ColonyData &colony,
+                                      const GameState &gameState,
+                                      int &outSolBonus, int &outSolMod) {
+  int solPct = calculateColonySolPct(colony, gameState);
+  outSolBonus = 0;
+  if ((colony.unk0[1] & 0x06) != 0) {
+    if (colony.unk0[1] & 0x04) {
+      outSolBonus += 1;
+    }
+    if (colony.unk0[1] & 0x02) {
+      outSolBonus += 1;
+    }
+  } else {
+    if (solPct == 100) {
+      outSolBonus = 2;
+    } else if (solPct >= 50) {
+      outSolBonus = 1;
+    }
+  }
+
+  int toryPenalty = 0;
+  if (colony.nation < 4 && gameState.getPlayers()[colony.nation].control == 0) {
+    int toryCount =
+        (static_cast<int>(colony.population) * (100 - solPct) + 50) / 100;
+    int toryDivisor = 10 - static_cast<int>(gameState.getDifficulty());
+    if (toryDivisor <= 0) {
+      toryDivisor = 10;
+    }
+    toryPenalty = -(toryCount / toryDivisor);
+  }
+  outSolMod = toryPenalty + outSolBonus;
+}
+
+static int getTilePrimeResourceIndex(int tx, int ty,
+                                     const GameState &gameState) {
+  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
+      ty >= Colonize::MAP_HEIGHT) {
+    return -1;
+  }
+
+  const uint8_t l0 = gameState.getTile(0, tx, ty).full;
+  const uint8_t l1 = gameState.getTile(1, tx, ty).full;
+  const uint8_t forestBits = l0 & 0x18;
+  const bool isWater = (forestBits == 0x18);
+  const bool isMountain = (l0 & 0xA0) == 0xA0;
+  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
+  const bool isHill = !isForest && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+  const int baseType = (l0 & 0x07);
+
+  const uint8_t offsetByte = gameState.getTail().getMapFeatureSeed();
+  const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
+  const bool isDepleted = (l1 & 0x04) != 0;
+
+  static const int primePatterns[4][8] = {{0, 10, 17, 27, 34, 40, 51, 57},
+                                          {4, 14, 21, 31, 38, 44, 55, 61},
+                                          {2, 8, 19, 25, 32, 42, 49, 59},
+                                          {6, 12, 23, 29, 36, 46, 53, 63}};
+  const int rowMod = ty % 4;
+
+  if (isForest) {
+    const int fVal = (tx + 4 * prime + (ty / 4) * 12 + 60) % 64;
+    bool isPrime = false;
+    for (int i = 0; i < 8; ++i) {
+      if (primePatterns[rowMod][i] == fVal) {
+        isPrime = true;
+        break;
+      }
+    }
+    if (isPrime && !isDepleted) {
+      switch (baseType) {
+      case 0:
+      case 3:
+        return 9; // Game
+      case 1:
+        return 1; // Oasis
+      case 2:
+        return 8; // Beaver
+      case 4:
+        return 10; // Prime Timber
+      case 5:
+        return 11; // Prime Timber
+      case 6:
+      case 7:
+        return 6; // Minerals
+      default:
+        break;
+      }
+    }
+    return -1;
+  }
+
+  const int uVal = (tx + 4 * prime + (ty / 4) * 12) % 64;
+  bool isPrime = false;
+  for (int i = 0; i < 8; ++i) {
+    if (primePatterns[rowMod][i] == uVal) {
+      isPrime = true;
+      break;
+    }
+  }
+  if (!isPrime) {
+    return -1;
+  }
+
+  if (isWater) {
+    return !isDepleted ? 7 : -1; // Fishery
+  }
+  if (isMountain) {
+    return isDepleted ? 0 : 12; // Depleted Mine / Silver Deposit
+  }
+  if (isHill) {
+    return !isDepleted ? 13 : -1; // Ore Deposit
+  }
+  if (!isDepleted) {
+    switch (baseType) {
+    case 0:
+    case 6:
+    case 7:
+      return 6; // Minerals
+    case 1:
+      return 1; // Oasis
+    case 2:
+      return 2; // Wheat
+    case 3:
+      return 3; // Prime Cotton
+    case 4:
+      return 4; // Prime Tobacco
+    case 5:
+      return 5; // Prime Sugar
+    default:
+      break;
+    }
+  }
+  return -1;
+}
+
+static int getPrimeResourceJobBonus(int resIdx, uint8_t job) {
+  switch (resIdx) {
+  case 0: // Depleted Mine
+    return (job == 7) ? 1 : 0;
+  case 1: // Oasis
+  case 2: // Wheat
+    return (job == 0) ? 2 : 0;
+  case 3: // Prime Cotton (-1 signals *2 multiplier)
+    return (job == 3) ? -1 : 0;
+  case 4: // Prime Tobacco (-1 signals *2 multiplier)
+    return (job == 2) ? -1 : 0;
+  case 5: // Prime Sugar (-1 signals *2 multiplier)
+    return (job == 1) ? -1 : 0;
+  case 6: // Minerals
+    if (job == 6)
+      return 3;
+    if (job == 7)
+      return 1;
+    return 0;
+  case 7: // Fishery
+    return (job == 8) ? 3 : 0;
+  case 8: // Beaver
+    return (job == 4) ? 3 : 0;
+  case 9: // Game
+    return (job == 0 || job == 4) ? 2 : 0;
+  case 10: // Prime Timber
+  case 11:
+    return (job == 5) ? 2 : 0;
+  case 12: // Silver Deposit
+    return (job == 7) ? 2 : 0;
+  case 13: // Ore Deposit
+    return (job == 6) ? 2 : 0;
+  default:
+    return 0;
+  }
 }
 
 TileYield Colony::calculateWorkedTileYield(const Colonize::ColonyData &colony,
@@ -207,12 +370,7 @@ TileYield Colony::calculatePotentialWorkedTileYield(
     const Colonize::ColonyData &colony, int offsetIdx, uint8_t job,
     uint8_t citizenProfession, const GameState &gameState,
     const Colonize::GameData *gameData) {
-  if (offsetIdx < 0 || offsetIdx >= 8) {
-    return {0, Colonize::CargoType::Food, 22};
-  }
-
-  if (job > 8) {
-    // Not an outdoor gathering profession
+  if (offsetIdx < 0 || offsetIdx >= 8 || job > 8) {
     return {0, Colonize::CargoType::Food, 22};
   }
 
@@ -232,38 +390,65 @@ TileYield Colony::calculatePotentialWorkedTileYield(
 
   const Colonize::TerrainType *terrain =
       getTerrainAtTile(tx, ty, gameState, gameData);
-  int baseYield = 0;
+  int y = 0;
   if (terrain) {
     switch (job) {
     case 0:
-      baseYield = terrain->yield.farmer;
+      y = terrain->yield.farmer;
       break;
     case 1:
-      baseYield = terrain->yield.sugarPlanter;
+      y = terrain->yield.sugarPlanter;
       break;
     case 2:
-      baseYield = terrain->yield.tobaccoPlanter;
+      y = terrain->yield.tobaccoPlanter;
       break;
     case 3:
-      baseYield = terrain->yield.cottonPlanter;
+      y = terrain->yield.cottonPlanter;
       break;
     case 4:
-      baseYield = terrain->yield.furTrapper;
+      y = terrain->yield.furTrapper;
       break;
     case 5:
-      baseYield = terrain->yield.lumberjack * 2;
+      y = terrain->yield.lumberjack;
       break;
     case 6:
-      baseYield = terrain->yield.oreMiner;
+      y = terrain->yield.oreMiner;
       break;
     case 7:
-      baseYield = terrain->yield.silverMiner;
+      y = terrain->yield.silverMiner;
       break;
     case 8:
-      baseYield = terrain->yield.fisherman;
+      y = terrain->yield.fisherman;
       break;
     default:
       break;
+    }
+  } else {
+    const uint8_t rawL0 = gameState.getTile(0, tx, ty).full;
+    const uint8_t fBits = rawL0 & 0x18;
+    if (fBits == 0x18) {
+      if (job == 8)
+        y = 3;
+    } else if ((rawL0 & 0xA0) == 0xA0) {
+      if (job == 6)
+        y = 4;
+      else if (job == 7)
+        y = 1;
+    } else if (fBits == 0x08 || fBits == 0x10) {
+      if (job == 0)
+        y = 1;
+      else if (job == 4)
+        y = 2;
+      else if (job == 5)
+        y = 2;
+    } else if ((rawL0 & 0x20) != 0) {
+      if (job == 0)
+        y = 1;
+      else if (job == 6)
+        y = 4;
+    } else {
+      if (job == 0)
+        y = 2;
     }
   }
 
@@ -272,307 +457,121 @@ TileYield Colony::calculatePotentialWorkedTileYield(
   const uint8_t forestBits = l0 & 0x18;
   const bool isWater = (forestBits == 0x18);
 
-  // Water tiles only workable if colony possesses a Dock (or expert fisherman)
-  if (isWater && colony.buildings.docks == 0 && citizenProfession != 8) {
-    return {0, cargo, spriteIdx};
-  }
-
-  const bool isMountain = (l0 & 0xA0) == 0xA0;
-  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
-  const bool isHill = !isForest && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
-  const int baseType = (l0 & 0x07);
-
-  // Natural features & improvements
-  int improvementBonus = 0;
-  int roadBonus = 0;
-  if (isWater) {
-    // Authentic DOS water yield modifier (FUN_15d9_18c0 / FUN_15d9_1712):
-    // Counts adjacent water tiles (Ocean / Sea Lane) in the 8 surrounding
-    // squares:
-    // - 8 water neighbors (0 land): -2 Fish (base 3 -> 1)
-    // - 6..7 water neighbors (1..2 land): -1 Fish (base 3 -> 2)
-    // - 0..5 water neighbors (3+ land): +1 Fish (base 3 -> 4)
-    int adjacentWater = 0;
-    for (int ady = -1; ady <= 1; ++ady) {
-      for (int adx = -1; adx <= 1; ++adx) {
-        if (adx == 0 && ady == 0)
-          continue;
-        int ax = tx + adx;
-        int ay = ty + ady;
-        if (ax >= 0 && ax < Colonize::MAP_WIDTH && ay >= 0 &&
-            ay < Colonize::MAP_HEIGHT) {
-          uint8_t al0 = gameState.getTile(0, ax, ay).full;
-          if ((al0 & 0x18) == 0x18) {
-            adjacentWater++;
+  if (y > 0) {
+    if (job == 8) {
+      int adjacentWater = 0;
+      for (int ady = -1; ady <= 1; ++ady) {
+        for (int adx = -1; adx <= 1; ++adx) {
+          if (adx == 0 && ady == 0)
+            continue;
+          int ax = tx + adx;
+          int ay = ty + ady;
+          if (ax >= 0 && ax < Colonize::MAP_WIDTH && ay >= 0 &&
+              ay < Colonize::MAP_HEIGHT) {
+            uint8_t al0 = gameState.getTile(0, ax, ay).full;
+            if ((al0 & 0x18) == 0x18) {
+              adjacentWater++;
+            }
           }
         }
       }
-    }
-    if (job == 8) {
       if (adjacentWater >= 8) {
-        improvementBonus -= 2;
+        y -= 2;
       } else if (adjacentWater >= 6) {
-        improvementBonus -= 1;
+        y -= 1;
       } else {
-        improvementBonus += 1;
-      }
-    }
-  } else {
-    const bool isMajorRiver = (l0 & 0xC0) == 0xC0;
-    const bool isRiver = (l0 & 0x40) != 0 && !isMajorRiver;
-    const bool hasRoad = (l1 & 0x08) != 0;
-    const bool hasImprovement = (l1 & 0x40) != 0;
-    const bool isMined = hasImprovement && (isMountain || isHill);
-    const bool isPlowed = hasImprovement && !isForest && !isMountain && !isHill;
-
-    // Rivers provide bonus to Food and cash crops, and +2 to Lumberjack in
-    // forest
-    if (job == 0 || job == 1 || job == 2 || job == 3) {
-      if (isMajorRiver)
-        improvementBonus += 2;
-      else if (isRiver)
-        improvementBonus += 1;
-    } else if (job == 5 && isForest && (isRiver || isMajorRiver)) {
-      improvementBonus += 2;
-    }
-
-    // Plowed fields provide +1 to Food and cash crops
-    if (isPlowed && (job == 0 || job == 1 || job == 2 || job == 3)) {
-      improvementBonus += 1;
-    }
-
-    // Mines on Mountains / Hills
-    if (isMined) {
-      if (job == 7 && isMountain)
-        improvementBonus += 1; // +1 silver
-      else if (job == 6)
-        improvementBonus += 2; // +2 ore
-    }
-
-    // Roads add +2 to Lumberjack in forest (FUN_15d9_18c0 local_c = 2), +1 to
-    // Ore Miner / Fur Trapper
-    if (hasRoad) {
-      if (job == 5 && isForest)
-        roadBonus += 2;
-      else if (job == 6 || job == 4)
-        roadBonus += 1;
-    }
-  }
-
-  // Specialist multiplier & colonist skill
-  uint8_t prof = citizenProfession;
-  // Authentic DOS Colonization (CODE_22:15d9:1caa):
-  // On Discoverer difficulty, outdoor agricultural and fur harvesting (job <=
-  // 4) gain +1 base production bonus
-  int discovererBonus =
-      (gameState.getDifficulty() == Colonize::Difficulty::Discoverer &&
-       job <= 4 && baseYield > 0)
-          ? 1
-          : 0;
-  int effectiveBase = baseYield + improvementBonus + discovererBonus;
-  int multipliedYield = effectiveBase;
-
-  if (prof == job) {
-    // Expert specialist (Farmer, Planters, Miner, Fisherman, etc.) doubles base
-    // yield
-    multipliedYield = effectiveBase * 2;
-    // Henry Hudson: Expert Fur Trapper yield +100% (doubles specialist output)
-    if (prof == 4 && gameState.hasFoundingFather(colony.nation, Colonize::FoundingFatherId::HenryHudson)) {
-      multipliedYield = effectiveBase * 4;
-    }
-  } else if (prof == 27) {
-    // Indian Convert (27): +1 to outdoor gathering (FUN_15d9_18be)
-    if (job <= 8 && effectiveBase > 0) {
-      multipliedYield += 1;
-    }
-  }
-  multipliedYield += roadBonus;
-
-  // Prime Resource bonus
-  int resourceBonus = 0;
-  uint8_t offsetByte = gameState.getTail().unknown[0x264];
-  if (offsetByte == 0) {
-    offsetByte = gameState.getTail().unknown[0x6C];
-  }
-  const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
-  const bool isDepleted = (l1 & 0x04) != 0;
-
-  static const int primePatterns[4][8] = {{0, 10, 17, 27, 34, 40, 51, 57},
-                                          {4, 14, 21, 31, 38, 44, 55, 61},
-                                          {2, 8, 19, 25, 32, 42, 49, 59},
-                                          {6, 12, 23, 29, 36, 46, 53, 63}};
-  const int rowMod = ty % 4;
-
-  int resIdx = -1;
-  int targetJob = -1;
-  int secJob = -1;
-
-  if (isForest) {
-    const int fVal = (tx + 4 * prime + (ty / 4) * 12 + 60) % 64;
-    bool isPrime = false;
-    for (int i = 0; i < 8; ++i) {
-      if (primePatterns[rowMod][i] == fVal) {
-        isPrime = true;
-        break;
-      }
-    }
-    if (isPrime && !isDepleted) {
-      switch (baseType) {
-      case 0:
-        resIdx = 9;
-        targetJob = 4;
-        secJob = 0;
-        break; // Game (Fur Trapper & Farmer)
-      case 1:
-        resIdx = 1;
-        targetJob = 0;
-        break; // Oasis (Farmer)
-      case 2:
-        resIdx = 8;
-        targetJob = 4;
-        break; // Beaver (Fur Trapper)
-      case 3:
-        resIdx = 9;
-        targetJob = 4;
-        secJob = 0;
-        break; // Game (Fur Trapper & Farmer)
-      case 4:
-        resIdx = 10;
-        targetJob = 5;
-        break; // Prime Timber (Lumberjack)
-      case 5:
-        resIdx = 11;
-        targetJob = 5;
-        break; // Prime Timber (Lumberjack)
-      case 6:
-        resIdx = 6;
-        targetJob = 6;
-        break; // Minerals (Ore Miner)
-      case 7:
-        resIdx = 6;
-        targetJob = 6;
-        break; // Minerals (Ore Miner)
-      default:
-        break;
-      }
-    }
-  } else {
-    const int uVal = (tx + 4 * prime + (ty / 4) * 12) % 64;
-    bool isPrime = false;
-    for (int i = 0; i < 8; ++i) {
-      if (primePatterns[rowMod][i] == uVal) {
-        isPrime = true;
-        break;
-      }
-    }
-    if (isPrime) {
-      if (isWater) {
-        if (!isDepleted) {
-          resIdx = 7;
-          targetJob = 8; // Fishery (Fisherman)
-        }
-      } else if (isMountain) {
-        resIdx = isDepleted ? 0 : 12;
-        targetJob = 7; // Silver Deposit / Depleted Mine (Silver Miner)
-      } else if (isHill) {
-        if (!isDepleted) {
-          resIdx = 13;
-          targetJob = 6; // Ore Deposit (Ore Miner)
-        }
-      } else if (!isDepleted) {
-        switch (baseType) {
-        case 0:
-          resIdx = 6;
-          targetJob = 6;
-          break; // Minerals (Ore Miner)
-        case 1:
-          resIdx = 1;
-          targetJob = 0;
-          break; // Oasis (Farmer)
-        case 2:
-          resIdx = 2;
-          targetJob = 0;
-          break; // Wheat (Farmer)
-        case 3:
-          resIdx = 3;
-          targetJob = 3;
-          break; // Prime Cotton (Cotton Planter)
-        case 4:
-          resIdx = 4;
-          targetJob = 2;
-          break; // Prime Tobacco (Tobacco Planter)
-        case 5:
-          resIdx = 5;
-          targetJob = 1;
-          break; // Prime Sugar (Sugar Planter)
-        case 6:
-          resIdx = 6;
-          targetJob = 6;
-          break; // Minerals (Ore Miner)
-        case 7:
-          resIdx = 6;
-          targetJob = 6;
-          break; // Minerals (Ore Miner)
-        default:
-          break;
-        }
+        y += 1;
       }
     }
   }
+  y = std::max(0, y);
 
-  if (resIdx >= 0 && (job == targetJob || (secJob >= 0 && job == secJob))) {
-    if (gameData &&
-        resIdx < static_cast<int>(gameData->getResources().size())) {
-      int bVal = gameData->getResources()[resIdx].bonusValue;
-      if (resIdx == 12) {
-        // Silver Deposit: +2 silver bonus (total 3 for free colonist)
-        resourceBonus = 2;
-      } else if (resIdx == 0) {
-        // Depleted Mine: +1 silver bonus
-        resourceBonus = 1;
-      } else if (resIdx == 7) {
-        // Fishery (FUN_15d9_17ce): +3 fish bonus (total 5 on 6..7
-        // water-neighbor ocean, or 7 on coastal bay)
-        resourceBonus = 3;
-      } else if (resIdx == 9) {
-        // Game (FUN_15d9_17ce): +2 food or +2 furs
-        resourceBonus = 2;
-      } else if (bVal > baseYield) {
-        resourceBonus = bVal - baseYield;
-      } else {
-        resourceBonus = bVal / 2;
-      }
-    } else {
-      if (resIdx == 10 || resIdx == 11)
-        resourceBonus = 4;
-      else if (resIdx == 3 || resIdx == 4 || resIdx == 5 || resIdx == 8 ||
-               resIdx == 13 || resIdx == 7)
-        resourceBonus = 3;
-      else
-        resourceBonus = 2;
-    }
-  }
-
-  // Sons of Liberty (SoL) & Tory Sentiment modifiers
   int solBonus = 0;
-  int solPct = calculateColonySolPct(colony, gameState);
+  int solMod = 0;
+  getColonySentimentBonuses(colony, gameState, solBonus, solMod);
 
-  if (solPct == 100) {
-    solBonus += 2;
-  } else if (solPct >= 50) {
-    solBonus += 1;
-  } else if (job != 0) {
-    // Authentic DOS Colonization: Land farming (job == 0) is strictly exempt
-    // from Tory Inefficiency. All other outdoor jobs (fishing, lumberjack,
-    // mining, cash crops) suffer the Tory penalty.
-    solBonus -= getToryInefficiencyPenalty(colony.population, solPct,
-                                           gameState.getDifficulty());
+  const bool isExpert = (citizenProfession == job);
+  const bool isConvert = (citizenProfession == 27);
+  const bool isFoodJob = (job == 0 || job == 8);
+
+  if (y > 0 && solMod > 0) {
+    y += solMod;
+  }
+  if (isExpert && y > 0) {
+    if (isFoodJob) {
+      y += 2 + std::max(0, solMod);
+    } else {
+      y *= 2;
+    }
   }
 
-  int totalYield = multipliedYield + resourceBonus + solBonus;
-  totalYield = std::max(0, totalYield);
+  const int resIdx = getTilePrimeResourceIndex(tx, ty, gameState);
+  int pb = getPrimeResourceJobBonus(resIdx, job);
+  if (resIdx == 7 && y <= 0) {
+    pb = 0;
+  }
+  if (pb < 0) {
+    y *= 2;
+  } else {
+    y += (isExpert ? pb * 2 : pb);
+  }
 
-  return {totalYield, cargo, spriteIdx};
+  bool silverExhausted = false;
+  if (job == 7 && resIdx == -1 && (l1 & 0x04) != 0) {
+    silverExhausted = true;
+    if (y != 0) {
+      y = (((l1 & 0x0A) != 0) || isExpert) ? 1 : 0;
+    }
+  }
+
+  if (job == 5) {
+    y *= 2;
+  }
+
+  if (y > 0 && !silverExhausted) {
+    const int mult = ((isExpert && !isFoodJob) || job == 5) ? 2 : 1;
+    int bon = 0;
+    if (((l1 & 0x0A) != 0) && job > 3 && job < 8) {
+      bon += mult;
+    }
+    if (((l1 & 0x40) != 0) && job <= 3) {
+      bon += mult;
+    }
+    if ((l0 & 0x40) != 0 && !isWater && job != 8) {
+      bon += mult;
+      if (((l0 & 0x80) != 0) && bon == mult) {
+        bon += mult;
+      }
+    }
+    y += bon;
+  }
+
+  if ((isWater || job == 8) && colony.buildings.docks == 0 &&
+      citizenProfession != 8) {
+    y = 0;
+  }
+
+  if (job == 4 && gameState.hasFoundingFather(
+                      colony.nation, Colonize::FoundingFatherId::HenryHudson)) {
+    y *= 2;
+  }
+
+  if (gameState.getDifficulty() == Colonize::Difficulty::Discoverer && y > 0 &&
+      job <= 4) {
+    y += 1;
+  }
+
+  if (isConvert && y > 0 && (job <= 4 || job >= 8)) {
+    y += 1;
+  }
+
+  y = std::max(0, y);
+
+  if (y > 0 && job != 0 && solMod < 0) {
+    y = std::max(0, y + solMod);
+  }
+
+  return {std::max(0, y), cargo, spriteIdx};
 }
 
 std::vector<TileYield>
@@ -588,170 +587,106 @@ Colony::calculateCenterTileYield(const Colonize::ColonyData &colony,
   }
 
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
-  const uint8_t forestBits = l0 & 0x18;
-  const bool wasOriginallyForested = (forestBits == 0x08 || forestBits == 0x10);
-  const bool isMountain = (l0 & 0xA0) == 0xA0;
-  const bool isHill =
-      !wasOriginallyForested && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
-  const int baseType = (l0 & 0x07);
+  const uint8_t l1 = gameState.getTile(1, tx, ty).full;
 
-  // 1. Primary Resource: Food
-  // In Colonization, center square produces at least 3 sustenance food on
-  // arable land (or 2 on hills/mountains), and up to base terrain farmer yield.
-  int foodYield = 2;
-  if (isHill || isMountain) {
-    foodYield = 2;
+  int solBonus = 0;
+  int solMod = 0;
+  getColonySentimentBonuses(colony, gameState, solBonus, solMod);
+
+  int et = 0;
+  if (ty == 0 || ty == Colonize::MAP_HEIGHT - 1) {
+    et = 24; // Arctic
+  } else if ((l0 & 0x18) == 0x18) {
+    et = ((l0 & 0x07) == 2) ? 26 : 25; // Sea Lane / Ocean
+  } else if ((l0 & 0x20) != 0) {
+    et = ((l0 & 0x80) != 0) ? 27 : 28; // Mountains / Hills
   } else {
-    foodYield = 3; // Arable land base sustenance food
-    if (gameData &&
-        baseType < static_cast<int>(gameData->getUnforestedTerrain().size())) {
-      foodYield = std::max(
-          foodYield, gameData->getUnforestedTerrain()[baseType].yield.farmer);
-    }
-    if (baseType == 2 || baseType == 5 || baseType == 6) {
-      foodYield = std::max(foodYield, 4);
-    }
+    et = l0 & 0x1F;
   }
 
-  const bool isMajorRiver = (l0 & 0xC0) == 0xC0;
-  const bool isRiver = (l0 & 0x40) != 0 && !isMajorRiver;
-  if (isMajorRiver)
+  // 1. Primary Resource: Food (05d9:1f6b..2067, no river bonus on center
+  // primary food)
+  int foodYield = 3;
+  if (et == 24) {
+    foodYield = 0;
+  } else if (et == 1 || et == 9 || et == 17) {
+    foodYield = 1;
+  } else if (et == 27 || et == 28 || (et >= 8 && et < 24)) {
+    foodYield = 2;
+  }
+
+  const auto diff = gameState.getDifficulty();
+  if (diff == Colonize::Difficulty::Discoverer) {
     foodYield += 2;
-  else if (isRiver)
+  } else if (diff == Colonize::Difficulty::Explorer) {
     foodYield += 1;
-
-  // Check for Prime Resource on center tile using TileRenderer
-  int primeSprite = TileRenderer::getResourceSpriteIndex(gameState, tx, ty);
-  if (primeSprite == Colonize::PhysResource::Oasis ||
-      primeSprite == Colonize::PhysResource::Wheat) {
-    if (gameData) {
-      int rIdx = (primeSprite == Colonize::PhysResource::Oasis) ? 1 : 2;
-      if (rIdx < static_cast<int>(gameData->getResources().size())) {
-        foodYield =
-            std::max(foodYield, gameData->getResources()[rIdx].bonusValue);
-      }
-    } else {
-      foodYield += 2;
-    }
   }
 
-  // SoL / Tory modifier on food
-  int solPct = calculateColonySolPct(colony, gameState);
-  if (solPct == 100)
+  if ((l1 & 0x40) != 0) {
+    foodYield += 1;
+  }
+
+  const int resIdx = getTilePrimeResourceIndex(tx, ty, gameState);
+  if (resIdx == 1 || resIdx == 2 || resIdx == 9) {
     foodYield += 2;
-  else if (solPct >= 50)
-    foodYield += 1;
-  else {
-    foodYield -= getToryInefficiencyPenalty(colony.population, solPct,
-                                            gameState.getDifficulty());
   }
-  foodYield = std::max(1, foodYield);
+  foodYield += solBonus;
+  yields.push_back({std::max(0, foodYield), Colonize::CargoType::Food, 22});
 
-  yields.push_back({foodYield, Colonize::CargoType::Food, 22});
+  // 2. Secondary Resource: highest yield across cargos {1, 2, 3, 4, 6, 7}
+  const int riv = ((l0 & 0x40) != 0) ? (((l0 & 0x80) != 0) ? 2 : 1) : 0;
+  const Colonize::TerrainType *terrain =
+      getTerrainAtTile(tx, ty, gameState, gameData);
+  Colonize::CargoType bestCargo = Colonize::CargoType::Ore;
+  int bestYield = 0;
 
-  // 2. Secondary Resource: Prime resource override OR Native gathering product
-  Colonize::CargoType secCargo = Colonize::CargoType::Ore;
-  int secYield = 0;
-
-  if (primeSprite == Colonize::PhysResource::IronOre) {
-    secCargo = Colonize::CargoType::Ore;
-    secYield = (gameData && gameData->getResources().size() > 6)
-                   ? gameData->getResources()[6].bonusValue
-                   : 4;
-  } else if (primeSprite == Colonize::PhysResource::Cotton) {
-    secCargo = Colonize::CargoType::Cotton;
-    secYield = (gameData && gameData->getResources().size() > 3)
-                   ? gameData->getResources()[3].bonusValue
-                   : 6;
-  } else if (primeSprite == Colonize::PhysResource::Tobacco) {
-    secCargo = Colonize::CargoType::Tobacco;
-    secYield = (gameData && gameData->getResources().size() > 4)
-                   ? gameData->getResources()[4].bonusValue
-                   : 6;
-  } else if (primeSprite == Colonize::PhysResource::SugarCane) {
-    secCargo = Colonize::CargoType::Sugar;
-    secYield = (gameData && gameData->getResources().size() > 5)
-                   ? gameData->getResources()[5].bonusValue
-                   : 7;
-  } else if (primeSprite == Colonize::PhysResource::Fur) {
-    secCargo = Colonize::CargoType::Furs;
-    secYield = (gameData && gameData->getResources().size() > 8)
-                   ? gameData->getResources()[8].bonusValue
-                   : 6;
-  } else if (primeSprite == Colonize::PhysResource::Deer) {
-    secCargo = Colonize::CargoType::Furs;
-    secYield = 4;
-  } else if (primeSprite == Colonize::PhysResource::Pine) {
-    secCargo = Colonize::CargoType::Lumber;
-    secYield = 4;
-  } else if (primeSprite == Colonize::PhysResource::BigSilver ||
-             primeSprite == Colonize::PhysResource::SmallSilver) {
-    secCargo = Colonize::CargoType::Silver;
-    secYield = 2;
-  }
-
-  if (secYield == 0) {
-    if (isHill) {
-      secCargo = Colonize::CargoType::Ore;
-      secYield = (gameData && gameData->getOtherTerrain().size() > 4)
-                     ? gameData->getOtherTerrain()[4].yield.oreMiner
-                     : 4;
-    } else if (isMountain) {
-      secCargo = Colonize::CargoType::Ore;
-      secYield = (gameData && gameData->getOtherTerrain().size() > 3)
-                     ? gameData->getOtherTerrain()[3].yield.oreMiner
-                     : 4;
-    } else if (wasOriginallyForested) {
-      secCargo = Colonize::CargoType::Furs;
-      if (gameData &&
-          baseType < static_cast<int>(gameData->getForestedTerrain().size())) {
-        secYield = gameData->getForestedTerrain()[baseType].yield.furTrapper;
-      } else {
-        secYield = 2;
+  static const int kSecondaryCargos[6] = {1, 2, 3, 4, 6, 7};
+  for (int cg : kSecondaryCargos) {
+    int v = 0;
+    if (terrain) {
+      switch (cg) {
+      case 1:
+        v = terrain->yield.sugarPlanter;
+        break;
+      case 2:
+        v = terrain->yield.tobaccoPlanter;
+        break;
+      case 3:
+        v = terrain->yield.cottonPlanter;
+        break;
+      case 4:
+        v = terrain->yield.furTrapper;
+        break;
+      case 6:
+        v = terrain->yield.oreMiner;
+        break;
+      case 7:
+        v = terrain->yield.silverMiner;
+        break;
+      default:
+        break;
       }
+    }
+    const int pb = getPrimeResourceJobBonus(resIdx, static_cast<uint8_t>(cg));
+    if (pb < 0) {
+      v *= 2;
     } else {
-      // Unforested land secondary: dynamically determine native gathering
-      // product from GameData
-      if (gameData && baseType < static_cast<int>(
-                                     gameData->getUnforestedTerrain().size())) {
-        const auto &y = gameData->getUnforestedTerrain()[baseType].yield;
-        if (y.sugarPlanter > 0) {
-          secCargo = Colonize::CargoType::Sugar;
-          secYield = y.sugarPlanter;
-        } else if (y.tobaccoPlanter > 0) {
-          secCargo = Colonize::CargoType::Tobacco;
-          secYield = y.tobaccoPlanter;
-        } else if (y.cottonPlanter > 0) {
-          secCargo = Colonize::CargoType::Cotton;
-          secYield = y.cottonPlanter;
-        } else if (y.oreMiner > 0) {
-          secCargo = Colonize::CargoType::Ore;
-          secYield = y.oreMiner;
-        } else if (y.furTrapper > 0) {
-          secCargo = Colonize::CargoType::Furs;
-          secYield = y.furTrapper;
-        }
-      }
+      v += pb;
+    }
+    if (v > bestYield) {
+      bestYield = v;
+      bestCargo = static_cast<Colonize::CargoType>(cg);
     }
   }
 
-  if (secYield > 0) {
-    if (gameState.getDifficulty() == Colonize::Difficulty::Discoverer &&
-        (secCargo == Colonize::CargoType::Furs ||
-         secCargo == Colonize::CargoType::Food ||
-         secCargo == Colonize::CargoType::Sugar ||
-         secCargo == Colonize::CargoType::Tobacco ||
-         secCargo == Colonize::CargoType::Cotton)) {
-      secYield += 1;
+  if (bestYield > 0) {
+    if (diff == Colonize::Difficulty::Discoverer) {
+      bestYield += 1;
     }
-    if (solPct == 100)
-      secYield += 2;
-    else if (solPct >= 50)
-      secYield += 1;
-
-    if (secYield > 0) {
-      size_t secSprite = getSpriteIndexForCargo(secCargo);
-      yields.push_back({secYield, secCargo, secSprite});
+    bestYield += riv + solBonus;
+    if (bestYield > 0) {
+      yields.push_back(
+          {bestYield, bestCargo, getSpriteIndexForCargo(bestCargo)});
     }
   }
 
@@ -816,8 +751,12 @@ Colony::calculateTurnProduction(const Colonize::ColonyData &colony,
       int finIdx = static_cast<int>(pipe.finishedCargo);
       int availableRaw =
           std::max(0, static_cast<int>(colony.stock[rawIdx]) + deltas[rawIdx]);
-      int produced = std::min(totalCapacity, availableRaw);
-      deltas[rawIdx] -= produced;
+      bool isIronWorks =
+          (pipe.occupation == 14 && colony.buildings.blacksmithsHouse >= 4);
+      int maxOutput = isIronWorks ? ((availableRaw * 3) / 2) : availableRaw;
+      int produced = std::min(totalCapacity, maxOutput);
+      int rawConsumed = isIronWorks ? ((produced * 2 + 2) / 3) : produced;
+      deltas[rawIdx] -= rawConsumed;
       deltas[finIdx] += produced;
     }
   }
@@ -836,7 +775,7 @@ Colony::calculateTurnProduction(const Colonize::ColonyData &colony,
 }
 
 static int getBuildingTierForOccupation(const Colonize::BuildingFlags &b,
-                                       uint8_t occupation) {
+                                        uint8_t occupation) {
   auto tierFromFlags = [](uint32_t flags) -> int {
     if (flags >= 4)
       return 3;
@@ -927,95 +866,58 @@ void Colony::applyTurnProduction(Colonize::ColonyData &colony,
 
 int Colony::calculateCrossProduction(const Colonize::ColonyData &colony,
                                      const GameState &gameState,
-                                     const Colonize::GameData * /*gameData*/) {
-  // Every colony produces 1 base cross; Church increases base to 2, Cathedral
-  // to 4
-  int baseCrosses = 1;
-  if (colony.buildings.church == 1) {
-    baseCrosses = 2;
-  } else if (colony.buildings.church >= 2) {
-    baseCrosses = 4;
-  }
+                                     const Colonize::GameData *gameData) {
   int preacherCrosses = 0;
 
   // Colonists working in Church (occupation 16: FirebrandPreacher)
   for (int i = 0; i < colony.population; ++i) {
     if (colony.occupation[i] == 16) {
-      int preacherYield = 3;
-      if (colony.profession[i] == 16) {
-        preacherYield = 6; // Expert doubles output
-      } else if (colony.profession[i] == 25 || colony.profession[i] == 26) {
-        preacherYield = 2; // Indentured / Criminal penalty
-      }
-      if (colony.buildings.church >= 2) {
-        preacherYield *= 2; // Cathedral doubles preacher output
-      }
-      preacherCrosses += preacherYield;
+      preacherCrosses += calculateIndoorWorkerProduction(
+          colony, 16, colony.profession[i], gameState, gameData);
     }
   }
 
-  // William Penn: +50% cross production on preachers
-  if (gameState.hasFoundingFather(colony.nation,
-                                  Colonize::FoundingFatherId::WilliamPenn) &&
-      preacherCrosses > 0) {
-    preacherCrosses += (preacherCrosses + 1) / 2;
-  }
-
-  int crosses = baseCrosses + preacherCrosses;
-
-  // Sons of Liberty bonus
-  int solPct = calculateColonySolPct(colony, gameState);
-  if (solPct == 100)
-    crosses += 2;
-  else if (solPct >= 50)
-    crosses += 1;
-
+  // Every colony produces 1 base cross; Church adds +1 (to 2), Cathedral adds
+  // +1 (to 3).
+  int crosses = preacherCrosses + 1 + (colony.buildings.church >= 1 ? 1 : 0) +
+                (colony.buildings.church >= 2 ? 1 : 0);
   return crosses;
 }
 
 int Colony::calculateBellProduction(const Colonize::ColonyData &colony,
                                     const GameState &gameState,
-                                    const Colonize::GameData * /*gameData*/) {
-  int bells = 0;
-  if (colony.buildings.townHall > 0) {
-    bells += 1; // Town Hall base
-  }
+                                    const Colonize::GameData *gameData) {
+  int bells = (colony.buildings.townHall > 0) ? 1 : 0;
 
-  int statesmanYield = 0;
   // Colonists working in Town Hall (occupation 17: ElderStatesman)
   for (int i = 0; i < colony.population; ++i) {
     if (colony.occupation[i] == 17) {
-      int curYield = 3;
-      if (colony.profession[i] == 17) {
-        curYield = 6; // Expert doubles output
-      } else if (colony.profession[i] == 25 || colony.profession[i] == 26) {
-        curYield = 2; // Indentured / Criminal penalty
-      }
-      statesmanYield += curYield;
+      bells += calculateIndoorWorkerProduction(colony, 17, colony.profession[i],
+                                               gameState, gameData);
     }
   }
 
-  // Thomas Jefferson: +50% bell production on statesmen
+  // Thomas Jefferson: +50% total bell production
   if (gameState.hasFoundingFather(
-          colony.nation, Colonize::FoundingFatherId::ThomasJefferson) &&
-      statesmanYield > 0) {
-    statesmanYield += (statesmanYield) / 2;
-  }
-  bells += statesmanYield;
-
-  // Printing Press (+1) / Newspaper (+2)
-  if (colony.buildings.printingPress == 1) {
-    bells += 1;
-  } else if (colony.buildings.printingPress >= 2) {
-    bells += 2;
+          colony.nation, Colonize::FoundingFatherId::ThomasJefferson)) {
+    bells += bells / 2;
   }
 
-  // Sons of Liberty bonus
-  int solPct = calculateColonySolPct(colony, gameState);
-  if (solPct == 100)
-    bells += 2;
-  else if (solPct >= 50)
-    bells += 1;
+  // Thomas Paine: +(tax rate)% total bell production
+  if (gameState.hasFoundingFather(colony.nation,
+                                  Colonize::FoundingFatherId::ThomasPaine) &&
+      colony.nation < 4) {
+    int taxRate =
+        gameState.getTaxRate(static_cast<Colonize::Nation>(colony.nation));
+    bells += (bells * taxRate) / 100;
+  }
+
+  // Printing Press (+50%) / Newspaper (*2)
+  if (colony.buildings.printingPress >= 2) {
+    bells *= 2;
+  } else if (colony.buildings.printingPress == 1) {
+    bells += bells / 2;
+  }
 
   return bells;
 }
@@ -1097,17 +999,22 @@ int Colony::calculateHorseBreeding(const Colonize::ColonyData &colony,
                                    const Colonize::GameData *gameData,
                                    int &outCapacity) {
   const int horseIdx = static_cast<int>(Colonize::CargoType::Horses);
-  if (colony.stock[horseIdx] < 2) {
+  const int horses = colony.stock[horseIdx];
+  if (horses < 2) {
     outCapacity = 0;
     return 0;
   }
-  outCapacity = (colony.buildings.stables > 0) ? 8 : 4;
+  const int divisor = (colony.buildings.stables > 0) ? 25 : 50;
+  outCapacity = ((horses + divisor - 1) / divisor) * 2;
   int grossFood = calculateGrossFoodProduction(colony, gameState, gameData);
-  int foodSurplus = grossFood - static_cast<int>(colony.population) * 2;
-  if (foodSurplus < 2) {
+  int foodSurplus =
+      std::max(0, grossFood - static_cast<int>(colony.population) * 2);
+  if (foodSurplus < 1) {
     return 0;
   }
-  return std::min(outCapacity, foodSurplus / 2);
+  int bred = std::min(outCapacity, (foodSurplus + 1) / 2);
+  int room = std::max(0, getWarehouseCapacity(colony) - horses);
+  return std::min(bred, room);
 }
 
 int Colony::calculateHorseBreeding(int &outCapacity) const {
@@ -1115,13 +1022,11 @@ int Colony::calculateHorseBreeding(int &outCapacity) const {
 }
 
 int Colony::getWarehouseCapacity(const Colonize::ColonyData &colony) {
-  if (colony.buildings.warehouse == 1) {
-    return 200;
-  }
-  if (colony.buildings.warehouse >= 2) {
-    return 300;
-  }
-  return 100;
+  int level = std::max<int>(colony.unkb[0],
+                            (colony.buildings.warehouse >= 2)
+                                ? 2
+                                : (colony.buildings.warehouse >= 1 ? 1 : 0));
+  return (level + 1) * 100;
 }
 
 int Colony::calculateGrossFoodProduction() const {
@@ -1208,7 +1113,7 @@ struct BuildingDef {
 };
 
 static int getBuildingFamilyLevel(const Colonize::BuildingFlags &b,
-                                 BuildingFamily fam) {
+                                  BuildingFamily fam) {
   switch (fam) {
   case BuildingFamily::Stockade:
     if ((b.stockade & 4) || b.stockade >= 4 || b.stockade == 7)
@@ -1259,7 +1164,7 @@ static int getBuildingFamilyLevel(const Colonize::BuildingFlags &b,
 }
 
 static void setBuildingFamilyLevel(Colonize::BuildingFlags &b,
-                                  BuildingFamily fam, int level) {
+                                   BuildingFamily fam, int level) {
   switch (fam) {
   case BuildingFamily::Stockade:
     b.stockade = (level >= 3) ? 7 : (level == 2 ? 3 : (level == 1 ? 1 : 0));
@@ -1490,70 +1395,60 @@ int Colony::calculateIndoorWorkerProduction(
     const Colonize::ColonyData &colony, uint8_t occupation,
     uint8_t citizenProfession, const GameState &gameState,
     const Colonize::GameData * /*gameData*/) {
-  int solPct = calculateColonySolPct(colony, gameState);
+  int solBonus = 0;
+  int solMod = 0;
+  getColonySentimentBonuses(colony, gameState, solBonus, solMod);
+  bool isExpert = (citizenProfession == occupation);
+  bool isUnfree = (citizenProfession == 25 || citizenProfession == 26);
 
-  if (occupation >= 9 && occupation <= 15) {
+  if (occupation == 13) {
     int tier = getBuildingTierForOccupation(colony.buildings, occupation);
     if (tier <= 0)
       return 0;
-    int base = (tier >= 2) ? 6 : 3;
-    if (tier == 3 && occupation != 13) {
-      base = 9; // Factory +50%
+    int baseW = (tier >= 2) ? 6 : 3;
+    if (isUnfree && baseW > 1) {
+      baseW -= 1;
     }
-    bool isSpecialist = (citizenProfession == occupation);
-    int output = isSpecialist ? (base * 2) : base;
-
-    if (citizenProfession == 25 || citizenProfession == 26) {
-      if (output > 1)
-        output -= 1; // Indentured / Criminal penalty
+    int output = std::max(0, baseW + solMod);
+    if (isExpert) {
+      output *= 2;
     }
-
-    if (solPct == 100)
-      output += 2;
-    else if (solPct >= 50)
-      output += 1;
-    else {
-      output -= getToryInefficiencyPenalty(colony.population, solPct,
-                                           gameState.getDifficulty());
+    return output;
+  } else if (occupation >= 9 && occupation <= 15) {
+    int tier = getBuildingTierForOccupation(colony.buildings, occupation);
+    if (tier <= 0)
+      return 0;
+    int baseW = (tier >= 3) ? 9 : ((tier >= 2) ? 6 : 3);
+    if (isUnfree && baseW > 1) {
+      baseW -= 1;
     }
-
-    return std::max(0, output);
+    int output = std::max(0, baseW + solMod);
+    if (isExpert) {
+      output *= 2;
+    }
+    return output;
   } else if (occupation == 16) {
-    // Preacher
     if (colony.buildings.church == 0)
       return 0;
-    int output = 3;
-    if (citizenProfession == 16)
-      output = 6;
-    else if (citizenProfession == 25 || citizenProfession == 26)
-      output = 2;
-    if (colony.buildings.church == 2)
+    int baseW = isUnfree ? 2 : 3;
+    int output = std::max(0, (isExpert ? 6 : baseW) + solMod);
+    if (colony.buildings.church >= 2) {
       output *= 2;
+    }
     if (gameState.hasFoundingFather(colony.nation,
-                                    Colonize::FoundingFatherId::WilliamPenn))
-      output += (output + 1) / 2;
-    if (solPct == 100)
-      output += 2;
-    else if (solPct >= 50)
-      output += 1;
-    return std::max(0, output);
+                                    Colonize::FoundingFatherId::WilliamPenn)) {
+      output += output / 2;
+    }
+    return output;
   } else if (occupation == 17) {
-    // Statesman
     if (colony.buildings.townHall == 0)
       return 0;
-    int output = 3;
-    if (citizenProfession == 17)
-      output = 6;
-    else if (citizenProfession == 25 || citizenProfession == 26)
-      output = 2;
-    if (gameState.hasFoundingFather(
-            colony.nation, Colonize::FoundingFatherId::ThomasJefferson))
-      output += (output + 1) / 2;
-    if (solPct == 100)
-      output += 2;
-    else if (solPct >= 50)
-      output += 1;
-    return std::max(0, output);
+    int baseW = isUnfree ? 2 : 3;
+    int output = std::max(0, baseW + solMod);
+    if (isExpert) {
+      output *= 2;
+    }
+    return output;
   }
   return 0;
 }
@@ -1612,7 +1507,8 @@ Colony::getAvailableConstructionProjects(const Colonize::ColonyData &colony,
   const auto &bList = gameData->getBuildings();
   const bool coastal = isCoastal(colony, gameState);
 
-  for (int bIdx = 0; bIdx < static_cast<int>(bList.size()) && bIdx < 42; ++bIdx) {
+  for (int bIdx = 0; bIdx < static_cast<int>(bList.size()) && bIdx < 42;
+       ++bIdx) {
     const auto &b = bList[bIdx];
     if (colony.population < b.minColonyPop)
       continue;
@@ -1623,8 +1519,8 @@ Colony::getAvailableConstructionProjects(const Colonize::ColonyData &colony,
     if (def.requiresAdamSmith && !hasAdamSmith)
       continue;
     if (def.family == BuildingFamily::CustomHouse &&
-        !gameState.hasFoundingFather(colony.nation,
-                                     Colonize::FoundingFatherId::PeterStuyvesant))
+        !gameState.hasFoundingFather(
+            colony.nation, Colonize::FoundingFatherId::PeterStuyvesant))
       continue;
 
     if (getBuildingFamilyLevel(colony.buildings, def.family) == def.tier - 1) {
@@ -1758,8 +1654,8 @@ int Colony::calculateRushBuyCost(const Colonize::ColonyData &colony,
       toolPrice = ep;
     }
   } else if (gameData) {
-    const auto *cargo = gameData->getCargoByIndex(
-        static_cast<int>(Colonize::CargoType::Tools));
+    const auto *cargo =
+        gameData->getCargoByIndex(static_cast<int>(Colonize::CargoType::Tools));
     if (cargo && cargo->startPriceLow > 0) {
       toolPrice = cargo->startPriceLow;
     }
@@ -1897,8 +1793,7 @@ bool Colony::armSoldier(Colonize::ColonyData &colony, GameState &gameState,
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
-  spawnEquippedUnit(colony, gameState, citizenIdx,
-                    Colonize::UnitType::Soldier);
+  spawnEquippedUnit(colony, gameState, citizenIdx, Colonize::UnitType::Soldier);
   return true;
 }
 
@@ -1936,8 +1831,7 @@ bool Colony::armDragoon(Colonize::ColonyData &colony, GameState &gameState,
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
   colony.stock[static_cast<int>(Colonize::CargoType::Horses)] -= 50;
-  spawnEquippedUnit(colony, gameState, citizenIdx,
-                    Colonize::UnitType::Dragoon);
+  spawnEquippedUnit(colony, gameState, citizenIdx, Colonize::UnitType::Dragoon);
   return true;
 }
 
@@ -1986,8 +1880,7 @@ bool Colony::equipPioneer(Colonize::ColonyData &colony, GameState &gameState,
 
   colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
       static_cast<int16_t>(toolsUsed);
-  spawnEquippedUnit(colony, gameState, citizenIdx,
-                    Colonize::UnitType::Pioneer);
+  spawnEquippedUnit(colony, gameState, citizenIdx, Colonize::UnitType::Pioneer);
   return true;
 }
 
@@ -2046,8 +1939,7 @@ bool Colony::canDisarmUnit(const Colonize::ColonyData & /*colony*/, int unitIdx,
   auto t = static_cast<Colonize::UnitType>(u.type);
   return (t == Colonize::UnitType::Soldier ||
           t == Colonize::UnitType::Dragoon ||
-          t == Colonize::UnitType::Pioneer ||
-          t == Colonize::UnitType::Scout ||
+          t == Colonize::UnitType::Pioneer || t == Colonize::UnitType::Scout ||
           t == Colonize::UnitType::ContinentalArmy ||
           t == Colonize::UnitType::ContinentalCavalry ||
           t == Colonize::UnitType::ToryRegular ||
@@ -2167,7 +2059,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
         carrier->cargoHold[targetSlot] < 100) {
       int space = 100 - carrier->cargoHold[targetSlot];
       int moveAmt = std::min(availableStock, space);
-      if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
+      if (customAmount > 0)
+        moveAmt = std::min(moveAmt, customAmount);
       if (moveAmt >= 1) {
         carrier->cargoHold[targetSlot] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
@@ -2177,7 +2070,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     } else if (carrier->cargoHold[targetSlot] == 0) {
       if (passengerHolds + commodityHolds < capacity) {
         int moveAmt = std::min(100, availableStock);
-        if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
+        if (customAmount > 0)
+          moveAmt = std::min(moveAmt, customAmount);
         if (moveAmt >= 1) {
           carrier->setCargoItem(targetSlot, static_cast<uint8_t>(cargoBin));
           carrier->cargoHold[targetSlot] = static_cast<uint8_t>(moveAmt);
@@ -2195,7 +2089,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
         carrier->cargoHold[s] < 100) {
       int space = 100 - carrier->cargoHold[s];
       int moveAmt = std::min(availableStock, space);
-      if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
+      if (customAmount > 0)
+        moveAmt = std::min(moveAmt, customAmount);
       if (moveAmt >= 1) {
         carrier->cargoHold[s] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
@@ -2210,7 +2105,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     for (int s = 0; s < capacity; ++s) {
       if (carrier->cargoHold[s] == 0) {
         int moveAmt = std::min(100, availableStock);
-        if (customAmount > 0) moveAmt = std::min(moveAmt, customAmount);
+        if (customAmount > 0)
+          moveAmt = std::min(moveAmt, customAmount);
         if (moveAmt >= 1) {
           carrier->setCargoItem(s, static_cast<uint8_t>(cargoBin));
           carrier->cargoHold[s] = static_cast<uint8_t>(moveAmt);
@@ -2247,7 +2143,10 @@ bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
 
   uint8_t item = carrier->getCargoItem(slot);
   uint8_t amt = carrier->cargoHold[slot];
-  uint8_t actualAmt = (customAmount > 0) ? static_cast<uint8_t>(std::min<int>(amt, customAmount)) : amt;
+  uint8_t actualAmt =
+      (customAmount > 0)
+          ? static_cast<uint8_t>(std::min<int>(amt, customAmount))
+          : amt;
   if (item < 16) {
     colony.stock[item] += actualAmt;
   }

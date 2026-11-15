@@ -667,9 +667,58 @@ The map consists of 4 layers of tile data.
 
 #### Tail Data & Dynamic Map Generation (`TailData`)
 
-Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using seeds stored in `TailData[0x6C]`:
-- `prime_offset = TailData[0x6C] & 0x0F`
-- `lcr_offset = (TailData[0x6C] >> 4) & 0x0F`
+`TailData` is a 614-byte block situated immediately after `MapData` (16,704 bytes) and preceding optional `TradeRouteData`. In original MS-DOS `VICEROY.EXE`, it is loaded into DGROUP at offset `0x8AC6..0x8D2B`.
+
+| Field | Type | Offset | Size | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `mapTileBitmask` | `uint8_t[522]` | `0x000` | 522 B | **Global Map Tile Bitmask (4,176 bits)**: Exactly $58 \times 72 = 4,176$ bits (1 bit per tile). Initialized at world generation (~1,662 bits set) and acts as the naval Atlantic High Seas boundary mask (tiles where ships can execute `ORDERS.TXT @SAILTOEUROPE`) as well as a precomputed pathfinding connectivity mask. |
+| `reservedPadding` | `uint8_t[19]` | `0x20A` | 19 B | **Reserved / Alignment Padding**: Unused zero bytes across standard save games. |
+| `sessionCounters` | `uint8_t[9]` | `0x21D` | 9 B | **Session & Discovery State Counters**: 16-bit and 8-bit counters tracking global discovery milestones, turns elapsed since key events, and metrics fed into the Final Victory Score calculation. |
+| `tribeTrackers` | `uint16_t[12]` | `0x226` | 24 B | **Native Tribe Relations & Alarm Trackers**: 16-bit word array tracking tribal tensions and accumulated barter volume across native nations: indices `0..7` map to Inca (`0`), Aztec (`1`), Maya (`2`), Cherokee (`3`), Iroquois (`4`), Sioux (`5`), Apache (`6`), Tupi (`7`). |
+| `commodityTradeAccumulators` | `uint16_t[15]` | `0x23E` | 30 B | **Commodity Market & Price Drift Accumulators**: 16-bit trade volume accumulators for each of the 15 European trade commodities (Cargo 1 Sugar through Cargo 15 Muskets, omitting Cargo 0 Food). Governs price drops and rises when trade volume crosses $V_{\text{threshold}}$. |
+| `engineFlags` | `uint8_t[4]` | `0x25C` | 4 B | **Engine State & Rules Configuration**: Engine state flags (`0x25C` state, `0x25D` constant `0xBF`, `0x25E` difficulty modifier, `0x25F` constant `0x72`). |
+| `seedBase` | `uint32_t` | `0x260` | 4 B | **PRNG Seed Base**: Master 32-bit unsigned seed for procedural colony building lot permutations (`s = seedBase + (colony.y << 8) + colony.x`). |
+| `mapFeatureSeed` | `uint8_t` | `0x264` | 1 B | **Natural Resource & Lost City Rumors Seed**: Master seed for procedural $8 \times 8$ grid feature placement: `prime_offset = mapFeatureSeed & 0x0F`, `lcr_offset = (mapFeatureSeed >> 4) & 0x0F` (with fallback to `mapTileBitmask[0x6C]` if 0). |
+| `checksum` | `uint8_t` | `0x265` | 1 B | **Checksum / Trailing State Byte**. |
+
+##### Commodity Trade Accumulators Index Mapping (`0x23E..0x25B`)
+| Index | Cargo Type | Initial Value | Description |
+| :--- | :--- | :--- | :--- |
+| `[0]` | Sugar (`1`) | ~12–37,577 | European net volume accumulator for Sugar |
+| `[1]` | Tobacco (`2`) | ~1–72 | European net volume accumulator for Tobacco |
+| `[2]` | Cotton (`3`) | ~3–229 | European net volume accumulator for Cotton |
+| `[3]` | Furs (`4`) | ~3–41 | European net volume accumulator for Furs |
+| `[4]` | Lumber (`5`) | ~2–134 | European net volume accumulator for Lumber |
+| `[5]` | Ore (`6`) | ~1–167 | European net volume accumulator for Ore |
+| `[6]` | Silver (`7`) | ~1–80 | European net volume accumulator for Silver |
+| `[7]` | Horses (`8`) | ~1–12 | European net volume accumulator for Horses |
+| `[8]` | Rum (`9`) | ~1–253 | European net volume accumulator for Rum |
+| `[9]` | Cigars (`10`) | ~2–56 | European net volume accumulator for Cigars |
+| `[10]` | Cloth (`11`) | ~1–17 | European net volume accumulator for Cloth |
+| `[11]` | Coats (`12`) | ~1–83 | European net volume accumulator for Coats |
+| `[12]` | Trade Goods (`13`) | ~1–39 | European net volume accumulator for Trade Goods |
+| `[13]` | Tools (`14`) | ~1–71 | European net volume accumulator for Tools |
+| `[14]` | Muskets (`15`) | ~0–80 | European net volume accumulator for Muskets |
+
+*(Note: Cargo 0 / Food is not tradeable in European ports and has no accumulator slot).*
+
+##### Native Tribe Trackers Index Mapping (`0x226..0x23D`)
+| Index | Native Tribe | Starting Value | Late Game Value | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| `[0]` | Inca | 3 | ~3,335 | Global tension, alarm, and barter transaction tracker |
+| `[1]` | Aztec | 9 | ~8,452 | Global tension, alarm, and barter transaction tracker |
+| `[2]` | Maya | 3 | ~6,400 | Global tension, alarm, and barter transaction tracker |
+| `[3]` | Cherokee | 3 | ~0–500 | Global tension, alarm, and barter transaction tracker |
+| `[4]` | Iroquois | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
+| `[5]` | Sioux | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
+| `[6]` | Apache | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
+| `[7]` | Tupi | 3 | ~0–500 | Global tension, alarm, and barter transaction tracker |
+| `[8..11]` | Auxiliary / Unused | 0–2 | 0 | Reserved nation / auxiliary tracking words |
+
+##### Dynamic Feature Placement Formula
+Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using `TailData::mapFeatureSeed` (`0x264`):
+- `prime_offset = mapFeatureSeed & 0x0F`
+- `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`
 
 Placement formula per $8 \times 8$ tile block:
 $$\text{blockIndex} = \lfloor x / 8 \rfloor + \lfloor y / 8 \rfloor \times \lceil \text{MAP\_WIDTH} / 8 \rceil$$

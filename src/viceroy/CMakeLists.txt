@@ -89,6 +89,7 @@ add_library(viceroy_lib STATIC
     src/game/UnitSelectionDialog.cpp
     src/game/TurnSystem.cpp
     src/game/CongressSystem.cpp
+    src/game/NativeSystem.cpp
 )
 
 target_include_directories(viceroy_lib PUBLIC

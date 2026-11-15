@@ -122,6 +122,8 @@ AdvisorType getAdvisorTypeForDialog(const std::string& dialogName) {
         {"LOOTCASH", AdvisorType::Political},
         {"LOOTFOREIGN", AdvisorType::Political},
         {"CASHTREASURE", AdvisorType::Political},
+        {"KINGGALLEON2", AdvisorType::Political},
+        {"KINGGALLEON3", AdvisorType::Political},
         {"BURNED3", AdvisorType::Political},
         {"CAPTURED2", AdvisorType::Political},
         {"OTHERMIGHT", AdvisorType::Political},

@@ -26,6 +26,9 @@ SDL_Color EntityRenderer::getPaletteColor(const Colonize::Palette* palette, uint
         case PaletteIndex::BrownBorder: return SDL_Color{80, 44, 32, 255};
         case PaletteIndex::BrownSelection: return SDL_Color{60, 32, 24, 255};
         case PaletteIndex::SelectionGreen: return SDL_Color{85, 255, 85, 255};
+        case PaletteIndex::SelectionGreenDark: return SDL_Color{0, 170, 0, 255};
+        case PaletteIndex::ExclamCyanDark: return SDL_Color{0, 170, 170, 255};
+        case PaletteIndex::ExclamCyanBright: return SDL_Color{85, 255, 255, 255};
         case PaletteIndex::LightBlue: return SDL_Color{76, 101, 174, 255};
         case PaletteIndex::StockBlue: return SDL_Color{24, 28, 125, 255};
         case PaletteIndex::StockYellow: return SDL_Color{255, 226, 44, 255};
@@ -574,22 +577,65 @@ void EntityRenderer::renderColony(SDL_Renderer* renderer,
 // Native Village Rendering & Metadata
 // ============================================================================
 
+namespace {
+
+uint8_t resolveEuroColorIndex(int nationIdx, const Colonize::GameData* gameData) {
+    static const uint8_t defaultEuroIndices[4] = {
+        PaletteIndex::NationEngland,
+        PaletteIndex::NationFrance,
+        PaletteIndex::NationSpain,
+        PaletteIndex::NationNetherlands
+    };
+    const int idx = nationIdx & 0x03;
+    if (gameData && idx < static_cast<int>(gameData->getCountries().size())) {
+        return static_cast<uint8_t>(gameData->getCountries()[idx].colorIndex);
+    }
+    return defaultEuroIndices[idx];
+}
+
+SDL_Color defaultEuroFallbackColor(int nationIdx) {
+    static const SDL_Color defaultEuroColors[4] = {
+        {224, 32, 32, 255}, {32, 64, 224, 255}, {240, 216, 40, 255}, {232, 120, 24, 255}
+    };
+    return defaultEuroColors[nationIdx & 0x03];
+}
+
+uint8_t resolveTribeColorIndex(int tribeIdx, const Colonize::GameData* gameData) {
+    static const uint8_t defaultTribeIndices[8] = {
+        PaletteIndex::TribeInca,
+        PaletteIndex::TribeAztec,
+        PaletteIndex::TribeArawak,
+        PaletteIndex::TribeIroquois,
+        PaletteIndex::TribeCherokee,
+        PaletteIndex::TribeApache,
+        PaletteIndex::TribeSioux,
+        PaletteIndex::TribeTupi
+    };
+    const int idx = tribeIdx & 0x07;
+    if (gameData && idx < static_cast<int>(gameData->getTribes().size())) {
+        return static_cast<uint8_t>(gameData->getTribes()[idx].colorIndex);
+    }
+    return defaultTribeIndices[idx];
+}
+
+} // namespace
+
 int EntityRenderer::getIndianVillageSpriteIndex(uint8_t nation) {
     const int normalized = (nation >= 4) ? (nation - 4) : nation;
     switch (normalized) {
         case 0: // Inca
+            return 13; // Stone City
         case 1: // Aztec
-            return 13; // Pyramid / City
-        case 3: // Iroquois
-            return 12; // Longhouse
+            return 12; // Step Pyramid
         case 2: // Arawak
+        case 3: // Iroquois
         case 4: // Cherokee
-            return 11; // Village / House
+            return 11; // Longhouse / Village
         case 5: // Apache
         case 6: // Sioux
         case 7: // Tupi
         default:
-            return 10; // Camp
+            return 10; // Camp / Teepee
     }
 }
 
@@ -600,7 +646,11 @@ void EntityRenderer::renderIndianVillage(SDL_Renderer* renderer,
                                         float zoomFactor, float scaleX, float scaleY,
                                         bool centerOverCell,
                                         const Colonize::Palette* palette,
-                                        const Colonize::GameData* gameData) {
+                                        const Colonize::GameData* gameData,
+                                        int exclamCount,
+                                        uint8_t exclamColor,
+                                        int rivalNationBg,
+                                        int exclamThreatValue) {
     const int spriteIdx = getIndianVillageSpriteIndex(nation);
     SDL_Texture* tex = icons.getSprite(static_cast<size_t>(spriteIdx));
     if (!tex) return;
@@ -614,48 +664,54 @@ void EntityRenderer::renderIndianVillage(SDL_Renderer* renderer,
         SDL_QueryTexture(tex, nullptr, nullptr, &spriteW, &spriteH);
     }
 
-    int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
-    int crossX = 0, crossY = 0;
-    int starX = 0, starY = 0, starW = 0, starH = 0;
+    const float effScaleX = centerOverCell ? (zoomFactor * scaleX) : scaleX;
+    const float effScaleY = centerOverCell ? (zoomFactor * scaleY) : scaleY;
 
+    int dstX = 0, dstY = 0, dstW = 0, dstH = 0;
     if (centerOverCell) {
         const int nativeOffX = (16 - spriteW) / 2;
         const int nativeOffY = (16 - spriteH);
-        dstX = targetX + static_cast<int>(std::lround(nativeOffX * zoomFactor * scaleX));
-        dstY = targetY + static_cast<int>(std::lround(nativeOffY * zoomFactor * scaleY));
-        dstW = static_cast<int>(std::lround(spriteW * zoomFactor * scaleX));
-        dstH = static_cast<int>(std::lround(spriteH * zoomFactor * scaleY));
-
-        // Black rectangle (5x6) centered horizontally on village ((21 - 5) / 2 = 8)
-        // and 2px up from bottom (16 - 6 - 2 = 8)
-        crossX = dstX + static_cast<int>(std::lround(8.0f * zoomFactor * scaleX));
-        crossY = dstY + static_cast<int>(std::lround(8.0f * zoomFactor * scaleY));
-
-        starX = dstX + static_cast<int>(std::lround(2.0f * zoomFactor * scaleX));
-        starY = dstY;
-        starW = static_cast<int>(std::lround(16.0f * zoomFactor * scaleX));
-        starH = static_cast<int>(std::lround(16.0f * zoomFactor * scaleY));
+        dstX = targetX + static_cast<int>(std::lround(nativeOffX * effScaleX));
+        dstY = targetY + static_cast<int>(std::lround(nativeOffY * effScaleY));
     } else {
         dstX = static_cast<int>(std::lround(targetX * scaleX));
         dstY = static_cast<int>(std::lround(targetY * scaleY));
-        dstW = static_cast<int>(std::lround(spriteW * scaleX));
-        dstH = static_cast<int>(std::lround(spriteH * scaleY));
-
-        // Black rectangle (5x6) centered horizontally on village ((21 - 5) / 2 = 8)
-        // and 2px up from bottom (16 - 6 - 2 = 8)
-        crossX = dstX + static_cast<int>(std::lround(8.0f * scaleX));
-        crossY = dstY + static_cast<int>(std::lround(8.0f * scaleY));
-
-        starX = dstX + static_cast<int>(std::lround(2.0f * scaleX));
-        starY = dstY;
-        starW = static_cast<int>(std::lround(16.0f * scaleX));
-        starH = static_cast<int>(std::lround(16.0f * scaleY));
     }
+    dstW = static_cast<int>(std::lround(spriteW * effScaleX));
+    dstH = static_cast<int>(std::lround(spriteH * effScaleY));
+
+    const int starX = dstX + static_cast<int>(std::lround(2.0f * effScaleX));
+    const int starY = dstY;
+    const int starW = static_cast<int>(std::lround(16.0f * effScaleX));
+    const int starH = static_cast<int>(std::lround(16.0f * effScaleY));
 
     const SDL_Rect dstRect{dstX, dstY, dstW, dstH};
     SDL_RenderCopy(renderer, tex, nullptr, &dstRect);
 
-    // Capital star overlay (16x16)
+    auto drawRelPixel = [&](int rx, int ry, int rw, int rh, SDL_Color col) {
+        const SDL_Rect r{
+            dstX + static_cast<int>(std::lround(rx * effScaleX)),
+            dstY + static_cast<int>(std::lround(ry * effScaleY)),
+            std::max(1, static_cast<int>(std::lround(rw * effScaleX))),
+            std::max(1, static_cast<int>(std::lround(rh * effScaleY)))
+        };
+        SDL_SetRenderDrawColor(renderer, col.r, col.g, col.b, 255);
+        SDL_RenderFillRect(renderer, &r);
+    };
+
+    // Tribal roof/wall color accents (VICEROY.EXE 0x03e6d..0x04037)
+    const int normTribe = (nation >= 4) ? (nation - 4) : nation;
+    const SDL_Color tribeColor = getPaletteColor(palette, resolveTribeColorIndex(normTribe, gameData), SDL_Color{109, 60, 24, 255});
+    if (spriteIdx == 10) {
+        drawRelPixel(5, 4, 1, 1, tribeColor);
+        drawRelPixel(14, 4, 1, 1, tribeColor);
+        drawRelPixel(11, 6, 1, 1, tribeColor);
+    } else if (spriteIdx == 11) {
+        drawRelPixel(6, 9, 2, 1, tribeColor);
+        drawRelPixel(11, 11, 3, 1, tribeColor);
+    }
+
+    // Capital star overlay (16x16) drawn behind exclamation marks and mission cross
     if (isCapital) {
         SDL_Texture* starTex = icons.getSprite(17);
         if (starTex) {
@@ -664,45 +720,50 @@ void EntityRenderer::renderIndianVillage(SDL_Renderer* renderer,
         }
     }
 
-    // Mission cross if established (5x6 black rectangle with 4x3 nation-colored cross, 2px from bottom)
+    const SDL_Color blackColor = getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
+    int curX = 8; // VICEROY.EXE 0x04073
+
+    // Exclamation indicators: 3x7 outlined marks centered over the village (VICEROY.EXE 0x0407d..0x0415c)
+    if (exclamCount > 0) {
+        const bool hasRivalBg = (rivalNationBg >= 0 && rivalNationBg < 4);
+        const SDL_Color bgColor = hasRivalBg
+            ? getPaletteColor(palette, resolveEuroColorIndex(rivalNationBg, gameData), defaultEuroFallbackColor(rivalNationBg))
+            : blackColor;
+
+        int rem = (exclamThreatValue >= 0) ? exclamThreatValue : (std::clamp(exclamCount, 1, 3) * 4 - 1);
+        if (hasRivalBg && exclamThreatValue < 0) {
+            rem = 0;
+        }
+
+        int drawn = 0;
+        while (rem >= 0 && drawn < 3) {
+            uint8_t curFgIdx = exclamColor;
+            if (rem <= 2 && curFgIdx >= 8 && curFgIdx <= 15) {
+                curFgIdx = static_cast<uint8_t>(curFgIdx - 8);
+            }
+            const SDL_Color markColor = getPaletteColor(palette, curFgIdx, SDL_Color{85, 255, 85, 255});
+            drawRelPixel(curX, 4, 3, 7, bgColor);
+            drawRelPixel(curX + 1, 5, 1, 5, markColor);
+            drawRelPixel(curX + 1, 8, 1, 1, bgColor);
+            curX += 2;
+            rem -= 4;
+            ++drawn;
+        }
+        curX += 2; // 1px gap after final 3px mark before inline mission cross
+    }
+
+    // Inline 5x6 mission cross immediately right of exclamation marks (VICEROY.EXE 0x041a8..0x04237)
     if (mission >= 0 && mission != -1 && static_cast<uint8_t>(mission) != 0xFF) {
         const int nationIdx = mission & 0x03;
-        static const uint8_t defaultEuroIndices[4] = {
-            PaletteIndex::NationEngland,
-            PaletteIndex::NationFrance,
-            PaletteIndex::NationSpain,
-            PaletteIndex::NationNetherlands
-        };
-        uint8_t colorIdx = defaultEuroIndices[nationIdx];
-        if (gameData && nationIdx < static_cast<int>(gameData->getCountries().size())) {
-            colorIdx = static_cast<uint8_t>(gameData->getCountries()[nationIdx].colorIndex);
+        uint8_t colorIdx = resolveEuroColorIndex(nationIdx, gameData);
+        if (gameData != nullptr && (mission & 0x10) == 0 && colorIdx >= 8) {
+            colorIdx = static_cast<uint8_t>(colorIdx - 8);
         }
-        static const SDL_Color defaultEuroColors[4] = {
-            {224, 32, 32, 255}, {32, 64, 224, 255}, {240, 216, 40, 255}, {232, 120, 24, 255}
-        };
-        const SDL_Color crossColor = getPaletteColor(palette, colorIdx, defaultEuroColors[nationIdx]);
-        const SDL_Color blackColor = getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
+        const SDL_Color crossColor = getPaletteColor(palette, colorIdx, defaultEuroFallbackColor(nationIdx));
 
-        const float effScaleX = centerOverCell ? (zoomFactor * scaleX) : scaleX;
-        const float effScaleY = centerOverCell ? (zoomFactor * scaleY) : scaleY;
-
-        auto drawPixelBlock = [&](int px, int py, int pw, int ph, SDL_Color col) {
-            const SDL_Rect r{
-                crossX + static_cast<int>(std::lround(px * effScaleX)),
-                crossY + static_cast<int>(std::lround(py * effScaleY)),
-                std::max(1, static_cast<int>(std::lround(pw * effScaleX))),
-                std::max(1, static_cast<int>(std::lround(ph * effScaleY)))
-            };
-            SDL_SetRenderDrawColor(renderer, col.r, col.g, col.b, 255);
-            SDL_RenderFillRect(renderer, &r);
-        };
-
-        // 1. Black rectangle background (5x6 DOS px)
-        drawPixelBlock(0, 0, 5, 6, blackColor);
-
-        // 2. Nation color cross inside the black rectangle (4x3 DOS px: 4 high by 3 wide)
-        drawPixelBlock(2, 1, 1, 4, crossColor); // Vertical stem (height 4: y=1..4)
-        drawPixelBlock(1, 2, 3, 1, crossColor); // Horizontal arm (width 3: x=1..3)
+        drawRelPixel(curX, 5, 5, 6, blackColor);
+        drawRelPixel(curX + 2, 6, 1, 4, crossColor); // Vertical stem
+        drawRelPixel(curX + 1, 7, 3, 1, crossColor); // Horizontal arm
     }
 }
 

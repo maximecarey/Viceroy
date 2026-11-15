@@ -49,17 +49,31 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
             }
 
             // Indian land: Native Totem Pole icon on unworked Indian-claimed tiles without prime resources
+            // In original MS-DOS VICEROY.EXE (0x26479..0x264af, 0x0a846..0x0a960):
+            // - If the colony nation has Peter Minuit (Father 2), all Indian land claims are waived
+            // - If the tile has a road (Layer 1 bit 0x10) or is plowed (bit 0x20), it is European-developed
+            // - If Layer 2 owner is European (0..3), it is European-owned
             if (_screen._gameState && (dx != 0 || dy != 0)) {
                 int offsetIdx = Colony::getTileIndexFromOffset(dx, dy);
                 if (offsetIdx < 0 || !colonyModel.isTileWorked(offsetIdx)) {
                     uint8_t l0Byte = _screen._gameState->getTile(0, tx, ty).full;
                     bool isWater = (l0Byte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-                    if (!isWater) {
+                    const bool hasMinuit = _screen._gameState->hasFoundingFather(colony.nation, Colonize::FoundingFatherId::PeterMinuit);
+                    const uint8_t l1Byte = _screen._gameState->getTile(1, tx, ty).full;
+                    const bool hasImprovement = (l1Byte & 0x30) != 0; // Road (0x10) or Plowed (0x20)
+                    const uint8_t l2Byte = _screen._gameState->getTile(2, tx, ty).full;
+                    const int tileOwner = (l2Byte >> 4) & 0x0F;
+
+                    if (!isWater && !hasMinuit && !hasImprovement && tileOwner >= 4) {
                         bool isIndianClaimed = false;
-                        for (const auto& tribe : _screen._gameState->getTribes()) {
-                            if (tribe.population > 0 && std::abs(tribe.x - tx) <= 1 && std::abs(tribe.y - ty) <= 1) {
-                                isIndianClaimed = true;
-                                break;
+                        if (tileOwner <= 11) {
+                            isIndianClaimed = true;
+                        } else {
+                            for (const auto& tribe : _screen._gameState->getTribes()) {
+                                if (tribe.population > 0 && std::abs(tribe.x - tx) <= 1 && std::abs(tribe.y - ty) <= 1) {
+                                    isIndianClaimed = true;
+                                    break;
+                                }
                             }
                         }
                         if (isIndianClaimed) {
@@ -93,17 +107,17 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
             size_t yieldSprite = centerYields[i].spriteIndex;
             if (yieldCount > 0) {
                 if (i == 0) {
-                    // Top row (Food): centered horizontally across the 24px tile
+                    // Top row (Food): centered horizontally across the 24px tile, defaultStep 2, minStep 2
                     bool drawNum = _screen.isAlwaysShowingNumbers();
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             px, py + 1, 24, drawNum, scaleX, scaleY,
-                                             -1, true, 8, 3);
+                                             px, py + 2, 24, drawNum, scaleX, scaleY,
+                                             -1, true, 2, 2);
                 } else {
-                    // Bottom row (Secondary: Ore/Lumber): py + 13, centered across the tile over the palisade base
+                    // Bottom row (Secondary: Ore/Lumber): py + 14, centered across the tile over the palisade base
                     bool drawNum = _screen.isAlwaysShowingNumbers();
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             px, py + 13, 24, drawNum, scaleX, scaleY,
-                                             -1, true, 5, 3);
+                                             px, py + 14, 24, drawNum, scaleX, scaleY,
+                                             -1, true, 3, 3);
                 }
             }
         }
@@ -123,12 +137,12 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                 int yieldCount = tileYield.count;
                 size_t yieldSprite = tileYield.spriteIndex;
 
-                // 1. Resource icons and numbers drawn AFTER the center colony settlement, centered and fanning across the tile
+                // 1. Resource icons and numbers drawn AFTER the center colony settlement, fanning across the tile from px + 4 with tight packing down to 1px
                 if (yieldCount > 0) {
                     bool drawNum = _screen.isAlwaysShowingNumbers();
                     _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite, yieldCount,
-                                             px, py + 2, 24, drawNum, scaleX, scaleY,
-                                             -1, true, 8, 3);
+                                             px + 4, py + 2, 20, drawNum, scaleX, scaleY,
+                                             -1, false, 3, 1);
                 }
 
                 // 2. Colonist worker sprite drawn ABOVE the resource icons, with feet inside tile (py + 6 grounding feet at py + 21), with 2px drop shadow
@@ -139,11 +153,6 @@ void ColonySurroundingsWidget::render(SDL_Renderer* renderer, const Colonize::Co
                 }
                 int workerX = (dy == -1) ? (px + 13) : (px + 14);
                 int workerY = py + 6;
-                if (workerSprite == 86) {
-                    // Wide lumberjack with sawhorse/shelter fits within 24x24 tile at (px+2, py+8)
-                    workerX = px + 2;
-                    workerY = py + 8;
-                }
                 _screen.drawSpriteShadow(renderer, "ICONS.SS", workerSprite, workerX, workerY, 2, scaleX, scaleY);
 
                 // 3. Bright green border around worked tile ONLY if the corresponding colonist is active and selected

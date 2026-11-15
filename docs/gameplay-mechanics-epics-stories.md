@@ -731,7 +731,7 @@ flowchart TD
 - **I want** ships sailing into the East or West high sea lanes to travel between America and Europe across turns,
 - **So that** maritime transit time is an authentic strategic constraint.
 - **Acceptance Criteria:**
-  - Sailing into high sea lane prompts confirmation: "Sail to Europe?".
+  - Sailing into high sea lane tiles (demarcated by `TailData::mapTileBitmask`, `0x000..0x209`) prompts confirmation: "Sail to Europe?".
   - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress).
   - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit!
   - Departing Europe sets ship status to `InTransitToAmerica`; ship re-enters the America map at designated sea lane coordinates after voyage duration.
@@ -743,7 +743,7 @@ flowchart TD
 - **Acceptance Criteria:**
   - Drag cargo between docked ship holds and European warehouse bins to execute transactions.
   - Shift-drag opens dialog to type exact numeric quantity (1–100).
-  - Traded volume tracked per cargo type: $\sum \text{Tons Traded}$.
+  - Traded volume tracked persistently per cargo type across save games in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets).
   - When exported volume exceeds threshold $V_{\text{threshold}}$, commodity price drops by 1 gold down to floor price.
   - When imported volume exceeds threshold, commodity price rises by 1 gold up to ceiling price.
   - Dutch economy trait: Dutch prices in Amsterdam fluctuate significantly less than other nations.
@@ -873,6 +873,9 @@ flowchart TD
 
 **Objective:** Implement Indian settlements, scout chieftain meetings, skill education in native villages, Jesuit missions, trade bartering, tribal alarm/tension mechanics, raids, and treasure caravan transport.
 
+> [!NOTE] Implementation Status
+> Core native diplomacy, alarm mechanics, missions, trade, skill education, and entry action workflows are implemented in [`NativeSystem.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp), and [`GameScreenDialogs.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp). Verified via unit test suite [`native_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_native_system.cpp) and integration tests in `movement_tests`.
+
 #### Stories
 
 ##### Story 5.1: Indian Village Territory, Capitals & Totem Poles
@@ -880,9 +883,10 @@ flowchart TD
 - **I want** Indian settlements (camps, villages, cities) to define native homeland territories with totem poles,
 - **So that** indigenous sovereignty is visually and mechanically represented.
 - **Acceptance Criteria:**
-  - Settlement tiers: Camps (Tupi, Sioux, Apache; home radius 1); Villages (Cherokee, Iroquois, Arawak; home radius 1); Cities (Aztec, Inca; home radius 2).
-  - Tribal Capitals: Marked with a golden star; better defended, larger treasures, superior trade goods.
-  - Homeland territory squares marked by **totem poles** in the colony 3×3 area view.
+  - Settlement tiers & sprites (`ICONS.SS`): Camps (Apache, Sioux, Tupi -> Sprite `10` with tribal tent accents; home radius 1); Villages/Longhouses (Arawak, Iroquois, Cherokee -> Sprite `11` with tribal roof/wall accents; home radius 1); Cities (Aztec Pyramid -> Sprite `12`, Inca Stone City -> Sprite `13`; home radius 2).
+  - Tribal Capitals: Marked with a golden star (`ICONS.SS:17` rendered at `(dstX + 2, dstY)` behind exclamation marks and mission cross); better defended, larger treasures, superior trade goods.
+  - Homeland territory squares marked by **totem poles** (`ICONS.SS:108` at `(px + 8, py + 4)`) in the colony 3×3 surroundings view on unworked, non-water tiles without prime resources claimed by Native Americans (`Layer 2` owner `4..11` or within radius of an active village).
+  - Totem poles are suppressed when the colony nation possesses Peter Minuit (`FoundingFatherId::PeterMinuit`), when the tile is European-owned (`Layer 2` owner `0..3`), or when the tile has been improved with a Road (`Layer 1 & 0x10`) or Plowing (`Layer 1 & 0x20`), matching MS-DOS `VICEROY.EXE` ground truth (`0x26479..0x264af`, `0x0a846..0x0a960`).
   - Improving or working totem pole squares without buying incurs tribal anger.
 
 ##### Story 5.2: Village Alarm & Exclam Markers
@@ -890,9 +894,10 @@ flowchart TD
 - **I want** native settlement alarm to be indicated by exclamation points ("Exclams") that change color as tension rises,
 - **So that** I can gauge indigenous mood before conflict erupts.
 - **Acceptance Criteria:**
-  - Exclam (!) color progression: Pale Green $\to$ Blue $\to$ Yellow $\to$ Brown $\to$ Red!
-  - Pale green = friendly; Yellow = restless; Red = hostile (will attack on sight).
-  - If a village is alarmed by a rival European power instead of the player, exclams appear on a background of that European nation's color.
+  - $3 \times 7$ black-outlined exclamation marks centered on the village starting at `(dstX + 8, dstY + 4)` (1–3 marks driven by `NativeSystem::calculateVillageThreat`, stepping $+2\text{px}$ per mark), using bright vs dark (`fgIdx - 8`) tones across Green (`10`/`2`), Cyan (`11`/`3`), Yellow (`14`/`6`), and Red (`12`/`4`).
+  - Global tribal tension accumulated across turns in `TailData::tribeTrackers[12]` (`0x226..0x23D` for Native Tribes 0..7: Inca, Aztec, Maya, Cherokee, Iroquois, Sioux, Apache, Tupi).
+  - Content/low threat renders dark green (`2`) or bright green (`10`); elevated tension shifts through cyan, yellow, and hostile red (will attack on sight).
+  - If a village is threatened primarily by a rival European power instead of the player, its exclamation outline/background is drawn in that European nation's color.
   - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries.
   - **Pocahontas Founding Father Trait:**
     - Electing Pocahontas immediately resets all native village alarm levels back to `Content` / `Peaceful` (pale green).
@@ -923,7 +928,7 @@ flowchart TD
 - **I want** Missionaries to establish missions in native settlements, denounce foreign missions, and incite tribes,
 - **So that** I can use religious diplomacy on the frontier.
 - **Acceptance Criteria:**
-  - Establishing mission places a cross of the player's color on the village icon (brighter color if expert missionary). Reduces alarm.
+  - Establishing mission places an inline $5 \times 6$ black-boxed cross immediately to the right of any exclamation marks at `(dstX + curX, dstY + 5)` (`mission & 0x0F` nation color, bright when Jesuit bit `0x10` is set and dark `colorIdx - 8` otherwise). Reduces alarm.
   - **Denouncing as Heresy:** If village contains a rival European mission, missionary can denounce heresy $\to$ native council decides $\to$ one missionary burned at the stake!
   - **Inciting Indians:** Missionary can pay gold to incite tribe to attack rival European colonies (price depends on mission count and tribal attitude).
   - **Loss of Faith:** Native converts must be put to work in a colony within 8 turns of conversion, or they lose faith and return to their tribe.
@@ -1320,7 +1325,7 @@ flowchart TD
 | **Phase 2: Colony Economics & Turn Lifecycle** | Epic 2, Epic 9 | Colony Founding, Interactive Citizen Drag-and-Drop, Outdoor Harvesting, Indoor Manufacturing, Construction & Rush Buy, Growth/Starvation, SoL/Tory Sentiment, Churches, Education, Calendar & Turn Alerts, Woodcut Events | **Completed** |
 | **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | **Completed** |
 | **Phase 4: Continental Congress** | Epic 4 | National Liberty Bell Accumulation, Election Threshold Engine, Candidate Selection Dialogs, 25 Founding Father Traits, Interactive `CongressScreen` | **Completed** |
-| **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering & Treasure Caravans | Planned |
+| **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering, Consecutive Trade Rule & Heresy Trials | **In Progress** (Core Mechanics, Dialogs & Systems Completed) |
 | **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | Planned |
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |

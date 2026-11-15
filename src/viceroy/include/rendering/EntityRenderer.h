@@ -123,9 +123,9 @@ public:
 
     /**
      * Render an Indian village:
-     * - Base tribal habitation sprite (Camp, Village, Longhouse, City/Pyramid).
-     * - Mission cross (7x10 cross with scaled black outline and nation core queried from palette).
+     * - Base tribal habitation sprite (Camp, Village/Longhouse, Aztec Pyramid, Inca City) + tribal roof/door color accents.
      * - Capital star overlay (16x16 at offset +2, +0 relative to village sprite).
+     * - Sequential roof badge starting at dstX + 8: 3x7 outlined exclamation marks followed by 5x6 mission cross.
      */
     static void renderIndianVillage(SDL_Renderer* renderer,
                                     const CachedSpriteSheet& icons,
@@ -134,7 +134,11 @@ public:
                                     float zoomFactor = 1.0f, float scaleX = 1.0f, float scaleY = 1.0f,
                                     bool centerOverCell = true,
                                     const Colonize::Palette* palette = nullptr,
-                                    const Colonize::GameData* gameData = nullptr);
+                                    const Colonize::GameData* gameData = nullptr,
+                                    int exclamCount = 0,
+                                    uint8_t exclamColor = PaletteIndex::SelectionGreen,
+                                    int rivalNationBg = -1,
+                                    int exclamThreatValue = -1);
 };
 
 } // namespace Viceroy

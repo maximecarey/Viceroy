@@ -16,11 +16,21 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
     // 1. Tiled PARCH.SS background across (0, 8, 199, 120)
     _screen.fillTiledRect(SDL_Rect{0, 8, 199, 120}, "PARCH.SS", 0);
 
-    const int layoutIdx = _screen.getBuildingLayoutIndex(_screen._colonyIndex, colony);
-    const auto& layout = _screen.getBuildingLayout(layoutIdx);
+    const BuildingLayout layout = _screen.getColonyBuildingLayout(_screen._colonyIndex, colony);
 
-    // 2. Scenery elements: rolling hills and tree clusters
-    if (layoutIdx == 0) {
+    // 2. Scenery elements: empty building lot tree clusters or fallback hills
+    if (layout.hasDynamicSlots) {
+        for (int slotIdx = 0; slotIdx < 13; ++slotIdx) {
+            if (!layout.slotBuilt[slotIdx]) {
+                const size_t treeSprite = (slotIdx < 7) ? 44 : ((slotIdx < 11) ? 43 : 42);
+                _screen.drawSprite(renderer, "BUILDING.SS", treeSprite,
+                                   layout.slotCoords[slotIdx].x, layout.slotCoords[slotIdx].y,
+                                   scaleX, scaleY);
+            }
+        }
+    } else {
+        const int layoutIdx = _screen.getBuildingLayoutIndex(_screen._colonyIndex, colony);
+        if (layoutIdx == 0) {
         // Rolling hill with two trees (Sprite 43, 44x22)
         // 1. To the left of the tobacconist's house
         _screen.drawSprite(renderer, "BUILDING.SS", 43, 6, 14, scaleX, scaleY);
@@ -103,10 +113,11 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         _screen.drawSprite(renderer, "BUILDING.SS", 44, 8, 41, scaleX, scaleY);
         _screen.drawSprite(renderer, "BUILDING.SS", 44, 37, 45, scaleX, scaleY);
         _screen.drawSprite(renderer, "BUILDING.SS", 44, 67, 54, scaleX, scaleY);
-    } else {
-        _screen.drawSprite(renderer, "BUILDING.SS", 43, 12, 17, scaleX, scaleY);
-        _screen.drawSprite(renderer, "BUILDING.SS", 43, 140, 59, scaleX, scaleY);
-        _screen.drawSprite(renderer, "BUILDING.SS", 44, 10, 43, scaleX, scaleY);
+        } else {
+            _screen.drawSprite(renderer, "BUILDING.SS", 43, 12, 17, scaleX, scaleY);
+            _screen.drawSprite(renderer, "BUILDING.SS", 43, 140, 59, scaleX, scaleY);
+            _screen.drawSprite(renderer, "BUILDING.SS", 44, 10, 43, scaleX, scaleY);
+        }
     }
 
     // 3. River and Docks in bottom right corner (x=123, y=56, 75x48)
@@ -122,12 +133,12 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
     // Town Hall (Sprite 9, 53x37)
     if (colony.buildings.townHall > 0) {
         _screen.drawSprite(renderer, "BUILDING.SS", 9, layout.townHall.x, layout.townHall.y, scaleX, scaleY);
-        // Liberty Bell production icons (drawn starting at cupola window x+12, y+3)
+        // Liberty Bell production icons (drawn at cupola x+4, y+3, tightly packed with step 1 forming a block when high output)
         int bells = colonyModel.calculateBellProduction();
         if (bells > 0) {
             _screen.drawResourceIcons(renderer, "ICONS.SS", 62, bells,
-                                      layout.townHall.x + 12, layout.townHall.y + 3,
-                                      24, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 6, 4);
+                                      layout.townHall.x + 4, layout.townHall.y + 3,
+                                      28, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 3, 1);
         }
     }
 
@@ -158,9 +169,10 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
             _screen.drawSprite(renderer, "BUILDING.SS", sp, ws.pos.x, ws.pos.y, scaleX, scaleY);
             int prod = colonyModel.getBuildingProduction(ws.occupation);
             if (prod > 0) {
-                int bx = std::max(2, ws.pos.x - 4);
-                int by = std::max(2, ws.pos.y - 2);
-                _screen.drawResourceIcons(renderer, "ICONS.SS", ws.iconSprite, prod, bx, by, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+                int bx = std::max(2, (ws.occupation == 12) ? (ws.pos.x - 3) : (ws.pos.x - 2));
+                int by = std::max(2, ws.pos.y - 1);
+                int availW = (ws.occupation == 12) ? 28 : 24;
+                _screen.drawResourceIcons(renderer, "ICONS.SS", ws.iconSprite, prod, bx, by, availW, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 3, 1);
             }
         }
     }
@@ -170,12 +182,12 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         size_t sp = 35 + std::min<size_t>(1, colony.buildings.carpentersShop - 1);
         _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.carpentersShop.x, layout.carpentersShop.y, scaleX, scaleY);
 
-        // Hammer production icons when carpenter is assigned (compacted to left half so it doesn't overlap indoor workers)
+        // Hammer production icons when carpenter is assigned (tightly packed with step 1 forming a block when high output)
         int hammers = colonyModel.calculateHammerProductionCapacity();
         if (hammers > 0) {
             _screen.drawResourceIcons(renderer, "ICONS.SS", 54, hammers,
                                       layout.carpentersShop.x + 1, layout.carpentersShop.y + 3,
-                                      20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 2);
+                                      26, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 3, 1);
         }
     }
 
@@ -185,7 +197,7 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.church.x, layout.church.y, scaleX, scaleY);
         int crosses = colonyModel.getBuildingProduction(16);
         if (crosses > 0) {
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 56, crosses, layout.church.x + 7, layout.church.y + 2, 24, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+            _screen.drawResourceIcons(renderer, "ICONS.SS", 56, crosses, layout.church.x + 2, layout.church.y + 3, 34, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 2, 2);
         }
     }
 
@@ -201,30 +213,39 @@ void ColonyLotWidget::render(SDL_Renderer* renderer, const Colonize::ColonyData&
         _screen.drawSprite(renderer, "BUILDING.SS", sp, layout.armory.x, layout.armory.y, scaleX, scaleY);
         int muskets = colonyModel.getBuildingProduction(15);
         if (muskets > 0) {
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 37, muskets, layout.armory.x + 4, layout.armory.y + 4, 20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+            _screen.drawResourceIcons(renderer, "ICONS.SS", 37, muskets, layout.armory.x + 2, layout.armory.y + 4, 24, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 3, 1);
         }
     }
 
-    // Warehouse / Warehouse Expansion (Sprite 15, 44x22)
-    if (colony.buildings.warehouse > 0) {
-        _screen.drawSprite(renderer, "BUILDING.SS", 15, layout.warehouse.x, layout.warehouse.y, scaleX, scaleY);
-        if (colony.buildings.warehouse >= 2) {
-            // Level 2 (Warehouse Expansion) displays "2" in the middle of the warehouse
-            SDL_Color whiteCol = _screen.getColor(PaletteIndex::White);
-            _screen.drawTextVirtual(renderer, "2", layout.warehouse.x + 22, layout.warehouse.y + 8,
-                                    whiteCol, FontType::Tiny, TextAlign::Center);
-        }
-    }
-
-    // Stables (Sprite 46, 44x22)
-    if (colony.buildings.stables > 0) {
+    // Warehouse / Warehouse Expansion + Stables (shared Chain 5 slot, 44x22)
+    // Effective warehouse level comes from colony.unkb[0] in saves or buildings.warehouse in synthetic colonies
+    const int warehouseLevel = std::max<int>(
+        colony.unkb[0],
+        (colony.buildings.warehouse >= 2) ? 2 : colony.buildings.warehouse);
+    if (warehouseLevel > 0 && colony.buildings.stables > 0) {
+        _screen.drawSprite(renderer, "BUILDING.SS", 47, layout.warehouse.x, layout.warehouse.y, scaleX, scaleY);
+    } else if (colony.buildings.stables > 0) {
         _screen.drawSprite(renderer, "BUILDING.SS", 46, layout.stables.x, layout.stables.y, scaleX, scaleY);
-        int horses = colony.stock[static_cast<int>(Colonize::CargoType::Horses)];
-        if (horses > 0) {
-            _screen.drawResourceIcons(renderer, "ICONS.SS", 30, horses,
-                                      layout.stables.x + 7, layout.stables.y + 12,
-                                      24, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 4);
+    } else if (warehouseLevel > 0) {
+        _screen.drawSprite(renderer, "BUILDING.SS", 15, layout.warehouse.x, layout.warehouse.y, scaleX, scaleY);
+    }
+
+    if (colony.buildings.stables > 0) {
+        int horseCap = 0;
+        colonyModel.calculateHorseBreeding(horseCap);
+        if (horseCap > 0) {
+            _screen.drawResourceIcons(renderer, "ICONS.SS", 30, horseCap,
+                                      layout.stables.x + 3, layout.stables.y + 12,
+                                      20, _screen.isAlwaysShowingNumbers(), scaleX, scaleY, -1, false, 7, 3);
         }
+    }
+
+    if (warehouseLevel > 1) {
+        // Level 2+ (Warehouse Expansion) displays level on top of the Stables/Warehouse sprite
+        SDL_Color whiteCol = _screen.getColor(PaletteIndex::White);
+        _screen.drawTextVirtual(renderer, std::to_string(warehouseLevel),
+                                layout.warehouse.x + 21, layout.warehouse.y + 8,
+                                whiteCol, FontType::Tiny, TextAlign::Left);
     }
 
     // Custom House (Sprite 18, 23x27)

@@ -28,6 +28,7 @@ enum class TurnAlertKind {
     TaxHikeDemand,
     FoundingFatherNomination,
     FoundingFatherElected,
+    ConvertsLostFaith,
     GameOver
 };
 

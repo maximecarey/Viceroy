@@ -18,6 +18,7 @@ enum class MoveResultStatus {
     Success,              ///< Unit successfully moved to adjacent tile.
     Boarded,              ///< Land unit boarded a friendly transport.
     Disembarked,          ///< Unit disembarked from a naval transport onto land.
+    EnteredIndianVillage, ///< Land unit moved onto an Indian settlement tile.
     LostCityDiscovered,   ///< Unit entered a Lost City Rumor tile.
     BlockedTerrain,       ///< Tile is impassable for unit type (e.g. land unit into water with no transport).
     BlockedEnemy,         ///< Tile occupied by hostile entity (triggers combat check).
@@ -37,6 +38,8 @@ struct MoveResult {
     int toX = -1;
     int toY = -1;
     RumorResolution rumor;
+    int villageIndex = -1;
+    int enteredColonyIndex = -1;
     bool reachedHighSeas = false;
 };
 

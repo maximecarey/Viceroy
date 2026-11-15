@@ -6,6 +6,7 @@
 #include "screens/LaborAdviserScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
+#include "models/Colony.h"
 #include "MovementSystem.h"
 #include "FogOfWarSystem.h"
 #include "UnitActionSystem.h"
@@ -986,6 +987,7 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
             if (res.status == MoveResultStatus::Success ||
                 res.status == MoveResultStatus::Boarded ||
                 res.status == MoveResultStatus::Disembarked ||
+                res.status == MoveResultStatus::EnteredIndianVillage ||
                 res.status == MoveResultStatus::LostCityDiscovered) {
 
                 _mapViewport.setSelectedTile(_moveAnim.toX, _moveAnim.toY);
@@ -1000,17 +1002,33 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                 _mapViewport.markMapDirty();
 
                 if (res.status == MoveResultStatus::Boarded ||
+                    res.status == MoveResultStatus::EnteredIndianVillage ||
                     res.status == MoveResultStatus::LostCityDiscovered ||
                     res.reachedHighSeas) {
                     _moveAnim.remainingSteps.clear();
                 }
 
+                if (res.status == MoveResultStatus::EnteredIndianVillage) {
+                    _moveAnim.pendingVillageIndex = res.villageIndex;
+                    _moveAnim.villageUnitIndex = _moveAnim.unitIndex;
+                }
                 if (res.status == MoveResultStatus::LostCityDiscovered) {
                     _moveAnim.pendingRumor = res.rumor;
                 }
                 if (res.reachedHighSeas) {
                     _moveAnim.pendingSailHome = true;
                     _moveAnim.sailHomeUnitIndex = _moveAnim.unitIndex;
+                }
+                if (res.enteredColonyIndex >= 0) {
+                    auto* mu = gameState().getUnit(_moveAnim.unitIndex);
+                    if (mu && mu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) {
+                        const auto& col = gameState().getColonies()[res.enteredColonyIndex];
+                        if (Colony::isCoastal(col, gameState())) {
+                            _moveAnim.pendingTreasureUnitIndex = _moveAnim.unitIndex;
+                            _moveAnim.pendingTreasureColonyIndex = res.enteredColonyIndex;
+                            _moveAnim.remainingSteps.clear();
+                        }
+                    }
                 }
                 if (_moveAnim.isLandfall) {
                     if (std::abs(_moveAnim.toX - _moveAnim.landfallTargetX) <= 1 &&
@@ -1065,6 +1083,10 @@ void GameScreen::finishUnitMoveAnimation() {
 
     auto rumor = _moveAnim.pendingRumor;
     _moveAnim.pendingRumor = {};
+    const int villageIdx = _moveAnim.pendingVillageIndex;
+    const int villageUnit = _moveAnim.villageUnitIndex;
+    _moveAnim.pendingVillageIndex = -1;
+    _moveAnim.villageUnitIndex = -1;
     const bool sailHome = _moveAnim.pendingSailHome;
     const int sailHomeUnit = _moveAnim.sailHomeUnitIndex;
     _moveAnim.pendingSailHome = false;
@@ -1079,6 +1101,11 @@ void GameScreen::finishUnitMoveAnimation() {
     _moveAnim.isLandfall = false;
     _moveAnim.landfallTargetX = -1;
     _moveAnim.landfallTargetY = -1;
+
+    const int treasureUnit = _moveAnim.pendingTreasureUnitIndex;
+    const int treasureColony = _moveAnim.pendingTreasureColonyIndex;
+    _moveAnim.pendingTreasureUnitIndex = -1;
+    _moveAnim.pendingTreasureColonyIndex = -1;
 
     auto* u = gameState().getUnit(_moveAnim.unitIndex);
     if (u) {
@@ -1131,6 +1158,10 @@ void GameScreen::finishUnitMoveAnimation() {
         promptSailHomeDialog(sailHomeUnit);
     } else if (landfall && landfallUnit >= 0) {
         promptLandfallDialog(landfallUnit, landfallTargetX, landfallTargetY);
+    } else if (villageIdx >= 0 && villageUnit >= 0) {
+        promptIndianVillageDialog(villageUnit, villageIdx);
+    } else if (treasureUnit >= 0 && treasureColony >= 0) {
+        promptKingGalleonTreasureDialog(treasureUnit, treasureColony);
     } else if (rumor.type != RumorOutcomeType::None) {
         presentRumorDialog(rumor);
     } else if (gameState().hasPendingNewWorldDiscovery()) {

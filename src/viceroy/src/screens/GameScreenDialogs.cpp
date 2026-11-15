@@ -1100,4 +1100,631 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
     return dialog;
 }
 
+void GameScreen::promptIndianVillageDialog(int unitIndex, int villageIndex) {
+    if (!getDialogManager()) return;
+
+    const auto* unit = gameState().getUnit(unitIndex);
+    if (!unit) return;
+
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) return;
+
+    const auto& v = tribes[villageIndex];
+    uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+    TribalAttitude att = NativeSystem::getAttitude(gameState(), indNorm, unit->owner);
+
+    std::string dlgName = "VILLAGEHAPPY";
+    if (att == TribalAttitude::Uneasy) dlgName = "VILLAGEMEDIUM";
+    else if (att == TribalAttitude::Restless || att == TribalAttitude::Angry) dlgName = "VILLAGEBAD";
+    else if (att == TribalAttitude::War) dlgName = "VILLAGEWAR";
+
+    auto dialog = getDialogManager()->createDialog(dlgName);
+    if (!dialog) return;
+
+    // Village entry choice has no advisor portrait
+    dialog->setPortraitAsset("");
+
+    std::string habitation = "village";
+    if (indNorm == 0 || indNorm == 1) habitation = "city";
+    else if (indNorm >= 5) habitation = "camp";
+
+    std::string tribeName = "Indian";
+    if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+        tribeName = getGameData()->getTribes()[indNorm].pluralName;
+    }
+
+    dialog->setPlaceholder("%STRING0", habitation);
+    dialog->setPlaceholder("%STRING1", tribeName);
+
+    // Populate options from NAMES.TXT @ACTIONS
+    auto actions = NativeSystem::getAvailableActions(gameState(), *getGameData(), *unit, villageIndex);
+    std::vector<DialogOption> dlgOptions;
+    for (const auto& a : actions) {
+        DialogOption dOpt;
+        dOpt.text = a.label;
+        dOpt.enabled = a.enabled;
+        dlgOptions.push_back(std::move(dOpt));
+    }
+    dialog->setOptions(std::move(dlgOptions));
+
+    dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, actions](Dialog&, int optIdx) {
+        if (optIdx >= 0 && optIdx < static_cast<int>(actions.size())) {
+            handleVillageAction(unitIndex, villageIndex, actions[optIdx].action);
+        } else {
+            closeActiveDialog();
+        }
+    });
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::handleVillageAction(int unitIndex, int villageIndex, VillageAction action) {
+    closeActiveDialog();
+    switch (action) {
+        case VillageAction::AskToSpeakWithChief:
+            presentChiefAudienceDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::LiveAmongNatives:
+            presentLearnSkillDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::EstablishMission:
+            presentEstablishMissionDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::DenounceHeresy:
+            presentDenounceHeresyDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::TradeWithVillage:
+            presentTradeDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::DemandTribute:
+            presentDemandTributeDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::InciteIndians:
+            presentInciteIndiansDialog(unitIndex, villageIndex);
+            break;
+        case VillageAction::AttackVillage:
+        case VillageAction::CancelAction:
+        default:
+            closeActiveDialog();
+            break;
+    }
+}
+
+void GameScreen::presentChiefAudienceDialog(int unitIndex, int villageIndex) {
+    auto res = NativeSystem::resolveChiefAudience(gameState(), *getGameData(), unitIndex, villageIndex);
+    auto dialog = getDialogManager()->createDialog(res.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset(res.advisorAsset); // Native leader portrait "IND%dA%d.SS"
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
+        const auto& v = tribes[villageIndex];
+        uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+        std::string tribeName = "Indian";
+        if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+            tribeName = getGameData()->getTribes()[indNorm].pluralName;
+        }
+        std::string playerNation = "Dutch";
+        const auto* unit = gameState().getUnit(unitIndex);
+        if (unit && getGameData() && unit->owner < getGameData()->getCountries().size()) {
+            playerNation = getGameData()->getCountries()[unit->owner].nationality;
+        }
+
+        if (res.outcome == ChiefAudienceOutcome::Howdy) {
+            dialog->setPlaceholder("%STRING0", res.skillName);
+            static const char* kCargoNames[] = {
+                "Food", "Sugar", "Tobacco", "Cotton", "Furs", "Lumber", "Ore", "Silver",
+                "Horses", "Rum", "Cigars", "Cloth", "Coats", "Trade Goods", "Tools", "Muskets"
+            };
+            auto getCargoStr = [&](int c) {
+                if (getGameData() && c >= 0 && c < static_cast<int>(getGameData()->getCargos().size())) {
+                    return getGameData()->getCargos()[c].name;
+                }
+                return (c >= 0 && c < 16) ? std::string(kCargoNames[c]) : std::string("Goods");
+            };
+            dialog->setPlaceholder("%STRING1", getCargoStr(res.demandedCargos[0]));
+            dialog->setPlaceholder("%STRING2", getCargoStr(res.demandedCargos[1]));
+            dialog->setPlaceholder("%STRING3", getCargoStr(res.demandedCargos[2]));
+        } else if (res.outcome == ChiefAudienceOutcome::Gift) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+            dialog->setPlaceholder("%STRING1", playerNation);
+            dialog->setPlaceholder("%NUMBER0$", std::to_string(res.goldGift));
+            dialog->setPlaceholder("%NUMBER0", std::to_string(res.goldGift));
+        } else if (res.outcome == ChiefAudienceOutcome::Guides) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+            dialog->setPlaceholder("%STRING1", "village");
+        } else if (res.outcome == ChiefAudienceOutcome::Tales) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+            _mapViewport.centerOnTile(v.x, v.y);
+            _mapViewport.markMapDirty();
+        } else if (res.outcome == ChiefAudienceOutcome::Bored) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+            dialog->setPlaceholder("%STRING1", playerNation);
+        } else if (res.outcome == ChiefAudienceOutcome::Kill) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+        }
+    }
+
+    dialog->setOptionActivatedCallback([this, res](Dialog&, int) {
+        closeActiveDialog();
+        if (res.scoutPromoted) {
+            auto wellSeasonedDlg = getDialogManager()->createDialog("WELLSEASONED");
+            if (wellSeasonedDlg) {
+                wellSeasonedDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    closeActiveDialog();
+                    focusNextMovableUnit();
+                });
+                _activeDialog = std::move(wellSeasonedDlg);
+                return;
+            }
+        }
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentLearnSkillDialog(int unitIndex, int villageIndex) {
+    const auto* unit = gameState().getUnit(unitIndex);
+    if (!unit) return;
+
+    auto res = NativeSystem::checkSkillLearning(gameState(), *getGameData(), *unit, villageIndex);
+    auto dialog = getDialogManager()->createDialog(res.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset(res.advisorAsset); // Native leader portrait "IND%dA%d.SS"
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
+        const auto& v = tribes[villageIndex];
+        uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+        std::string tribeName = "Indian";
+        if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+            tribeName = getGameData()->getTribes()[indNorm].pluralName;
+        }
+        dialog->setPlaceholder("%STRING0", tribeName);
+        dialog->setPlaceholder("%STRING1", res.skillName);
+    }
+
+    if (res.status == SkillLearningStatus::CanLearn) {
+        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, res](Dialog&, int optIdx) {
+            if (optIdx == 0) {
+                // "Then I shall become a master %STRING1."
+                NativeSystem::executeLearnSkill(gameState(), *getGameData(), unitIndex, villageIndex);
+                closeActiveDialog();
+                auto doneDlg = getDialogManager()->createDialog("LEARNDONE");
+                if (doneDlg) {
+                    doneDlg->setPortraitAsset(res.advisorAsset);
+                    doneDlg->setPlaceholder("%STRING1", res.skillName);
+                    doneDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        closeActiveDialog();
+                        focusNextMovableUnit();
+                    });
+                    _activeDialog = std::move(doneDlg);
+                } else {
+                    focusNextMovableUnit();
+                }
+            } else {
+                // "Not right now, thanks."
+                closeActiveDialog();
+                focusNextMovableUnit();
+            }
+        });
+    } else {
+        dialog->setOptionActivatedCallback([this](Dialog&, int) {
+            closeActiveDialog();
+            focusNextMovableUnit();
+        });
+    }
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentEstablishMissionDialog(int unitIndex, int villageIndex) {
+    auto res = NativeSystem::establishMission(gameState(), *getGameData(), unitIndex, villageIndex);
+    auto dialog = getDialogManager()->createDialog(res.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset("MSS0.SS"); // Religious Advisor portrait
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
+        const auto& v = tribes[villageIndex];
+        uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+        std::string tribeName = "Indian";
+        if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+            tribeName = getGameData()->getTribes()[indNorm].pluralName;
+        }
+        std::string natName = "French";
+        const int missionNation = v.mission & 0x0F;
+        if (getGameData() && v.mission >= 0 && missionNation < static_cast<int>(getGameData()->getCountries().size())) {
+            natName = getGameData()->getCountries()[missionNation].nationality;
+        }
+
+        dialog->setPlaceholder("%STRING0", natName);
+        dialog->setPlaceholder("%STRING1", "Jesuit");
+        dialog->setPlaceholder("%STRING2", tribeName);
+        dialog->setPlaceholder("%NUMBER0", std::to_string(gameState().getYear()));
+        dialog->setPlaceholder("%STRING3", tribeName);
+    }
+
+    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+        closeActiveDialog();
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentDenounceHeresyDialog(int unitIndex, int villageIndex) {
+    auto res = NativeSystem::resolveHeresyTrial(gameState(), *getGameData(), unitIndex, villageIndex);
+    auto dialog = getDialogManager()->createDialog(res.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset("MSS0.SS"); // Religious Advisor portrait
+    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+        closeActiveDialog();
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
+    auto* unit = gameState().getUnit(unitIndex);
+    if (!unit) return;
+
+    // Find first hold with cargo
+    int cargoHoldSlot = -1;
+    uint8_t cargoType = 0;
+    int amount = 0;
+    for (int h = 0; h < 6; ++h) {
+        if (unit->cargoHold[h] > 0) {
+            cargoHoldSlot = h;
+            cargoType = unit->getCargoItem(h);
+            amount = unit->cargoHold[h];
+            break;
+        }
+    }
+
+    if (cargoHoldSlot < 0) {
+        auto dlg = getDialogManager()->createDialog("TRADENOCARGO");
+        if (dlg) {
+            dlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, unit->owner));
+            dlg->setOptionActivatedCallback([this](Dialog&, int) {
+                closeActiveDialog();
+            });
+            _activeDialog = std::move(dlg);
+        }
+        return;
+    }
+
+    auto tradeRes = NativeSystem::evaluateTradeOffer(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, false);
+    auto dialog = getDialogManager()->createDialog(tradeRes.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset(tradeRes.advisorAsset); // Native leader portrait "IND%dA%d.SS"
+    std::string cargoName = (getGameData() && cargoType < getGameData()->getCargos().size())
+                            ? getGameData()->getCargos()[cargoType].name : "Cargo";
+    dialog->setPlaceholder("%STRING0", std::to_string(amount));
+    dialog->setPlaceholder("%STRING1", cargoName);
+    dialog->setPlaceholder("%NUMBER0$", std::to_string(tradeRes.initialOffer));
+    dialog->setPlaceholder("%NUMBER0", std::to_string(tradeRes.initialOffer));
+    dialog->setPlaceholder("%NUMBER1$", std::to_string(tradeRes.counterOffer));
+    dialog->setPlaceholder("%NUMBER1", std::to_string(tradeRes.counterOffer));
+
+    if (tradeRes.consecutiveTradeViolation) {
+        static const char* kCargoNames[] = {
+            "Food", "Sugar", "Tobacco", "Cotton", "Furs", "Lumber", "Ore", "Silver",
+            "Horses", "Rum", "Cigars", "Cloth", "Coats", "Trade Goods", "Tools", "Muskets"
+        };
+        auto getCargoStr = [&](int c) {
+            if (getGameData() && c >= 0 && c < static_cast<int>(getGameData()->getCargos().size())) {
+                return getGameData()->getCargos()[c].name;
+            }
+            return (c >= 0 && c < 16) ? std::string(kCargoNames[c]) : std::string("Goods");
+        };
+        dialog->setPlaceholder("%STRING1", getCargoStr(tradeRes.alternateDemands[0]));
+        dialog->setPlaceholder("%STRING2", getCargoStr(tradeRes.alternateDemands[1]));
+        dialog->setPlaceholder("%STRING3", getCargoStr(tradeRes.alternateDemands[2]));
+
+        dialog->setOptionActivatedCallback([this](Dialog&, int) {
+            closeActiveDialog();
+        });
+    } else {
+        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, tradeRes](Dialog&, int optIdx) {
+            if (optIdx == 0) {
+                NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, tradeRes.initialOffer, false);
+                closeActiveDialog();
+            } else if (optIdx == 1) {
+                closeActiveDialog();
+                auto haggleRes = NativeSystem::evaluateTradeOffer(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, true);
+                auto dlgHaggle = getDialogManager()->createDialog("TRADE1");
+                if (dlgHaggle) {
+                    dlgHaggle->setPortraitAsset(haggleRes.advisorAsset);
+                    std::string cName = (getGameData() && cargoType < getGameData()->getCargos().size())
+                                            ? getGameData()->getCargos()[cargoType].name : "Cargo";
+                    dlgHaggle->setPlaceholder("%STRING1", cName);
+                    dlgHaggle->setPlaceholder("%NUMBER0$", std::to_string(haggleRes.counterOffer));
+                    dlgHaggle->setPlaceholder("%NUMBER0", std::to_string(haggleRes.counterOffer));
+                    dlgHaggle->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, haggleRes](Dialog&, int hOptIdx) {
+                        if (hOptIdx == 0) {
+                            NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, haggleRes.counterOffer, false);
+                        }
+                        closeActiveDialog();
+                    });
+                    _activeDialog = std::move(dlgHaggle);
+                }
+            } else if (optIdx == 2) {
+                NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, 0, true);
+                closeActiveDialog();
+            } else {
+                closeActiveDialog();
+            }
+        });
+    }
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentDemandTributeDialog(int unitIndex, int villageIndex) {
+    auto res = NativeSystem::resolveDemandTribute(gameState(), *getGameData(), unitIndex, villageIndex);
+    auto dialog = getDialogManager()->createDialog(res.dialogName);
+    if (!dialog) return;
+
+    dialog->setPortraitAsset(res.advisorAsset); // Native leader portrait "IND%dA%d.SS"
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
+        const auto& v = tribes[villageIndex];
+        uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+        std::string tribeName = "Indian";
+        if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+            tribeName = getGameData()->getTribes()[indNorm].pluralName;
+        }
+
+        std::string leaderTitle = "Governor";
+        std::string leaderName = "Excellency";
+        const auto* unit = gameState().getUnit(unitIndex);
+        if (unit && unit->owner < Colonize::NUM_NATIONS) {
+            leaderName = gameState().getPlayer(unit->owner).name;
+        }
+
+        if (res.outcome == DemandTributeOutcome::Laugh) {
+            dialog->setPlaceholder("%STRING0", tribeName);
+        } else if (res.outcome == DemandTributeOutcome::Refuse) {
+            dialog->setPlaceholder("%STRING0", leaderTitle);
+            dialog->setPlaceholder("%STRING1", leaderName);
+            dialog->setPlaceholder("%STRING2", tribeName);
+        } else if (res.outcome == DemandTributeOutcome::Poverty) {
+            dialog->setPlaceholder("%STRING0", leaderTitle);
+            dialog->setPlaceholder("%STRING1", tribeName);
+        } else if (res.outcome == DemandTributeOutcome::Paid) {
+            dialog->setPlaceholder("%STRING0", leaderTitle);
+            dialog->setPlaceholder("%STRING1", tribeName);
+            dialog->setPlaceholder("%NUMBER0", std::to_string(res.goldTribute));
+            dialog->setPlaceholder("%STRING2", "gold pieces");
+            std::string colonyName = "your colony";
+            for (const auto& c : gameState().getColonies()) {
+                if (unit && c.nation == unit->owner) {
+                    colonyName = c.name;
+                    break;
+                }
+            }
+            dialog->setPlaceholder("%STRING3", colonyName);
+        }
+    }
+
+    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+        closeActiveDialog();
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(dialog);
+}
+
+void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
+    const auto* unit = gameState().getUnit(unitIndex);
+    if (!unit) return;
+
+    const auto& tribes = gameState().getTribes();
+    if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) return;
+
+    const auto& v = tribes[villageIndex];
+    uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+    std::string tribePlural = "Indians";
+    std::string tribeSingular = "Indian";
+    if (getGameData() && indNorm < getGameData()->getTribes().size()) {
+        tribePlural = getGameData()->getTribes()[indNorm].pluralName;
+        tribeSingular = getGameData()->getTribes()[indNorm].singularName;
+    }
+
+    // Collect rival European nations (excluding player)
+    std::vector<uint8_t> rivals;
+    for (uint8_t n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        if (n != unit->owner) {
+            rivals.push_back(n);
+        }
+    }
+
+    if (rivals.empty()) {
+        closeActiveDialog();
+        return;
+    }
+
+    // Build prompt @INDIANWARPATH
+    auto warpathDlg = getDialogManager()->createDialog("INDIANWARPATH");
+    if (!warpathDlg) return;
+
+    warpathDlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, unit->owner));
+    warpathDlg->setPlaceholder("%STRING0", tribePlural);
+
+    // Set options to list rival nations
+    std::vector<DialogOption> options;
+    for (uint8_t r : rivals) {
+        std::string natName = "European";
+        if (getGameData() && r < getGameData()->getCountries().size()) {
+            natName = getGameData()->getCountries()[r].nationality;
+        }
+        DialogOption opt;
+        opt.text = "The " + natName;
+        options.push_back(opt);
+    }
+    DialogOption neverMindOpt;
+    neverMindOpt.text = "Never mind.";
+    options.push_back(neverMindOpt);
+    warpathDlg->setOptions(std::move(options));
+
+    warpathDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, rivals, tribePlural, tribeSingular](Dialog&, int optIdx) {
+        if (optIdx < 0 || optIdx >= static_cast<int>(rivals.size())) {
+            closeActiveDialog();
+            return;
+        }
+
+        uint8_t targetNation = rivals[optIdx];
+        int bribePrice = NativeSystem::calculateInciteBribePrice(gameState(), villageIndex, targetNation);
+        std::string targetNationName = "European";
+        if (getGameData() && targetNation < getGameData()->getCountries().size()) {
+            targetNationName = getGameData()->getCountries()[targetNation].nationality;
+        }
+
+        closeActiveDialog();
+
+        // Step 2: Show @INDIANWARPATH2 asking for payment
+        auto offerDlg = getDialogManager()->createDialog("INDIANWARPATH2");
+        if (!offerDlg) return;
+
+        const auto* u = gameState().getUnit(unitIndex);
+        uint8_t pOwner = u ? u->owner : 0;
+        offerDlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, pOwner));
+        offerDlg->setPlaceholder("%STRING0", targetNationName);
+        offerDlg->setPlaceholder("%NUMBER0$", std::to_string(bribePrice));
+        offerDlg->setPlaceholder("%NUMBER0", std::to_string(bribePrice));
+
+        offerDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, targetNation, bribePrice, tribePlural, tribeSingular, targetNationName](Dialog&, int oIdx) {
+            if (oIdx != 0) { // "Never mind"
+                closeActiveDialog();
+                return;
+            }
+
+            const auto* currUnit = gameState().getUnit(unitIndex);
+            if (!currUnit) {
+                closeActiveDialog();
+                return;
+            }
+
+            auto nat = static_cast<Colonize::Nation>(currUnit->owner);
+            if (gameState().getGold(nat) < static_cast<uint32_t>(bribePrice)) {
+                closeActiveDialog();
+                openDialogByName("NOTENOUGH");
+                return;
+            }
+
+            // Execute the bribe
+            NativeSystem::executeInciteIndians(gameState(), *getGameData(), unitIndex, villageIndex, targetNation, bribePrice);
+            closeActiveDialog();
+
+            // Step 3: Announcement banner @INDIANWARFARE
+            auto warfareDlg = getDialogManager()->createDialog("INDIANWARFARE");
+            if (warfareDlg) {
+                std::string myNationName = "Dutch";
+                if (getGameData() && currUnit->owner < getGameData()->getCountries().size()) {
+                    myNationName = getGameData()->getCountries()[currUnit->owner].nationality;
+                }
+                warfareDlg->setPlaceholder("%STRING0", tribeSingular);
+                warfareDlg->setPlaceholder("%STRING1", myNationName);
+                warfareDlg->setPlaceholder("%STRING2", tribePlural);
+                warfareDlg->setPlaceholder("%STRING3", targetNationName);
+
+                warfareDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    closeActiveDialog();
+                    focusNextMovableUnit();
+                });
+                _activeDialog = std::move(warfareDlg);
+            }
+        });
+
+        _activeDialog = std::move(offerDlg);
+    });
+
+    _activeDialog = std::move(warpathDlg);
+}
+
+void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex) {
+    auto* unit = gameState().getUnit(unitIndex);
+    if (!unit || unit->type != static_cast<uint8_t>(Colonize::UnitType::Treasure)) {
+        return;
+    }
+
+    const auto& colonies = gameState().getColonies();
+    if (colonyIndex < 0 || colonyIndex >= static_cast<int>(colonies.size())) {
+        return;
+    }
+
+    uint8_t ownerNation = unit->owner;
+    int taxRate = static_cast<int>(gameState().getTaxRate(static_cast<Colonize::Nation>(ownerNation)));
+    int totalGold = static_cast<int>(unit->profession) * 100;
+    if (totalGold <= 0) totalGold = 1000;
+
+    bool hasCortes = gameState().hasFoundingFather(ownerNation, Colonize::FoundingFatherId::HernanCortes);
+
+    std::string dlgName = hasCortes ? "KINGGALLEON3" : "KINGGALLEON2";
+    auto galleonDlg = getDialogManager()->createDialog(dlgName);
+    if (!galleonDlg) return;
+
+    std::string title = "Governor";
+    if (getGameData()) {
+        const auto* diffLvl = getGameData()->getDifficultyLevel(static_cast<int>(gameState().getDifficulty()));
+        if (diffLvl) {
+            title = diffLvl->name;
+        }
+    }
+    std::string playerName;
+    if (ownerNation < Colonize::NUM_NATIONS) {
+        playerName = gameState().getPlayer(ownerNation).name;
+    }
+    if (playerName.empty() && getGameData() && ownerNation < getGameData()->getLeaders().size()) {
+        playerName = getGameData()->getLeaders()[ownerNation].name;
+    }
+    std::string homePort = "Europe";
+    if (getGameData()) {
+        const auto* country = getGameData()->getCountryByIndex(ownerNation);
+        if (country && !country->homePort.empty()) {
+            homePort = country->homePort;
+        }
+    }
+
+    galleonDlg->setPlaceholder("%STRING0", title);
+    galleonDlg->setPlaceholder("%STRING1", playerName);
+    galleonDlg->setPlaceholder("%STRING2", homePort);
+    if (hasCortes) {
+        galleonDlg->setPlaceholder("%NUMBER0%", std::to_string(taxRate));
+    }
+
+    galleonDlg->setOptionActivatedCallback([this, unitIndex, totalGold, taxRate, hasCortes, ownerNation](Dialog&, int optIdx) {
+        closeActiveDialog();
+        if (optIdx == 0) {
+            // Accepted offer:
+            // Hernan Cortes: royal galleons transport free of charge, deducting only tax rate
+            // Otherwise: Crown claims 50% commission fee + tax rate
+            int netPercent = 0;
+            if (hasCortes) {
+                netPercent = std::max(0, 100 - taxRate);
+            } else {
+                netPercent = std::max(0, 50 - taxRate);
+            }
+            int netGold = (totalGold * netPercent) / 100;
+
+            auto nat = static_cast<Colonize::Nation>(ownerNation);
+            gameState().setGold(nat, gameState().getGold(nat) + netGold);
+
+            auto* u = gameState().getUnit(unitIndex);
+            if (u) {
+                u->type = 0xFF;
+            }
+        }
+
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(galleonDlg);
+}
+
 } // namespace Viceroy

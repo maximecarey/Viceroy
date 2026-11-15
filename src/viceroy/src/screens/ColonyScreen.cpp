@@ -1022,6 +1022,118 @@ const BuildingLayout& ColonyScreen::getBuildingLayout(int layoutIdx) const {
     return kBuildingLayouts[idx];
 }
 
+BuildingLayout ColonyScreen::getColonyBuildingLayout(int colonyIdx, const Colonize::ColonyData& colony) const {
+    uint32_t seedBase = 0;
+    if (_gameState) {
+        seedBase = _gameState->getTail().seedBase;
+    }
+    if (_layoutOverride >= 0 || seedBase == 0) {
+        return getBuildingLayout(getBuildingLayoutIndex(colonyIdx, colony));
+    }
+
+    // Authentic DOS 15-slot PRNG (DGROUP DS:0x025c, function at 0x25c24..0x25d9f)
+    static const SDL_Point kDosSlotCoords[15] = {
+        {56, 13}, {145, 15}, {173, 18}, {8, 41}, {37, 45}, {67, 54}, {96, 53}, // Slots 0..6 (Size 0, 23x27)
+        {6, 14}, {128, 53}, {10, 76}, {15, 102},                              // Slots 7..10 (Size 1, 44x22)
+        {87, 11}, {66, 87},                                                   // Slots 11..12 (Size 2, 53x37)
+        {123, 106},                                                           // Slot 13 (Size 3, Fortification)
+        {123, 55}                                                             // Slot 14 (Size 4, Docks)
+    };
+
+    uint32_t s = (seedBase +
+                  (static_cast<uint32_t>(colony.y) << 8) +
+                  static_cast<uint32_t>(colony.x)) & 0xFFFFFFFFu;
+    auto randRange = [&s](int lo, int hi) -> int {
+        int n = hi - lo + 1;
+        if (n <= 0) return lo;
+        s = (s * 0x41C64E6Du + 0x3039u) & 0xFFFFFFFFu;
+        uint16_t dx = static_cast<uint16_t>((s >> 16) & 0xFFFFu);
+        return lo + static_cast<int>(dx % static_cast<uint16_t>(n));
+    };
+
+    static const int kSizeCounts[5] = {7, 4, 2, 1, 1};
+    static const int kSizeStarts[5] = {0, 7, 11, 13, 14};
+    int slotSize[15];
+    for (int sz = 0; sz < 5; ++sz) {
+        for (int j = 0; j < kSizeCounts[sz]; ++j) {
+            slotSize[kSizeStarts[sz] + j] = sz;
+        }
+    }
+
+    int perm[15];
+    for (int i = 0; i < 15; ++i) {
+        perm[i] = -1;
+    }
+    for (int i = 0; i < 15; ++i) {
+        int sz = slotSize[i];
+        int k = 0;
+        do {
+            k = kSizeStarts[sz] + randRange(0, kSizeCounts[sz] - 1);
+        } while (perm[k] >= 0);
+        perm[k] = i;
+    }
+
+    static const int kChainOrd[15] = {
+        13, 7, 14, 11, 8, 9, 0, 1, 2, 3, 4, 5, 10, 12, 6
+    };
+    int chainForSlot[15];
+    for (int i = 0; i < 15; ++i) {
+        chainForSlot[i] = -1;
+    }
+    for (int ch = 0; ch < 15; ++ch) {
+        chainForSlot[perm[kChainOrd[ch]]] = ch;
+    }
+
+    auto isChainBuilt = [&colony](int ch) -> bool {
+        switch (ch) {
+            case 0:  return colony.buildings.stockade > 0;
+            case 1:  return colony.buildings.armory > 0;
+            case 2:  return colony.buildings.docks > 0;
+            case 3:  return colony.buildings.townHall > 0;
+            case 4:  return colony.buildings.schoolhouse > 0;
+            case 5:  return colony.buildings.warehouse > 0 || colony.buildings.stables > 0 || colony.unkb[0] > 0;
+            case 6:  return colony.buildings.customHouse > 0;
+            case 7:  return colony.buildings.printingPress > 0;
+            case 8:  return colony.buildings.weaversHouse > 0;
+            case 9:  return colony.buildings.tobacconistsHouse > 0;
+            case 10: return colony.buildings.rumDistillersHouse > 0;
+            case 11: return colony.buildings.furTradersHouse > 0;
+            case 12: return colony.buildings.carpentersShop > 0;
+            case 13: return colony.buildings.church > 0;
+            case 14: return colony.buildings.blacksmithsHouse > 0;
+            default: return false;
+        }
+    };
+
+    BuildingLayout layout{};
+    layout.hasDynamicSlots = true;
+    for (int i = 0; i < 15; ++i) {
+        layout.slotCoords[i] = kDosSlotCoords[i];
+        int ch = chainForSlot[i];
+        layout.slotBuilt[i] = isChainBuilt(ch);
+        BuildingPos pos{kDosSlotCoords[i].x, kDosSlotCoords[i].y};
+        switch (ch) {
+            case 0:  layout.fortification = pos; break;
+            case 1:  layout.armory = pos; break;
+            case 2:  layout.docks = pos; break;
+            case 3:  layout.townHall = pos; break;
+            case 4:  layout.schoolhouse = pos; break;
+            case 5:  layout.warehouse = pos; layout.stables = pos; break;
+            case 6:  layout.customHouse = pos; break;
+            case 7:  layout.printingPress = pos; break;
+            case 8:  layout.weaversHouse = pos; break;
+            case 9:  layout.tobacconistsHouse = pos; break;
+            case 10: layout.rumDistillersHouse = pos; break;
+            case 11: layout.furTradersHouse = pos; break;
+            case 12: layout.carpentersShop = pos; break;
+            case 13: layout.church = pos; break;
+            case 14: layout.blacksmithsHouse = pos; break;
+            default: break;
+        }
+    }
+    return layout;
+}
+
 std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(const Colonize::ColonyData& colony) const {
     std::vector<int> indices;
     if (!_gameState) return indices;
@@ -1152,8 +1264,7 @@ SDL_Rect ColonyScreen::getBuildingRectForOccupation(uint8_t occupation, const Bu
 
 std::vector<IndoorWorkerSpot> ColonyScreen::getIndoorWorkerSpots(const Colonize::ColonyData& colony) const {
     std::vector<IndoorWorkerSpot> spots;
-    int layoutIdx = getBuildingLayoutIndex(_colonyIndex, colony);
-    const auto& layout = getBuildingLayout(layoutIdx);
+    const BuildingLayout layout = getColonyBuildingLayout(_colonyIndex, colony);
 
     auto iconsSS = _iconsSheet ? _iconsSheet : (_assetManager ? _assetManager->loadSpriteSheet("ICONS.SS") : nullptr);
 
@@ -1571,8 +1682,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
         if (_gameState && _colonyIndex >= 0 && _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
             const auto& col = _gameState->getColonies()[_colonyIndex];
             auto iconsSS = _iconsSheet ? _iconsSheet : (_assetManager ? _assetManager->loadSpriteSheet("ICONS.SS") : nullptr);
-            int layoutIdx = getBuildingLayoutIndex(_colonyIndex, col);
-            const auto& layout = getBuildingLayout(layoutIdx);
+            const BuildingLayout layout = getColonyBuildingLayout(_colonyIndex, col);
             auto militaryUnits = getColonyMilitaryUnitIndices(col);
 
             // 7. Click on grass area (colonists and stationed soldiers at x in 2..121, y in 140..161)
@@ -2239,8 +2349,7 @@ ScreenResult ColonyScreen::handleMouseDrop(int vx, int vy, int draggedCitizen, i
                 }
             }
 
-            int layoutIdx = getBuildingLayoutIndex(_colonyIndex, col);
-            const auto& layout = getBuildingLayout(layoutIdx);
+            const BuildingLayout layout = getColonyBuildingLayout(_colonyIndex, col);
 
             if (draggedCitizen >= 0 && draggedCitizen < static_cast<int>(col.population)) {
                 return handleCitizenDrop(vx, vy, draggedCitizen, col, layout);

@@ -147,10 +147,10 @@ Forest terrain provides lumber and fur yields, with defensive bonuses:
 
 > Source: `NAMES.TXT` — `@RESOURCE`, `PHYS0.SS`
 
-In DOS Colonization, natural resources and Lost City Rumors are not stored as static byte arrays in the save file. Instead, they are generated deterministically across an $8 \times 8$ tile block grid based on seeds stored in the save file's `TailData[0x6C]`:
+In DOS Colonization, natural resources and Lost City Rumors are not stored as static byte arrays in the save file. Instead, they are generated deterministically across an $8 \times 8$ tile block grid based on seeds stored in the save file's `TailData::mapFeatureSeed` (`0x264`, with fallback to `0x6C` if zero):
 
-$$\text{prime\_offset} = \text{TailData}[0x6C] \ \& \ 0x0F$$
-$$\text{lcr\_offset} = (\text{TailData}[0x6C] \gg 4) \ \& \ 0x0F$$
+$$\text{prime\_offset} = \text{TailData}.\text{mapFeatureSeed} \ \& \ 0x0F$$
+$$\text{lcr\_offset} = (\text{TailData}.\text{mapFeatureSeed} \gg 4) \ \& \ 0x0F$$
 
 ### Resource Placement Grid Algorithm
 For any tile $(x, y)$ on the map:

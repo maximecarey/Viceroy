@@ -40,6 +40,9 @@ struct BuildingLayout {
     BuildingPos printingPress;
     BuildingPos fortification;
     BuildingPos docks;
+    SDL_Point slotCoords[15] = {};
+    bool slotBuilt[15] = {};
+    bool hasDynamicSlots = false;
 };
 
 struct IndoorWorkerSpot {
@@ -93,6 +96,7 @@ public:
     void setLayoutOverride(int layout) { _layoutOverride = layout; }
     int getLayoutOverride() const { return _layoutOverride; }
     const BuildingLayout& getBuildingLayout(int layoutIdx) const;
+    BuildingLayout getColonyBuildingLayout(int colonyIdx, const Colonize::ColonyData& colony) const;
     std::vector<IndoorWorkerSpot> getIndoorWorkerSpots(const Colonize::ColonyData& colony) const;
 
     enum class ActiveUnitType {

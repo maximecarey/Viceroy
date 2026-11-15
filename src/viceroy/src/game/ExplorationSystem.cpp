@@ -25,10 +25,7 @@ bool ExplorationSystem::hasRumorAt(const GameState& state, int x, int y) {
         return false; // Already explored
     }
 
-    uint8_t offsetByte = state.getTail().unknown[0x264];
-    if (offsetByte == 0) {
-        offsetByte = state.getTail().unknown[0x6C];
-    }
+    const uint8_t offsetByte = state.getTail().getMapFeatureSeed();
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 

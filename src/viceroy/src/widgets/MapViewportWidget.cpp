@@ -23,6 +23,7 @@
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
+#include "game/NativeSystem.h"
 
 namespace Viceroy {
 
@@ -358,12 +359,36 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
 }
 
 void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures) {
-    for (const auto& tr : gameState().getTribes()) {
+    const int humanNation = gameState().getHumanPlayerIndex();
+    const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
+    const auto* pal = _screen.getPalette().get();
+
+    for (size_t vIdx = 0; vIdx < gameState().getTribes().size(); ++vIdx) {
+        const auto& tr = gameState().getTribes()[vIdx];
         if (tr.x < 0 || tr.x >= Colonize::MAP_WIDTH || tr.y < 0 || tr.y >= Colonize::MAP_HEIGHT) {
             continue;
         }
+
+        int exclamCount = 0;
+        uint8_t exclamColor = PaletteIndex::SelectionGreen;
+        int rivalNation = -1;
+        int threatVal = -1;
+        if (humanNation >= 0) {
+            Colonize::GameData fallbackData;
+            const auto* threatGd = gd ? gd : &fallbackData;
+            exclamCount = NativeSystem::getExclamCount(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
+            exclamColor = NativeSystem::getExclamColor(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
+            rivalNation = NativeSystem::getRivalAlarmNation(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
+            int hatedNation = NativeSystem::calculateVillageThreat(gameState(), *threatGd, static_cast<int>(vIdx), &threatVal);
+            if (hatedNation != humanNation) {
+                threatVal = 0;
+            }
+        }
+
         EntityRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
-                                            tr.x * 16, tr.y * 16, 1.0f, 1.0f, 1.0f, true);
+                                            tr.x * 16, tr.y * 16, 1.0f, 1.0f, 1.0f, true,
+                                            pal, gd,
+                                            exclamCount, exclamColor, rivalNation, threatVal);
     }
 }
 

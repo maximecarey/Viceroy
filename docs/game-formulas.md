@@ -64,11 +64,13 @@ $$\text{Food Required} = 2 \times \text{Colony Population}$$
 $$\text{Food Surplus} = \max(0, \text{Gross Food Produced} - \text{Food Required})$$
 
 ### Horse Breeding Formula & Pasture Capacity
-Colonies with at least 2 horses in stock automatically breed additional horses each turn if food surplus is available:
-$$\text{Horse Capacity} = \begin{cases} 8 & \text{if Stables constructed (`colony.buildings.stables == 1`)} \\ 4 & \text{otherwise (pasture base)} \end{cases}$$
-$$\text{Horses Bred} = \min\left(\text{Horse Capacity}, \left\lfloor \frac{\text{Food Surplus}}{2} \right\rfloor\right)$$
+Colonies with at least $2$ horses in stock automatically breed additional horses each turn if food surplus is available:
+$$\text{Divisor} = \begin{cases} 25 & \text{if Stables constructed (`colony.buildings.stables > 0`)} \\ 50 & \text{otherwise (pasture base)} \end{cases}$$
+$$\text{Horse Capacity} = \left\lceil \frac{\text{Stored Horses}}{\text{Divisor}} \right\rceil \times 2 = \left\lfloor \frac{\text{Stored Horses} + \text{Divisor} - 1}{\text{Divisor}} \right\rfloor \times 2$$
+$$\text{Food Surplus} = \max(0, \text{Gross Food Produced} - 2 \times \text{Colony Population})$$
+$$\text{Horses Bred} = \min\left(\text{Horse Capacity}, \left\lfloor \frac{\text{Food Surplus} + 1}{2} \right\rfloor, \max(0, \text{Warehouse Capacity} - \text{Stored Horses})\right)$$
 
-Each bred horse consumes 1 food unit per turn:
+Each bred horse consumes food from the turn surplus according to the turn resolution engine:
 $$\text{Net Food Surplus} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 $$\text{Total Consumed Food} = \text{Food Required} + \text{Horses Bred}$$
 
@@ -77,13 +79,11 @@ In the colony screen food production row ($y = 163$), total consumed food is ren
 ### Resource Production Tab (Tab 0: $x = 210..302, y = 130..175$)
 The bottom-right production tab displays the per-turn resource flow and deficits across three rows:
 - **Row 1 ($y = 136$): Raw Crops & Minerals (Sugar, Tobacco, Cotton, Furs, Ore, Silver)**:
-  - Compares gross outdoor turn production against indoor workshop worker capacity (`workshopCap`).
-  - Consumed input is rendered first (`consumed = min(workshopCap, prod)`).
-  - Any raw deficit (`deficit = max(0, workshopCap - prod)`) is rendered with Sprite 55 (authentic Red X overlay) and red number badge text (`PaletteIndex::DeficitRed`, Index 112).
-  - Any remaining harvest surplus (`surplus = max(0, prod - workshopCap)`) is rendered next.
-- **Row 2 ($y = 150$): Horses & Manufactured Goods (Horses, Rum, Cigars, Cloth, Coats)**:
-  - **Horses**: Compares breeding pasture capacity (`horseCap`, 4 or 8) against actual food-allotted breeding (`bred`). Unbred capacity slots are rendered as a horse deficit with Sprite 55 (Red X) overlay and red badge text.
-  - **Manufactured Goods**: Compares workshop capacity against outdoor ingredient production. If ingredient flow is insufficient to support full indoor manufacturing, deficit manufactured goods are rendered with Sprite 55 (Red X) overlay.
+  - Compares gross outdoor turn production (`prod`) against indoor workshop raw demand (`rawNeeded`). For normal workshops, `rawNeeded = workshopCap`; for an Iron Works (`blacksmithsHouse >= 4`), `rawNeeded = ceil(workshopCap * 2 / 3)` (`(workshopCap * 2 + 2) / 3`) to reflect the 2-Ore-to-3-Tools ratio.
+  - Outdoor production (`prod`) is rendered first, followed contiguously (`noGapAfter`, advancing at a $3\text{px}$ step from the last normal icon) by any raw deficit (`deficit = max(0, rawNeeded - prod)`) with Sprite 55 (authentic Red X overlay) and red number badge text (`PaletteIndex::DeficitRed`, Index 112).
+- **Row 2 ($y = 150$): Horses & Manufactured Goods (Horses, Rum, Cigars, Cloth, Coats, Tools, Muskets)**:
+  - **Horses**: Compares dynamic breeding pasture capacity (`horseCap`) against actual breeding (`bred`). Unbred capacity slots (`horseDeficit = max(0, horseCap - bred)`) are rendered first with Sprite 55 (Red X) overlay and red badge text, followed contiguously (`noGapAfter`, $3\text{px}$ step) by bred horses (`bred`, with count badge suppressed when `horseDeficit > 0` so no `"1"` badge collides with adjacent manufactured goods).
+  - **Manufactured Goods**: Compares `workshopCap` against `maxOutput` from `availableRaw = tileProd[raw] + stock[raw]` (plus `toolsProduced` when resolving Armory/Muskets; Iron Works computes `maxOutput = floor(availableRaw * 3 / 2)`). Actual production (`prod = min(workshopCap, maxOutput)`) is rendered first, followed contiguously (`noGapAfter`) by any deficit (`deficit = max(0, workshopCap - prod)`) with Sprite 55 (Red X) overlay.
 - **Row 3 ($y = 164$): Heavy Goods & Construction (Lumber, Hammers, Trade Goods, Tools, Muskets)**:
   - **Lumber & Hammers**: Compares carpenter capacity against outdoor lumber harvest. Consumed lumber, deficit lumber with Red X (Sprite 55), surplus lumber, and constructed hammers are displayed sequentially.
   - **Tools & Muskets**: Compares Blacksmith/Armory capacity against available raw inputs (Ore/Tools); deficits are overlaid with Sprite 55 (Red X).
@@ -135,26 +135,27 @@ $$\Delta \text{Food} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 
 ## 3. Tile Resource Yields & Improvements
 
-### Base Tile Output Formula
-For raw materials gathered on an adjacent map tile (Food, Sugar, Tobacco, Cotton, Furs, Lumber, Ore, Silver):
+### Base Tile Output Formula (`CODE_22:05d9:18c0`)
+For raw materials gathered on an adjacent map tile (Food, Sugar, Tobacco, Cotton, Furs, Lumber, Ore, Silver), `Colony::calculatePotentialWorkedTileYield` follows the exact MS-DOS evaluation order:
 
-$$\text{Tile Yield} = \left( \text{Base} + \text{River} + \text{Plow} \right) \times M_{\text{specialist}} + \text{Resource Bonus} + \text{SoL Bonus}$$
-
-Where:
-- **$\text{Base}$**: Base yield from terrain type table (`NAMES.TXT`). For Lumberjacks (`job = 5`), the `@FORESTED` table value is doubled ($\times 2$, per `FUN_15d9_18c0`).
-- **$\text{River}$**: $+1$ or $+2$ depending on minor vs. major river ($+2$ for Lumberjack in forest).
-- **$\text{Plow}$**: $+1$ if improved by Pioneer (Clearing forest transforms tile into unforested equivalent; Plowing unforested tile gives $+1$ Food/Cash crop).
-- **$\text{Road}$**: $+2$ for Lumberjack in forest and $+1$ for Ore Miner. Note: Road bonuses are added *after* the specialist doubling multiplier (i.e. $\text{Specialist} \times \text{EffectiveBase} + \text{Road}$).
-- **$\text{Coastal Water / Land Border Bonus}$**: In `FUN_15d9_18c0` / `FUN_15d9_1712`, Ocean/Sea Lane Fish base yield ($3$) is modified by the count of adjacent water tiles among the 8 neighbors: $8$ water neighbors ($0$ land) gives $-2$ ($1$ Fish), $6\text{–}7$ water neighbors ($1\text{–}2$ land) gives $-1$ ($2$ Fish), and $0\text{–}5$ water neighbors ($3+$ land) gives $+1$ ($4$ Fish). A Fishery prime resource (`resIdx = 7`) adds $+3$ Fish.
-- **$M_{\text{specialist}}$**:
-  - Regular Colonist / Free Colonist = $1.0$
-  - Expert Specialist (e.g., Expert Farmer, Master Sugar Planter) = $2.0$
-  - Indentured Servant = $1.0$ (no outdoor penalty; $-1$ penalty applies only inside colony buildings)
-  - Petty Criminal = $1.0$ (no outdoor penalty; $-2$ penalty applies only inside colony buildings)
-  - Native Convert = $1.0$ (Convert $+1$ on outdoor gathering)
-- **$\text{Resource Bonus}$**: Bonus resource tile modifier (e.g., Prime Tobacco, Minerals, Silver deposit $+2$ to $+4$).
-- **$\text{SoL Bonus}$**: Sons of Liberty bonus ($+1$ if $\ge 50\%$, $+2$ if $100\%$).
-- **Discoverer Harvest Bonus (`CODE_22:15d9:1caa`)**: On Discoverer difficulty (`difficulty == 0`), all worked outdoor tiles for agricultural and fur harvesting (`job <= 4`, i.e. Food, Sugar, Tobacco, Cotton, Furs) receive a $+1$ yield bonus to `effectiveBase` when base yield $> 0$, which is applied before specialist doubling. Industrial harvesting (Lumberjack `job == 5`, Ore Miner `job == 6`, Silver Miner `job == 7`) does not receive this bonus. On the colony center tile, secondary gathering (cash crop / furs) also receives this $+1$ Discoverer bonus.
+1. **Terrain Base & Coastal Water Modifier:** Start from `NAMES.TXT` terrain yield (`0` base terminates early). On ocean/sea lane fishing (`job == 8`), adjust Base ($3$) by the number of water tiles among the $8$ neighbors: $8$ water neighbors ($0$ land) $\to -2$ ($1$ Fish), $6\text{–}7$ water neighbors ($1\text{–}2$ land) $\to -1$ ($2$ Fish), $0\text{–}5$ water neighbors ($3+$ land) $\to +1$ ($4$ Fish).
+2. **Positive SoL Bonus & Specialist Multiplier:**
+   - If $\text{yield} > 0$ and $\text{solMod} > 0$ ($+1$ for $\text{SoL} \ge 50\%$, $+2$ for $\text{SoL} = 100\%$), add $\text{solMod}$ *before* specialist scaling.
+   - If the colonist is the matching Expert Specialist (`citizenProfession == job`) and $\text{yield} > 0$:
+     - Food jobs (`job == 0` Farmer, `job == 8` Fisherman): add $+(2 + \max(0, \text{solMod}))$.
+     - Non-food outdoor jobs (`1..7`): double yield ($\times 2$).
+3. **Prime Resource Bonus & Silver Exhaustion:** Add `primeBonus` ($\times 2$ if negative multiplier resource like Mineral Deposits/Prime Silver, or $+\text{pb}$ doubled for Expert; Fishery resource `resIdx == 7` adds $+3$, becoming $+6$ for Expert Fisherman). Exhausted silver mines clamp non-expert/non-road output.
+4. **Lumberjack Forest Doubling:** For Lumberjack (`job == 5`), double yield ($\times 2$).
+5. **Improvement & River Bonuses (`mult`):** Using $\text{mult} = 2$ if Lumberjack (`job == 5`) or non-food Expert (`isExpert && !isFoodJob`), else $\text{mult} = 1$ (skipped on exhausted silver):
+   - **Road** (`layer1 & 0x0A`) for `job` in `4..7` (Furs, Lumber, Ore, Silver): $+\text{mult}$.
+   - **Plow** (`layer1 & 0x40`) for `job <= 3` (Food, Sugar, Tobacco, Cotton): $+\text{mult}$.
+   - **River** (`layer0 & 0x40`) on non-water (`job != 8`): $+\text{mult}$ (doubled to $+2 \times \text{mult}$ on Major River `layer0 & 0x80` when no other improvement bonus has already been added).
+6. **Docks Gate, Henry Hudson, Difficulty, Convert & Tory Penalty:**
+   - Ocean/water tiles (`job == 8`) yield $0$ if Docks are unbuilt (unless Expert Fisherman).
+   - **Henry Hudson:** Doubles Furs (`job == 4`, $\times 2$).
+   - **Discoverer Harvest Bonus (`difficulty == 0`):** $+1$ when $\text{yield} > 0$ strictly for `job <= 4` (Food, Sugar, Tobacco, Cotton, Furs). Industrial jobs (Lumber `5`, Ore `6`, Silver `7`) and Ocean Fish (`8`) do not receive this bonus.
+   - **Native Convert (`profession == 27`):** $+1$ when $\text{yield} > 0$ for `job <= 4 || job >= 8`.
+   - **Tory Inefficiency (`solMod < 0`):** Subtracted at the end for $\text{job} \ne 0$ (Land Farmers exempt), clamped $\ge 0$.
 
 ### Colony Center Tile Yield Formulas
 When a settlement is founded, the colony center square clears underlying forests/jungles and provides sustenance and native resources:
@@ -185,22 +186,14 @@ In DOS Colonization (`VICEROY.EXE` offset `0x1D8D0` + `0xC8` / `0xDE`), the 8 ti
 ### Colony Mini-Map Worked Tile & Worker Visual Layout
 On the $3 \times 3$ mini-map ($x = 224..295, y = 32..103$):
 - **Worked Tiles Yield Badges & Spacing:**
-  - Solid black number badge ($5 \times 7$ rect with white numeral) is drawn at $y = \text{py} + 2$ with height 7 ($\text{py} + 2 .. \text{py} + 8$).
-  - Starting X for badge: $x = \text{px} + 2$ when yield count $> 4$, and $x = \text{px} + 3$ when yield count $\le 4$.
-  - **Resource Icons Layering & Fan-out:**
-    - In MS-DOS Colonization, repeating resource icons are drawn *first*, starting under the badge, and the solid black badge overlays the first icon.
-    - Starting X for icons:
-      - For $7\text{px}$-wide sprites (Corn 22, Fish 57) when $\text{count} \le 4$: $\text{iconsStartX} = \text{actualStartX} + 3$, stepping by $5\text{px}$ ($\text{minStep} = 5, \text{defaultStep} = 5$).
-      - For $10\text{px}$-wide sprites (Cotton 25, Lumber 27, Ore 28) and Fish $> 4$: $\text{iconsStartX} = \text{actualStartX} + 2$, stepping by $4\text{px}$ ($\text{minStep} = 3, \text{defaultStep} = 4$).
-    - Vertical alignment:
-      - 10px-wide sprites (Cotton, Lumber, Ore) and Fish (57) have transparent top padding in `ICONS.SS`; drawing at $y = \text{py} + 1$ ($\text{startY} - 1$) aligns their main body with the badge at $\text{py} + 2..8$.
-      - Corn (22) has top stalk pixels at $y = 0$; drawing at $y = \text{py}$ ($\text{startY} - 2$) aligns its stalk with tile row 1 and ears with $\text{py} + 2..8$.
-  - **Center tile (Colony):**
-    - Top row (Food): Badge ($5 \times 7$) at $\text{px} + 6, \text{py} + 2$, single Corn icon at $\text{px} + 12, \text{py} + 1$.
-    - Bottom row (Secondary: Ore/Lumber): Badge at $\text{px} + 3, \text{py} + 15$ with 4 resource icons across $\text{px} + 8..23$ drawn at $\text{py} + 14$ with step 4.
+  - Starting X for worked tile yields: $x = \text{px} + 4, y = \text{py} + 2$.
+  - In MS-DOS Colonization, repeating resource icons fan out across the tile with tight packing down to $1\text{px}$ step (`availableWidth = 20, center = false, defaultStep = 3, minStep = 1`).
+  - For high yields (such as 20 Lumber or 14 Fish), icons compress to $\text{step} = 1$, rendering all count icons tightly packed into a continuous block/strip extending across the tile frontage.
+  - For moderate yields (such as 6 Ore or 6 Tobacco), icons fan at $\text{step} = 2$ or $3$.
+  - A solid black number badge ($5 \times 7$ for 1 digit, $9 \times 7$ for 2 digits) is superimposed on top of the icons at $(x = \text{px} + 4, y = \text{py} + 2)$ without horizontal indent.
+  - Worked map tiles always display their count badges (both in Number Mode and default mode when icons are compressed).
 - **Worker Sprite Placement:**
-  - Standard colonists (Free Colonist, Indentured Servant, Petty Criminal, Specialists other than Lumberjack) stand on the right at $\text{workerX} = \text{px} + 14, \text{workerY} = \text{py} + 9$, so feet rest at the tile bottom ($\text{py} + 21$) and heads clear the top resource yield icons ($\text{py} + 2..8$).
-  - Only the Expert Lumberjack ($\text{Sprite } 86$), which features a wide footprint with sawhorse/shelter, is aligned on the left at $\text{workerX} = \text{px} + 2, \text{workerY} = \text{py} + 8$. Non-specialist lumberjacks (e.g. Petty Criminal assigned to forestry) are standard colonist sprites and remain on the right at $\text{px} + 14$.
+  - Colonists assigned to worked tiles (Free Colonists, Specialists, Native Converts) stand on the right half of the tile at $\text{workerX} = (\text{dy} == -1 ? \text{px} + 13 : \text{px} + 14)$ and $\text{workerY} = \text{py} + 6$ with a 2px drop shadow, grounding feet at $\text{py} + 21$ inside the tile boundary and drawn *after* (above) the resource icons.
 
 ### Colonist Profession Selection Menu Formulas & Yields
 When clicking on a colonist in the colony view (on grass, on a surrounding mini-map tile, or inside a building), the profession selection dialog opens:
@@ -256,15 +249,26 @@ Raw materials stored in the warehouse are converted into processed manufactured 
 | Tools | Armory $\to$ Arsenal | Muskets | Master Gunsmith |
 
 ### Conversion Formula
-Inside a manufacturing building with $N$ assigned workers:
+Inside a manufacturing building with $N$ assigned workers (`Colony::calculateIndoorWorkerProduction`):
 
-$$\text{Raw Units Used} = \min(\text{Warehouse Raw Goods}, \text{Maximum Work Capacity})$$
-$$\text{Output Produced} = \sum_{i=1}^{N} \left( \text{Base Building Rate} \times M_{\text{worker}, i} + \text{SoL Bonus} \right) \times M_{\text{Factory}}$$
+$$\text{Worker Output}_i = \max(0, \text{Base}_i + \text{SoL Mod}) \times M_{\text{expert}, i}$$
+$$\text{Raw Units Used} = \min(\text{Warehouse/Flow Raw Goods}, \text{Maximum Work Capacity})$$
 
 Where:
-- Building levels: In the save file bitmask representation, building tier is encoded cumulatively: Tier 1 = 1 (`0b001`), Tier 2 = 3 (`0b011`), Tier 3 = 7 (`0b111`). Tier 1 (House/Shop) = Base 3; Tier 2 (Trading Post/Storehouse) = Base 6; Tier 3 (Factory) = Base 6 with $M_{\text{Factory}} = 1.5$ multiplier on total output (output 9 for standard colonist, 18 for Master specialist).
-- Expert craftsman doubles worker output ($M_{\text{worker}} = 2.0$).
-- 1 Unit of Raw Good produces exactly 1 Unit of Finished Good (1:1 conversion ratio). In the Colony Screen Resource Output view, gross manufacturing capacity is displayed rather than clamping to raw inventory stock.
+- **Building tiers (`getBuildingTierForOccupation`):** Cumulative save-file bitmasks map Tier 1 (`flags >= 1`) $\to \text{Base} = 3$, Tier 2 (`flags >= 2`) $\to \text{Base} = 6$, and Tier 3 Factory (`flags >= 4`) $\to \text{Base} = 9$ (e.g., $9$ units for a free colonist or $18$ for a matching specialist at $0\%$ SoL; with $\ge 50\%$ SoL, $(9 + 1) \times 2 = 20$). Note: Carpenter (`occupation = 13`) caps at Tier 2 (`Base = 6`).
+- **Unfree penalty:** Indentured Servants and Petty Criminals subtract $1$ from `baseW` (when `baseW > 1`).
+- **Expert Craftsman:** Matching specialist doubles output ($M_{\text{expert}} = 2$, applied *after* $\text{SoL Mod}$).
+- **Conversion Ratios:** Standard workshops convert raw goods to finished goods at a $1:1$ ratio. **Iron Works** (`blacksmithsHouse >= 4`) converts **2 Ore $\to$ 3 Tools** ($1.5\times$ yield: `maxOutput = (availableRaw * 3) / 2`, `rawNeeded = (workshopCap * 2 + 2) / 3`).
+
+### Authentic 15-Slot PRNG Building Lot Layout (`VICEROY.EXE:0x5d9:0x144a`, `0x25c24..0x25d9f`)
+Each colony lot arranges its $15$ building chains (`0..14`) into $15$ physical screen slots (`0..6` size `23x27`, `7..10` size `44x22`, `11..12` size `53x37`, slot `13` Fortification `(123, 106)`, slot `14` Docks `(123, 55)`) deterministically from the save file tail `seedBase` (`TailData::seedBase`, `0x260..0x263`) and colony map coordinates `(x, y)`:
+- **Seed & LCG (`0x5d9:0x144a`, `0x10f6:0x08`):**
+  $$s_0 = (\text{seedBase} + (\text{colony}.y \ll 8) + \text{colony}.x) \bmod 2^{32}$$
+  $$s_{k+1} = (s_k \times \texttt{0x41C64E6D} + \texttt{0x3039}) \bmod 2^{32}, \quad \text{randRange}(lo, hi) = lo + \left(\left\lfloor \frac{s_{k+1}}{2^{16}} \right\rfloor \bmod (hi - lo + 1)\right)$$
+- **Slot Permutation & Inverse Chain Mapping (`0x25caa..0x25d9a`):**
+  - Size groups have counts `{7, 4, 2, 1, 1}` starting at offsets `{0, 7, 11, 13, 14}`. Each `i = 0..14` claims a random unoccupied slot `k` in its size group via retry (`while perm[k] >= 0`).
+  - Chain `ch` is placed at physical slot `perm[kChainOrd[ch]]` using `kChainOrd[15] = {13, 7, 14, 11, 8, 9, 0, 1, 2, 3, 4, 5, 10, 12, 6}`.
+  - Unbuilt slots (`0..12`) render backdrop trees from `BUILDING.SS` (Sprite `44` for slots `0..6`, Sprite `43` for slots `7..10`, Sprite `42` for slots `11..12`). Synthetic test colonies with `seedBase == 0` fall back to static colony layouts.
 
 ### Indoor Worker Frontage & Dynamic Positioning Formula
 Indoor colonists standing in front of colony buildings are dynamically distributed across the building's frontage:
@@ -292,35 +296,43 @@ Indoor colonists standing in front of colony buildings are dynamically distribut
 ### Number Mode & Compacted Quantity Badge Rules
 Resource icons displayed on the colony screen (settlement lot buildings, 3x3 surrounding terrain tiles, middle section production breakdown, and cargo production summary) follow authentic compaction and badge visibility rules:
 
-1. **Distinguishable Icons vs. True Compaction:**
-   - In *Colonization*, icons naturally overlap as a fan/stack across map tiles (e.g. 3–5 food or ore icons on a $24\text{px}$ tile) and in cargo summary slots. Overlapping icons remain visually distinguishable as long as the spacing between successive icons is at least $\text{minStep}$ (typically $2\text{px}$ to $4\text{px}$).
-   - An icon stack is **only truly compacted** when all $\text{count}$ icons cannot fit within the available frontage with at least $\text{minStep}$ spacing:
-     $$\text{stepToFit} = \begin{cases} \text{defaultStep} & \text{if } \text{count} \le 1 \\ \lfloor (\text{availableWidth} - \text{spriteW}) / (\text{count} - 1) \rfloor & \text{if } \text{count} > 1 \end{cases}$$
-     $$\text{isCompacted} = (\text{count} > 1) \land \left( \text{availableWidth} < \text{spriteW} \lor \text{stepToFit} < \text{minStep} \right)$$
-   - If $\text{stepToFit} \ge \text{minStep}$:
-     - $\text{isCompacted} = \text{false}$.
-     - All $\text{count}$ icons are drawn across the available space with $\text{step} = \min(\text{defaultStep}, \text{stepToFit})$.
-     - When Number Mode is off, **no number badge is drawn**; each icon remains visible and distinguishable.
-   - If $\text{stepToFit} < \text{minStep}$:
-     - $\text{isCompacted} = \text{true}$.
-     - The icons cannot be distinguished individually without crowding.
-     - Icons are compressed down to $\text{minStep}$, and a solid black badge with the exact count in white `FontType::Tiny` (`FONTTINY.FF`) is drawn on top.
+1. **Compacted vs. Uncompacted Fanning Rules (`VICEROY.EXE:0x2ee4..0x3046`):**
+   - In *Colonization*, resource quantity displays operate in one of two distinct modes based on whether all $\text{count}$ icons can fit within the slot's $\text{availableWidth}$ with at least $\text{minStep}$ spacing:
+     $$\text{minRequiredWidth} = \text{spriteW} + (\text{count} - 1) \times \text{minStep}$$
+     $$\text{isCompacted} = (\text{count} > 1) \land (\text{minRequiredWidth} > \text{availableWidth})$$
+   - **Mode A: Compacted Item (`isCompacted == true`):**
+     - When individual icons cannot fit with distinguishable spacing, the slot is compacted.
+     - **Always displays the number badge** (`shouldDrawNumber = true`), in **both** Number Mode enabled and disabled.
+     - Draws **exactly ONE representative icon** immediately adjacent to the badge:
+       $$\text{boxX} = \text{actualStartX}, \quad \text{iconsStartX} = \text{boxX} + \text{boxW}, \quad \text{numIcons} = 1$$
+     - Examples in MS-DOS ground truth: Town Hall (19 bells $\to$ `[19]` + 1 bell), Fur Trader (21 coats $\to$ `[21]` + 1 coat), Blacksmith (14 tools $\to$ `[14]` + 1 tool), Stables (10 horses $\to$ `[10]` + 1 horse), Lumberjack tile (20 lumber $\to$ `[20]` + 1 lumber), Fisherman tile (14 fish $\to$ `[14]` + 1 fish), Dock grass food (21 food $\to$ `[21]` + 1 corn), Dock grass bells (19 bells $\to$ `[19]` + 1 bell), Bottom-right coats (`[21]` + 1 coat), and deficit rows (`[count]` + 1 icon).
+   - **Mode B: Uncompacted Fanned Icons (`isCompacted == false`):**
+     - All $\text{count}$ icons are rendered across the slot:
+       $$\text{step} = \min\left(\text{defaultStep}, \; \max\left(\text{minStep}, \; \left\lfloor \frac{\text{availableWidth} - \text{spriteW}}{\text{count} - 1} \right\rfloor \right)\right)$$
+     - **Number Mode Disabled (Default):** NO number badge is drawn. The icons fan cleanly across the slot (e.g. Tobacconist 4 cigars, Church 12 crosses, Center tile 7 corn and 6 tobacco, Bottom-right 6 tobacco, 12 ore, 4 cigars).
+     - **Number Mode Enabled (`'N'` toggle):** The number badge is drawn superimposed on top of the first icon at $\text{boxX} = \text{actualStartX}$. The remaining icons fan out to the right behind/past the badge without any horizontal shifting of the icon strip.
+   - **Per-Building Lot Geometry (`ColonyLotWidget`):**
+     - **Town Hall (Liberty Bells):** `(layout.townHall.x + 4, layout.townHall.y + 3)`, `availableWidth = 28, defaultStep = 3, minStep = 1` (at high output, step compresses to 1px so all bells tightly overlap to form a solid continuous block, with badge superimposed on top).
+     - **Church (Crosses):** `(layout.church.x + 2, layout.church.y + 3)`, `availableWidth = 34, defaultStep = 2, minStep = 2` (fits up to 15 crosses; at 12 crosses, fans cleanly across 24px with step 2).
+     - **Workshops (Cigars, Coats, Cloth, Rum, Tools, Muskets):** `(pos.x - 2, pos.y - 1)`, `availableWidth = 24..28, defaultStep = 3, minStep = 1` (low outputs like 4 cigars fan at step 3; large outputs like 14 tools or 21 coats compress to step 1 into a solid continuous block, with badge superimposed on top).
+     - **Carpenter's Shop (Hammers):** `(layout.carpentersShop.x + 1, layout.carpentersShop.y + 3)`, `availableWidth = 26, defaultStep = 3, minStep = 1` (compresses to step 1 into a solid continuous block of hammers).
+     - **Stables (Horses):** `(layout.stables.x + 3, layout.stables.y + 12)`, `availableWidth = 20, defaultStep = 7, minStep = 3`.
 
 2. **Number Badge Visibility & Fanned Icon Stacking:**
    $$\text{shouldDrawNumber} = \text{drawNumber}$$
    - **Number Mode Inactive (Default):** Numbers are disabled across mini-map tiles, building lots, dock grass, and the resource production tab. Repeating commodity icons fan naturally across the available slot without any number badges.
    - **Number Mode Active (`'N'` key toggle):** All resource stacks (mini-map worked tiles, center colony tile, building production slots, dock grass food/bells/crosses, and the bottom-right resource production tab) display solid black badges with the exact count in white `FontType::Tiny` (`FONTTINY.FF`).
    - **Unindented Superimposed Badges:** Resource icons are **never indented** to make room for numbers; they always start at their natural baseline (`iconsStartX = actualStartX`). When Number Mode is active, the number badge is drawn directly on top of (superimposed above) the first icon at `(actualStartX, startY)`. Toggling Number Mode (`'N'`) draws or removes the badge in place with 0 pixels of horizontal shifting across all icons.
-   - **Mini-Map Worked Tiles & Center Colony Tile:** On $24 \times 24$ mini-map tiles, resource icons span up to 24px across the tile with `availableWidth = 24`, `center = true`, and $\text{defaultStep} = 8$. When few icons are present (such as 1 or 2 icons), they form a natural cluster with maximum step 8 (icon + 1px spacer) and are centered horizontally within the tile (`centerShift = (24 - totalSpan) / 2`). When 3, 4, or 5+ icons are produced, the icons fan out and expand across the entire tile frontage (`fitStep = (24 - spriteW) / (numIcons - 1)`), utilizing the full horizontal tile space (step 5 for 4 icons, step 4 for 5 icons). The center colony tile applies this horizontal centering to both its top row (primary food yield) and bottom row (secondary yield over palisade base). In Number Mode, the badge is drawn on top at the same $x$ coordinate.
+   - **Mini-Map Worked Tiles & Center Colony Tile:** On $24 \times 24$ mini-map tiles, worked tile resource icons start at $(x = \text{px} + 4, y = \text{py} + 2)$ with `availableWidth = 20`, `defaultStep = 3`, and `minStep = 1`. Large outputs (such as 20 Lumber or 14 Fish) compress to $\text{step} = 1$, tightly packing all icons into a continuous block/strip extending across the tile frontage to the worker on the right, with the count badge superimposed on top on the left. The center colony tile renders its primary food yield on the top row and secondary yield on the bottom row over the palisade base.
 
 ### Warehouse Storage Capacity, Spoilage & Expansion Formula
-Each colony has a maximum storage capacity for each of the 16 cargo commodities, determined by warehouse construction tier:
+Each colony has a maximum storage capacity for each of the $16$ cargo commodities, determined by effective warehouse level ($\text{level} = \max(\text{colony.unkb}[0], (\text{buildings.warehouse} \ge 2) ? 2 : (\text{buildings.warehouse} \ge 1 ? 1 : 0))$):
 
-$$\text{Warehouse Capacity} = \begin{cases} 100 & \text{if no warehouse built (`colony.buildings.warehouse == 0`)} \\ 200 & \text{if Warehouse constructed (`colony.buildings.warehouse == 1`)} \\ 300 & \text{if Warehouse Expansion constructed (`colony.buildings.warehouse >= 2`)} \end{cases}$$
+$$\text{Warehouse Capacity} = (\text{level} + 1) \times 100 = \begin{cases} 100 & \text{if } \text{level} = 0 \\ 200 & \text{if Warehouse constructed ($\text{level} = 1$)} \\ 300 & \text{if Warehouse Expansion constructed ($\text{level} \ge 2$)} \end{cases}$$
 
 - **Visual Rendering**:
-  - The Warehouse is rendered on the colony lot using Sprite 15 (44x22) in `BUILDING.SS`.
-  - When upgraded to **Warehouse Expansion** (tier 2, cumulative bitmask value 3), the building maintains Sprite 15, and an authentic white number `"2"` with 1px black drop shadow is superimposed in the middle of the warehouse (`layout.warehouse.x + 22, layout.warehouse.y + 8`) using `FontType::Tiny` (`FONTTINY.FF`).
+  - **Shared Chain 5 Slot (Warehouse + Stables):** Warehouse and Stables occupy the same Chain 5 lot slot and render with `BUILDING.SS` Sprite `47` (combined fenced stables + warehouse) when both are present, Sprite `46` when only Stables are built, or Sprite `15` when only Warehouse is built.
+  - **Draw Order & Level Indicator:** If Stables are constructed (`colony.buildings.stables > 0`), the `horseCap` icon strip is drawn first at `(layout.stables.x, layout.stables.y + 10)`. Effective warehouse level (`std::max(colony.unkb[0], (buildings.warehouse >= 2) ? 2 : buildings.warehouse)`) is evaluated after; when $> 1$ (Warehouse Expansion), white numeral `"2"` (`PaletteIndex::White`) is rendered **on top** at `(layout.warehouse.x + 21, layout.warehouse.y + 8)` (`TextAlign::Left`, `FontType::Tiny`).
 - **Warehouse Bar Rendering**:
   - If a commodity's stored quantity $\text{stock}[s] > \text{Capacity}$, the entire quantity string is displayed in `PaletteIndex::DarkRed` to warn the player of upcoming spoilage.
   - If $100 \le \text{stock}[s] \le \text{Capacity}$, the hundreds digit is rendered in `PaletteIndex::StockYellow` and the remainder in `PaletteIndex::StockBlue`.
@@ -332,9 +344,9 @@ $$\text{Warehouse Capacity} = \begin{cases} 100 & \text{if no warehouse built (`
   - Triggers the `@SPOIL1` notification alert for human players with the colony name, spoiled tonnage, and cargo name.
 
 ### Horse Breeding Formula
-Surplus food is automatically converted into horses if the colony owns at least 2 horses and food balance is positive:
-$$\text{Horses Bred} = \min\left( \text{Current Horses}, \left\lfloor \frac{\Delta \text{Food}}{2} \right\rfloor \right)$$
-Horses bred are added to the colony's horse stock, and twice that amount of surplus food is consumed ($2 \times \text{Horses Bred}$).
+Surplus food is automatically converted into horses (`Colony::calculateHorseBreeding`) when the colony holds at least $2$ horses and food surplus ($\text{Gross Food} - 2 \times \text{Population}$) is positive:
+$$\text{Horses Bred} = \min\left(\left\lceil \frac{\text{Stored Horses}}{\text{Stables} ? 25 : 50} \right\rceil \times 2,\; \left\lfloor \frac{\text{Food Surplus} + 1}{2} \right\rfloor,\; \max(0, \text{Warehouse Capacity} - \text{Stored Horses})\right)$$
+Horses bred are added to the colony's horse stock, bounded by pasture breeding capacity and remaining warehouse capacity.
 
 ### Construction Rush Buying Formula
 When rush-buying a construction project (`@BUYME0` / `@BUYME1`):
@@ -373,13 +385,15 @@ In the construction view (View Mode 2), accumulated hammers are rendered using s
 Liberty Bells generate revolutionary sentiment across the colony.
 
 ### Bell Production Formula
-$$\text{Bells per Turn} = \text{Town Hall Base} + (\text{Statesmen Output} \times M_{\text{Jefferson}}) \times M_{\text{Printing/Newspaper}}$$
-
-- Town Hall base = $1$ Bell (Free).
-- Regular colonist = $+3$ Bells.
-- Elder Statesman = $+6$ Bells (base $+3 \times 2$).
-- Thomas Jefferson (Founding Father 20) grants $+50\%$ ($1.5\times$) specifically to statesman bell yield ($\lfloor \text{yield} \times 3 / 2 \rfloor$).
-- Printing Press = $+50\%$ ($1.5\times$); Newspaper = $+100\%$ ($2.0\times$) applied to total bell output.
+`Colony::calculateBellProduction` computes bells per turn cumulatively in order:
+1. **Base & Town Hall Workers:**
+   $$\text{Bells}_0 = (\text{Town Hall built} ? 1 : 0) + \sum_{i \in \text{Town Hall}} \max(0, \text{Base}_i + \text{SoL Mod}) \times M_{\text{expert}, i}$$
+   where $\text{Base}_i = 2$ for Indentured Servants / Petty Criminals or $3$ otherwise, and $M_{\text{expert}, i} = 2$ for Elder Statesmen ($1$ otherwise).
+2. **Thomas Jefferson (Founding Father):** Adds $+50\%$ to current total ($\text{Bells} \leftarrow \text{Bells} + \lfloor \text{Bells} / 2 \rfloor$).
+3. **Thomas Paine (Founding Father):** Adds $+\text{Tax Rate}\%$ to current total ($\text{Bells} \leftarrow \text{Bells} + \lfloor \text{Bells} \times \text{TaxRate} / 100 \rfloor$).
+4. **Printing Press / Newspaper:**
+   - Printing Press (`printingPress == 1`): Adds $+50\%$ to current total ($\text{Bells} \leftarrow \text{Bells} + \lfloor \text{Bells} / 2 \rfloor$).
+   - Newspaper (`printingPress >= 2`): Doubles current total ($\text{Bells} \leftarrow \text{Bells} \times 2$).
 
 ### Sons of Liberty Percentage
 $$\text{SoL \%} = \min\left(100, \left\lfloor \frac{\text{Accumulated Liberty Bells}}{\text{Colony Population} \times K_{\text{diff}}} \times 100 \right\rfloor\right)$$
@@ -408,19 +422,14 @@ Where $K_{\text{diff}}$ difficulty divisor:
 ## 6. Crosses, Religious Freedom & Immigration
 
 ### Cross Accumulation & Docks Queue
-Colonies produce crosses each turn:
-- Base cross production: $1$ Cross/turn (every colony produces 1 base cross even without a church).
-- If `colony.buildings.church == 1` (Church): Base increases to $2$ Crosses/turn (`NAMES.TXT` Church yield).
-- If `colony.buildings.church == 2` (Cathedral): Base increases to $4$ Crosses/turn (`NAMES.TXT` Cathedral yield).
+Colonies produce crosses each turn (`Colony::calculateCrossProduction`):
+- Base cross production: $1 + (\text{church} \ge 1 ? 1 : 0) + (\text{church} \ge 2 ? 1 : 0)$ Crosses/turn ($1$ with no church, $2$ with Church, $3$ with Cathedral).
 
 #### Preacher Production Formula
-Colonists assigned to preach in the church (occupation 16: Firebrand Preacher) contribute additional crosses:
-- Free Colonist / standard colonist: $+3$ Crosses
-- Expert Firebrand Preacher: $+6$ Crosses
-- Indentured Servant: $+2$ Crosses ($-1$ indoor penalty)
-- Petty Criminal: $+1$ Cross ($-2$ indoor penalty)
-When a Cathedral is constructed, the preacher's cross output is doubled ($\times 2$).
-William Penn (Founding Father 21) grants a $+50\%$ bonus ($\lfloor \text{yield} \times 3 / 2 \rfloor$) specifically to the preacher cross yield across all player colonies.
+Colonists assigned to preach in the church (occupation 16: Firebrand Preacher) contribute additional crosses (`Colony::calculateIndoorWorkerProduction`):
+- Base rate before modifiers: $\max(0, (M_{\text{expert}} ? 6 : \text{baseW}) + \text{SoL Mod})$, where $\text{baseW} = 2$ for Indentured Servants / Petty Criminals or $3$ for Free Colonists.
+- When a Cathedral (`church >= 2`) is constructed, each preacher's cross output is doubled ($\times 2$).
+- William Penn (Founding Father 21) grants a $+50\%$ bonus ($\text{output} \leftarrow \text{output} + \lfloor \text{output} / 2 \rfloor$) specifically to preacher cross output across all player colonies.
 
 ### Next Immigrant Cost Formula
 The number of crosses required to produce the $N$-th European immigrant recruit on the docks:
@@ -611,13 +620,14 @@ The Continental Congress screen composites all 25 fathers onto `CCBKGD.PIK` in t
 ## 9. European Economy, Pricing & Taxes
 
 ### Market Volume & Price Fluctuation
-European commodity prices adjust dynamically based on net transaction volume:
+European commodity prices adjust dynamically based on net transaction volume tracked persistently in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets):
 
-$$\text{Price Adjustment Trigger}: \sum \text{Tons Traded} \ge V_{\text{threshold}}$$
+$$\text{Price Adjustment Trigger}: \text{commodityTradeAccumulators}[\text{cargo} - 1] \ge V_{\text{threshold}}$$
 
 - **Volume Threshold:** $V_{\text{threshold}} \approx 100 \times \text{Base Price} \times \text{Difficulty Scale}$.
-- If net exported tons exceeds threshold $\to$ Price drops by $1$ gold (down to commodity price floor).
-- If net imported tons exceeds threshold $\to$ Price rises by $1$ gold (up to commodity price ceiling).
+- If net exported tons exceeds threshold $\to$ Price drops by $1$ gold (down to commodity price floor), and accumulator resets.
+- If net imported tons exceeds threshold $\to$ Price rises by $1$ gold (up to commodity price ceiling), and accumulator resets.
+- **Save Game Persistence:** Persisting `commodityTradeAccumulators` in `TailData` guarantees that market volume drift is preserved across game sessions rather than resetting to zero on reload.
 
 ### Price Caps & Floors
 
@@ -711,8 +721,9 @@ If a unit possesses $S > 0$ sub-points at the start of a move into an adjacent p
 
 $$S \leftarrow \max(0, S - C)$$
 
-#### Passability Constraints
+#### Passability Constraints & High Seas Boundary
 - **Naval Units:** Passable only on Ocean, Sea Lane, Lake, or friendly coastal colony harbors.
+- **High Seas & Transatlantic Boundary (`TailData::mapTileBitmask`, `0x000..0x209`):** A $58 \times 72$ bitmask (4,176 bits) designating the Atlantic Ocean High Seas corridor. Ships navigating onto high seas tiles along the eastern edge receive the order/prompt to sail to Europe (`ORDERS.TXT @SAILTOEUROPE`). This bitmask also provides precomputed global connectivity for naval pathfinding.
 - **Land Units:** Passable on land tiles (including mountains, hills, plains, forests). Cannot enter open water unless boarding a friendly naval transport occupying the target tile.
 - **Wagon Trains:** Impassable on Mountains unless the mountain tile has a completed Road improvement.
 
@@ -958,6 +969,7 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
 ### Tribal Alarm & Tension Formula
 $$\text{Tension} = \text{Base Aggression} + \frac{\text{Colony Population}}{\text{Distance to Village}} + \text{Armed Units Encroaching} - \text{Missionary Bonus}$$
 
+- **Global Tension Tracker (`TailData::tribeTrackers[12]`, `0x226..0x23D`):** Tracks accumulated tribal alarm, treaty friction, and barter transaction volume for each of the 8 native nations (Inca `[0]`, Aztec `[1]`, Maya `[2]`, Cherokee `[3]`, Iroquois `[4]`, Sioux `[5]`, Apache `[6]`, Tupi `[7]`). Values start at baseline levels (`2..9`) and climb into thousands (`3,000..8,500+`) in late-game sessions.
 - **Land Encroachment:** Founding a colony or plowing within 1 tile of an Indian village increases alarm by $+20$/turn.
 - **Pocahontas:** Caps native alarm and reduces tension accumulation rate by $50\%$.
 - **Jesuit Missionary:** Stationing an Expert Jesuit Missionary in a village converts natives into **Native Converts** with rate:
@@ -966,9 +978,14 @@ $$\text{Tension} = \text{Base Aggression} + \frac{\text{Colony Population}}{\tex
 ### Native Land Purchase & Colonist Movement Formula (`@INDIANLAND`)
 When assigning a colonist or outside unit onto an Indian-claimed tile in `ColonyScreen`:
 
-1. **Claim Detection**:
+1. **Claim Detection & Totem Pole Rendering**:
    - Tile layer 2 owner bits `(l2 >> 4) & 0x0F` in $[4..11]$ (Tribe index = $\text{owner} - 4$), or active native village within Chebyshev distance $\le 1$.
    - Unclaimed / European tiles have $\text{owner} < 4$.
+   - **Totem Pole Icon (`ICONS.SS:108` at `(px + 8, py + 4)`):** Drawn in the colony $3\times3$ surroundings view (`ColonySurroundingsWidget.cpp`, `VICEROY.EXE:0x26479..0x264af`) to demarcate Indian-claimed territory. The totem pole is suppressed if:
+     - The tile has been improved with a Road (`Layer 1` bit `0x10`) or Plowing (`Layer 1` bit `0x20`), indicating prior European clearing (`VICEROY.EXE:0x87ba`).
+     - The colony nation possesses *Peter Minuit* (Father 2), waiving all indigenous land claims (`VICEROY.EXE:0xa946..0xa95e`).
+     - The tile is European-owned (`Layer 2` owner `0..3`).
+     - The tile is water or contains a prime natural resource.
 
 2. **Exemption**:
    - If *Peter Minuit* (Father 2) or *Paul Revere* (Father 12) is in the Continental Congress, no payment or dialog is required; assignment proceeds immediately.
@@ -989,6 +1006,110 @@ When assigning a colonist or outside unit onto an Indian-claimed tile in `Colony
    - **Option 2 ("You are mistaken; this is OUR land now!")**:
      - Layer 2 tile owner is updated to `colony.nation`, colonist is assigned to the tile, and tribal aggression increases:
        $$\text{aggr}_{\text{new}} = \min(100, \text{aggr}_{\text{current}} + 20)$$
+
+---
+
+### Scout Indian Village Audiences & Fog Shroud Revelation
+
+When a Scout enters a native village and chooses **"Ask to Speak with Chief"** (`NAMES.TXT @ACTIONS` action 3):
+
+1. **Hostile Execution Check**:
+   If the tribe's attitude is `Angry` or `War` and the village's panic level exceeds $70$, the scout may be executed for breaking taboos (`@CHIEFKILL`). The scout unit is removed.
+
+2. **First-Time vs. Subsequent Visits (`village.state.scouted`)**:
+   - **Already Scouted (`village.state.scouted == true`)**:
+     The Chief greets with `@CHIEFBORED` ("The {%STRING0} are always pleased to welcome {%STRING1} travelers.") and repeats the village's primary skill and demanded goods. No further rewards or map revelations are granted.
+   - **First Audience (`village.state.scouted == false`)**:
+     The village is marked as scouted (`village.state.scouted = true`). A roll $r \in \{1, 2, 3\}$ determines the primary boon:
+
+3. **Outcome 1: Guides (`@CHIEFGUIDES` & `@WELLSEASONED`)**:
+   - If the scout is a regular colonist scout (`profession == 23`), the scout is promoted to **Seasoned Scout** (`profession = 22`).
+   - The chief presents `@CHIEFGUIDES`, followed by the congratulatory banner `@WELLSEASONED` ("Our Scouts have improved to Seasoned status, Your Excellency.").
+   - If the unit is already a Seasoned Scout, the roll is rerolled to 2 or 3.
+
+4. **Outcome 2: Tales of Nearby Lands (`@CHIEFAREA` Shroud Revelation)**:
+   - The viewport centers on the village coordinates $(v_x, v_y)$.
+   - The chief presents `@CHIEFAREA` with the native chieftain portrait (`IND<tribe>A<attitude>.SS`).
+   - A $13 \times 13$ tile bounding box ($dx \in [-6, +6], dy \in [-6, +6]$) centered on $(v_x, v_y)$ is processed:
+     - **Inner Core ($|dx| \le 1$ and $|dy| \le 1$)**: All 9 surrounding tiles are unconditionally revealed (both land and water).
+     - **Outer Area ($|dx| > 1$ or $|dy| > 1$)**: A tile $(x, y)$ is revealed **if and only if**:
+       1. The tile is **Land** (`MapTile::water == 0` and base terrain is not ocean/sea lane).
+       2. The tile belongs to the **Same Continent / Landmass Region** as the village (`Layer2 & 0x0F == villageContinent`).
+     - *Ocean tiles and tiles belonging to other islands/continents are NOT revealed.*
+     - Revealed tiles set the nation's visibility bit in **Map Layer 3**:
+       $$\text{Layer 3 Byte} \leftarrow \text{Layer 3 Byte} \mid \left( 0x10 \ll \text{playerNation} \right)$$
+
+5. **Outcome 3: Peace Gift (`@CHIEFGIFT`)**:
+   - The chief presents valuable beads and gold into the player's treasury (`@CHIEFGIFT`):
+     $$si = \max(1, 10 - \text{difficulty})$$
+     $$di = \text{rand}(1, si) + \text{rand}(1, si) + \text{rand}(1, si)$$
+     $$\text{Gold Gift} = di \times \text{rand}(1, 6) \times 4 \times (\text{tribeLevel} + 1)$$
+     Where $\text{tribeLevel} = 4$ for Advanced Civilizations (Inca/Aztec), and $1$ for Semi-Sedentary/Nomadic tribes. Minimum gift is $50$ gold.
+
+---
+
+### Demand Tribute (`@EXTORT`)
+When an armed unit (Artillery, Dragoon, Soldier, or Scout) enters a village and demands tribute:
+1. **Panic Provocation**: Regardless of outcome, demanding tribute always frightens and agitates the village, increasing panic by $+20$:
+   $$\text{panic} \leftarrow \min(100, \text{panic} + 20)$$
+2. **Evaluation Hierarchy**:
+   - **Weak Military vs. Armed Braves**: If unit strength is low ($< 2$, e.g. Scout) and the village has armed braves ($\ge 2$), the natives mock the demand with laughter (`@EXTORTLAUGH`).
+   - **High Tribal Pride / Low Panic**: If village panic is still $< 45$, braves refuse to yield tribute (`@EXTORTNO`).
+   - **Nomadic Poverty**: If the tribe is semi-sedentary or nomadic, a $40\%$ roll determines that the camp has no gold to offer (`@EXTORTPOOR`).
+   - **Tribute Paid**: Otherwise, the village yields gold tribute (`@EXTORTSTUFF`):
+     $$\text{Tribute Gold} = \begin{cases} 400 + \text{rand}(0, 99) & \text{for advanced civilizations (Aztec/Inca)} \\ 150 + \text{rand}(0, 99) & \text{for semi-sedentary / nomadic tribes} \end{cases}$$
+     The extorted gold is deposited directly into the player's treasury.
+
+---
+
+### Inciting Indians to Go on the Warpath (`@INDIANWARPATH`)
+A Jesuit Missionary who has established a mission in a village can negotiate with the tribal elders to attack a rival European nation:
+1. **Rival European Selection**: `@INDIANWARPATH` lists all active rival European powers in the New World.
+2. **Bribe Calculation**:
+   $$\text{Base Bribe} = \begin{cases} 150 & \text{if tribal attitude toward target is War or Angry} \\ 250 & \text{if Uneasy or Restless} \\ 350 & \text{if Content} \end{cases}$$
+   $$\text{Bribe Price} = \text{Base Bribe} \times (\text{tribeLevel} \ge 4 \text{ ? } 2 : 1)$$
+   (Aztecs and Incas require double the bribe of forest or plains tribes).
+3. **Execution**:
+   - If player accepts `@INDIANWARPATH2` and has sufficient gold, the bribe is deducted.
+   - Tribal attitude toward the rival European power is immediately shifted to `TribalAttitude::War`.
+   - Bilateral aggression level is maximized: $\text{aggr} \leftarrow 100$.
+   - The public announcement banner `@INDIANWARFARE` is declared across the New World.
+
+---
+
+### Village Alarm Exclamation Indicators ("Exclams")
+Individual village threat and exclamation markers follow the original `VICEROY.EXE` (`0x45e9a..0x46262`, `0x0407d..0x04237`) algorithm implemented in [`NativeSystem::calculateVillageThreat`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp) and [`EntityRenderer::renderIndianVillage`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/rendering/EntityRenderer.cpp):
+
+1. **Village Threat Value (`threatVal`, `0x45e9a..0x46262`)**:
+   - **Nearby Military Units (`5x5` spiral)**: Non-naval European units with combat $> 1$ contribute `combat` points to `unitThreat[owner]`. Threat is halved ($\gg 1$) if stationed on a colony tile (`layer 1 & 0x02`) and halved again in the outer ring ($|\Delta x| > 1$ or $|\Delta y| > 1$).
+   - **Nearby Colonies ($\text{dist} = \max(|\Delta x|, |\Delta y|) + \lfloor \min(|\Delta x|, |\Delta y|) / 2 \rfloor \le 6$)**:
+     - Building score counts set building flags scaled by human difficulty ratio ($1/2, 3/4, 1/1, 3/2, 2/1$ for difficulties $0\dots4$), yielding $\text{diffMod} = \text{diffVal} + ((\text{buildingScore} - 8) \gg 2)$.
+     - $\text{score} = ((2 \cdot \text{excessPop}) + \min(\lfloor \text{pop}/2 \rfloor, \text{techLevel}) + \min(\text{pop}, 6) + \text{diffMod}) \times 2$, and $\text{colThreat} = \lfloor (\text{score} - \text{dist} - 1) / (\text{dist} + 4) \rfloor$.
+     - Halved across different continents, summed with `unitThreat[colNation]`, halved for France (`Nation::French`), and halved if *Pocahontas* is in Congress.
+   - **Mission Modifier (`village.mission`)**: Low 4 bits (`mission & 0x0F`) store the nation; bit `0x10` marks an expert Jesuit missionary (`profession == 24`). If the mission belongs to `bestColonyNation`, threat drops ($\gg 1$ for Jesuit, $-25\%$ otherwise); if it belongs to a rival nation, threat increases ($\ll 1$ for Jesuit, $+50\%$ otherwise).
+
+2. **Exclamation Count, Bright/Dark Tones & Glyph Layout**:
+   - Tier $\text{tier} = \max(\text{panic} \gg 5, \text{attitude}) \in [0, 3]$ selects bright base palette index: `SelectionGreen` (`10`), `ExclamCyanBright` (`11`), `ExclamYellowBright` (`14`), or `NationEngland` (`12`).
+   - If `hatedNation != humanNation`, `1` exclamation mark is rendered on the rival nation's background color. Otherwise `exclamCount = (threatVal / 4) + 1` (up to 3 marks).
+   - Iterating `rem = threatVal` while `rem >= 0` (subtracting $4$ each mark, stepping `curX` from $8$ by $+2$):
+     - Any mark with `rem <= 2` shifts from bright index to dark tone (`fgIdx - 8`: `SelectionGreenDark` `2`, `ExclamCyanDark` `3`, `ExclamYellowDark` `6`, or `4`).
+     - Each mark is drawn as a $3 \times 7$ outlined block (`dstX + curX`, `dstY + 4`), with a $1 \times 5$ foreground stroke (`curX + 1, dstY + 5`) split by a $1 \times 1$ background gap at `(curX + 1, dstY + 8)`.
+
+3. **Inline Mission Cross**:
+   - After advancing `curX` past any exclamation marks (leaving a $1\text{px}$ gap), an active mission draws a $5 \times 6$ black box at `(dstX + curX, dstY + 5)` with a $1 \times 4$ stem and $3 \times 1$ crossbar in bright nation color (`mission & 0x10` set) or dark (`colorIdx - 8`) when non-Jesuit.
+
+---
+
+### Treasure Caravans & Royal Galleon Transport
+When a unit of type `Treasure` moves into a coastal European colony:
+1. **Hernan Cortes Elected**:
+   - The King presents `@KINGGALLEON3` ("We do not wish you to be distracted by the task of transporting this marvelous treasure home... home in our own royal galleons for no extra charge once our assessors have taken a percentage equal to the current tax rate").
+   - If accepted, the player receives $100\% - \text{taxRate}$ of the treasure gold directly into their treasury, and the unit is retired.
+2. **Without Cortes**:
+   - The King presents `@KINGGALLEON2` offering royal galleon transport for the Crown's commission fee ($50\%$) plus tax rate:
+     $$\text{Net Gold} = \text{Treasure Value} \times \max(0, 50 - \text{taxRate}) / 100$$
+   - If accepted, net gold is deposited to treasury, and the unit is retired.
+   - If rejected ("No, I would sooner kiss your royal pinky ring"), the treasure unit remains in the colony, allowing the player to transport it later in their own 6-hold Galleon for full value ($100\% - \text{taxRate}$).
 
 ---
 

@@ -903,12 +903,32 @@ MoveResult MovementSystem::executeMove(
         }
     }
 
-    // Check Lost City Rumor
-    if (ExplorationSystem::hasRumorAt(state, toX, toY)) {
+    // Check Indian Village
+    int vIdx = -1;
+    if (unit->owner < 4) {
+        for (size_t vi = 0; vi < state.getTribes().size(); ++vi) {
+            if (state.getTribes()[vi].x == toX && state.getTribes()[vi].y == toY) {
+                vIdx = static_cast<int>(vi);
+                break;
+            }
+        }
+    }
+
+    if (vIdx >= 0) {
+        result.status = MoveResultStatus::EnteredIndianVillage;
+        result.villageIndex = vIdx;
+    } else if (ExplorationSystem::hasRumorAt(state, toX, toY)) {
         result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
         result.status = MoveResultStatus::LostCityDiscovered;
     } else {
         result.status = MoveResultStatus::Success;
+        for (size_t cIdx = 0; cIdx < state.getColonies().size(); ++cIdx) {
+            const auto& col = state.getColonies()[cIdx];
+            if (col.x == toX && col.y == toY && col.nation == unit->owner) {
+                result.enteredColonyIndex = static_cast<int>(cIdx);
+                break;
+            }
+        }
         if (isNavalUnit(gameData, unit->type) && !isSeaLane(state, result.fromX, result.fromY) && isSeaLane(state, toX, toY)) {
             result.reachedHighSeas = true;
         }

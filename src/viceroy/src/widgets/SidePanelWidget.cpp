@@ -5,6 +5,7 @@
 #include "colonize/GameData.h"
 #include "rendering/RenderUtils.h"
 #include "game/MovementSystem.h"
+#include "game/NativeSystem.h"
 
 #include <cmath>
 #include <algorithm>
@@ -422,10 +423,7 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
     const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
-    uint8_t offsetByte = state.getTail().unknown[0x264];
-    if (offsetByte == 0) {
-        offsetByte = state.getTail().unknown[0x6C];
-    }
+    const uint8_t offsetByte = state.getTail().getMapFeatureSeed();
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 
@@ -753,9 +751,12 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
 
     // 2. Check for Native Village
     const Colonize::TribeData* tribe = nullptr;
-    for (const auto& tr : _gameState->getTribes()) {
-        if (tr.x == tileX && tr.y == tileY) {
-            tribe = &tr;
+    int villageIdx = -1;
+    const auto& tribes = _gameState->getTribes();
+    for (size_t i = 0; i < tribes.size(); ++i) {
+        if (tribes[i].x == tileX && tribes[i].y == tileY) {
+            tribe = &tribes[i];
+            villageIdx = static_cast<int>(i);
             break;
         }
     }
@@ -764,8 +765,25 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
         const int iconVirtualX = panelX + 1;
         const int iconVirtualY = curY;
         if (icons) {
+            int exclamCount = 0;
+            uint8_t exclamColor = PaletteIndex::SelectionGreen;
+            int rivalNation = -1;
+            int threatVal = -1;
+            const int humanNation = _gameState->getHumanPlayerIndex();
+            if (humanNation >= 0 && villageIdx >= 0) {
+                Colonize::GameData fallbackData;
+                const auto* threatGd = gameData ? gameData : &fallbackData;
+                exclamCount = NativeSystem::getExclamCount(*_gameState, villageIdx, static_cast<uint8_t>(humanNation));
+                exclamColor = NativeSystem::getExclamColor(*_gameState, villageIdx, static_cast<uint8_t>(humanNation));
+                rivalNation = NativeSystem::getRivalAlarmNation(*_gameState, villageIdx, static_cast<uint8_t>(humanNation));
+                int hatedNation = NativeSystem::calculateVillageThreat(*_gameState, *threatGd, villageIdx, &threatVal);
+                if (hatedNation != humanNation) {
+                    threatVal = 0;
+                }
+            }
             EntityRenderer::renderIndianVillage(renderer, *icons, tribe->nation, tribe->mission, tribe->state.capital != 0,
-                                                iconVirtualX, iconVirtualY, 1.0f, scaleX, scaleY, false, palette, gameData);
+                                                iconVirtualX, iconVirtualY, 1.0f, scaleX, scaleY, false, palette, gameData,
+                                                exclamCount, exclamColor, rivalNation, threatVal);
         }
 
         // Text at panelX + 23: Line 1 = {Nation}, Line 2 = {Type of habitation}

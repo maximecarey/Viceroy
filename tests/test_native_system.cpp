@@ -1,0 +1,646 @@
+#include "game/NativeSystem.h"
+#include "game/TurnSystem.h"
+#include "game/GameState.h"
+#include "game/SaveGameLoader.h"
+#include "rendering/EntityRenderer.h"
+#include "PaletteConstants.h"
+#include "colonize/GameData.h"
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+using namespace Viceroy;
+
+void testTribalAttitudeAndPortraits() {
+    GameState state;
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 3; // Iroquois
+    state.getTribes().push_back(village);
+
+    // Initial attitude should be Content
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::Content);
+    assert(NativeSystem::getPortraitAsset(state, 0, 0) == "IND3A0.SS");
+
+    // Change attitude to Uneasy
+    NativeSystem::setAttitude(state, 3, 0, TribalAttitude::Uneasy);
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::Uneasy);
+    assert(NativeSystem::getPortraitAsset(state, 0, 0) == "IND3A1.SS");
+
+    // Change attitude to Restless
+    NativeSystem::setAttitude(state, 3, 0, TribalAttitude::Restless);
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::Restless);
+    assert(NativeSystem::getPortraitAsset(state, 0, 0) == "IND3A2.SS");
+
+    // Change attitude to Angry
+    NativeSystem::setAttitude(state, 3, 0, TribalAttitude::Angry);
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::Angry);
+    assert(NativeSystem::getPortraitAsset(state, 0, 0) == "IND3A3.SS");
+
+    // War attitude also maps to A3
+    NativeSystem::setAttitude(state, 3, 0, TribalAttitude::War);
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::War);
+    assert(NativeSystem::getPortraitAsset(state, 0, 0) == "IND3A3.SS");
+
+    std::cout << "[PASS] testTribalAttitudeAndPortraits\n";
+}
+
+void testAlarmAndExclams() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 10;
+    village.y = 10;
+    village.nation = 2; // Arawak
+    village.panic = 0;
+    village.mission = -1;
+    state.getTribes().push_back(village);
+
+    // Baseline alarm should be 0
+    int alarm0 = NativeSystem::calculateVillageAlarm(state, gameData, 0, 0);
+    assert(alarm0 == 0);
+    assert(NativeSystem::getExclamCount(state, 0, 0) == 0);
+
+    // Add a European colony 2 tiles away -> should generate alarm
+    Colonize::ColonyData col{};
+    col.x = 12;
+    col.y = 10;
+    col.nation = 0; // England
+    col.population = 4;
+    state.getColonies().push_back(col);
+
+    int alarmColony = NativeSystem::calculateVillageAlarm(state, gameData, 0, 0);
+    assert(alarmColony > 0);
+
+    // Add soldiers nearby -> increases alarm
+    Colonize::UnitData soldier{};
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 0;
+    soldier.x = 11;
+    soldier.y = 10;
+    state.addUnit(soldier);
+
+    int alarmSoldier = NativeSystem::calculateVillageAlarm(state, gameData, 0, 0);
+    assert(alarmSoldier > alarmColony);
+
+    // Establish mission in village -> reduces alarm
+    state.getTribes()[0].mission = 0;
+    int alarmMission = NativeSystem::calculateVillageAlarm(state, gameData, 0, 0);
+    assert(alarmMission < alarmSoldier);
+
+    // Pocahontas Founding Father halves alarm
+    state.getTribes()[0].mission = -1;
+    state.setFoundingFatherOwner(Colonize::FoundingFatherId::Pocahontas, 0);
+    int alarmPocahontas = NativeSystem::calculateVillageAlarm(state, gameData, 0, 0);
+    assert(alarmPocahontas == alarmSoldier / 2);
+
+    std::cout << "[PASS] testAlarmAndExclams\n";
+}
+
+void testContextualActions() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 15;
+    village.y = 15;
+    village.nation = 4; // Cherokee
+    village.mission = -1;
+    state.getTribes().push_back(village);
+
+    // Scout entry
+    Colonize::UnitData scout{};
+    scout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    scout.owner = 0;
+    scout.x = 15;
+    scout.y = 15;
+
+    auto actionsScout = NativeSystem::getAvailableActions(state, gameData, scout, 0);
+    bool hasChief = false;
+    for (const auto& a : actionsScout) {
+        if (a.action == VillageAction::AskToSpeakWithChief) hasChief = true;
+    }
+    assert(hasChief);
+
+    // Wagon Train entry
+    Colonize::UnitData wagon{};
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    wagon.owner = 0;
+    wagon.x = 15;
+    wagon.y = 15;
+
+    auto actionsWagon = NativeSystem::getAvailableActions(state, gameData, wagon, 0);
+    bool hasTrade = false;
+    for (const auto& a : actionsWagon) {
+        if (a.action == VillageAction::TradeWithVillage) hasTrade = true;
+    }
+    assert(hasTrade);
+
+    // Missionary entry without existing mission
+    Colonize::UnitData missionary{};
+    missionary.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    missionary.owner = 0;
+    missionary.x = 15;
+    missionary.y = 15;
+
+    auto actionsMiss = NativeSystem::getAvailableActions(state, gameData, missionary, 0);
+    bool hasMission = false;
+    for (const auto& a : actionsMiss) {
+        if (a.action == VillageAction::EstablishMission) hasMission = true;
+    }
+    assert(hasMission);
+
+    // Free Colonist entry
+    Colonize::UnitData colonist{};
+    colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colonist.profession = 19; // Free Colonist
+    colonist.owner = 0;
+    colonist.x = 15;
+    colonist.y = 15;
+
+    auto actionsColonist = NativeSystem::getAvailableActions(state, gameData, colonist, 0);
+    bool hasLearn = false;
+    for (const auto& a : actionsColonist) {
+        if (a.action == VillageAction::LiveAmongNatives) hasLearn = true;
+    }
+    assert(hasLearn);
+
+    std::cout << "[PASS] testContextualActions\n";
+}
+
+void testSkillLearning() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 25;
+    village.y = 25;
+    village.nation = 5; // Apache
+    village.state.learned = 0;
+    state.getTribes().push_back(village);
+
+    // Petty criminal cannot learn
+    Colonize::UnitData criminal{};
+    criminal.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    criminal.profession = 26; // Petty Criminal
+    criminal.owner = 0;
+
+    auto checkCrim = NativeSystem::checkSkillLearning(state, gameData, criminal, 0);
+    assert(checkCrim.status == SkillLearningStatus::CriminalRefused);
+
+    // Free Colonist can learn
+    Colonize::UnitData freeCol{};
+    freeCol.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    freeCol.profession = 19; // Free Colonist
+    freeCol.owner = 0;
+
+    auto checkFree = NativeSystem::checkSkillLearning(state, gameData, freeCol, 0);
+    assert(checkFree.status == SkillLearningStatus::CanLearn);
+
+    // Execute learning
+    state.addUnit(freeCol);
+    bool learnedOk = NativeSystem::executeLearnSkill(state, gameData, 0, 0);
+    assert(learnedOk);
+    assert(state.getTribes()[0].state.learned == 1);
+    assert(state.getUnits()[0].profession != 19); // Now specialist!
+
+    // Subsequent attempt should be exhausted
+    Colonize::UnitData freeCol2{};
+    freeCol2.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    freeCol2.profession = 19;
+    freeCol2.owner = 0;
+
+    auto checkExhausted = NativeSystem::checkSkillLearning(state, gameData, freeCol2, 0);
+    assert(checkExhausted.status == SkillLearningStatus::SkillExhausted);
+
+    std::cout << "[PASS] testSkillLearning\n";
+}
+
+void testMissionsHeresyAndLasCasas() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 30;
+    village.y = 30;
+    village.nation = 7; // Tupi
+    village.mission = -1;
+    state.getTribes().push_back(village);
+
+    // Establish mission
+    Colonize::UnitData miss{};
+    miss.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    miss.profession = 24; // Jesuit Missionary
+    miss.owner = 1; // French
+    miss.x = 30;
+    miss.y = 30;
+    state.addUnit(miss);
+
+    auto mRes = NativeSystem::establishMission(state, gameData, 0, 0);
+    assert(mRes.success);
+    assert(mRes.advisorAsset == "MSS0.SS");
+    assert((state.getTribes()[0].mission & 0x0F) == 1);
+    assert((state.getTribes()[0].mission & 0x10) != 0);
+    assert(state.getUnits().empty()); // Consumed into mission
+
+    // Rival Spanish missionary denounces heresy with Father Jean de Brebeuf
+    Colonize::UnitData rivalMiss{};
+    rivalMiss.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    rivalMiss.profession = 24;
+    rivalMiss.owner = 2; // Spanish
+    rivalMiss.x = 30;
+    rivalMiss.y = 30;
+    state.addUnit(rivalMiss);
+
+    state.setFoundingFatherOwner(Colonize::FoundingFatherId::JeanDeBrebeuf, 2);
+    auto hRes = NativeSystem::resolveHeresyTrial(state, gameData, 0, 0);
+    assert(hRes.success);
+    assert(!hRes.missionaryMartyred);
+    assert((state.getTribes()[0].mission & 0x0F) == 2); // Spanish overtook mission!
+    assert((state.getTribes()[0].mission & 0x10) != 0);
+
+    // Test Las Casas converting colony converts into free colonists
+    Colonize::ColonyData col{};
+    col.population = 2;
+    col.profession[0] = 27; // Indian Convert
+    col.profession[1] = 27; // Indian Convert
+    state.getColonies().push_back(col);
+
+    NativeSystem::applyLasCasas(state);
+    assert(state.getColonies()[0].profession[0] == 19);
+    assert(state.getColonies()[0].profession[1] == 19);
+
+    std::cout << "[PASS] testMissionsHeresyAndLasCasas\n";
+}
+
+void testTradeConsecutiveRuleAndMilitarization() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 40;
+    village.y = 40;
+    village.nation = 6; // Sioux
+    village.lastCargoBought = -1;
+    village.panic = 50;
+    state.getTribes().push_back(village);
+
+    Colonize::UnitData wagon{};
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    wagon.owner = 3; // Dutch
+    wagon.x = 40;
+    wagon.y = 40;
+    wagon.holdsOccupied = 2;
+    wagon.setCargoItem(0, 15); // Tools
+    wagon.cargoHold[0] = 100;
+    wagon.setCargoItem(1, 14); // Muskets
+    wagon.cargoHold[1] = 100;
+    state.addUnit(wagon);
+
+    // Initial trade with Tools
+    auto res1 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 15, 100);
+    assert(res1.accepted);
+    assert(!res1.consecutiveTradeViolation);
+
+    // Execute trade
+    bool ok1 = NativeSystem::executeTrade(state, gameData, 0, 0, 15, 100, 300);
+    assert(ok1);
+    assert(state.getTribes()[0].lastCargoBought == 15);
+
+    // Consecutive trade offering Tools again -> must be rejected (@BADCARGO)
+    auto res2 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 15, 100);
+    assert(!res2.accepted);
+    assert(res2.consecutiveTradeViolation);
+    assert(res2.dialogName == "BADCARGO");
+
+    // Consecutive trade exception: Muskets are always accepted even if consecutive
+    state.getTribes()[0].lastCargoBought = 14; // Last was muskets
+    auto resMuskets = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 14, 100);
+    assert(resMuskets.accepted);
+    assert(!resMuskets.consecutiveTradeViolation);
+
+    // Selling Muskets militarizes braves
+    uint8_t indNorm = NativeSystem::getNormalizedNation(village.nation);
+    int bravesBefore = state.getIndianRelations(indNorm)->armedBraves;
+    NativeSystem::executeTrade(state, gameData, 0, 0, 14, 100, 500);
+    int bravesAfter = state.getIndianRelations(indNorm)->armedBraves;
+    assert(bravesAfter == bravesBefore + 2);
+
+    std::cout << "[PASS] testTradeConsecutiveRuleAndMilitarization\n";
+}
+
+void testChiefAudienceAndShroudRevelation() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    // Set up village at (20, 20) on continent 1
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 3; // Iroquois
+    village.state.scouted = false;
+    state.getTribes().push_back(village);
+
+    // Initialize map tiles around (20, 20)
+    for (int y = 0; y < Colonize::MAP_HEIGHT; ++y) {
+        for (int x = 0; x < Colonize::MAP_WIDTH; ++x) {
+            // Layer 0: Land tile (not water)
+            Colonize::MapTile t0{};
+            t0.water = 0;
+            t0.tile = 2; // Plains
+            state.setTile(0, x, y, t0);
+
+            // Layer 2: Continent 1 by default
+            Colonize::MapTile t2{};
+            t2.full = 1; // Continent 1
+            state.setTile(2, x, y, t2);
+
+            // Layer 3: Shrouded (no visibility)
+            Colonize::MapTile t3{};
+            t3.full = 0;
+            state.setTile(3, x, y, t3);
+        }
+    }
+
+    // Set a water tile at (24, 20) - 4 tiles away (outer area)
+    auto waterTile = state.getTile(0, 24, 20);
+    waterTile.water = 1;
+    state.setTile(0, 24, 20, waterTile);
+
+    // Set a tile on a different continent at (20, 25) - 5 tiles away (outer area)
+    auto diffContTile = state.getTile(2, 20, 25);
+    diffContTile.full = 2; // Continent 2
+    state.setTile(2, 20, 25, diffContTile);
+
+    // Add a Dutch Scout (nation 3, profession 23 = Scout)
+    Colonize::UnitData scout{};
+    scout.owner = 3;
+    scout.type = 0;
+    scout.profession = 23; // Scout
+    scout.x = 20;
+    scout.y = 20;
+    state.addUnit(scout);
+
+    // First visit: village is not scouted
+    assert(!state.getTribes()[0].state.scouted);
+    auto res1 = NativeSystem::resolveChiefAudience(state, gameData, 0, 0);
+
+    // Must now be marked as scouted
+    assert(state.getTribes()[0].state.scouted);
+    assert(res1.outcome != ChiefAudienceOutcome::Bored);
+
+    // Subsequent visit: must yield CHIEFBORED with no further boons
+    auto res2 = NativeSystem::resolveChiefAudience(state, gameData, 0, 0);
+    assert(res2.outcome == ChiefAudienceOutcome::Bored);
+    assert(res2.dialogName == "CHIEFBORED");
+
+    // Specifically test Shroud Revelation logic by running a simulated Tales outcome
+    // Reset scouted to false to test Tales
+    state.getTribes()[0].state.scouted = false;
+    // Clear visibility in Layer 3
+    for (int y = 0; y < Colonize::MAP_HEIGHT; ++y) {
+        for (int x = 0; x < Colonize::MAP_WIDTH; ++x) {
+            Colonize::MapTile t3{};
+            t3.full = 0;
+            state.setTile(3, x, y, t3);
+        }
+    }
+
+    // Run until Tales is selected (or seed/force it)
+    bool testedTales = false;
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        state.getTribes()[0].state.scouted = false;
+        auto resTales = NativeSystem::resolveChiefAudience(state, gameData, 0, 0);
+        if (resTales.outcome == ChiefAudienceOutcome::Tales) {
+            assert(resTales.dialogName == "CHIEFAREA");
+            assert(resTales.tilesRevealed > 0);
+
+            const uint8_t dutchMask = 0x10 << 3; // 0x80
+
+            // 1. Inner core (20, 20) and (21, 21) must be revealed
+            assert((state.getTile(3, 20, 20).full & dutchMask) != 0);
+            assert((state.getTile(3, 21, 21).full & dutchMask) != 0);
+
+            // 2. Outer land tile on same continent at (22, 20) - 2 tiles away - must be revealed
+            assert((state.getTile(3, 22, 20).full & dutchMask) != 0);
+
+            // 3. Water tile at (24, 20) in outer area must NOT be revealed
+            assert((state.getTile(3, 24, 20).full & dutchMask) == 0);
+
+            // 4. Tile on different continent at (20, 25) in outer area must NOT be revealed
+            assert((state.getTile(3, 20, 25).full & dutchMask) == 0);
+
+            // 5. Far tile at (20, 30) - 10 tiles away - must NOT be revealed (beyond radius 6)
+            assert((state.getTile(3, 20, 30).full & dutchMask) == 0);
+
+            testedTales = true;
+            break;
+        }
+    }
+    assert(testedTales);
+
+    std::cout << "[PASS] testChiefAudienceAndShroudRevelation\n";
+}
+
+void testDemandTribute() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 2; // Arawak
+    village.panic = 0;
+    state.getTribes().push_back(village);
+
+    // Give Indian relations with armed braves
+    auto* rel = state.getIndianRelations(2);
+    if (rel) {
+        rel->armedBraves = 2;
+    }
+
+    // Unit 0: Scout (unit strength 1)
+    Colonize::UnitData scout{};
+    scout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    scout.owner = 3; // Dutch
+    scout.x = 20;
+    scout.y = 20;
+    int scoutIdx = state.addUnit(scout);
+
+    // Unit 1: Artillery (unit strength 4)
+    Colonize::UnitData artillery{};
+    artillery.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    artillery.owner = 3; // Dutch
+    artillery.x = 20;
+    artillery.y = 20;
+    int artyIdx = state.addUnit(artillery);
+
+    // Scout demanding tribute: strength < 2 facing armedBraves >= 2 -> Laugh!
+    // Panic increases 0 -> 20
+    auto resLaugh = NativeSystem::resolveDemandTribute(state, gameData, scoutIdx, 0);
+    assert(resLaugh.outcome == DemandTributeOutcome::Laugh);
+    assert(resLaugh.dialogName == "EXTORTLAUGH");
+    assert(state.getTribes()[0].panic == 20);
+
+    // Now artillery demanding tribute: panic increases 20 -> 40 (< 45) -> Refuse!
+    auto resRefuse = NativeSystem::resolveDemandTribute(state, gameData, artyIdx, 0);
+    assert(resRefuse.outcome == DemandTributeOutcome::Refuse);
+    assert(resRefuse.dialogName == "EXTORTNO");
+    assert(state.getTribes()[0].panic == 40);
+
+    // Now panic is 40: artillery demanding again increases panic 40 -> 60 (>= 45) -> Paid or Poverty!
+    auto resPaid = NativeSystem::resolveDemandTribute(state, gameData, artyIdx, 0);
+    assert(resPaid.outcome == DemandTributeOutcome::Paid || resPaid.outcome == DemandTributeOutcome::Poverty);
+    if (resPaid.outcome == DemandTributeOutcome::Paid) {
+        assert(resPaid.dialogName == "EXTORTSTUFF");
+        assert(resPaid.goldTribute > 0);
+    } else {
+        assert(resPaid.dialogName == "EXTORTPOOR");
+    }
+    assert(state.getTribes()[0].panic == 60);
+
+    std::cout << "[PASS] testDemandTribute\n";
+}
+
+void testInciteIndians() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 15;
+    village.y = 15;
+    village.nation = 3; // Iroquois
+    state.getTribes().push_back(village);
+
+    Colonize::UnitData missionary{};
+    missionary.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    missionary.owner = 3; // Dutch
+    missionary.x = 15;
+    missionary.y = 15;
+    int missIdx = state.addUnit(missionary);
+
+    // Target nation: England (nation 0)
+    // Default attitude is Content
+    int bribeContent = NativeSystem::calculateInciteBribePrice(state, 0, 0);
+    assert(bribeContent >= 300);
+
+    // Change attitude to Uneasy (less friendly to England) -> lower bribe
+    NativeSystem::setAttitude(state, 3, 0, TribalAttitude::Uneasy);
+    int bribeUneasy = NativeSystem::calculateInciteBribePrice(state, 0, 0);
+    assert(bribeUneasy < bribeContent);
+
+    // Try incite with 0 gold -> must fail
+    state.setGold(Colonize::Nation::Dutch, 0);
+    bool ok0 = NativeSystem::executeInciteIndians(state, gameData, missIdx, 0, 0, bribeUneasy);
+    assert(!ok0);
+
+    // Provide sufficient gold -> must succeed
+    state.setGold(Colonize::Nation::Dutch, 1000);
+    bool ok1 = NativeSystem::executeInciteIndians(state, gameData, missIdx, 0, 0, bribeUneasy);
+    assert(ok1);
+    assert(state.getGold(Colonize::Nation::Dutch) == static_cast<uint32_t>(1000 - bribeUneasy));
+
+    // Tribe attitude toward England must now be War
+    assert(NativeSystem::getAttitude(state, 3, 0) == TribalAttitude::War);
+
+    // Aggression level toward England must be 100
+    const auto* rel = state.getIndianRelations(3);
+    assert(rel != nullptr);
+    assert(rel->aggr[0].aggr == 100);
+
+    std::cout << "[PASS] testInciteIndians\n";
+}
+
+void testMissionConvertsLossOfFaithTurn() {
+    GameState state;
+    Colonize::GameData gameData;
+
+    // Human player: Dutch (3)
+    state.getPlayer(3).control = static_cast<uint8_t>(Colonize::PlayerControl::Human);
+
+    // Add an active Indian Convert on mapboard with turnsWorked = 7
+    Colonize::UnitData convertUnit{};
+    convertUnit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    convertUnit.profession = 27; // Indian Convert
+    convertUnit.owner = 3; // Dutch
+    convertUnit.turnsWorked = 7; // 7 turns wandering
+    convertUnit.x = 20;
+    convertUnit.y = 20;
+    int cIdx = state.addUnit(convertUnit);
+
+    // Advance turn: turnsWorked reaches 8 -> convert loses faith and vanishes!
+    auto result = TurnSystem::advanceTurn(state, gameData);
+
+    assert(state.getUnit(cIdx) == nullptr); // Unit removed by state.removeUnit
+
+    bool foundAlert = false;
+    for (const auto& alert : result.alerts) {
+        if (alert.kind == TurnAlertKind::ConvertsLostFaith) {
+            foundAlert = true;
+            assert(alert.dialogName == "DEADCONVERTS");
+            break;
+        }
+    }
+    assert(foundAlert);
+
+    std::cout << "[PASS] testMissionConvertsLossOfFaithTurn\n";
+}
+
+void testVillageSpritesAndColony07Exclams() {
+    // Verify DOS village sprite index mapping: Inca=13, Aztec=12, Arawak/Iroquois/Cherokee=11, Camp=10
+    assert(EntityRenderer::getIndianVillageSpriteIndex(0) == 13);
+    assert(EntityRenderer::getIndianVillageSpriteIndex(1) == 12);
+    assert(EntityRenderer::getIndianVillageSpriteIndex(2) == 11);
+    assert(EntityRenderer::getIndianVillageSpriteIndex(3) == 11);
+    assert(EntityRenderer::getIndianVillageSpriteIndex(4) == 13); // Inca owner byte (4+0)
+    assert(EntityRenderer::getIndianVillageSpriteIndex(5) == 12); // Aztec owner byte (4+1)
+    assert(EntityRenderer::getIndianVillageSpriteIndex(7) == 11); // Iroquois owner byte (4+3)
+    assert(EntityRenderer::getIndianVillageSpriteIndex(9) == 10); // Apache owner byte (4+5)
+
+    Colonize::GameData gameData;
+    assert(gameData.load("assets"));
+
+    auto res = loadSaveGameFromFile("assets/COLONY07.SAV");
+    assert(res.gameState != nullptr);
+    auto& state = *res.gameState;
+    state.setGameData(&gameData);
+
+    const int humanIdx = state.getHumanPlayerIndex();
+    assert(humanIdx >= 0);
+    const uint8_t humanNation = static_cast<uint8_t>(humanIdx);
+
+    auto checkVillage = [&](int idx, int expectedThreat, int expectedCount, uint8_t expectedColor) {
+        int threatVal = -1;
+        int hatedNation = NativeSystem::calculateVillageThreat(state, gameData, idx, &threatVal);
+        assert(hatedNation == humanIdx);
+        assert(threatVal == expectedThreat);
+        assert(NativeSystem::getExclamCount(state, idx, humanNation) == expectedCount);
+        assert(NativeSystem::getExclamColor(state, idx, humanNation) == expectedColor);
+    };
+
+    checkVillage(3, 4, 2, PaletteIndex::SelectionGreen);
+    checkVillage(45, 3, 1, PaletteIndex::SelectionGreen);
+    checkVillage(21, 2, 1, PaletteIndex::SelectionGreenDark);
+    checkVillage(34, 1, 1, PaletteIndex::SelectionGreenDark);
+
+    std::cout << "[PASS] testVillageSpritesAndColony07Exclams\n";
+}
+
+int main() {
+    std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
+    testTribalAttitudeAndPortraits();
+    testAlarmAndExclams();
+    testContextualActions();
+    testSkillLearning();
+    testMissionsHeresyAndLasCasas();
+    testTradeConsecutiveRuleAndMilitarization();
+    testChiefAudienceAndShroudRevelation();
+    testDemandTribute();
+    testInciteIndians();
+    testMissionConvertsLossOfFaithTurn();
+    testVillageSpritesAndColony07Exclams();
+    std::cout << "All NativeSystem tests PASSED successfully!\n";
+    return 0;
+}

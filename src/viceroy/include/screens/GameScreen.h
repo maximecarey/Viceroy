@@ -8,6 +8,7 @@
 #include "Screen.h"
 #include "GameState.h"
 #include "ExplorationSystem.h"
+#include "game/NativeSystem.h"
 #include "SaveGameLoader.h"
 #include "game/MovementAnimationConstants.h"
 #include "game/TurnSystem.h"
@@ -170,10 +171,14 @@ private:
         int landfallTargetX = -1;
         int landfallTargetY = -1;
         RumorResolution pendingRumor;
+        int pendingVillageIndex = -1;
+        int villageUnitIndex = -1;
         bool pendingSailHome = false;
         int sailHomeUnitIndex = -1;
         bool pendingLandfall = false;
         int landfallUnitIndex = -1;
+        int pendingTreasureUnitIndex = -1;
+        int pendingTreasureColonyIndex = -1;
 
         bool isActive() const { return phase != Phase::None; }
 
@@ -209,6 +214,17 @@ private:
     void presentRumorDialog(const RumorResolution& rumor);
     void presentBurialDialog(const RumorResolution& rumor);
     std::unique_ptr<Dialog> createFountainRecruitDialog(Colonize::Nation nation, int remainingCount);
+
+    void promptIndianVillageDialog(int unitIndex, int villageIndex);
+    void handleVillageAction(int unitIndex, int villageIndex, VillageAction action);
+    void presentChiefAudienceDialog(int unitIndex, int villageIndex);
+    void presentLearnSkillDialog(int unitIndex, int villageIndex);
+    void presentEstablishMissionDialog(int unitIndex, int villageIndex);
+    void presentDenounceHeresyDialog(int unitIndex, int villageIndex);
+    void presentTradeDialog(int unitIndex, int villageIndex);
+    void presentDemandTributeDialog(int unitIndex, int villageIndex);
+    void presentInciteIndiansDialog(int unitIndex, int villageIndex);
+    void promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex);
 
 
     std::unique_ptr<GameState> _gameState;

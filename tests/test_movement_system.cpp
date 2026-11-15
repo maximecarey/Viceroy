@@ -1695,6 +1695,32 @@ void test_landfall_mechanics_and_river_flag_runner() {
     gTestsPassed++;
 }
 
+TEST(test_indian_village_movement_entry) {
+    Viceroy::GameState state;
+    Colonize::GameData gameData;
+
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 3; // Iroquois
+    state.getTribes().push_back(village);
+
+    // Scout at (19, 20) moves onto village at (20, 20)
+    Colonize::UnitData scout{};
+    scout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    scout.owner = 0; // English
+    scout.x = 19;
+    scout.y = 20;
+    scout.moves = 0;
+    state.addUnit(scout);
+
+    auto res = Viceroy::MovementSystem::executeMove(state, gameData, 0, 20, 20);
+    assert(res.status == Viceroy::MoveResultStatus::EnteredIndianVillage);
+    assert(res.villageIndex == 0);
+    assert(res.toX == 20 && res.toY == 20);
+    assert(state.getUnits()[0].x == 20 && state.getUnits()[0].y == 20);
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -1720,6 +1746,7 @@ int main() {
     test_boat_passenger_activation_orders_and_transfer_runner();
     test_fortified_defense_bonus_and_nation_dark_colors_runner();
     test_landfall_mechanics_and_river_flag_runner();
+    test_indian_village_movement_entry_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

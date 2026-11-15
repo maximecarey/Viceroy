@@ -400,9 +400,9 @@ if (isRiverMouth) {
 | 103   | Lost City Rumour |
 
 ### Dynamic Resource Calculation
-Resources and Lost City Rumors are placed dynamically based on $8 \times 8$ grid blocks using seeds in `TailData[0x6C]`:
-- `prime_offset = TailData[0x6C] & 0x0F`
-- `lcr_offset = (TailData[0x6C] >> 4) & 0x0F`
+Resources and Lost City Rumors are placed dynamically based on $8 \times 8$ grid blocks using seeds in `TailData::mapFeatureSeed` (`0x264`, fallback `0x6C` if zero):
+- `prime_offset = mapFeatureSeed & 0x0F`
+- `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`
 - **Lost City Rumours**: Unforested land tiles where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64} \rightarrow$ Sprite 103 (`LostCityRumour`).
 - **Prime Resources**: Tiles where $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$.
 

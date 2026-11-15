@@ -472,10 +472,23 @@ void ColonyMiddleSectionWidget::renderHarborPier(
 void ColonyMiddleSectionWidget::renderResourceOutputTab(
     SDL_Renderer *renderer, const Colonize::ColonyData &colony,
     const Colony &colonyModel, float scaleX, float scaleY) {
-  // Tab 0 (Top button): Resource Output Tab (Authentic DOS Two-Row Production Icons)
-  auto deltas = colonyModel.calculateTurnProduction();
+  // Tab 0 (Top button): Resource Output Tab (Authentic DOS Production Rows)
+  int tileProd[16] = {};
+  for (const auto &cy : colonyModel.calculateCenterTileYield()) {
+    int idx = static_cast<int>(cy.cargo);
+    if (idx >= 0 && idx < 16)
+      tileProd[idx] += cy.count;
+  }
+  for (int t = 0; t < 8; ++t) {
+    if (colony.tiles[t] >= 0) {
+      auto ty = colonyModel.calculateWorkedTileYield(t);
+      int idx = static_cast<int>(ty.cargo);
+      if (idx >= 0 && idx < 16)
+        tileProd[idx] += ty.count;
+    }
+  }
 
-  // Row 1 (y = 135): Raw crops & minerals
+  // Row 1 (y = 136): Raw crops & minerals
   const int row1Cargos[] = {static_cast<int>(Colonize::CargoType::Sugar),
                             static_cast<int>(Colonize::CargoType::Tobacco),
                             static_cast<int>(Colonize::CargoType::Cotton),
@@ -487,22 +500,12 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     int count;
     int defaultStep;
     int overlaySpriteIdx = -1;
+    bool noGapAfter = false;
+    bool suppressNumber = false;
   };
   std::vector<ProductionGroup> activeRow1;
   for (int c : row1Cargos) {
-    int prod = 0;
-    auto centerYields = colonyModel.calculateCenterTileYield();
-    for (const auto &cy : centerYields) {
-      if (static_cast<int>(cy.cargo) == c)
-        prod += cy.count;
-    }
-    for (int t = 0; t < 8; ++t) {
-      if (colony.tiles[t] >= 0) {
-        auto ty = colonyModel.calculateWorkedTileYield(t);
-        if (static_cast<int>(ty.cargo) == c)
-          prod += ty.count;
-      }
-    }
+    int prod = tileProd[c];
     int dStep = (c == static_cast<int>(Colonize::CargoType::Ore) ||
                  c == static_cast<int>(Colonize::CargoType::Silver))
                     ? 9
@@ -516,28 +519,29 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     else if (c == static_cast<int>(Colonize::CargoType::Ore)) occ = 14;
 
     int workshopCap = (occ >= 0) ? colonyModel.getBuildingProduction(occ) : 0;
-    if (workshopCap > 0) {
-      int consumed = std::min(workshopCap, prod);
-      int deficit = std::max(0, workshopCap - prod);
-      int surplus = std::max(0, prod - workshopCap);
-      if (consumed > 0) {
-        activeRow1.push_back({22 + static_cast<size_t>(c), consumed, dStep, -1});
-      }
-      if (deficit > 0) {
-        activeRow1.push_back({22 + static_cast<size_t>(c), deficit, dStep, 55});
-      }
-      if (surplus > 0) {
-        activeRow1.push_back({22 + static_cast<size_t>(c), surplus, dStep, -1});
-      }
-    } else if (prod > 0) {
-      activeRow1.push_back({22 + static_cast<size_t>(c), prod, dStep, -1});
+    int rawNeeded = workshopCap;
+    if (occ == 14 && colony.buildings.blacksmithsHouse >= 4) {
+      rawNeeded = (workshopCap * 2 + 2) / 3; // Iron Works uses 2 Ore per 3 Tools
+    }
+    int deficit = std::max(0, rawNeeded - prod);
+    if (prod > 0) {
+      activeRow1.push_back({22 + static_cast<size_t>(c), prod, dStep, -1, deficit > 0, false});
+    }
+    if (deficit > 0) {
+      activeRow1.push_back({22 + static_cast<size_t>(c), deficit, dStep, 55, false, false});
     }
   }
 
   if (!activeRow1.empty()) {
     const int gap = 4;
     const int totalAvailable = 89; // 302 - 213
-    int totalGaps = static_cast<int>(activeRow1.size() - 1) * gap;
+    int numGaps = 0;
+    for (size_t i = 0; i + 1 < activeRow1.size(); ++i) {
+      if (!activeRow1[i].noGapAfter) {
+        ++numGaps;
+      }
+    }
+    int totalGaps = numGaps * gap;
     int availForIcons = std::max(10, totalAvailable - totalGaps);
 
     int totalNaturalWidth = 0;
@@ -557,61 +561,92 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       if (totalNaturalWidth > availForIcons) {
         groupAvail = (availForIcons * naturalW) / totalNaturalWidth;
       }
+      int minGroupAvail = sW + (g.count > 1 ? std::min(g.count - 1, 3) * 2 : 0);
+      groupAvail = std::max(minGroupAvail, groupAvail);
       if (i + 1 == activeRow1.size()) {
-        groupAvail = std::min(groupAvail, 302 - curX1);
+        groupAvail = std::min(naturalW, std::max(sW, 302 - curX1));
       }
+      bool showNums = !g.suppressNumber && _screen.isAlwaysShowingNumbers();
       int used = _screen.drawResourceIcons(
           renderer, "ICONS.SS", g.spriteIdx, g.count, curX1, 136, groupAvail,
-          _screen.isAlwaysShowingNumbers(), scaleX, scaleY, g.overlaySpriteIdx, false,
-          g.defaultStep, 3);
-      curX1 += used + gap;
+          showNums, scaleX, scaleY, g.overlaySpriteIdx, false,
+          g.defaultStep, 2);
+      if (g.noGapAfter) {
+        curX1 += std::max(3, used - sW + 3);
+      } else {
+        curX1 += used + gap;
+      }
     }
   }
 
-  // Row 2 (y = 150): Horses (Cargo 8) and manufactured goods (Rum, Cigars, Cloth, Coats)
+  // Row 2 (y = 150): Horses (Cargo 8) and manufactured goods (Rum, Cigars, Cloth, Coats, Tools, Muskets)
   std::vector<ProductionGroup> activeRow2;
 
   // 1. Horses
   int horseCap = 0;
   int bred = colonyModel.calculateHorseBreeding(horseCap);
   if (horseCap > 0) {
-    if (bred > 0) {
-      activeRow2.push_back({30, bred, 14, -1});
-    }
     int horseDeficit = std::max(0, horseCap - bred);
     if (horseDeficit > 0) {
-      activeRow2.push_back({30, horseDeficit, 14, 55});
+      activeRow2.push_back({30, horseDeficit, 14, 55, bred > 0, false});
+    }
+    if (bred > 0) {
+      activeRow2.push_back({30, bred, 14, -1, false, horseDeficit > 0});
     }
   }
 
   // 2. Finished Manufactured Goods
-  const int row2Occupations[] = {9, 10, 11, 12};
-  const int row2Cargos[] = {
-      static_cast<int>(Colonize::CargoType::Rum),
-      static_cast<int>(Colonize::CargoType::Cigars),
-      static_cast<int>(Colonize::CargoType::Cloth),
-      static_cast<int>(Colonize::CargoType::Coats)};
+  struct Row2Workshop {
+    int occ;
+    Colonize::CargoType rawCargo;
+    Colonize::CargoType finCargo;
+  };
+  const Row2Workshop row2Workshops[] = {
+      {9, Colonize::CargoType::Sugar, Colonize::CargoType::Rum},
+      {10, Colonize::CargoType::Tobacco, Colonize::CargoType::Cigars},
+      {11, Colonize::CargoType::Cotton, Colonize::CargoType::Cloth},
+      {12, Colonize::CargoType::Furs, Colonize::CargoType::Coats},
+      {14, Colonize::CargoType::Ore, Colonize::CargoType::Tools},
+      {15, Colonize::CargoType::Tools, Colonize::CargoType::Muskets}};
 
-  for (size_t i = 0; i < 4; ++i) {
-    int occ = row2Occupations[i];
-    int c = row2Cargos[i];
-    int workshopCap = colonyModel.getBuildingProduction(occ);
-    if (workshopCap > 0) {
-      int prod = deltas[c];
-      int deficit = std::max(0, workshopCap - prod);
-      if (prod > 0) {
-        activeRow2.push_back({22 + static_cast<size_t>(c), prod, 11, -1});
-      }
-      if (deficit > 0) {
-        activeRow2.push_back({22 + static_cast<size_t>(c), deficit, 11, 55});
-      }
+  int toolsProduced = 0;
+  for (const auto &w : row2Workshops) {
+    int workshopCap = colonyModel.getBuildingProduction(w.occ);
+    if (workshopCap <= 0)
+      continue;
+    int rawIdx = static_cast<int>(w.rawCargo);
+    int finIdx = static_cast<int>(w.finCargo);
+    int availableRaw = tileProd[rawIdx] + static_cast<int>(colony.stock[rawIdx]) +
+                       ((w.occ == 15) ? toolsProduced : 0);
+    int maxOutput =
+        (w.occ == 14 && colony.buildings.blacksmithsHouse >= 4)
+            ? ((availableRaw * 3) / 2)
+            : availableRaw;
+    int prod = std::min(workshopCap, maxOutput);
+    int deficit = std::max(0, workshopCap - prod);
+    if (w.occ == 14) {
+      toolsProduced = prod;
+    }
+    if (prod > 0) {
+      activeRow2.push_back({22 + static_cast<size_t>(finIdx), prod, 11, -1, deficit > 0, false});
+    }
+    if (deficit > 0) {
+      activeRow2.push_back(
+          {22 + static_cast<size_t>(finIdx), deficit, 11, 55, false, false});
     }
   }
 
   int curX2 = 215;
   const int totalAvailable2 = 89;
   if (!activeRow2.empty()) {
-    int totalGaps = (static_cast<int>(activeRow2.size()) - 1) * 4;
+    const int gap = 4;
+    int numGaps = 0;
+    for (size_t i = 0; i + 1 < activeRow2.size(); ++i) {
+      if (!activeRow2[i].noGapAfter) {
+        ++numGaps;
+      }
+    }
+    int totalGaps = numGaps * gap;
     int availForIcons = std::max(10, totalAvailable2 - totalGaps);
 
     int totalNaturalWidth = 0;
@@ -621,7 +656,6 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
           (g.count == 1) ? sW : (sW + (g.count - 1) * g.defaultStep);
     }
 
-    const int gap = 4;
     for (size_t i = 0; i < activeRow2.size(); ++i) {
       const auto &g = activeRow2[i];
       int sW = (g.spriteIdx == 30) ? 11 : 8;
@@ -630,18 +664,29 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       if (totalNaturalWidth > availForIcons) {
         groupAvail = (availForIcons * naturalW) / totalNaturalWidth;
       }
+      int minGroupAvail = sW + (g.count > 1 ? std::min(g.count - 1, 3) * 2 : 0);
+      groupAvail = std::max(minGroupAvail, groupAvail);
       if (i + 1 == activeRow2.size()) {
-        groupAvail = std::min(groupAvail, 302 - curX2);
+        if (totalNaturalWidth > availForIcons) {
+          groupAvail = std::min(naturalW, std::max(sW, 302 - curX2));
+        } else {
+          groupAvail = std::min(groupAvail, std::max(sW, 302 - curX2));
+        }
       }
+      bool showNums = !g.suppressNumber && _screen.isAlwaysShowingNumbers();
       int used = _screen.drawResourceIcons(
           renderer, "ICONS.SS", g.spriteIdx, g.count, curX2, 150, groupAvail,
-          _screen.isAlwaysShowingNumbers(), scaleX, scaleY, g.overlaySpriteIdx, false,
-          g.defaultStep, 3);
-      curX2 += used + gap;
+          showNums, scaleX, scaleY, g.overlaySpriteIdx, false,
+          g.defaultStep, 2);
+      if (g.noGapAfter) {
+        curX2 += std::max(3, used - sW + 3);
+      } else {
+        curX2 += used + gap;
+      }
     }
   }
 
-  // Row 3 (y = 164): Heavy goods & construction (Lumber, Hammers, Tools, Muskets, TradeGoods)
+  // Row 3 (y = 164): Lumber and Hammers
   struct Row3Item {
     size_t spriteIdx;
     int count;
@@ -653,14 +698,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
   };
   std::vector<Row3Item> activeRow3;
   int lumberIdx = static_cast<int>(Colonize::CargoType::Lumber);
-  int lumberProd = 0;
-  for (int t = 0; t < 8; ++t) {
-    if (colony.tiles[t] >= 0) {
-      auto ty = colonyModel.calculateWorkedTileYield(t);
-      if (static_cast<int>(ty.cargo) == lumberIdx)
-        lumberProd += ty.count;
-    }
-  }
+  int lumberProd = tileProd[lumberIdx];
   int hammerCapacity = colonyModel.calculateHammerProductionCapacity();
   if (hammerCapacity > 0) {
     int lumberStock = colony.stock[lumberIdx];
@@ -685,54 +723,6 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
   } else {
     if (lumberProd > 0) {
       activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), lumberProd, 164, 11, -1, true, false});
-    }
-  }
-
-  // Trade Goods (Cargo 13)
-  if (deltas[static_cast<int>(Colonize::CargoType::TradeGoods)] > 0) {
-    activeRow3.push_back({22 + static_cast<size_t>(Colonize::CargoType::TradeGoods),
-                          deltas[static_cast<int>(Colonize::CargoType::TradeGoods)], 164, 11, -1, false, false});
-  }
-
-  // Tools (Cargo 14): Blacksmith
-  int toolsCapacity = colonyModel.getBuildingProduction(14);
-  int oreProd = 0;
-  auto centerYields = colonyModel.calculateCenterTileYield();
-  for (const auto &cy : centerYields) {
-    if (cy.cargo == Colonize::CargoType::Ore) oreProd += cy.count;
-  }
-  for (int t = 0; t < 8; ++t) {
-    if (colony.tiles[t] >= 0) {
-      auto ty = colonyModel.calculateWorkedTileYield(t);
-      if (ty.cargo == Colonize::CargoType::Ore) oreProd += ty.count;
-    }
-  }
-  int oreStock = colony.stock[static_cast<int>(Colonize::CargoType::Ore)];
-  int availableOre = oreProd + oreStock;
-  int toolsProduced = 0;
-  if (toolsCapacity > 0) {
-    toolsProduced = std::min(toolsCapacity, availableOre);
-    int toolsDeficit = std::max(0, toolsCapacity - availableOre);
-    if (toolsProduced > 0) {
-      activeRow3.push_back({36, toolsProduced, 164, 11, -1, false, false});
-    }
-    if (toolsDeficit > 0) {
-      activeRow3.push_back({36, toolsDeficit, 164, 11, 55, false, false});
-    }
-  }
-
-  // Muskets (Cargo 15): Armory
-  int musketsCapacity = colonyModel.getBuildingProduction(15);
-  if (musketsCapacity > 0) {
-    int toolsStock = colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
-    int availableTools = toolsStock + toolsProduced;
-    int musketsProduced = std::min(musketsCapacity, availableTools);
-    int musketsDeficit = std::max(0, musketsCapacity - availableTools);
-    if (musketsProduced > 0) {
-      activeRow3.push_back({37, musketsProduced, 164, 11, -1, false, false});
-    }
-    if (musketsDeficit > 0) {
-      activeRow3.push_back({37, musketsDeficit, 164, 11, 55, false, false});
     }
   }
 

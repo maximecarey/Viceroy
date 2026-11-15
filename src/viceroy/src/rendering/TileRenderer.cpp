@@ -175,10 +175,7 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
     const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
-    uint8_t offsetByte = gameState.getTail().unknown[0x264];
-    if (offsetByte == 0) {
-        offsetByte = gameState.getTail().unknown[0x6C];
-    }
+    const uint8_t offsetByte = gameState.getTail().getMapFeatureSeed();
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 
