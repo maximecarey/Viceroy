@@ -1,6 +1,7 @@
 #include "EntityRenderer.h"
 #include "FontManager.h"
 #include "colonize/GameData.h"
+#include "game/MovementSystem.h"
 #include <algorithm>
 #include <cmath>
 
@@ -396,11 +397,21 @@ void EntityRenderer::renderUnitComposite(SDL_Renderer* renderer,
         SDL_RenderFillRect(renderer, &innerRect);
     }
 
-    // 3. Render order letter inside badge ('X' for foreign privateers; nation dark tone for fortified units)
+    // 3. Render order letter inside badge ('X' for foreign privateers; loaded cargo holds 0-6 for foreign ships; nation dark tone for fortified units)
     const bool isForeignPrivateer =
         (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
         (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
-    const char orderChar = isForeignPrivateer ? 'X' : getUnitOrderShortcut(unit.order, gameData);
+    char orderChar = isForeignPrivateer ? 'X' : getUnitOrderShortcut(unit.order, gameData);
+    if (!isForeignPrivateer && gameData && MovementSystem::isNavalUnit(*gameData, unit.type) &&
+        (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation))) {
+        int loadedHolds = 0;
+        for (int h = 0; h < 6; ++h) {
+            if (unit.cargoHold[h] > 0) {
+                loadedHolds++;
+            }
+        }
+        orderChar = static_cast<char>('0' + std::clamp(loadedHolds, 0, 6));
+    }
     const SDL_Color orderTextColor = getUnitOrderTextColor(unit, palette, gameData, humanNation);
     if (tinyFont && innerW >= 2 && innerH >= 3) {
         const uint32_t glyphKey = (static_cast<uint8_t>(orderChar) << 24) |

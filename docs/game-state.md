@@ -325,10 +325,19 @@ Movement points are restored at the start of each turn. Base movement varies by 
 | **Combat** | Defensive strength when attacked |
 
 Combat is modified by:
-- Terrain defense bonuses (forest +50%, hills +100%, fortified +50%)
+- Attacker surprise bonus in open wilderness (+50%)
+- Mounted charge bonus in open land (+50% for Dragoons/Cavalry/Mounted Braves)
+- Terrain defense bonuses (Forest +50%, Hills +100%, Mountains +150%, Swamp/Marsh +50%)
+- Fortifications (Stockade +100%, Fort +150%, Fortress +200%)
+- Fortified order (`kOrderFortified`, +50%)
 - Veteran status (+50%)
-- Artillery bonus vs. fortifications
-- Founding father bonuses (George Washington, etc.)
+- Artillery in open (-75%)
+- Artillery defending inside fortified colony vs Indian raids (+75%, manual p. 132)
+- Native ambush in rough terrain (+terrain defense against European non-scouts; Scouts immune)
+- Colonial forces ambush against King's regulars in countryside (+terrain defense)
+- Spanish vs Indian settlements / braves (+50%)
+- Fatigue penalty (proportional reduction up to -100% when attacking with $< 1$ MP; prompts `@HALF` dialog when Combat Analysis is disabled)
+- Founding Fathers (George Washington guaranteed 100% veteran promotion; Paul Revere minuteman response; Francis Drake +50% Privateer strength; Hernan Cortes +50% village plunder & free treasure transport)
 
 #### UnitType Enum
 

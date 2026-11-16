@@ -698,6 +698,32 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
     }
 
+    // 4.6.5. Mercenary Combined Arms Forces offer (Story 6.5)
+    // When human player has >= 5000 gold, King periodically offers trained mercenary forces
+    if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS) {
+        if (state.getTurn() > 0 && (state.getTurn() % 20 == 10) &&
+            CombatSystem::isEligibleForMercenaries(state, static_cast<uint8_t>(humanNation))) {
+            const auto pkg = CombatSystem::getMercenaryOffer(state, static_cast<uint8_t>(humanNation));
+            std::string kingCountry = "England";
+            std::string homePort = "London";
+            const auto* cInfo = gameData.getCountryByIndex(humanNation);
+            if (cInfo) {
+                kingCountry = cInfo->name;
+                homePort = cInfo->homePort;
+            }
+
+            TurnAlert mercAlert;
+            mercAlert.kind = TurnAlertKind::MercenaryOffer;
+            mercAlert.dialogName = "MERCENARIES";
+            mercAlert.placeholderString0 = kingCountry;
+            mercAlert.placeholderString1 = pkg.description;
+            mercAlert.placeholderString2 = homePort;
+            mercAlert.placeholderNumber0 = pkg.goldCost;
+            mercAlert.mercenaryPackage = pkg;
+            result.alerts.push_back(mercAlert);
+        }
+    }
+
     // 4.7. Native American Missions, Convert Generation & Loss of Faith (Epic 5)
     std::vector<int> newConverts;
     std::vector<int> lostFaithConverts;

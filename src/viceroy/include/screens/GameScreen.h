@@ -13,6 +13,8 @@
 #include "game/MovementAnimationConstants.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
+#include "game/CombatSystem.h"
+#include "rendering/UnitRenderer.h"
 
 #include <memory>
 #include <optional>
@@ -179,6 +181,8 @@ private:
         int landfallUnitIndex = -1;
         int pendingTreasureUnitIndex = -1;
         int pendingTreasureColonyIndex = -1;
+        bool pendingBombardment = false;
+        CombatResult pendingBombardResult;
 
         bool isActive() const { return phase != Phase::None; }
 
@@ -226,11 +230,25 @@ private:
     void presentInciteIndiansDialog(int unitIndex, int villageIndex);
     void promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex);
 
+    void promptPeaceTreatyDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent);
+    void promptIndianAttackDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent);
+    void executeCombatEncounter(int activeUnit, int targetX, int targetY, const CombatIntent& intent);
+    void promptCombatAnalysisDialog(int activeUnit, int targetX, int targetY, const CombatOdds& odds, const CombatIntent& intent);
+    void promptPickCargoDialog(const CombatResult& result);
+    void presentCombatResultDialog(const CombatResult& result);
+    void renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog& dialog);
+
 
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
     std::unique_ptr<Dialog> _pendingDialog;
+    std::optional<CombatOdds> _activeCombatOdds;
+    std::optional<CombatIntent> _activeCombatIntent;
+    int _activeCombatAttackerIndex = -1;
+    int _activeCombatTargetX = -1;
+    int _activeCombatTargetY = -1;
+    UnitRenderer _unitRenderer;
     MapViewportWidget _mapViewport;
     SidePanelWidget _sidePanel;
     std::vector<SaveSlotInfo> _saveSlots;

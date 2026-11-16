@@ -91,6 +91,48 @@ void GameScreen::onExit() {
 
 ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 
+    if (_activeDialog && _activeDialog->getName() == "COMBAT ANALYSIS") {
+        if (event.type == SDL_MOUSEBUTTONUP) {
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                if (_activeCombatOdds.has_value() && getGameData()) {
+                    CombatOdds odds = *_activeCombatOdds;
+                    _activeDialog.reset();
+                    _activeCombatOdds.reset();
+                    _activeCombatIntent.reset();
+                    CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+                    presentCombatResultDialog(result);
+                    return ScreenResult::Continue;
+                }
+            } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                _activeDialog.reset();
+                _activeCombatOdds.reset();
+                _activeCombatIntent.reset();
+                return ScreenResult::Continue;
+            }
+        } else if (event.type == SDL_KEYDOWN) {
+            if (event.key.keysym.sym == SDLK_RETURN ||
+                event.key.keysym.sym == SDLK_KP_ENTER ||
+                event.key.keysym.sym == SDLK_SPACE ||
+                event.key.keysym.sym == SDLK_a) {
+                if (_activeCombatOdds.has_value() && getGameData()) {
+                    CombatOdds odds = *_activeCombatOdds;
+                    _activeDialog.reset();
+                    _activeCombatOdds.reset();
+                    _activeCombatIntent.reset();
+                    CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+                    presentCombatResultDialog(result);
+                    return ScreenResult::Continue;
+                }
+            } else if (event.key.keysym.sym == SDLK_ESCAPE) {
+                _activeDialog.reset();
+                _activeCombatOdds.reset();
+                _activeCombatIntent.reset();
+                return ScreenResult::Continue;
+            }
+        }
+        return ScreenResult::Continue;
+    }
+
     if (_activeDialog && getDialogRenderer()) {
         Dialog* currentDialogPtr = _activeDialog.get();
         auto handleAlertClose = [this]() {
@@ -342,6 +384,26 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                 const int targetY = u->y + dy;
                 if (targetX >= 0 && targetX < Colonize::MAP_WIDTH &&
                     targetY >= 0 && targetY < Colonize::MAP_HEIGHT) {
+                    const CombatIntent intent = CombatSystem::checkCombatIntent(gameState(), *getGameData(), activeUnit, targetX, targetY);
+                    if (intent.status == CombatIntentStatus::PeaceTreatyPrompt) {
+                        promptPeaceTreatyDialog(activeUnit, targetX, targetY, intent);
+                        return true;
+                    }
+                    if (intent.status == CombatIntentStatus::IndianAttackPrompt) {
+                        promptIndianAttackDialog(activeUnit, targetX, targetY, intent);
+                        return true;
+                    }
+                    if (intent.status == CombatIntentStatus::AttackHostileUnit ||
+                        intent.status == CombatIntentStatus::AttackHostileColony ||
+                        intent.status == CombatIntentStatus::AttackHostileVillage) {
+                        executeCombatEncounter(activeUnit, targetX, targetY, intent);
+                        return true;
+                    }
+                    if (intent.status == CombatIntentStatus::InvalidPrivateer) {
+                        openDialogByName("SHIPCOMBAT");
+                        return true;
+                    }
+
                     if (MovementSystem::canTraverse(gameState(), *getGameData(), *u, targetX, targetY)) {
                         startUnitMoveAnimation(activeUnit, u->x, u->y, targetX, targetY, {}, false);
                         return true;
@@ -541,7 +603,11 @@ void GameScreen::render(SDL_Renderer* renderer) {
     _sidePanel.render(renderer);
     _menu.render(renderer);
 
-    renderModalDialog(renderer, _activeDialog.get());
+    if (_activeDialog && _activeDialog->getName() == "COMBAT ANALYSIS") {
+        renderCombatAnalysisDialog(renderer, *_activeDialog);
+    } else {
+        renderModalDialog(renderer, _activeDialog.get());
+    }
 }
 
 bool GameScreen::isLocalTurn() const {
@@ -1001,6 +1067,12 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                                               static_cast<float>(_moveAnim.toY));
                 _mapViewport.markMapDirty();
 
+                if (res.wasBombarded && res.bombardResult.has_value()) {
+                    _moveAnim.pendingBombardment = true;
+                    _moveAnim.pendingBombardResult = *res.bombardResult;
+                    _moveAnim.remainingSteps.clear();
+                }
+
                 if (res.status == MoveResultStatus::Boarded ||
                     res.status == MoveResultStatus::EnteredIndianVillage ||
                     res.status == MoveResultStatus::LostCityDiscovered ||
@@ -1038,6 +1110,15 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                         _moveAnim.remainingSteps.clear();
                     }
                 }
+            } else if (res.status == MoveResultStatus::DamagedByBombardment) {
+                _mapViewport.setSelectedTile(_moveAnim.toX, _moveAnim.toY);
+                _mapViewport.centerOnSelectedTile();
+                if (res.wasBombarded && res.bombardResult.has_value()) {
+                    _moveAnim.pendingBombardment = true;
+                    _moveAnim.pendingBombardResult = *res.bombardResult;
+                }
+                _moveAnim.remainingSteps.clear();
+                finishUnitMoveAnimation();
             } else {
                 _moveAnim.remainingSteps.clear();
                 finishUnitMoveAnimation();
@@ -1107,11 +1188,27 @@ void GameScreen::finishUnitMoveAnimation() {
     _moveAnim.pendingTreasureUnitIndex = -1;
     _moveAnim.pendingTreasureColonyIndex = -1;
 
-    auto* u = gameState().getUnit(_moveAnim.unitIndex);
+    const bool bombarded = _moveAnim.pendingBombardment;
+    CombatResult bombardResult = _moveAnim.pendingBombardResult;
+    _moveAnim.pendingBombardment = false;
+    _moveAnim.pendingBombardResult = {};
+
+    auto* u = (bombarded && bombardResult.defenderLoss == CombatLossType::SunkPrivateer)
+        ? nullptr
+        : gameState().getUnit(_moveAnim.unitIndex);
     if (u) {
-        auto optWc = TurnSystem::checkMapExploreMilestones(gameState(), u->x, u->y);
-        if (optWc.has_value()) {
-            pushScreen(std::make_unique<WoodcutScreen>(*optWc));
+        if (bombarded) {
+            if (bombardResult.defenderLoss != CombatLossType::DamagedShip) {
+                u->order = UnitActionSystem::kOrderNone;
+                u->setGotoTarget(0, 0);
+            }
+        }
+
+        if (!bombarded) {
+            auto optWc = TurnSystem::checkMapExploreMilestones(gameState(), u->x, u->y);
+            if (optWc.has_value()) {
+                pushScreen(std::make_unique<WoodcutScreen>(*optWc));
+            }
         }
 
         if (landfall) {
@@ -1119,7 +1216,7 @@ void GameScreen::finishUnitMoveAnimation() {
             u->setGotoTarget(0, 0);
         }
 
-        if (!sailHome && !landfall) {
+        if (!sailHome && !landfall && !bombarded) {
             if (_moveAnim.isGoTo) {
                 if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
                     // Reached destination within turn!
@@ -1145,7 +1242,7 @@ void GameScreen::finishUnitMoveAnimation() {
         }
     } else {
         // Unit vanished or was disbanded
-        if (!sailHome && !landfall) {
+        if (!sailHome && !landfall && !bombarded) {
             focusNextMovableUnit();
         }
     }
@@ -1154,7 +1251,9 @@ void GameScreen::finishUnitMoveAnimation() {
     _moveAnim.unitIndex = -1;
     _moveAnim.remainingSteps.clear();
 
-    if (sailHome && sailHomeUnit >= 0) {
+    if (bombarded) {
+        presentCombatResultDialog(bombardResult);
+    } else if (sailHome && sailHomeUnit >= 0) {
         promptSailHomeDialog(sailHomeUnit);
     } else if (landfall && landfallUnit >= 0) {
         promptLandfallDialog(landfallUnit, landfallTargetX, landfallTargetY);
@@ -1301,6 +1400,49 @@ void GameScreen::processNextTurnAlert() {
             if (!dlg) {
                 dlg = std::make_unique<Dialog>(spec);
             }
+        } else if (alert.kind == TurnAlertKind::MercenaryOffer) {
+            auto mercDlg = getDialogManager() ? getDialogManager()->createDialog("MERCENARIES") : nullptr;
+            if (!mercDlg) {
+                DialogSpec spec;
+                spec.name = "MERCENARIES";
+                spec.width = 190;
+                DialogSpec::Option opt0; opt0.text = "No thank you."; spec.options.push_back(opt0);
+                DialogSpec::Option opt1; opt1.text = "Pay {" + std::to_string(alert.placeholderNumber0) + "$}."; spec.options.push_back(opt1);
+                mercDlg = std::make_unique<Dialog>(spec);
+            }
+            mercDlg->setPlaceholder("%STRING0", alert.placeholderString0);
+            mercDlg->setPlaceholder("%STRING1", alert.placeholderString1);
+            mercDlg->setPlaceholder("%NUMBER0$", std::to_string(alert.placeholderNumber0));
+            mercDlg->setPlaceholder("%NUMBER0", std::to_string(alert.placeholderNumber0));
+
+            mercDlg->setOptionActivatedCallback([this, alert](Dialog&, int optIdx) {
+                closeActiveDialog();
+                if (optIdx == 1) { // Pay
+                    const auto nation = gameState().getHumanNation();
+                    if (getGameData()) {
+                        CombatSystem::executeMercenaryPurchase(gameState(), *getGameData(), static_cast<uint8_t>(nation), alert.mercenaryPackage);
+                    }
+                    auto confirmDlg = getDialogManager() ? getDialogManager()->createDialog("MERCS") : nullptr;
+                    if (!confirmDlg) {
+                        DialogSpec cspec;
+                        cspec.name = "MERCS";
+                        cspec.width = 190;
+                        DialogSpec::Option okOpt; okOpt.text = "~OK"; cspec.options.push_back(okOpt);
+                        confirmDlg = std::make_unique<Dialog>(cspec);
+                    }
+                    confirmDlg->setPlaceholder("%STRING0", alert.placeholderString2);
+                    confirmDlg->setPlaceholder("%STRING1", alert.placeholderString1);
+                    confirmDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        closeActiveDialog();
+                        processNextTurnAlert();
+                    });
+                    _activeDialog = std::move(confirmDlg);
+                    _mapViewport.markMapDirty();
+                } else {
+                    processNextTurnAlert();
+                }
+            });
+            dlg = std::move(mercDlg);
         } else if (alert.kind == TurnAlertKind::FoundingFatherNomination) {
             const auto nation = gameState().getHumanNation();
             auto candidates = getGameData() ? CongressSystem::getEligibleCandidates(gameState(), nation, *getGameData())

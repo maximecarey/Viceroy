@@ -179,7 +179,7 @@ ctest --test-dir build --output-on-failure
 
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across four test executables:
+The test suite in `tests/` is split across seven test executables:
 - **`colonize_tests` (`test_parsers.cpp`, `test_save_game_loader.cpp`)**:
   - MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
   - Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
@@ -204,6 +204,29 @@ The test suite in `tests/` is split across four test executables:
   - Colony founding eligibility checks (`@ONLYCOL`, `@SEACOLONY`, `@TOOMOUNTAIN`, `@TOONEAR`, `@TOOMANYCOLONIES`, `@NOPORT`, `@INDIANLAND`)
   - Sequential colony naming from `COLONY.TXT`, equipment deposit into warehouse, and founding citizen auto-assignment
   - Citizen drag-and-drop job assignment, stationed unit integration at the fence gate, equipment arming/disarming, stockade population floor (`@KEEPSTOCKADE`), and colony abandonment (`@ABANDON`)
+- **`congress_tests` (`test_congress_system.cpp`)**: Epic 4 Continental Congress & Founding Fathers:
+  - National liberty bell accumulation and threshold curve formulas (`VICEROY.EXE:0x3c0b6`)
+  - Candidate nomination dialogs (`@WHICHFREEDOM`) and election announcements (`@FREEDOM`)
+  - Passive and immediate trait execution across all 25 Founding Fathers
+- **`labor_adviser_tests` (`test_labor_adviser.cpp`)**: Epic 10 Labor Adviser (`F4` / `LaborAdviserScreen`):
+  - Empire-wide colonist census across 26 professions
+  - Colony and world-map colonist aggregation and sorting
+- **`native_tests` (`test_native_system.cpp`)**: Epic 5 Native American Tribes, Diplomacy, Trade & Missions:
+  - Tribal attitude progression, authentic chieftain portrait asset selection (`IND%dA%d.SS`), and capital stars
+  - Village alarm evaluation and exclamation mark count/color/threat calculations
+  - Scout chieftain audiences, peace gifts, and shroud revelation across continents (`@CHIEFAREA`)
+  - Specialty skill education ("Live Among the Natives"), criminal refusal, and exhaustion
+  - Jesuit missionary establishment, heresy trials, martyrdom, and 8-turn loss-of-faith convert lifecycle
+  - Tribal trade bartering, Consecutive Trade Rule commodity boycotts (`@BADCARGO`), and brave weapon militarization
+  - Tribute demands, inciting Indian war parties against European rivals, and treasure caravan transport
+- **`combat_tests` (`test_combat_system.cpp`)**: Epic 6 Combat Resolution, Military Warfare & Naval Engagements:
+  - Base attack/defense stats, veteran bonuses (+50%), mounted charges (+50%), artillery bonuses, Francis Drake Privateer bonus (+50%), and terrain/fortification defense bonuses
+  - Probabilistic combat resolution, unit loss cascade hierarchy (Dragoons $\to$ Soldiers $\to$ Colonists $\to$ Captured, Artillery $\to$ Damaged $\to$ Destroyed, Ships $\to$ Port, Privateers $\to$ Sunk)
+  - George Washington 100% battlefield veteran promotion
+  - Paul Revere minuteman defense response from colony warehouse muskets ($\ge 50$)
+  - Colony siege capture, plundering treasuries, Indian village conquest, and Hernan Cortes bonus
+  - Coastal Fort and Fortress automatic bombardment of passing enemy ships
+  - Privateer commerce raiding without war declaration, and mercenary force package recruitment
 
 ---
 

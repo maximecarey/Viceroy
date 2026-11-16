@@ -2,6 +2,7 @@
 
 #include "GameState.h"
 #include "colonize/GameData.h"
+#include "game/CombatSystem.h"
 #include "screens/WoodcutScreen.h"
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ enum class TurnAlertKind {
     FoundingFatherNomination,
     FoundingFatherElected,
     ConvertsLostFaith,
+    MercenaryOffer,
     GameOver
 };
 
@@ -48,6 +50,7 @@ struct TurnAlert {
     int tileY = -1;
     int targetUnitIndex = -1;
     int fatherId = -1;
+    MercenaryPackage mercenaryPackage{};
     WoodcutEvent woodcutEvent = WoodcutEvent::NewWorld;
 };
 

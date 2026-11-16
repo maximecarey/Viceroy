@@ -5,6 +5,7 @@
 #include "colonize/SaveGame.h"
 #include "MovementAnimationConstants.h"
 #include "ExplorationSystem.h"
+#include "CombatSystem.h"
 #include <SDL2/SDL.h>
 #include <vector>
 #include <optional>
@@ -24,6 +25,7 @@ enum class MoveResultStatus {
     BlockedEnemy,         ///< Tile occupied by hostile entity (triggers combat check).
     NoMovementPoints,     ///< Unit has 0 remaining movement sub-points.
     HighSeasReached,      ///< Naval unit reached a Sea Lane tile (prompts sail to Europe).
+    DamagedByBombardment, ///< Naval unit damaged by coastal battery and routed to port.
     InvalidTarget         ///< Coordinates out of bounds or non-adjacent.
 };
 
@@ -41,6 +43,8 @@ struct MoveResult {
     int villageIndex = -1;
     int enteredColonyIndex = -1;
     bool reachedHighSeas = false;
+    bool wasBombarded = false;
+    std::optional<CombatResult> bombardResult;
 };
 
 

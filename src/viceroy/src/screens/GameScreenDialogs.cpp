@@ -3,6 +3,10 @@
 #include "UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/UnitSelectionDialog.h"
+#include "rendering/RenderUtils.h"
+#include "rendering/WindowFrameRenderer.h"
+#include "rendering/TileRenderer.h"
+#include "PaletteConstants.h"
 
 #include <array>
 #include <cstdlib>
@@ -1725,6 +1729,459 @@ void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex)
     });
 
     _activeDialog = std::move(galleonDlg);
+}
+
+void GameScreen::promptPeaceTreatyDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent) {
+    if (!getDialogManager()) return;
+    auto dlg = getDialogManager()->createDialog("HAVETREATY");
+    if (!dlg) return;
+
+    std::string nationName = "Foreign Power";
+    if (getGameData() && intent.targetNation < getGameData()->getCountries().size()) {
+        nationName = getGameData()->getCountries()[intent.targetNation].name;
+    }
+    dlg->setPlaceholder("%STRING0", nationName);
+
+    dlg->setOptionActivatedCallback([this, unitIndex, targetX, targetY, intent](Dialog&, int optIdx) {
+        closeActiveDialog();
+        if (optIdx == 1) { // Break Treaty
+            CombatSystem::setWar(gameState(), static_cast<uint8_t>(gameState().getHumanNation()), intent.targetNation, true);
+            executeCombatEncounter(unitIndex, targetX, targetY, intent);
+        }
+    });
+
+    _activeDialog = std::move(dlg);
+}
+
+void GameScreen::promptIndianAttackDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent) {
+    if (!getDialogManager()) return;
+    auto dlg = getDialogManager()->createDialog("WHACKINDIANS");
+    if (!dlg) return;
+
+    std::string tribeName = "Natives";
+    if (getGameData() && intent.targetNation < getGameData()->getTribes().size()) {
+        tribeName = getGameData()->getTribes()[intent.targetNation].pluralName;
+    }
+    dlg->setPlaceholder("%STRING0", tribeName);
+
+    dlg->setOptionActivatedCallback([this, unitIndex, targetX, targetY, intent](Dialog&, int optIdx) {
+        closeActiveDialog();
+        if (optIdx == 0) { // Yes
+            CombatSystem::setWar(gameState(), static_cast<uint8_t>(gameState().getHumanNation()), intent.targetNation, true);
+            executeCombatEncounter(unitIndex, targetX, targetY, intent);
+        }
+    });
+
+    _activeDialog = std::move(dlg);
+}
+
+void GameScreen::executeCombatEncounter(int activeUnit, int targetX, int targetY, const CombatIntent& intent) {
+    if (!getGameData()) return;
+
+    int defIdx = CombatSystem::findStrongestDefender(gameState(), *getGameData(), targetX, targetY, activeUnit);
+    CombatOdds odds = CombatSystem::calculateCombatOdds(gameState(), *getGameData(), activeUnit, defIdx,
+                                                        intent.targetColonyIndex, intent.targetVillageIndex);
+
+    if (gameState().isCombatAnalysisEnabled()) {
+        promptCombatAnalysisDialog(activeUnit, targetX, targetY, odds, intent);
+        return;
+    }
+
+    // Check if attacking land unit is fatigued (remSub < maxSub) and prompt @HALF
+    const auto* u = gameState().getUnit(activeUnit);
+    if (u && !MovementSystem::isNavalUnit(*getGameData(), u->type)) {
+        const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
+        const int remSub = MovementSystem::getRemainingSubPoints(*getGameData(), *u, gameState());
+        if (remSub < maxSub && maxSub > 0) {
+            DialogSpec spec;
+            spec.name = "HALF";
+            spec.width = 190;
+            spec.placeholders["%NUMBER0"] = std::to_string(remSub);
+
+            DialogSpec::Option optCharge;
+            optCharge.text = "Charge!";
+            spec.options.push_back(optCharge);
+
+            DialogSpec::Option optRest;
+            optRest.text = "Then let them rest.";
+            spec.options.push_back(optRest);
+
+            spec.optionActivatedCallback = [this, odds](Dialog&, int optIdx) {
+                closeActiveDialog();
+                if (optIdx == 0) { // Charge!
+                    if (getGameData()) {
+                        CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+                        presentCombatResultDialog(result);
+                    }
+                }
+            };
+
+            auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+            if (!dlg) {
+                dlg = std::make_unique<Dialog>(spec);
+            }
+            _activeDialog = std::move(dlg);
+            return;
+        }
+    }
+
+    CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+    presentCombatResultDialog(result);
+}
+
+void GameScreen::promptCombatAnalysisDialog(int activeUnit, int targetX, int targetY, const CombatOdds& odds, const CombatIntent& intent) {
+    _activeCombatAttackerIndex = activeUnit;
+    _activeCombatTargetX = targetX;
+    _activeCombatTargetY = targetY;
+    _activeCombatOdds = odds;
+    _activeCombatIntent = intent;
+
+    DialogSpec spec;
+    spec.name = "COMBAT ANALYSIS";
+    spec.width = 214;
+
+    DialogSpec::Option optAttack;
+    optAttack.text = "~Attack";
+    spec.options.push_back(optAttack);
+
+    DialogSpec::Option optCancel;
+    optCancel.text = "~Cancel";
+    spec.options.push_back(optCancel);
+
+    spec.optionActivatedCallback = [this, odds](Dialog&, int optIdx) {
+        closeActiveDialog();
+        _activeCombatOdds.reset();
+        _activeCombatIntent.reset();
+        if (optIdx == 0) { // Attack
+            if (getGameData()) {
+                CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+                presentCombatResultDialog(result);
+            }
+        }
+    };
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (!dlg) {
+        dlg = std::make_unique<Dialog>(spec);
+    }
+    _activeDialog = std::move(dlg);
+}
+
+void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog& dialog) {
+    (void)dialog;
+    if (!renderer || !_activeCombatOdds.has_value()) {
+        return;
+    }
+
+    const auto& odds = *_activeCombatOdds;
+
+    // Palette Colors
+    const SDL_Color greenColor = Screen::getColor(PaletteIndex::TextGreen);
+    const SDL_Color goldColor = Screen::getColor(PaletteIndex::GoldEmphasis);
+
+    const float sX = getScaleX();
+    const float sY = getScaleY();
+
+    // 1. Calculate Dialog Geometry (matching native 320x200 ground truth)
+    const int dialogWidth = 214;
+    const int numAtkMods = static_cast<int>(odds.attackModifiers.size());
+    const int numDefMods = static_cast<int>(odds.defenseModifiers.size());
+    const int maxMods = std::max(1, std::max(numAtkMods, numDefMods));
+
+    // Top: 22px (header + title), Unit row: 18px, Modifiers: maxMods * 16px, Bottom: 10px
+    const int dialogHeight = 22 + 18 + (maxMods * 16) + 10;
+    const int dialogX = (320 - dialogWidth) / 2;
+    const int dialogY = (200 - dialogHeight) / 2;
+
+    const int screenX = static_cast<int>(std::lround(dialogX * sX));
+    const int screenY = static_cast<int>(std::lround(dialogY * sY));
+    const int screenW = static_cast<int>(std::lround(dialogWidth * sX));
+    const int screenH = static_cast<int>(std::lround(dialogHeight * sY));
+
+    // 2. Drop Shadow & Wood Background
+    SDL_Rect screenRect{screenX, screenY, screenW, screenH};
+    WindowFrameRenderer::drawDropShadow(renderer, screenRect, static_cast<int>(std::lround(3 * sX)), static_cast<int>(std::lround(3 * sY)));
+
+    fillTiledRect(screenRect, "WOODTILE.SS", 0);
+
+    // Beveled frame
+    FrameColors frameColors;
+    frameColors.outer = Screen::getColor(PaletteIndex::Black);
+    frameColors.border = Screen::getColor(PaletteIndex::BrownBorder);
+    frameColors.highlight = Screen::getColor(PaletteIndex::BrownHighlight);
+    frameColors.shadow = Screen::getColor(PaletteIndex::BrownSelection);
+    WindowFrameRenderer::drawDialogFrame(renderer, screenX, screenY, screenW, screenH, sX, sY, frameColors);
+
+    // 3. Title Header ("COMBAT ANALYSIS")
+    std::string title = "COMBAT ANALYSIS";
+    if (getGameData()) {
+        const auto* entry = getGameData()->getLabels().getEntry("COMBAT ANALYSIS");
+        if (entry) {
+            title = entry->name;
+        }
+    }
+    drawTextVirtual(renderer, title, 160, dialogY + 8, greenColor, FontType::Normal, TextAlign::Center);
+
+    // 4. Left Column: Attacker
+    const int leftIconX = dialogX + 6;
+    const int leftTextX = dialogX + 24;
+    const int leftValX = dialogX + 94;
+    const int unitRowY = dialogY + 23;
+
+    // Attacker unit sprite with badge
+    const auto* atkUnit = gameState().getUnit(odds.attackerUnitIndex);
+    if (atkUnit && getAssetManager()) {
+        auto iconsSS = getAssetManager()->loadSpriteSheet("ICONS.SS");
+        if (iconsSS) {
+            _unitRenderer.renderVirtual(renderer, *iconsSS, getFontManager() ? getFontManager()->getTinyFont() : nullptr,
+                                        *atkUnit, leftIconX, unitRowY, sX, sY,
+                                        false, getPalette().get(), getGameData().get(),
+                                        gameState().getHumanPlayerIndex());
+        }
+    }
+    // Attacker unit name
+    drawTextVirtual(renderer, odds.attackerName, leftTextX, unitRowY + 4, greenColor, FontType::Normal, TextAlign::Left);
+    // Attacker base attack value
+    std::string atkBaseStr = std::to_string(static_cast<int>(odds.baseAttack));
+    drawTextVirtual(renderer, atkBaseStr, leftValX, unitRowY + 4, goldColor, FontType::Normal, TextAlign::Right);
+
+    // Attacker modifiers (left icon area remains blank, keeping text neatly indented)
+    for (size_t i = 0; i < odds.attackModifiers.size(); ++i) {
+        const auto& mod = odds.attackModifiers[i];
+        const int modY = dialogY + 43 + static_cast<int>(i) * 16;
+        drawTextVirtual(renderer, mod.label, leftTextX, modY + 2, greenColor, FontType::Normal, TextAlign::Left);
+        std::string valStr = (mod.percent >= 0 ? "+" : "") + std::to_string(mod.percent) + "%";
+        drawTextVirtual(renderer, valStr, leftValX, modY + 2, goldColor, FontType::Normal, TextAlign::Right);
+    }
+
+    // 5. Right Column: Defender
+    const int rightIconX = dialogX + 110;
+    const int rightTextX = dialogX + 128;
+    const int rightValX = dialogX + 198;
+
+    // Defender unit sprite with badge
+    const auto* defUnit = (odds.defenderUnitIndex >= 0 && odds.defenderUnitIndex < static_cast<int>(gameState().getUnits().size()))
+                        ? gameState().getUnit(odds.defenderUnitIndex)
+                        : nullptr;
+    Colonize::UnitData synthDefUnit{};
+    if (!defUnit) {
+        synthDefUnit.type = odds.defenderType;
+        synthDefUnit.owner = odds.defenderOwner;
+        defUnit = &synthDefUnit;
+    }
+    if (getAssetManager()) {
+        auto iconsSS = getAssetManager()->loadSpriteSheet("ICONS.SS");
+        if (iconsSS) {
+            _unitRenderer.renderVirtual(renderer, *iconsSS, getFontManager() ? getFontManager()->getTinyFont() : nullptr,
+                                        *defUnit, rightIconX, unitRowY, sX, sY,
+                                        false, getPalette().get(), getGameData().get(),
+                                        gameState().getHumanPlayerIndex());
+        }
+    }
+    // Defender unit name
+    drawTextVirtual(renderer, odds.defenderName, rightTextX, unitRowY + 4, greenColor, FontType::Normal, TextAlign::Left);
+    // Defender base defense value
+    std::string defBaseStr = std::to_string(static_cast<int>(odds.baseDefense));
+    drawTextVirtual(renderer, defBaseStr, rightValX, unitRowY + 4, goldColor, FontType::Normal, TextAlign::Right);
+
+    // Defender modifiers
+    for (size_t i = 0; i < odds.defenseModifiers.size(); ++i) {
+        const auto& mod = odds.defenseModifiers[i];
+        const int modY = dialogY + 43 + static_cast<int>(i) * 16;
+
+        // Visual Icon Slot (16x16 thumbnail)
+        if (mod.label == "Terrain") {
+            SDL_Rect thumbRect{
+                static_cast<int>(std::lround(rightIconX * sX)),
+                static_cast<int>(std::lround((modY - 1) * sY)),
+                static_cast<int>(std::lround(16 * sX)),
+                static_cast<int>(std::lround(16 * sY))
+            };
+            TileRenderer::renderTile(renderer, *getAssetManager(), gameState(),
+                                     _mapViewport.getTerrainBlender(),
+                                     _activeCombatTargetX, _activeCombatTargetY,
+                                     thumbRect, false, true, true);
+        } else if (mod.label == "Colony" || mod.label == "Fortified") {
+            if (odds.defenderColonyIndex >= 0 && odds.defenderColonyIndex < static_cast<int>(gameState().getColonies().size())) {
+                const auto& col = gameState().getColonies()[odds.defenderColonyIndex];
+                size_t spriteIdx = 8; // Stockade
+                if (col.buildings.stockade >= 4 || col.buildings.stockade == 7) {
+                    spriteIdx = 10; // Fortress
+                } else if (col.buildings.stockade >= 2 || col.buildings.stockade == 3) {
+                    spriteIdx = 9;  // Fort
+                } else if (col.buildings.stockade >= 1) {
+                    spriteIdx = 8;  // Stockade
+                }
+                drawSprite(renderer, "BUILDING.SS", spriteIdx, rightIconX, modY - 1, sX, sY);
+            }
+        }
+
+        drawTextVirtual(renderer, mod.label, rightTextX, modY + 2, greenColor, FontType::Normal, TextAlign::Left);
+        std::string valStr = (mod.percent >= 0 ? "+" : "") + std::to_string(mod.percent) + "%";
+        drawTextVirtual(renderer, valStr, rightValX, modY + 2, goldColor, FontType::Normal, TextAlign::Right);
+    }
+}
+
+void GameScreen::promptPickCargoDialog(const CombatResult& result) {
+    if (!getGameData() || result.seizableCargoes.empty()) {
+        focusNextMovableUnit();
+        return;
+    }
+
+    DialogSpec spec;
+    spec.name = "PICKACARGO";
+    spec.width = 190;
+    if (getGameData()->hasGameEntry("PICKACARGO")) {
+        const auto* entry = getGameData()->getGameEntry("PICKACARGO");
+        for (const auto& line : entry->lines) {
+            std::string t = line.getPlainText();
+            if (!t.empty() && t[0] != ';') spec.lines.push_back(t);
+        }
+    }
+    if (spec.lines.empty()) {
+        spec.lines = { "Which cargo shall we capture?" };
+    }
+
+    for (const auto& cargo : result.seizableCargoes) {
+        DialogSpec::Option opt;
+        opt.text = std::to_string(cargo.amount) + " " + cargo.cargoName;
+        spec.options.push_back(opt);
+    }
+
+    spec.optionActivatedCallback = [this, result](Dialog&, int optIdx) {
+        closeActiveDialog();
+        if (optIdx >= 0 && optIdx < static_cast<int>(result.seizableCargoes.size())) {
+            const auto& picked = result.seizableCargoes[optIdx];
+            int outType = -1;
+            int outAmt = 0;
+            CombatSystem::transferSeizedCargo(gameState(), result.victorShipIndex,
+                                              result.defeatedShipIndex, picked.holdIndex,
+                                              outType, outAmt);
+
+            // Construct @CARGOCAPTURE notification dialog
+            CombatResult captureRes;
+            captureRes.dialogName = "CARGOCAPTURE";
+            captureRes.soundName = "NavalCombat";
+
+            std::string loserNation = "";
+            std::string winnerNation = "";
+            std::string winnerShipName = "Warship";
+            if (getGameData()) {
+                const auto* loserUnit = gameState().getUnit(result.defeatedShipIndex);
+                if (loserUnit && loserUnit->type != static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
+                    if (loserUnit->owner < getGameData()->getCountries().size()) {
+                        loserNation = getGameData()->getCountries()[loserUnit->owner].nationality;
+                    }
+                }
+                const auto* winnerUnit = gameState().getUnit(result.victorShipIndex);
+                if (winnerUnit) {
+                    if (winnerUnit->type != static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
+                        if (winnerUnit->owner < getGameData()->getCountries().size()) {
+                            winnerNation = getGameData()->getCountries()[winnerUnit->owner].nationality;
+                        }
+                    }
+                    const auto* wInfo = getGameData()->getUnitByIndex(winnerUnit->type);
+                    if (wInfo) winnerShipName = wInfo->name;
+                }
+            }
+
+            captureRes.stringTokens = { loserNation, picked.cargoName, winnerNation, winnerShipName };
+            captureRes.numberTokens = { outAmt };
+
+            // Check if victor still has more empty holds and loser has more cargoes to pick
+            if (getGameData() && result.victorEmptyHolds > 1) {
+                auto remainingCargoes = CombatSystem::getSeizableCargoes(gameState(), *getGameData(), result.defeatedShipIndex);
+                int remEmptyHolds = CombatSystem::getAvailableCargoHolds(gameState(), *getGameData(), result.victorShipIndex);
+                if (!remainingCargoes.empty() && remEmptyHolds > 0) {
+                    if (remainingCargoes.size() > static_cast<size_t>(remEmptyHolds)) {
+                        CombatResult nextResult = result;
+                        nextResult.victorEmptyHolds = remEmptyHolds;
+                        nextResult.seizableCargoes = remainingCargoes;
+                        promptPickCargoDialog(nextResult);
+                        return;
+                    } else {
+                        // Transfer remaining automatically
+                        for (const auto& remCargo : remainingCargoes) {
+                            int rType = -1;
+                            int rAmt = 0;
+                            CombatSystem::transferSeizedCargo(gameState(), result.victorShipIndex,
+                                                              result.defeatedShipIndex, remCargo.holdIndex,
+                                                              rType, rAmt);
+                        }
+                    }
+                }
+            }
+
+            presentCombatResultDialog(captureRes);
+        } else {
+            focusNextMovableUnit();
+        }
+    };
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (!dlg) {
+        dlg = std::make_unique<Dialog>(spec);
+    }
+    _activeDialog = std::move(dlg);
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::presentCombatResultDialog(const CombatResult& result) {
+    if (result.requiresCargoChoice) {
+        promptPickCargoDialog(result);
+        return;
+    }
+
+    if (getSoundManager()) {
+        if (!result.soundName.empty()) {
+            if (result.soundName == "NavalCombat") {
+                getSoundManager()->playSound(Colonize::SoundId::NavalCombat);
+            } else if (result.soundName == "NavalCannonBlast") {
+                getSoundManager()->playSound(Colonize::SoundId::NavalCannonBlast);
+            } else if (result.soundName == "ShipSinking") {
+                getSoundManager()->playSound(Colonize::SoundId::ShipSinking);
+            } else if (result.soundName == "ShipDamaged") {
+                getSoundManager()->playSound(Colonize::SoundId::ShipDamaged);
+            } else if (result.soundName == "DragoonAttackGunfire") {
+                getSoundManager()->playSound(Colonize::SoundId::DragoonAttackGunfire);
+            } else if (result.soundName == "MusketVolley") {
+                getSoundManager()->playSound(Colonize::SoundId::MusketVolley);
+            } else if (result.soundName == "SmallCannonClose") {
+                getSoundManager()->playSound(Colonize::SoundId::SmallCannonClose);
+            } else if (result.soundName == "ColonyBurning") {
+                getSoundManager()->playSound(Colonize::SoundId::ColonyBurning);
+            } else {
+                getSoundManager()->playSound(Colonize::SoundId::UnitPerishing);
+            }
+        }
+    }
+
+    if (result.dialogName.empty() || !getDialogManager()) {
+        focusNextMovableUnit();
+        return;
+    }
+
+    auto dlg = getDialogManager()->createDialog(result.dialogName);
+    if (!dlg) {
+        focusNextMovableUnit();
+        return;
+    }
+
+    for (size_t i = 0; i < result.stringTokens.size(); ++i) {
+        dlg->setPlaceholder("%STRING" + std::to_string(i), result.stringTokens[i]);
+    }
+    for (size_t i = 0; i < result.numberTokens.size(); ++i) {
+        dlg->setPlaceholder("%NUMBER" + std::to_string(i), std::to_string(result.numberTokens[i]));
+        dlg->setPlaceholder("%NUMBER" + std::to_string(i) + "$", std::to_string(result.numberTokens[i]));
+    }
+
+    dlg->setOptionActivatedCallback([this](Dialog&, int) {
+        closeActiveDialog();
+        focusNextMovableUnit();
+    });
+
+    _activeDialog = std::move(dlg);
+    _mapViewport.markMapDirty();
 }
 
 } // namespace Viceroy

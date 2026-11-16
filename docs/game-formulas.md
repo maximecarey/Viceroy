@@ -933,14 +933,19 @@ $$\text{Effective Defense} = \text{Base Defense} \times \prod (1 + \text{Bonus}_
 
 | Modifier | Condition | Value |
 | :--- | :--- | :--- |
-| **Veteran Status** | Veteran Soldier / Veteran Dragoon | $+50\%$ ($1.5\times$) |
-| **Mounted Charge** | Dragoon attacking in open unforested terrain | $+50\%$ |
-| **Artillery vs Colony** | Artillery attacking settlement / open ground | $+100\%$ |
+| **Attack Bonus** | Land unit attacking in wilderness (surprise attack advantage, manual p. 37) | $+50\%$ |
+| **Mounted Charge** | Mounted cavalry (Dragoon, Continental/Tory Cavalry, Mounted Brave/Warrior) attacking in open terrain | $+50\%$ |
+| **Veteran Status** | Veteran Soldier / Veteran Dragoon (`profession == 21` or `24`) | $+50\%$ ($1.5\times$) |
+| **Artillery vs Colony / Open** | Artillery attacking settlement or open ground | $+100\%$ |
+| **Spain Bonus** | Spanish units attacking Indian settlement or units | $+50\%$ |
 | **Terrain Defense** | Forest / Hills / Mountains / Swamp | $+50\% / +100\% / +150\% / +50\%$ |
 | **Fortified Unit** | Order 6 (`kOrderFortified`, after 1 turn of preparation) | $+50\%$ (Order 5 gives $+0\%$, Order 6 gives $+50\%$ and dark tone nation 'F' badge) |
 | **Fortifications** | Stockade / Fort / Fortress | $+100\% / +150\% / +200\%$ |
 | **Artillery in Defense** | Artillery defending inside settlement/fort | $+100\%$ (negated if fortress breached) |
-| **Ambush Bonus** | Indian brave attacking/defending in forest against European | $+100\%$ (negated if player has *George Washington*) |
+| **Artillery vs Indian Raids** | Artillery defending inside fortified colony against native raid | $+75\%$ (manual p. 132) |
+| **Ambush Bonus** | Indian brave attacking in rough terrain (forest/hills/mountains) against European non-scout | $+$Terrain Defense Bonus (Scouts are immune, manual pp. 37, 126) |
+| **Francis Drake Trait** | Francis Drake in Congress: Privateer combat bonus | $+50\%$ on attack and defense |
+| **Fatigue Penalty** | Attacking unit with $< 1$ full MP remaining | Proportional penalty up to $-100\%$ on attack strength (triggers `@HALF` confirmation when Combat Analysis is disabled) |
 
 ### Outcome Probability
 The probability that the Attacker defeats the Defender:
@@ -954,13 +959,119 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
 [Veteran Soldier] -> (Loss) -> [Free Colonist / Specialist] (Muskets lost)
 [Armed Colonist]  -> (Loss) -> [Unarmed Colonist]
 [Unarmed Colonist]-> (Loss) -> [Captured as Prisoner / Slain]
+[Wagon Train]     -> (Loss) -> [Captured by European victor (@WAGONCAPTURE) or looted/destroyed by Indians (@LOOTWAGONS)]
+[Treasure Train]  -> (Loss) -> [Captured / Plundered by victor (@LOOTCAPTURE)]
 
 [Artillery]       -> (Loss) -> [Damaged Artillery]
 [Damaged Art.]    -> (Loss) -> [Destroyed]
 
-[Naval Ship]      -> (Loss) -> [Damaged; sent to home European port for repairs]
+[Naval Ship]      -> (Loss) -> [Damaged; sent to nearest colonial drydock or home European port for repairs]
 [Privateer]       -> (Loss) -> [Sunk permanently]
 ```
+
+### Battlefield Promotions (George Washington Trait)
+- Without George Washington: regular non-veteran soldiers/dragoons that win battles have a standard probabilistic chance to promote to Veteran status.
+- With **George Washington** in Continental Congress: Any non-veteran Soldier or Dragoon winning a battle is **guaranteed ($100\%$ probability)** to receive promotion to Veteran Soldier or Veteran Dragoon immediately.
+
+### Native American Weapon & Horse Seizure (Manual p. 85; `GAME.TXT` `@INDIANWIN1`, `@INDIANWIN2`)
+- When a native Indian brave defeats an armed European military unit, the braves capture the fallen soldiers' weapons or mounts and promote immediately:
+  - **Defeating Infantry (Soldier / Tory Regular / Continental Army):**
+    - Muskets are seized! Triggers `@INDIANWIN1` (`{%STRING0} ambush {%STRING1 %STRING2} near %STRING3! {Muskets} seized by %STRING4 braves!`).
+    - An unarmed **Brave** promotes to **Armed Brave** (`UnitType::ArmedBrave`).
+    - A **Mounted Brave** promotes to **Mounted Warrior** (`UnitType::MountedWarrior`).
+  - **Defeating Cavalry (Dragoon / Tory Cavalry / Continental Cavalry):**
+    - Horses are seized! Triggers `@INDIANWIN2` (`{%STRING0} ambush {%STRING1 %STRING2} near %STRING3! {Horses} seized by %STRING4 braves!`).
+    - An unarmed **Brave** promotes to **Mounted Brave** (`UnitType::MountedBrave`).
+    - An **Armed Brave** promotes to **Mounted Warrior** (`UnitType::MountedWarrior`).
+  - **Colony Warehouse Raids:**
+    - When native war parties raid a settlement with population $> 1$, they inspect the warehouse stock:
+      - If the warehouse has $\ge 25$ muskets, 25 muskets are plundered and equipped (Brave $\to$ Armed Brave / Mounted Warrior).
+      - If the warehouse has $\ge 25$ horses, 25 horses are plundered and equipped (Brave $\to$ Mounted Brave / Mounted Warrior).
+
+### Colony Sieges & Paul Revere Minuteman Response
+- When a colony is attacked, the engine evaluates all friendly garrison units on the tile to select the strongest defender based on base defense, fortification bonuses, and terrain.
+- If the settlement possesses no military defenders (Soldier, Dragoon, Artillery, Continental Army/Cavalry, Tory Regular/Cavalry) and **Paul Revere** is in Congress:
+  - If warehouse muskets $\ge 50$ (`colony.stock[15] >= 50`, `CargoType::Muskets`):
+    - An unarmed colonist automatically equips 50 muskets from the warehouse stock and defends as an armed Soldier minuteman. Warehouse muskets decrement by 50.
+
+### Coastal Fort & Fortress Bombardment
+- When a hostile naval vessel enters or traverses any tile adjacent (Chebyshev distance $\le 1$, $\Delta x, \Delta y \in \{-1, 0, 1\}$) to a coastal colony equipped with a Fort (`stockade == 2`) or Fortress (`stockade == 3`), coastal artillery batteries automatically open fire (Official Manual p. 87):
+  - **Zone of Patrol:** Hostile vessel progress is slowed or halted; entering the battery's zone of patrol immediately expends all remaining movement points (`ship->moves = maxMoves`).
+  - **Intrinsic Battery Strength:**
+    - Fort Battery: Base Attack 8.
+    - Fortress Battery: Base Attack 12.
+  - **Stationed Artillery Bonus:** All forts have intrinsic artillery, but stationed artillery units greatly boost strength. Each non-damaged friendly garrisoned Artillery unit adds:
+    - $+4$ attack strength to a Fort.
+    - $+6$ attack strength to a Fortress.
+  - **Defending Ship:** Base Defense from `NAMES.TXT @UNIT` (Frigate 16, Man-O-War 24, Merchantman 6, Privateer 8, Caravel 4, Galleon 8).
+  - **Dialog & Audio Feedback:**
+    - If vessel damaged: triggers `@SHIPDAMAGE` dialog (`{%STRING0 %STRING1} damaged! Ship returns to {%STRING2} for repairs.`), plays `ShipDamaged` sound, and relocates damaged ship to European home port docks for repairs.
+    - If Privateer sunk: triggers `@SHIPSUNK` dialog (`{%STRING0 %STRING1 sunk} by %STRING2 %STRING3!`), plays `ShipSinking` sound, and unit is destroyed.
+    - If vessel survives without damage: triggers `@FORTFIRE` dialog (`{%STRING0} at {%STRING1} opens fire on {%STRING2 %STRING3}!`) and plays `NavalCannonBlast` sound.
+
+### Privateer Commerce Raiding & High Seas Cargo Seizure
+- Privateers fly pirate flags and are immune to peace treaty obligations (`CombatSystem::canAttackWithoutWar == true`).
+- A Privateer can attack foreign merchant ships without declaring war.
+- **Privateer Anonymity Policy (Manual pp. 86–87):**
+  - Privateers operate under Letters of Marque and fly pirate (Jolly Roger) flags, never revealing their sponsoring nation in combat encounters, map inspection, or dialogs.
+  - When a Privateer attacks, damages, or sinks another vessel (or is itself sunk, damaged, or fired upon by coastal batteries), its nation token is kept blank (`""`), ensuring the sponsoring country is never disclosed.
+  - Resulting dialogs authentically render without country prefixes: `"English cargo of 100 Silver captured by Privateer!"`, `"English Merchantman sunk by Privateer!"`, `"Privateer sunk by English Frigate!"`, and `"Fortress at Portsmouth opens fire on Privateer!"`.
+  - On the map and in the side panel, foreign Privateers display a black pirate badge with an `'X'` glyph and the title `"Privateer"` without a nationality prefix.
+- **Cargo Seizure & Selection Hierarchy (Manual p. 86; `assets/GAME.TXT` `@PICKACARGO` & `@CARGOCAPTURE`):**
+  - All armed warships (Privateer, Frigate, Man-O-War) that defeat an enemy vessel carrying cargo can plunder commodities into their available empty cargo holds (`CombatSystem::getAvailableCargoHolds`).
+  - **Player Cargo Selection (`@PICKACARGO`):** If the defeated ship is carrying more cargo holds than the victorious human player's vessel has empty holds, a modal selection dialog appears:
+    - Title: `"Which cargo shall we capture?"` (from `GAME.TXT @PICKACARGO`).
+    - Options: Enumerates each cargo type and amount present on the target vessel (e.g. `"100 Silver"`, `"100 Furs"`, `"50 Rum"`).
+    - The chosen cargo is moved into the victor's first empty hold slot and removed from the target vessel.
+    - If the victor still has available space and the target still has surplus cargo, `@PICKACARGO` prompts again until all holds are filled.
+  - **Automatic Seizure:** If available cargo count $\le$ victor's empty holds, or if the victor is an AI nation, cargo is automatically transferred into the victor's holds without prompting (AI prioritizes commodities with highest bid values).
+  - **Capture Notification (`@CARGOCAPTURE`):** Triggers `NavalCombat` audio and the authentic notification:
+    `{%STRING0} cargo of {%NUMBER0 %STRING1} captured by {%STRING2 %STRING3}!`
+    Tokens: `%STRING0`: Defeated nation, `%NUMBER0`: Plundered amount, `%STRING1`: Commodity name, `%STRING2`: Victor nation, `%STRING3`: Victor unit type name.
+
+### Colony Capture, Inhabitants, Warehouses & Treasury Plunder
+- **Colony Conquest & Settlement Allegiance (Manual p. 38):**
+  - When an attacking army defeats all stationed military defenders and militia defending a colony, the attacking forces enter and capture the settlement intact:
+    - **Victor Advance:** The victorious unit advances onto the captured colony tile.
+    - **Warehouse Goods Preserved:** All stored commodities and goods in the settlement's warehouse (`col.stock[16]`) remain completely intact and become the property of the conquering nation.
+    - **Inhabitants & Specialists Preserved:** All colonists, specialists, outdoor workers, indoor craftsmen, and farmers (`col.population`, `col.occupation[32]`, `col.profession[32]`, `col.tiles[8]`) remain in their jobs, switch their allegiance to the conqueror, and continue working diligently.
+    - **Stationed Non-Combat Units:** Any friendly non-combat land units stationed on the colony tile (such as Wagon Trains and their loaded cargoes) transfer ownership to the conqueror (`u->owner = conquerorNation`).
+    - **Territory Control:** All surrounding land tiles belonging to the victim colony (`layer 2`) are updated to the conqueror's national allegiance.
+- **Ground-Truth Treasury Plunder Formula (Reverse-Engineered from `assets/VICEROY.EXE` offsets `0x5da20`–`0x5dab0`):**
+  $$\text{Plundered Gold} = \left\lfloor \frac{\text{Victim Nation Treasury} \times \text{Captured Colony Population}}{\text{Victim Total Empire Population}} \right\rfloor$$
+  - `Captured Colony Population`: `col.population` of the captured settlement.
+  - `Victim Total Empire Population`: The sum of `c.population` across **all** colonies owned by the victim nation immediately prior to the conquest.
+  - **Single Colony Case:** If the victim nation possesses only 1 colony ($100\%$ population share), the conqueror plunders $100\%$ of the victim's national treasury!
+  - **Multiple Colonies Case:** The conqueror plunders a strictly proportional population share of the victim's national treasury.
+  - Deducts plundered gold from the victim's treasury and credits it to the conqueror's treasury.
+- **Dialog & Token Sequence (`assets/GAME.TXT` `@CAPTURED`):**
+  - Triggers `@CAPTURED` dialog:
+    `{%STRING0} march into {%STRING2}!  {%NUMBER0$} plundered!`
+  - Tokens:
+    - `%STRING0`: Nationality of conqueror (e.g. `"English"`).
+    - `%STRING2`: Name of the captured colony (e.g. `"New Amsterdam"`).
+    - `%NUMBER0$`: Plundered gold amount.
+- **Native Raids & Colony Burning Policy (Manual pp. 38, 86; `assets/GAME.TXT` `@INDIANBURNCOLONY` & `@INDIANSURPRISE`):**
+  - Native American tribes never take ownership of European colonies.
+  - When native war parties defeat all defenders stationed at a European settlement:
+    - **Single-Colonist Settlement ($\text{Population} \le 1$):** Colony is burned to the ground (`@INDIANBURNCOLONY`: `{%STRING0} massacre {%STRING1} colonists at {%STRING3}! Colony burned to the ground! King demands explanation!`).
+      - Plays `ColonyBurning` sound effect.
+      - Settlement is permanently removed from the game map (`state.getColonies().erase(...)`).
+      - All surrounding territory control (`layer 2`) claimed by the colony is cleared.
+    - **Multi-Colonist Settlement ($\text{Population} > 1$):** Colony is raided (`@INDIANSURPRISE`: `{%STRING0} make surprise raid near {%STRING1}! Colonists frightened. %STRING2 chief denies involvement.`).
+      - Plays `ColonyBurning` sound effect.
+      - Settlement population is reduced by 1 colonist (`col.population--`, clearing worker slot).
+      - Settlement remains under European ownership.
+
+### Mercenary Combined Arms Packages
+- When a player's treasury reaches $\ge 5000$ gold, foreign powers offer combined-arms mercenary forces (`CombatSystem::isEligibleForMercenaries`):
+  - Package consists of veteran soldiers, veteran dragoons, and artillery batteries for a lump sum (e.g. 2,500–4,000 gold).
+  - Delivered directly to the European docks ready for deployment.
+  - **In-Game Turn Alert Lifecycle (`TurnAlertKind::MercenaryOffer`):**
+    - Periodically evaluated during turn advance (`TurnSystem::advanceTurn`) when human treasury $\ge 5,000$ gold.
+    - Triggers interactive `@MERCENARIES` dialog (`"The King of %STRING0 has offered to send us a force of trained {mercenaries} (%STRING1) in exchange for {%NUMBER0$}."`).
+    - Player options: `"No thank you."` (declines offer) or `"Pay {%NUMBER0$}."` (purchases entire package).
+    - Upon purchase, troops appear in the home port basin / docks and `@MERCS` confirms arrival (`"%STRING1 mercenaries arrive in %STRING0."`).
 
 ---
 

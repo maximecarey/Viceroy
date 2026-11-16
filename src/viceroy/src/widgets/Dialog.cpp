@@ -602,6 +602,16 @@ std::string Dialog::applyPlaceholders(const std::string& text) const {
             }
         }
     }
+
+    // Clean up consecutive spaces or leading space inside bracketed phrases if placeholder was empty
+    size_t dblSpace = 0;
+    while ((dblSpace = result.find("  ")) != std::string::npos) {
+        result.replace(dblSpace, 2, " ");
+    }
+    if (result.rfind(" ", 0) == 0 && !text.empty() && text[0] != ' ') {
+        result.erase(0, 1);
+    }
+
     return result;
 }
 

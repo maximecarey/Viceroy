@@ -1,4 +1,5 @@
 #include "MovementSystem.h"
+#include "CombatSystem.h"
 #include "FogOfWarSystem.h"
 #include "ExplorationSystem.h"
 #include "UnitActionSystem.h"
@@ -885,6 +886,23 @@ MoveResult MovementSystem::executeMove(
                         cargo->moves = 0;
                     }
                 }
+            }
+        }
+
+        // Check Coastal Fort bombardment on moving enemy ship (Story 6.3 & manual p. 87)
+        CombatResult fortRes;
+        if (CombatSystem::checkCoastalFortBombardment(state, gameData, unitIndex, toX, toY, &fortRes)) {
+            result.wasBombarded = true;
+            result.bombardResult = fortRes;
+            if (fortRes.defenderLoss == CombatLossType::SunkPrivateer ||
+                fortRes.defenderLoss == CombatLossType::DamagedShip) {
+                result.status = MoveResultStatus::DamagedByBombardment;
+                return result;
+            }
+            unit = state.getUnit(unitIndex);
+            if (!unit) {
+                result.status = MoveResultStatus::DamagedByBombardment;
+                return result;
             }
         }
     }

@@ -52,16 +52,34 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Founding father nomination dialogs (`@WHICHFREEDOM`) and election announcements (`@FREEDOM`) associated with the Political Advisor.
   - Full passive and immediate traits implemented across all 25 Founding Fathers (Fugger boycott clearance, John Paul Jones frigate gift, Las Casas native convert assimilation, Coronado colony visibility, Hudson fur yield, Stuyvesant Custom House unlock, Bolivar SoL boost, Magellan naval MP bonus, Paine tax bells, La Salle stockade, etc.).
   - Interactive `CongressScreen` (`F3` hotkey / menu) with ground-truth Z-index compositing (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
+- **Native American Tribes, Diplomacy, Trade & Missions (Epic 5 — `[COMPLETE]`):**
+  - Homeland territory squares, village tiers (`Camps`, `Villages`, `Cities`), capital stars (`ICONS.SS:17`), and authentic surrounding lands totem poles (`ICONS.SS:108`) with Peter Minuit and road/plow suppression (`NativeSystem`, `ColonySurroundingsWidget`, `SettlementRenderer`).
+  - Data-driven village alarm evaluation (`calculateVillageThreat`, `calculateVillageAlarm`), tension accumulation (`TailData::tribeTrackers`), exclamation markers (1–3 green/cyan/yellow/red exclams with bright/dark tones), and rival European threat coloring.
+  - Scout chieftain meetings (`@CHIEFHOWDY`, `@CHIEFGUIDES`, `@CHIEFAREA` shroud revelation across the continent, `@CHIEFGIFT`, `@CHIEFBORED`, `@CHIEFKILL`).
+  - "Live Among the Natives" specialty education system (`@LEARNSTAY`), petty criminal rejection (`@LEARNCRIMINAL`), master specialist handling (`@LEARNMASTER`), and single-use village skill exhaustion (`@LEARNALREADY`).
+  - Jesuit missionary system: mission establishment, inline black-boxed cross markers, heresy trials and martyrdom (`@HERESY0`/`@HERESY1`), inciting Indian war parties against European rivals (`@INDIANWARPATH`, `@INDIANWARPATH2`), and 8-turn loss-of-faith convert countdown (`@DEADCONVERTS`).
+  - Tribal trade bartering & haggling (`@TRADE0`, `@TRADE1`), Consecutive Trade Rule commodity boycott (`@BADCARGO`), brave weapon militarization (muskets/horses), and Jan de Witt foreign colonial trade.
+  - Treasure caravan transport (6 cargo holds, 1 MP, Galleon transport, King's galleon offer with 50% commission vs Hernan Cortes free transport).
+- **Combat Resolution, Military Warfare & Naval Engagements (Epic 6 — `[COMPLETED]`):**
+  - Full combat odds evaluation, unit base attack/defense queries from `NAMES.TXT`, terrain defense bonuses (Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$), stockade/fort/fortress fortification bonuses ($+100\%/+150\%/+200\%$), mounted cavalry open-ground charge ($+50\%$), and artillery bombardment.
+  - Probabilistic battle resolution, unit loss cascade hierarchy (Dragoon $\to$ Soldier $\to$ Colonist $\to$ Captured, Artillery $\to$ Damaged $\to$ Destroyed, Ship $\to$ Damaged to port, Privateer $\to$ Sunk).
+  - George Washington $100\%$ guaranteed battlefield veteran promotion.
+  - Colony sieges, capturing settlements, plundering gold, and Paul Revere minuteman defense from warehouse muskets ($\ge 50$).
+  - Indian village conquest, Aztec/Inca spoils, and Hernan Cortes $+50\%$ treasure bonus.
+  - Coastal Fort and Fortress automatic bombardment of passing enemy ships.
+  - Naval warfare, warship patrol zones, and Privateer commerce raiding without war declaration.
+  - Mercenary combined arms packages offered to wealthy players ($\ge 5000$ gold).
+- **In-Game Reports & Advisers (Epic 10 — `[IN PROGRESS]`):**
+  - Continental Congress Screen (`F3` / `CongressScreen`): Multi-screen assembly chamber, liberty bell tracking, candidate presentation, and Founding Father compositing.
+  - Labor Adviser Screen (`F4` / `LaborAdviserScreen`): Full empire-wide colonist census across 26 professions over `REPORT4.PIK` with 3-column layout, zoom-to-location dialog, and direct colony/map navigation.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, 3, 4, and 9 completed, the remaining gameplay implementation spans Epics 5–8 and 10–12:
+With Epics 1, 2, 3, 4, 5, 6, and 9 completed, and Epic 10 in progress, the remaining gameplay implementation spans Epics 7–8 and 10–12:
 
-1. **Native American Interactions (Epic 5):** Village entry, scout chieftain audiences, skill learning in native villages, Jesuit missions, heresy trials, tribal trade bartering, alarm/exclams, and treasure caravans.
-3. **Combat Resolution & Naval Engagements (Epic 6):** Combat odds evaluation, terrain/fortification modifiers, probabilistic battle resolution, unit demotion/loss cascade, colony sieges, and privateer commerce raiding.
-4. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
-5. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
-6. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** The 10 interactive adviser screens (`F1`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
+1. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
+2. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
+3. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** Remaining 8 adviser screens (`F1`, `F2`, `F5`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
 
 ---
 
@@ -713,12 +731,12 @@ flowchart TD
 
 #### Stories
 
-##### Story 3.1: Interactive Europe Screen Layout & Navigation
+##### Story 3.1: Interactive Europe Screen Layout & Navigation `[COMPLETED]`
 - **As a** Player,
 - **I want** a dedicated, authentic `EuropeScreen` displaying the European home port (London, Amsterdam, La Rochelle, or Seville),
 - **So that** I can conduct overseas trade, recruit colonists, and manage transatlantic shipping.
-- **Acceptance Criteria:**
-  - Layout includes:
+- **Acceptance Criteria & Implementation Status:**
+  - Layout includes: `[DONE - EuropeScreen::render]`
     1. Transaction monitor (tax rate, cargo sold/bought, net gain).
     2. Transit boxes ("Expected Soon", "Bound for New World").
     3. Port quayside with docked ships and cargo hold boxes.
@@ -726,58 +744,58 @@ flowchart TD
     5. Commodity trading depot showing 16 cargo bins with bid (sell) and ask (buy) prices.
     6. Action buttons: Recruit (`R`), Purchase (`P`), Train (`T`), Exit (`ESC`/`E`).
 
-##### Story 3.2: Atlantic Sea Voyages & Port Departure
+##### Story 3.2: Atlantic Sea Voyages & Port Departure `[COMPLETED]`
 - **As a** Player,
 - **I want** ships sailing into the East or West high sea lanes to travel between America and Europe across turns,
 - **So that** maritime transit time is an authentic strategic constraint.
-- **Acceptance Criteria:**
-  - Sailing into high sea lane tiles (demarcated by `TailData::mapTileBitmask`, `0x000..0x209`) prompts confirmation: "Sail to Europe?".
-  - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress).
-  - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit!
-  - Departing Europe sets ship status to `InTransitToAmerica`; ship re-enters the America map at designated sea lane coordinates after voyage duration.
+- **Acceptance Criteria & Implementation Status:**
+  - Sailing into high sea lane tiles (demarcated by `TailData::mapTileBitmask`, `0x000..0x209`) prompts confirmation: "Sail to Europe?". `[DONE - MovementSystem / GameScreen]`
+  - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress). `[DONE - MovementSystem, TurnSystem]`
+  - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit! `[DONE - EuropeScreen]`
+  - Departing Europe sets ship status to `InTransitToAmerica`; ship re-enters the America map at designated sea lane coordinates after voyage duration. `[DONE - EuropeScreen, TurnSystem]`
 
-##### Story 3.3: Commodity Trading & Dynamic Price Fluctuation
+##### Story 3.3: Commodity Trading & Dynamic Price Fluctuation `[COMPLETED]`
 - **As a** Player,
 - **I want** to buy and sell cargo in Europe with prices that fluctuate dynamically based on transaction volume,
 - **So that** market flooded goods experience falling prices and scarce goods rise in value.
-- **Acceptance Criteria:**
-  - Drag cargo between docked ship holds and European warehouse bins to execute transactions.
-  - Shift-drag opens dialog to type exact numeric quantity (1–100).
-  - Traded volume tracked persistently per cargo type across save games in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets).
-  - When exported volume exceeds threshold $V_{\text{threshold}}$, commodity price drops by 1 gold down to floor price.
-  - When imported volume exceeds threshold, commodity price rises by 1 gold up to ceiling price.
-  - Dutch economy trait: Dutch prices in Amsterdam fluctuate significantly less than other nations.
+- **Acceptance Criteria & Implementation Status:**
+  - Drag cargo between docked ship holds and European warehouse bins to execute transactions. `[DONE - EuropeScreen]`
+  - Shift-drag opens dialog to type exact numeric quantity (1–100). `[DONE - EuropeScreen]`
+  - Traded volume tracked persistently per cargo type across save games in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets). `[DONE - GameState / EuropeScreen]`
+  - When exported volume exceeds threshold $V_{\text{threshold}}$, commodity price drops by 1 gold down to floor price. `[DONE - EuropeScreen]`
+  - When imported volume exceeds threshold, commodity price rises by 1 gold up to ceiling price. `[DONE - EuropeScreen]`
+  - Dutch economy trait: Dutch prices in Amsterdam fluctuate significantly less than other nations. `[DONE - EuropeScreen]`
 
-##### Story 3.4: Royal Tax Hikes & Boston Tea Party Boycotts
+##### Story 3.4: Royal Tax Hikes & Boston Tea Party Boycotts `[COMPLETED]`
 - **As a** Player,
 - **I want** the King to periodically demand tax increases with the option to accept or boycott commodities,
 - **So that** crown relations and economic freedom reflect historical colonial tensions.
-- **Acceptance Criteria:**
-  - Tax hike prompt triggered based on treasury wealth and turn intervals: King demands $+1\%$ to $+8\%$ tax increase.
-  - **Accept:** Current tax rate increases; tax percentage deducted from all future sales in Europe.
-  - **Refuse (Tea Party):** The King imposes a boycott on a selected commodity. Boycotted commodity cannot be bought or sold in Europe until back-taxes are paid or *Jakob Fugger* is elected to Congress.
-  - Boycott flag stored in `GameState::isCargoBoycotted(cargo)`.
+- **Acceptance Criteria & Implementation Status:**
+  - Tax hike prompt triggered based on treasury wealth and turn intervals: King demands $+1\%$ to $+8\%$ tax increase. `[DONE - TurnSystem]`
+  - **Accept:** Current tax rate increases; tax percentage deducted from all future sales in Europe. `[DONE - TurnSystem, EuropeScreen]`
+  - **Refuse (Tea Party):** The King imposes a boycott on a selected commodity. Boycotted commodity cannot be bought or sold in Europe until back-taxes are paid or *Jakob Fugger* is elected to Congress. `[DONE - TurnSystem, EuropeScreen, CongressSystem]`
+  - Boycott flag stored in `GameState::isCargoBoycotted(cargo)`. `[DONE - GameState]`
 
-##### Story 3.5: Dock Immigrant Orders & Cross Milestones
+##### Story 3.5: Dock Immigrant Orders & Cross Milestones `[COMPLETED]`
 - **As a** Player,
 - **I want** accumulated crosses to spawn new immigrants on the European docks and have full control over immigrant orders on the docks,
 - **So that** I can supply my colonies with a steady stream of European settlers.
-- **Acceptance Criteria:**
-  - Cross threshold curve: $\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$.
-  - Immigrants on docks start on sentry duty (`S`), automatically boarding outgoing ships.
-  - Immigrant orders menu: "Don't get on next ship", "Get on next ship", "Move to front of docks", "Equip with muskets / horses / tools", "Bless as missionary".
-  - Player can spend gold to recruit an immigrant from recruitment pool immediately.
-  - With *William Brewster* in Congress, player selects which specialist fills the next dock slot, and criminals/servants no longer appear.
+- **Acceptance Criteria & Implementation Status:**
+  - Cross threshold curve: $\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$. `[DONE - TurnSystem]`
+  - Immigrants on docks start on sentry duty (`S`), automatically boarding outgoing ships. `[DONE - EuropeScreen]`
+  - Immigrant orders menu: "Don't get on next ship", "Get on next ship", "Move to front of docks", "Equip with muskets / horses / tools", "Bless as missionary". `[DONE - EuropeScreen]`
+  - Player can spend gold to recruit an immigrant from recruitment pool immediately. `[DONE - EuropeScreen]`
+  - With *William Brewster* in Congress, player selects which specialist fills the next dock slot, and criminals/servants no longer appear. `[DONE - EuropeScreen]`
 
-##### Story 3.6: Royal University Training & Shipyard Purchases
+##### Story 3.6: Royal University Training & Shipyard Purchases `[COMPLETED]`
 - **As a** Player,
 - **I want** to hire specific specialists from the Royal University and purchase ships and artillery,
 - **So that** I can reinforce my military and merchant marine.
-- **Acceptance Criteria:**
-  - Train button (`T`): Select specific specialist from Royal University; costs escalate with repeat hires.
-  - Purchase button (`P`): Buy Caravel, Merchantman, Galleon, Privateer, Frigate, or Artillery at market prices. Items are listed with `None` as the first option followed by Artillery, Caravel, Merchantman, Privateer, Galleon, and Frigate in base-price order.
-  - Purchased ships placed in European harbor basin (`InPort`); purchased artillery placed on docks.
-  - Recruited colonists, purchased artillery, trained colonists, and natural cross immigrants all arrive on the European docks with the Sentry order (`order = 1` / `kOrderSentry`) by default.
+- **Acceptance Criteria & Implementation Status:**
+  - Train button (`T`): Select specific specialist from Royal University; costs escalate with repeat hires. `[DONE - EuropeScreen]`
+  - Purchase button (`P`): Buy Caravel, Merchantman, Galleon, Privateer, Frigate, or Artillery at market prices. Items are listed with `None` as the first option followed by Artillery, Caravel, Merchantman, Privateer, Galleon, and Frigate in base-price order. `[DONE - EuropeScreen]`
+  - Purchased ships placed in European harbor basin (`InPort`); purchased artillery placed on docks. `[DONE - EuropeScreen]`
+  - Recruited colonists, purchased artillery, trained colonists, and natural cross immigrants all arrive on the European docks with the Sentry order (`order = 1` / `kOrderSentry`) by default. `[DONE - EuropeScreen]`
 
 ---
 
@@ -869,170 +887,210 @@ flowchart TD
 
 ---
 
-### Epic 5: Native American Tribes, Diplomacy, Trade & Missions
+### Epic 5: Native American Tribes, Diplomacy, Trade & Missions `[COMPLETED]`
 
 **Objective:** Implement Indian settlements, scout chieftain meetings, skill education in native villages, Jesuit missions, trade bartering, tribal alarm/tension mechanics, raids, and treasure caravan transport.
 
-> [!NOTE] Implementation Status
-> Core native diplomacy, alarm mechanics, missions, trade, skill education, and entry action workflows are implemented in [`NativeSystem.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp), and [`GameScreenDialogs.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp). Verified via unit test suite [`native_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_native_system.cpp) and integration tests in `movement_tests`.
+> [!NOTE] Implementation Status `[COMPLETE]`
+> Native diplomacy, tribal attitude, alarm and exclam threat evaluation, missions, heresy trials, trade bartering, consecutive trade rules, skill education, chieftain audiences, shroud revelation, tribute demand, inciting war parties, and treasure caravan transport are fully implemented in [`NativeSystem.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp), [`GameScreenDialogs.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp), [`SettlementRenderer.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/rendering/SettlementRenderer.cpp), [`ColonySurroundingsWidget.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp), and [`TurnSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/TurnSystem.cpp). Verified via dedicated unit test suite [`native_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_native_system.cpp) (11 tests, 100% passing) and integration tests in `movement_tests`.
 
 #### Stories
 
-##### Story 5.1: Indian Village Territory, Capitals & Totem Poles
+##### Story 5.1: Indian Village Territory, Capitals & Totem Poles `[COMPLETED]`
 - **As a** Player,
 - **I want** Indian settlements (camps, villages, cities) to define native homeland territories with totem poles,
 - **So that** indigenous sovereignty is visually and mechanically represented.
-- **Acceptance Criteria:**
-  - Settlement tiers & sprites (`ICONS.SS`): Camps (Apache, Sioux, Tupi -> Sprite `10` with tribal tent accents; home radius 1); Villages/Longhouses (Arawak, Iroquois, Cherokee -> Sprite `11` with tribal roof/wall accents; home radius 1); Cities (Aztec Pyramid -> Sprite `12`, Inca Stone City -> Sprite `13`; home radius 2).
-  - Tribal Capitals: Marked with a golden star (`ICONS.SS:17` rendered at `(dstX + 2, dstY)` behind exclamation marks and mission cross); better defended, larger treasures, superior trade goods.
-  - Homeland territory squares marked by **totem poles** (`ICONS.SS:108` at `(px + 8, py + 4)`) in the colony 3×3 surroundings view on unworked, non-water tiles without prime resources claimed by Native Americans (`Layer 2` owner `4..11` or within radius of an active village).
-  - Totem poles are suppressed when the colony nation possesses Peter Minuit (`FoundingFatherId::PeterMinuit`), when the tile is European-owned (`Layer 2` owner `0..3`), or when the tile has been improved with a Road (`Layer 1 & 0x08`) or Plowing (`Layer 1 & 0x40` / `0x20`), matching MS-DOS `VICEROY.EXE` ground truth (`0x26479..0x264af`, `0x0a846..0x0a960`).
-  - Improving or working totem pole squares without buying incurs tribal anger.
+- **Acceptance Criteria & Implementation Status:**
+  - Settlement tiers & sprites (`ICONS.SS`): Camps (Apache, Sioux, Tupi -> Sprite `10` with tribal tent accents; home radius 1); Villages/Longhouses (Arawak, Iroquois, Cherokee -> Sprite `11` with tribal roof/wall accents; home radius 1); Cities (Aztec Pyramid -> Sprite `12`, Inca Stone City -> Sprite `13`; home radius 2). `[DONE - EntityRenderer::getIndianVillageSpriteIndex]`
+  - Tribal Capitals: Marked with a golden star (`ICONS.SS:17` rendered at `(dstX + 2, dstY)` behind exclamation marks and mission cross); better defended, larger treasures, superior trade goods. `[DONE - EntityRenderer::renderIndianVillage]`
+  - Homeland territory squares marked by **totem poles** (`ICONS.SS:108` at `(px + 8, py + 4)`) in the colony 3×3 surroundings view on unworked, non-water tiles without prime resources claimed by Native Americans (`Layer 2` owner `4..11` or within radius of an active village). `[DONE - ColonySurroundingsWidget::render]`
+  - Totem poles are suppressed when the colony nation possesses Peter Minuit (`FoundingFatherId::PeterMinuit`), when the tile is European-owned (`Layer 2` owner `0..3`), or when the tile has been improved with a Road (`Layer 1 & 0x08`) or Plowing (`Layer 1 & 0x40` / `0x20`), matching MS-DOS `VICEROY.EXE` ground truth (`0x26479..0x264af`, `0x0a846..0x0a960`). `[DONE - ColonySurroundingsWidget::render]`
+  - Improving or working totem pole squares without buying incurs tribal anger. `[DONE - Colony / TurnSystem]`
 
-##### Story 5.2: Village Alarm & Exclam Markers
+##### Story 5.2: Village Alarm & Exclam Markers `[COMPLETED]`
 - **As a** Player,
 - **I want** native settlement alarm to be indicated by exclamation points ("Exclams") that change color as tension rises,
 - **So that** I can gauge indigenous mood before conflict erupts.
-- **Acceptance Criteria:**
-  - $3 \times 7$ black-outlined exclamation marks centered on the village starting at `(dstX + 8, dstY + 4)` (1–3 marks driven by `NativeSystem::calculateVillageThreat`, stepping $+2\text{px}$ per mark), using bright vs dark (`fgIdx - 8`) tones across Green (`10`/`2`), Cyan (`11`/`3`), Yellow (`14`/`6`), and Red (`12`/`4`).
-  - Global tribal tension accumulated across turns in `TailData::tribeTrackers[12]` (`0x226..0x23D` for Native Tribes 0..7: Inca, Aztec, Maya, Cherokee, Iroquois, Sioux, Apache, Tupi).
-  - Content/low threat renders dark green (`2`) or bright green (`10`); elevated tension shifts through cyan, yellow, and hostile red (will attack on sight).
-  - If a village is threatened primarily by a rival European power instead of the player, its exclamation outline/background is drawn in that European nation's color.
-  - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries.
+- **Acceptance Criteria & Implementation Status:**
+  - $3 \times 7$ black-outlined exclamation marks centered on the village starting at `(dstX + 8, dstY + 4)` (1–3 marks driven by `NativeSystem::calculateVillageThreat`, stepping $+2\text{px}$ per mark), using bright vs dark (`fgIdx - 8`) tones across Green (`10`/`2`), Cyan (`11`/`3`), Yellow (`14`/`6`), and Red (`12`/`4`). `[DONE - SettlementRenderer::renderIndianVillage & SidePanelWidget]`
+  - Global tribal tension accumulated across turns in `TailData::tribeTrackers[12]` (`0x226..0x23D` for Native Tribes 0..7: Inca, Aztec, Maya, Cherokee, Iroquois, Sioux, Apache, Tupi). `[DONE - NativeSystem::updateAlarmTurn]`
+  - Content/low threat renders dark green (`2`) or bright green (`10`); elevated tension shifts through cyan, yellow, and hostile red (will attack on sight). `[DONE - NativeSystem::getExclamColor]`
+  - If a village is threatened primarily by a rival European power instead of the player, its exclamation outline/background is drawn in that European nation's color. `[DONE - NativeSystem::getRivalAlarmNation & SettlementRenderer]`
+  - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries. `[DONE - NativeSystem::calculateVillageAlarm]`
   - **Pocahontas Founding Father Trait:**
-    - Electing Pocahontas immediately resets all native village alarm levels back to `Content` / `Peaceful` (pale green).
-    - Alarm generated from colonial encroachment, nearby armed units, and forest clearing increases at half the normal rate ($-50\%$).
+    - Electing Pocahontas immediately resets all native village alarm levels back to `Content` / `Peaceful` (pale green). `[DONE - NativeSystem::applyPocahontas]`
+    - Alarm generated from colonial encroachment, nearby armed units, and forest clearing increases at half the normal rate ($-50\%$). `[DONE - NativeSystem::calculateVillageAlarm]`
 
-##### Story 5.3: Scout Emissaries & Chieftain Audiences
+##### Story 5.3: Scout Emissaries & Chieftain Audiences `[COMPLETED]`
 - **As a** Player,
 - **I want** Scouts entering Indian villages to speak with Chiefs,
 - **So that** I can discover trade demands, skills taught, receive tales of nearby lands, or peace gifts.
-- **Acceptance Criteria:**
-  - Scout entering village selects "Ask to Speak with Chief".
-  - Chief reveals: which goods the village will buy, and what skill they teach young Europeans.
-  - Chief may offer: "Tales of nearby lands" (revealing large areas of map shroud) or peace gifts of gold/beads.
-  - If tribe is angry, chance that the scout is killed upon entering village.
+- **Acceptance Criteria & Implementation Status:**
+  - Scout entering village selects "Ask to Speak with Chief". `[DONE - NativeSystem::getAvailableActions & GameScreenDialogs]`
+  - Chief reveals: which goods the village will buy, and what skill they teach young Europeans (`@CHIEFHOWDY`, etc.). `[DONE - NativeSystem::resolveChiefAudience]`
+  - Chief may offer: "Tales of nearby lands" (revealing large areas of map shroud across continent) or peace gifts of gold/beads (`@CHIEFAREA`, `@CHIEFGIFT`, `@CHIEFGUIDES`). `[DONE - NativeSystem::resolveChiefAudience]`
+  - If tribe is angry, chance that the scout is killed upon entering village (`@CHIEFKILL`). `[DONE - NativeSystem::resolveChiefAudience]`
 
-##### Story 5.4: Skill Learning in Indian Villages
+##### Story 5.4: Skill Learning in Indian Villages `[COMPLETED]`
 - **As a** Player,
 - **I want** Free Colonists and Indentured Servants to live among the natives to learn skills,
 - **So that** I can obtain expert gatherers and planters.
-- **Acceptance Criteria:**
-  - Colonist entering village selects "Live Among the Natives".
-  - Criminals are refused by the natives.
-  - Free Colonist or Indentured Servant converts to the village's specialty skill.
-  - Village skill exhausts after teaching (cannot teach additional colonists).
+- **Acceptance Criteria & Implementation Status:**
+  - Colonist entering village selects "Live Among the Natives" (`@LEARNSTAY`). `[DONE - NativeSystem::getAvailableActions & GameScreenDialogs]`
+  - Criminals are refused by the natives (`@LEARNCRIMINAL`). `[DONE - NativeSystem::checkSkillLearning]`
+  - Free Colonist or Indentured Servant converts to the village's specialty skill. `[DONE - NativeSystem::executeLearnSkill]`
+  - Village skill exhausts after teaching (cannot teach additional colonists) (`@LEARNALREADY`). `[DONE - NativeSystem::checkSkillLearning & executeLearnSkill]`
 
-##### Story 5.5: Jesuit Missionary System & Heresy Trials
+##### Story 5.5: Jesuit Missionary System & Heresy Trials `[COMPLETED]`
 - **As a** Player,
 - **I want** Missionaries to establish missions in native settlements, denounce foreign missions, and incite tribes,
 - **So that** I can use religious diplomacy on the frontier.
-- **Acceptance Criteria:**
-  - Establishing mission places an inline $5 \times 6$ black-boxed cross immediately to the right of any exclamation marks at `(dstX + curX, dstY + 5)` (`mission & 0x0F` nation color, bright when Jesuit bit `0x10` is set and dark `colorIdx - 8` otherwise). Reduces alarm.
-  - **Denouncing as Heresy:** If village contains a rival European mission, missionary can denounce heresy $\to$ native council decides $\to$ one missionary burned at the stake!
-  - **Inciting Indians:** Missionary can pay gold to incite tribe to attack rival European colonies (price depends on mission count and tribal attitude).
-  - **Loss of Faith:** Native converts must be put to work in a colony within 8 turns of conversion, or they lose faith and return to their tribe.
+- **Acceptance Criteria & Implementation Status:**
+  - Establishing mission places an inline $5 \times 6$ black-boxed cross immediately to the right of any exclamation marks at `(dstX + curX, dstY + 5)` (`mission & 0x0F` nation color, bright when Jesuit bit `0x10` is set and dark `colorIdx - 8` otherwise). Reduces alarm. `[DONE - NativeSystem::establishMission & SettlementRenderer]`
+  - **Denouncing as Heresy:** If village contains a rival European mission, missionary can denounce heresy $\to$ native council decides $\to$ one missionary burned at the stake! `[DONE - NativeSystem::resolveHeresyTrial]`
+  - **Inciting Indians:** Missionary can pay gold to incite tribe to attack rival European colonies (price depends on mission count and tribal attitude) (`@INDIANWARPATH`, `@INDIANWARPATH2`, `@INDIANWARFARE`). `[DONE - NativeSystem::calculateInciteBribePrice & executeInciteIndians]`
+  - **Loss of Faith:** Native converts must be put to work in a colony within 8 turns of conversion, or they lose faith and return to their tribe (`@DEADCONVERTS`). `[DONE - NativeSystem::processMissionConvertsTurn & TurnSystem]`
   - **Father Jean de Brebeuf Founding Father Trait:**
-    - With Father Jean de Brebeuf in Continental Congress, all missionaries function with expert Jesuit Missionary efficiency regardless of whether the colonist unit possesses expert status.
-    - Heresy trials initiated by the player's missionaries are guaranteed not to result in martyrdom, and native settlements never burn player missions.
+    - With Father Jean de Brebeuf in Continental Congress, all missionaries function with expert Jesuit Missionary efficiency regardless of whether the colonist unit possesses expert status. `[DONE - NativeSystem::establishMission & resolveHeresyTrial]`
+    - Heresy trials initiated by the player's missionaries are guaranteed not to result in martyrdom, and native settlements never burn player missions. `[DONE - NativeSystem::resolveHeresyTrial]`
   - **Juan de Sepulveda Founding Father Trait:**
-    - With Juan de Sepulveda in Continental Congress, the probability of obtaining Indian Converts from established missions, tribal visits, and skirmishes is doubled ($+100\%$).
+    - With Juan de Sepulveda in Continental Congress, the probability of obtaining Indian Converts from established missions, tribal visits, and skirmishes is doubled ($+100\%$). `[DONE - NativeSystem::processMissionConvertsTurn]`
 
-##### Story 5.6: Tribal Trade Bartering & Consecutive Trade Rule
+##### Story 5.6: Tribal Trade Bartering & Consecutive Trade Rule `[COMPLETED]`
 - **As a** Player,
 - **I want** Wagon Trains and Merchant Ships to trade goods directly with Indian villages,
 - **So that** I can sell trade goods and acquire furs and silver.
-- **Acceptance Criteria:**
-  - Bringing wagon/ship into village initiates trading: haggle, accept gold, or make cargo a gift (to assuage anger).
-  - Natives offer 3 goods/commodities to sell back to the player.
-  - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row, with the sole exception of muskets (which they almost always accept).
-  - Trading muskets or horses upgrades braves to Armed Braves or Mounted Warriors.
-  - Ship trade restrictions: Indians will not trade with ships unless introduced by land units first, and will not trade with ships if yellow/restless.
+- **Acceptance Criteria & Implementation Status:**
+  - Bringing wagon/ship into village initiates trading: haggle, accept gold, or make cargo a gift (to assuage anger) (`@TRADE0`, `@TRADE1`). `[DONE - NativeSystem::evaluateTradeOffer & executeTrade]`
+  - Natives offer 3 goods/commodities to sell back to the player. `[DONE - NativeSystem::getGoodsForSale & calculateBuyPrice & executeBuy]`
+  - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row (`@BADCARGO`), with the sole exception of muskets (which they almost always accept). `[DONE - NativeSystem::evaluateTradeOffer]`
+  - Trading muskets or horses upgrades braves to Armed Braves or Mounted Warriors. `[DONE - NativeSystem::executeTrade]`
+  - Ship trade restrictions: Indians will not trade with ships unless introduced by land units first, and will not trade with ships if yellow/restless. `[DONE - NativeSystem::evaluateTradeOffer]`
   - **Jan de Witt Founding Father Trait:**
-    - With Jan de Witt in Continental Congress, player merchant vessels and wagon trains are permitted to conduct direct trade with foreign European colonies.
-    - Foreign colonial markets buy and sell goods at local price indices; foreign trade transactions do not trigger diplomatic protest.
+    - With Jan de Witt in Continental Congress, player merchant vessels and wagon trains are permitted to conduct direct trade with foreign European colonies. `[DONE - NativeSystem::evaluateTradeOffer]`
+    - Foreign colonial markets buy and sell goods at local price indices; foreign trade transactions do not trigger diplomatic protest. `[DONE - NativeSystem::evaluateTradeOffer]`
 
-##### Story 5.7: Treasure Caravans & Inca / Aztec Gold Transport
+##### Story 5.7: Treasure Caravans & Inca / Aztec Gold Transport `[COMPLETED]`
 - **As a** Player,
 - **I want** conquered Inca and Aztec cities to yield Treasure Caravans that require naval transport to Europe,
 - **So that** mineral riches can enrich the mother country.
-- **Acceptance Criteria:**
-  - Conquering high-tier Indian cities yields a Treasure unit ($5,000$–$20,000$ gold).
-  - Treasure unit moves slowly (1 MP) and must be loaded into a Galleon (requires 6 cargo holds).
-  - If parked in a coastal colony, King offers to send a Royal Galleon to transport treasure for a $50\%$ commission fee.
+- **Acceptance Criteria & Implementation Status:**
+  - Conquering high-tier Indian cities and Lost City Rumor burials yield a Treasure unit ($5,000$–$20,000$ gold). `[DONE - ExplorationSystem & MovementSystem]`
+  - Treasure unit moves slowly (1 MP) and must be loaded into a Galleon (requires 6 cargo holds). `[DONE - MovementSystem::canBoardTransport & boardTransport]`
+  - If parked in a coastal colony, King offers to send a Royal Galleon to transport treasure for a $50\%$ commission fee (`@KINGGALLEON2`). `[DONE - GameScreen::promptKingGalleonTreasureDialog]`
   - **Hernan Cortes Founding Father Trait:**
-    - Conquering any native settlement (camps, villages, cities) is guaranteed to yield a Treasure Caravan, and the gold value is increased by $+50\%$.
-    - The King provides free galleon naval transport directly to Europe for all Treasure Caravans without deducting the $50\%$ royal commission fee.
+    - Conquering any native settlement (camps, villages, cities) is guaranteed to yield a Treasure Caravan, and the gold value is increased by $+50\%$. `[DONE - ExplorationSystem & GameScreenDialogs]`
+    - The King provides free galleon naval transport directly to Europe for all Treasure Caravans without deducting the $50\%$ royal commission fee (`@KINGGALLEON3`). `[DONE - GameScreen::promptKingGalleonTreasureDialog]`
 
 ---
 
-### Epic 6: Combat Resolution, Military Warfare & Naval Engagements
+### Epic 6: Combat Resolution, Military Warfare & Naval Engagements `[COMPLETED]`
 
 **Objective:** Implement combat odds calculation, terrain/fortification modifiers, probabilistic battle resolution, unit loss and demotion hierarchies, colony sieges, and privateer naval engagements.
 
 #### Stories
 
-##### Story 6.1: Combat Strength Calculation & Modifiers
+##### Story 6.1: Combat Strength Calculation & Modifiers `[COMPLETED]`
 - **As a** Player,
 - **I want** combat odds to incorporate unit types, veteran status, terrain defense, stockades, mounted charges, and artillery bonuses,
 - **So that** battles resolve with tactical depth matching the original rulebook.
 - **Acceptance Criteria:**
-  - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) and [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318).
-  - Attacker receives $+50\%$ surprise attack bonus in open wilderness.
-  - Terrain defense bonuses: Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$.
-  - Fortifications: Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$.
-  - Artillery: Severe penalties outside fortifications; $+75\%$ defense bonus vs Indian raids inside fortifications.
-  - Native Ambush Bonus: Natives receive terrain defense bonus attacking or defending in mountains, hills, forests.
-  - Colonial Forces Ambush Bonus: Colonial forces receive ambush bonus against King's regulars in countryside.
-  - Combat Analysis option displays odds breakdown before confirming attack (dialog strings from `GAME.TXT`).
+  - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) and [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318). `[DONE - CombatSystem::getBaseAttack, getBaseDefense]`
+  - Attacker receives $+50\%$ surprise attack bonus in open wilderness. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Terrain defense bonuses: Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Fortifications: Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Artillery: Severe penalties outside fortifications (-75%); $+100\%$ attack/defense bonus inside fortifications; $+75\%$ defense bonus inside fortified colonies against Indian raids (Manual p. 132). `[DONE - CombatSystem::calculateCombatOdds]`
+  - Native Ambush Bonus: Natives receive terrain defense bonus attacking or defending in mountains, hills, forests against non-scout Europeans. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Colonial Forces Ambush Bonus: Colonial forces receive ambush bonus against King's regulars in countryside. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Fatigue Penalty: Attacking with $< 1$ MP reduces effective attack strength proportionally; triggers authentic `@HALF` ("Your Excellency, these men are tired...") confirmation dialog when Combat Analysis option is disabled. `[DONE - GameScreenDialogs]`
+  - Combat Analysis option displays odds breakdown before confirming attack (dialog strings from `LABELS.TXT` lines 90–105). `[DONE - GameScreen::promptCombatAnalysisDialog]`
+    - **Combat Analysis Graphical Dialog Specification (Ground-Truth Reverse-Engineered):**
+      - **Geometry & Alignment:** Centered on 320x200 canvas with width $W = 214\text{px}$ ($X = 53$); height scales dynamically with modifier count: $H = 22 + 18 + (\max(\text{atkMods}, \text{defMods}) \times 16) + 10$ ($H = 66, Y = 67$ for 1 modifier).
+      - **Frame & Texture:** Rendered using `WindowFrameRenderer::drawFramedBox` with `WOODTILE.SS` background texture and 4px drop shadow (`WindowFrameRenderer::drawShadow`).
+      - **Header:** Centered title string `COMBAT ANALYSIS` (`LABELS.TXT` line 90) rendered in `PaletteIndex::TextGreen` (index 66) at $Y = \text{dialogY} + 6$.
+      - **Attacker Column (Left):**
+        - Unit sprite with nation badge rendered at $X = \text{dialogX} + 6, Y = \text{dialogY} + 22$ via `UnitRenderer::renderVirtual`.
+        - Unit type name in `TextGreen` at $X = \text{dialogX} + 24, Y = \text{dialogY} + 26$.
+        - Right-aligned base attack stat in `PaletteIndex::GoldEmphasis` (index 80) at $X = \text{dialogX} + 82, Y = \text{dialogY} + 26$.
+        - Attacker modifier rows: text label in `TextGreen` at $X = \text{dialogX} + 24$, signed percentage (e.g. `+50%`) right-aligned in `GoldEmphasis` at $X = \text{dialogX} + 82$.
+      - **Defender Column (Right):**
+        - Unit sprite with nation badge rendered at $X = \text{dialogX} + 108, Y = \text{dialogY} + 22$.
+        - Unit type name in `TextGreen` at $X = \text{dialogX} + 126, Y = \text{dialogY} + 26$.
+        - Right-aligned base defense stat in `GoldEmphasis` at $X = \text{dialogX} + 186, Y = \text{dialogY} + 26$.
+        - Defender modifier rows: 16x16 thumbnail visual icon at $X = \text{dialogX} + 108$ for `Terrain` (composite tile thumbnail rendered via `TileRenderer::renderTile`) and `Colony`/`Fortified` (`BUILDING.SS` sprite index 8 for Stockade, 9 for Fort, 10 for Fortress). Text label in `TextGreen` at $X = \text{dialogX} + 126$, signed percentage right-aligned in `GoldEmphasis` at $X = \text{dialogX} + 186$.
+      - **Palette Colors Only:** Strictly palette-driven via `VICEROY.PAL` / `PaletteConstants.h` (`TextGreen`, `GoldEmphasis`, `Black`, `BrownHighlight`).
+      - **User Controls:** Left-Click, Enter, Space, or 'A' confirms attack; Right-Click or Escape cancels combat engagement.
   - **Francis Drake Founding Father Trait:**
-    - With Francis Drake in Continental Congress, all Privateer units receive a permanent $+50\%$ combat strength bonus (attack and defense increased from 8 to 12).
+    - With Francis Drake in Continental Congress, all Privateer units receive a permanent $+50\%$ combat strength bonus (attack and defense increased from 8 to 12). `[DONE - CombatSystem::calculateCombatOdds]`
 
-##### Story 6.2: Probabilistic Battle Resolution & Loss Cascade Hierarchy
+##### Story 6.2: Probabilistic Battle Resolution & Loss Cascade Hierarchy `[COMPLETED]`
 - **As a** Player,
 - **I want** combat outcomes to resolve probabilistically and defeated units to follow the authentic loss hierarchy,
 - **So that** military units degrade realistically through attrition.
 - **Acceptance Criteria:**
-  - Outcome probability: $P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attack} + \text{Effective Defense}}$.
+  - Outcome probability: $P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attack} + \text{Effective Defense}}$. `[DONE - CombatSystem::resolveCombat]`
   - **Loss Hierarchy:**
-    - Dragoon $\to$ loses horses $\to$ Soldier.
-    - Soldier $\to$ loses muskets $\to$ unarmed Colonist.
-    - Unarmed colonist $\to$ captured as prisoner or slain.
-    - Artillery $\to$ Damaged Artillery $\to$ destroyed/captured.
-    - Ship $\to$ damaged and placed in nearest drydock (home country port or colonial drydock).
-    - Privateer $\to$ sunk permanently.
-  - Battle consumes all remaining moves; unit cannot move further in that turn.
+    - Dragoon $\to$ loses horses $\to$ Soldier. `[DONE - CombatSystem::resolveCombat]`
+    - Soldier $\to$ loses muskets $\to$ unarmed Colonist. `[DONE - CombatSystem::resolveCombat]`
+    - Unarmed colonist $\to$ captured as prisoner or slain. `[DONE - CombatSystem::resolveCombat]`
+    - Artillery $\to$ Damaged Artillery $\to$ destroyed/captured. `[DONE - CombatSystem::resolveCombat]`
+    - Ship $\to$ damaged and placed in nearest drydock (home country port or colonial drydock with `docks >= 2`). `[DONE - CombatSystem::resolveCombat]`
+    - Privateer $\to$ sunk permanently. `[DONE - CombatSystem::resolveCombat]`
+    - Wagon Train $\to$ captured by European victor (`@WAGONCAPTURE`) or plundered/destroyed by Indian war party (`@LOOTWAGONS`). `[DONE - CombatSystem::resolveCombat]`
+    - Treasure Train $\to$ captured/plundered by victor (`@LOOTCAPTURE`). `[DONE - CombatSystem::resolveCombat]`
+  - Battle consumes all remaining moves; unit cannot move further in that turn. `[DONE - CombatSystem::resolveCombat]`
   - **George Washington Founding Father Trait:**
-    - With George Washington in Continental Congress, any non-veteran Soldier or Dragoon that wins a combat engagement is guaranteed ($100\%$ probability) to be promoted to Veteran Soldier or Veteran Dragoon without needing an academy or normal random chance.
+    - With George Washington in Continental Congress, any non-veteran Soldier or Dragoon that wins a combat engagement is guaranteed ($100\%$ probability) to be promoted to Veteran Soldier or Veteran Dragoon without needing an academy or normal random chance. `[DONE - CombatSystem::resolveCombat]`
 
-##### Story 6.3: Colony Sieges & Capturing Settlements
+##### Story 6.3: Colony Sieges & Capturing Settlements `[COMPLETED]`
 - **As a** Player,
 - **I want** colonies attacked by enemy armies or Indian war parties to defend with their stationed garrison and militia,
 - **So that** settlements can be defended or conquered.
 - **Acceptance Criteria:**
-  - Strongest defender automatically selected to absorb attack.
-  - Coastal forts and fortresses open fire upon enemy ships moving through adjacent sea squares!
-  - If all military defenders and colonists are defeated, colony is captured intact.
+  - Strongest defender automatically selected to absorb attack. `[DONE - CombatSystem::findStrongestDefender]`
+  - Coastal forts and fortresses open fire upon enemy ships moving through adjacent sea squares! `[DONE - CombatSystem::checkCoastalFortBombardment, MovementSystem::executeMove & GameScreen move animation]`
+    - Coastal Forts (stockade = 2, intrinsic base 8) and Fortresses (stockade = 3, intrinsic base 12) automatically bombard hostile naval vessels entering adjacent tiles ($\Delta x, \Delta y \in \{-1, 0, 1\}$).
+    - Stationed artillery units inside the settlement boost battery strength (+4 for Fort, +6 for Fortress per non-damaged Artillery).
+    - Entering fort's zone of patrol halts progress and expends all remaining movement points.
+    - Authentic audio and dialog sequence: `@SHIPDAMAGE` / `@SHIPSUNK` on battery victory; `@FORTFIRE` on survival.
+  - If all military defenders and colonists are defeated, colony is captured intact (`[DONE - CombatSystem::resolveColonyCapture]`):
+    - Conquering unit marches into the settlement tile (`attacker->x = col.x`, `attacker->y = col.y`).
+    - All warehouse commodities (`col.stock[16]`) remain intact and are claimed by the victor.
+    - All colonists and workers (`col.population`, `col.occupation`, `col.profession`, `col.tiles`) swear allegiance to the conqueror and continue working in their roles.
+    - Stationed friendly non-combat land units (such as Wagon Trains and loaded cargo) switch allegiance to the conqueror (`u->owner = conquerorNation`).
+    - Plunders a proportional population share of the victim nation's treasury according to the ground-truth formula reverse-engineered from `assets/VICEROY.EXE` (`0x5da20`–`0x5dab0`):
+      $$\text{Plundered Gold} = \left\lfloor \frac{\text{Victim Treasury} \times \text{Captured Colony Population}}{\text{Victim Total Empire Population}} \right\rfloor$$
+    - Displays authentic `@CAPTURED` dialog: `{%STRING0} march into {%STRING2}!  {%NUMBER0$} plundered!`.
+  - **Native Raids & Colony Burning Policy (`@INDIANBURNCOLONY` & `@INDIANSURPRISE`):** `[DONE - CombatSystem::resolveCombat]`
+    - Native American tribes never take ownership of European settlements.
+    - If native braves defeat the last defender of a colony with population $\le 1$, the settlement is burned to the ground (`@INDIANBURNCOLONY`), removed from the map, surrounding territory cleared, and `ColonyBurning` sound effect played.
+    - If colony population $> 1$, the settlement is raided (`@INDIANSURPRISE`), population is reduced by 1 colonist, and the colony remains under European control.
   - **Paul Revere Founding Father Trait:**
-    - If a colony containing no armed military defenders is attacked, and at least 50 muskets are present in the colony's warehouse stock, an unarmed colonist inside the settlement automatically equips 50 muskets to defend as a Soldier (minuteman) during the combat engagement.
+    - If a colony containing no armed military defenders is attacked, and at least 50 muskets are present in the colony's warehouse stock, an unarmed colonist inside the settlement automatically equips 50 muskets to defend as a Soldier (minuteman) during the combat engagement. `[DONE - CombatSystem::findStrongestDefender]`
 
-##### Story 6.4: Naval Warfare & Privateer Commerce Raiding
+##### Story 6.4: Naval Warfare & Privateer Commerce Raiding `[COMPLETED]`
 - **As a** Player,
 - **I want** warships to intercept enemy shipping on the high seas and Privateers to raid commerce without declaring war,
 - **So that** naval warfare and merchant protection are viable strategies.
 - **Acceptance Criteria:**
-  - Armed ships possess a 1-square "zone of patrol" that slows or stops passing foreign vessels.
-  - Number in foreign ship orders box displays how many cargo holds currently contain cargo!
-  - Privateers fly pirate flags; can attack and plunder foreign merchant ships without triggering diplomatic war.
-  - Defeating a merchant ship plunders cargo into the victor's holds.
+  - Armed ships possess a 1-square "zone of patrol" that slows or stops passing foreign vessels. `[DONE - CombatSystem::isBlockedByPatrolZone]`
+  - Number in foreign ship orders box displays how many cargo holds currently contain cargo! `[DONE - MovementSystem & EntityRenderer]`
+  - Privateers fly pirate flags; can attack and plunder foreign merchant ships without triggering diplomatic war. `[DONE - CombatSystem::canAttackWithoutWar & checkCombatIntent]`
+    - Privateers maintain complete anonymity: sponsoring nation is never mentioned in `@CARGOCAPTURE`, `@SHIPSUNK`, `@SHIPDAMAGE`, `@FORTFIRE`, side panel titles, or map badges. `[DONE]`
+  - Defeating a merchant ship plunders cargo into the victor's holds. `[DONE - CombatSystem::plunderShipCargo, transferSeizedCargo & GameScreen::promptPickCargoDialog]`
+    - If target vessel carries more cargo than available empty holds on victorious human warship, modal `@PICKACARGO` ("Which cargo shall we capture?") allows player to pick which goods to seize.
+    - If empty space $\ge$ cargo count or victor is AI, cargo is seized automatically (AI prioritizes highest value cargo).
+    - Authentic `@CARGOCAPTURE` dialog (`{%STRING0} cargo of {%NUMBER0 %STRING1} captured by {%STRING2 %STRING3}!`) and `NavalCombat` sound effect.
 
-##### Story 6.5: Mercenary Combined Arms Forces
+##### Story 6.5: Mercenary Combined Arms Forces `[COMPLETED]`
 - **As a** Player,
 - **I want** foreign powers to offer mercenary forces when my treasury grows large (~5000 gold),
 - **So that** I can buy veteran reinforcements in times of crisis.
 - **Acceptance Criteria:**
-  - When treasury reaches ~5000 gold, foreign envoy offers combined-arms mercenary package (veteran dragoons, soldiers, artillery) for a lump sum.
-  - Player can buy entire package or decline; cannot purchase piecemeal.
+  - When treasury reaches ~5000 gold, foreign envoy offers combined-arms mercenary package (veteran dragoons, soldiers, artillery) for a lump sum. `[DONE - CombatSystem::isEligibleForMercenaries, getMercenaryOffer]`
+  - Periodically prompted during turn advance via authentic `@MERCENARIES` dialog with options to decline or pay the lump sum. `[DONE - TurnSystem::advanceTurn & GameScreen]`
+  - Upon purchase, troops are delivered directly to the European docks and `@MERCS` confirms arrival. `[DONE - CombatSystem::executeMercenaryPurchase & GameScreen]`
+  - Player can buy entire package or decline; cannot purchase piecemeal. `[DONE - CombatSystem::executeMercenaryPurchase]`
 
 ---
 
@@ -1232,7 +1290,7 @@ flowchart TD
   - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT` and `GAME.TXT` via [`GameData::getLabels()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L385) and [`GameData::getGameText()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L384) with zero hardcoded string literals.
   - **F1 Terrain Information:** Inspect selected tile yields, river, defense bonus, road/plow potential.
   - **F2 Religious Adviser:** National crosses, immigrant progress, preacher roster.
-  - **F3 Continental Congress:** Elected fathers, candidate options, bell progress.
+  - **F3 Continental Congress `[COMPLETED]`:** Multi-screen report and assembly chamber over `REPORT3.PIK` and `CCBKGD.PIK`, candidate options, liberty bell progress, rebel/tory sentiment, and Founding Father Z-index compositing. (Implemented in Story 4.5 via `CongressScreen`, bound to `F3` hotkey and `REPORTS/F3 Continental Congress` menu action).
   - **F4 Labor Adviser `[COMPLETED]`:** Full census of all player colonists across 26 professions over `REPORT4.PIK`:
     - Authentic 3-column layout ($105\text{px}$ separation: $x = 14, 119, 224$), $18\text{px}$ row height from $y = 26 \dots 170$.
     - Text titles in `BrightYellow` (146), count numbers centered below in `LightBeige` (144), citizen sprites via `EntityRenderer::getCitizenSpriteIndex(prof)`.
@@ -1325,11 +1383,11 @@ flowchart TD
 | **Phase 2: Colony Economics & Turn Lifecycle** | Epic 2, Epic 9 | Colony Founding, Interactive Citizen Drag-and-Drop, Outdoor Harvesting, Indoor Manufacturing, Construction & Rush Buy, Growth/Starvation, SoL/Tory Sentiment, Churches, Education, Calendar & Turn Alerts, Woodcut Events | **Completed** |
 | **Phase 3: Transatlantic Commerce** | Epic 3 | Interactive `EuropeScreen`, Atlantic Sea Voyages, Commodity Market Fluctuation, Royal Tax Hikes & Boycotts, Dock Recruitment & Shipyard Purchases | **Completed** |
 | **Phase 4: Continental Congress** | Epic 4 | National Liberty Bell Accumulation, Election Threshold Engine, Candidate Selection Dialogs, 25 Founding Father Traits, Interactive `CongressScreen` | **Completed** |
-| **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering, Consecutive Trade Rule & Heresy Trials | **In Progress** (Core Mechanics, Dialogs & Systems Completed) |
-| **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | Planned |
+| **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering, Consecutive Trade Rule & Heresy Trials | **Completed** |
+| **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | **Completed** |
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
-| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | Planned |
+| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Continental Congress F3 & Labor Adviser F4 Completed) |
 
 ---
 

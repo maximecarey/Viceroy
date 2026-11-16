@@ -39,12 +39,12 @@ All development on Viceroy must adhere to three core principles:
 ## Documentation by Topic
 
 ### 1. Development & Architecture
-- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`).
+- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`).
 - **[Architecture Overview](architecture-overview.md)**: Complete reference for CMake targets (`colonize`, `sdlutil`, `viceroy_lib`, `viceroy`, `viewer`, `tools`, `tests`), directory responsibilities, domain systems, runtime control flows, and core invariants.
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
-- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (with Epics 1, 2, and 9 completed), user stories with acceptance criteria, and phased implementation schedule.
+- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (with Epics 1, 2, 3, 4, 5, 6, and 9 completed, and Epic 10 in progress), user stories with acceptance criteria, and phased implementation schedule.
 - **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
 - **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.
 - **[Game Data Reference](game-data-reference.md)**: Data dictionary of all original text table parameters, leader traits, cargo types, and Indian tribes.
