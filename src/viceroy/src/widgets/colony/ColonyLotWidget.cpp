@@ -246,7 +246,6 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
             _screen.drawResourceIcons(renderer, "ICONS.SS", 56, crosses, layout.church.x + churchOffsetX, layout.church.y + 3, opts);
         }
     }
-  }
 
   // Schoolhouse / College / University (Sprite 12..14, 44x22)
   if (colony.buildings.schoolhouse > 0) {
