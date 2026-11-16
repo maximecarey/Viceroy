@@ -19,6 +19,7 @@
 #include "RoadRenderer.h"
 #include "TerrainBlender.h"
 #include "rendering/TileRenderer.h"
+#include "rendering/SettlementRenderer.h"
 #include "rendering/RenderUtils.h"
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
@@ -71,7 +72,7 @@ void MapViewportWidget::clearTextureCaches() {
         _masterMapTexture = nullptr;
     }
     _terrainBlender.clearCache();
-    EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
+    _unitRenderer.clearCache();
     _mapDirty = true;
 }
 
@@ -385,10 +386,19 @@ void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, con
             }
         }
 
-        EntityRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
-                                            tr.x * 16, tr.y * 16, 1.0f, 1.0f, 1.0f, true,
-                                            pal, gd,
-                                            exclamCount, exclamColor, rivalNation, threatVal);
+        VillageRenderOptions opts;
+        opts.zoomFactor = 1.0f;
+        opts.scaleX = 1.0f;
+        opts.scaleY = 1.0f;
+        opts.centerOverCell = true;
+        opts.palette = pal;
+        opts.gameData = gd;
+        opts.exclamCount = exclamCount;
+        opts.exclamColor = exclamColor;
+        opts.rivalNationBg = rivalNation;
+        opts.exclamThreatValue = threatVal;
+        SettlementRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
+                                                tr.x * 16, tr.y * 16, opts);
     }
 }
 
@@ -397,8 +407,13 @@ void MapViewportWidget::renderColoniesToMaster(SDL_Renderer* renderer, const Cac
         if (col.x < 0 || col.x >= Colonize::MAP_WIDTH || col.y < 0 || col.y >= Colonize::MAP_HEIGHT) {
             continue;
         }
-        EntityRenderer::renderColony(renderer, iconTextures, col.buildings.stockade, col.nation,
-                                     col.x * 16, col.y * 16, 1.0f, 1.0f, 1.0f, true);
+        ColonyRenderOptions opts;
+        opts.zoomFactor = 1.0f;
+        opts.scaleX = 1.0f;
+        opts.scaleY = 1.0f;
+        opts.centerOverCell = true;
+        SettlementRenderer::renderColony(renderer, iconTextures, col.buildings.stockade, col.nation,
+                                         col.x * 16, col.y * 16, opts);
     }
 }
 
@@ -718,10 +733,10 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
             continue;
         }
 
-        EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
-                                            unit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
-                                            group.unitCount > 1, assetManager.getDefaultPalette().get(),
-                                            gd, humanNation);
+        _unitRenderer.render(renderer, *icons, tinyFont,
+                             unit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
+                             group.unitCount > 1, assetManager.getDefaultPalette().get(),
+                             gd, humanNation);
     }
 
     // Render smooth animating unit at floating interpolated tile coordinates
@@ -740,10 +755,10 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
                 SDL_Rect r{screenX0, screenY0, cellW, cellH};
                 drawFilledRect(renderer, nationColor, r);
             } else {
-                EntityRenderer::renderUnitComposite(renderer, *icons, tinyFont, _orderGlyphCache,
-                                                    animUnit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
-                                                    false, assetManager.getDefaultPalette().get(),
-                                                    gd, humanNation);
+                _unitRenderer.render(renderer, *icons, tinyFont,
+                                     animUnit, screenX0, screenY0, zoomFactor, scaleX, scaleY,
+                                     false, assetManager.getDefaultPalette().get(),
+                                     gd, humanNation);
             }
         }
     }

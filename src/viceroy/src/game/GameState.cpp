@@ -515,6 +515,44 @@ Colonize::ColonyData* GameState::getColony(int index) {
     return &_colonies[index];
 }
 
+int GameState::getColonyIndexAt(int x, int y) const {
+    for (size_t i = 0; i < _colonies.size(); ++i) {
+        if (_colonies[i].x == x && _colonies[i].y == y) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+const Colonize::ColonyData* GameState::getColonyAt(int x, int y) const {
+    int idx = getColonyIndexAt(x, y);
+    return (idx >= 0) ? &_colonies[idx] : nullptr;
+}
+
+Colonize::ColonyData* GameState::getColonyAt(int x, int y) {
+    int idx = getColonyIndexAt(x, y);
+    return (idx >= 0) ? &_colonies[idx] : nullptr;
+}
+
+int GameState::getTribeIndexAt(int x, int y) const {
+    for (size_t i = 0; i < _tribes.size(); ++i) {
+        if (_tribes[i].x == x && _tribes[i].y == y) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+const Colonize::TribeData* GameState::getTribeAt(int x, int y) const {
+    int idx = getTribeIndexAt(x, y);
+    return (idx >= 0) ? &_tribes[idx] : nullptr;
+}
+
+Colonize::TribeData* GameState::getTribeAt(int x, int y) {
+    int idx = getTribeIndexAt(x, y);
+    return (idx >= 0) ? &_tribes[idx] : nullptr;
+}
+
 int GameState::addColony(const Colonize::ColonyData& colony) {
     if (_colonies.size() >= Colonize::MAX_COLONIES) {
         return -1;

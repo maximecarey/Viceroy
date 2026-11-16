@@ -11,6 +11,7 @@
 #include "LabelManager.h"
 #include "PaletteConstants.h"
 #include "RenderUtils.h"
+#include "rendering/ResourceRenderer.h"
 #include "TextCache.h"
 #include "SoundManager.h"
 #include "colonize/Palette.h"
@@ -410,6 +411,30 @@ public:
                                  bool center = false,
                                  int defaultStep = 0,
                                  int minStep = 0);
+
+    int drawResourceIcons(SDL_Renderer* renderer,
+                          const std::string& sheetName,
+                          size_t spriteIdx,
+                          int count,
+                          int startX, int startY,
+                          const ResourceRenderOptions& options);
+
+    int drawResourceIcons(const std::string& sheetName,
+                          size_t spriteIdx,
+                          int count,
+                          int startX, int startY,
+                          const ResourceRenderOptions& options);
+
+    int drawResourceIconSequence(SDL_Renderer* renderer,
+                                 const std::string& sheetName,
+                                 const std::vector<size_t>& spriteIndices,
+                                 int startX, int startY,
+                                 const ResourceRenderOptions& options);
+
+    int drawResourceIconSequence(const std::string& sheetName,
+                                 const std::vector<size_t>& spriteIndices,
+                                 int startX, int startY,
+                                 const ResourceRenderOptions& options);
 
     /**
      * Tile a sprite from a sprite sheet across a target rectangle.

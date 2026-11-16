@@ -801,13 +801,7 @@ bool GameData::loadColonyText(const std::string& path) {
     int currentNation = -1; // 0=English, 1=French, 2=Spanish, 3=Dutch
 
     while (std::getline(file, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        size_t start = line.find_first_not_of(" \t");
-        if (start == std::string::npos) continue;
-        size_t end = line.find_last_not_of(" \t");
-        std::string trimmed = line.substr(start, end - start + 1);
+        std::string trimmed = TextParser::trim(line);
 
         if (trimmed.empty() || trimmed[0] == ';') {
             continue;
@@ -834,11 +828,7 @@ bool GameData::loadColonyText(const std::string& path) {
             // Strip year if present: "Jamestown,1607" -> "Jamestown"
             size_t comma = trimmed.find(',');
             if (comma != std::string::npos) {
-                trimmed = trimmed.substr(0, comma);
-                size_t cEnd = trimmed.find_last_not_of(" \t");
-                if (cEnd != std::string::npos) {
-                    trimmed = trimmed.substr(0, cEnd + 1);
-                }
+                trimmed = TextParser::trim(trimmed.substr(0, comma));
             }
             if (!trimmed.empty()) {
                 colonyNamesByNation_[static_cast<Nation>(currentNation)].push_back(trimmed);

@@ -4,6 +4,7 @@
 #include "RenderedTextTexture.h"
 #include "colonize/GameData.h"
 #include "rendering/RenderUtils.h"
+#include "rendering/SettlementRenderer.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
 
@@ -52,7 +53,7 @@ void SidePanelWidget::bindGameState(GameState& gameState) {
 }
 
 void SidePanelWidget::clearTextureCaches() {
-    EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
+    _unitRenderer.clearCache();
 
     for (auto& [_, item] : _textTextureCache) {
         if (item.texture) {
@@ -653,8 +654,8 @@ void SidePanelWidget::renderUnitCompositeIcon(SDL_Renderer* renderer, const Cach
                                              int virtualX, int virtualY, float scaleX, float scaleY,
                                              const Colonize::Palette* palette, const Colonize::GameData* gameData) {
     const int humanNation = _gameState ? _gameState->getHumanPlayerIndex() : -1;
-    EntityRenderer::renderUnitCompositeVirtual(renderer, icons, tinyFont, _orderGlyphCache, unit,
-                                               virtualX, virtualY, scaleX, scaleY, false, palette, gameData, humanNation);
+    _unitRenderer.renderVirtual(renderer, icons, tinyFont, unit,
+                                virtualX, virtualY, scaleX, scaleY, false, palette, gameData, humanNation);
 }
 
 void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager* assetManager,
@@ -673,21 +674,20 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
     (void)activeUnitOnColony;
 
     // 1. Check for Colony
-    const Colonize::ColonyData* colony = nullptr;
-    for (const auto& col : _gameState->getColonies()) {
-        if (col.x == tileX && col.y == tileY) {
-            colony = &col;
-            break;
-        }
-    }
+    const Colonize::ColonyData* colony = _gameState->getColonyAt(tileX, tileY);
 
     if (colony) {
         // Settlement icon at panelX + 1, curY
         const int iconVirtualX = panelX + 1;
         const int iconVirtualY = curY;
         if (icons) {
-            EntityRenderer::renderColony(renderer, *icons, colony->buildings.stockade, colony->nation,
-                                         iconVirtualX, iconVirtualY, 1.0f, scaleX, scaleY, false);
+            ColonyRenderOptions opts;
+            opts.zoomFactor = 1.0f;
+            opts.scaleX = scaleX;
+            opts.scaleY = scaleY;
+            opts.centerOverCell = false;
+            SettlementRenderer::renderColony(renderer, *icons, colony->buildings.stockade, colony->nation,
+                                             iconVirtualX, iconVirtualY, opts);
         }
 
         // Colony name at panelX + 23, bottom-aligned with icon (icon height 16, font height 6 -> Y = curY + 10)
@@ -781,9 +781,19 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
                     threatVal = 0;
                 }
             }
-            EntityRenderer::renderIndianVillage(renderer, *icons, tribe->nation, tribe->mission, tribe->state.capital != 0,
-                                                iconVirtualX, iconVirtualY, 1.0f, scaleX, scaleY, false, palette, gameData,
-                                                exclamCount, exclamColor, rivalNation, threatVal);
+            VillageRenderOptions opts;
+            opts.zoomFactor = 1.0f;
+            opts.scaleX = scaleX;
+            opts.scaleY = scaleY;
+            opts.centerOverCell = false;
+            opts.palette = palette;
+            opts.gameData = gameData;
+            opts.exclamCount = exclamCount;
+            opts.exclamColor = exclamColor;
+            opts.rivalNationBg = rivalNation;
+            opts.exclamThreatValue = threatVal;
+            SettlementRenderer::renderIndianVillage(renderer, *icons, tribe->nation, tribe->mission, tribe->state.capital != 0,
+                                                    iconVirtualX, iconVirtualY, opts);
         }
 
         // Text at panelX + 23: Line 1 = {Nation}, Line 2 = {Type of habitation}
@@ -941,21 +951,8 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     }
 
     // 7. If active unit is on a colony or native village tile, render remainder of settlement display
-    bool onSettlement = false;
-    for (const auto& col : _gameState->getColonies()) {
-        if (col.x == unit.x && col.y == unit.y) {
-            onSettlement = true;
-            break;
-        }
-    }
-    if (!onSettlement) {
-        for (const auto& tr : _gameState->getTribes()) {
-            if (tr.x == unit.x && tr.y == unit.y) {
-                onSettlement = true;
-                break;
-            }
-        }
-    }
+    const bool onSettlement = (_gameState->getColonyAt(unit.x, unit.y) != nullptr) ||
+                              (_gameState->getTribeAt(unit.x, unit.y) != nullptr);
     if (onSettlement) {
         curY += 4;
         renderSettlementBlock(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
@@ -1008,21 +1005,8 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
     curY += 4;
 
     // 6. Settlement block (if colony or native village present)
-    bool hasSettlement = false;
-    for (const auto& col : _gameState->getColonies()) {
-        if (col.x == tileX && col.y == tileY) {
-            hasSettlement = true;
-            break;
-        }
-    }
-    if (!hasSettlement) {
-        for (const auto& tr : _gameState->getTribes()) {
-            if (tr.x == tileX && tr.y == tileY) {
-                hasSettlement = true;
-                break;
-            }
-        }
-    }
+    const bool hasSettlement = (_gameState->getColonyAt(tileX, tileY) != nullptr) ||
+                               (_gameState->getTribeAt(tileX, tileY) != nullptr);
 
     if (hasSettlement) {
         renderSettlementBlock(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,

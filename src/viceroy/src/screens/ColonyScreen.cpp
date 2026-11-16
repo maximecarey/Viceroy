@@ -387,22 +387,24 @@ void ColonyScreen::promptColonyUnitOrdersDialog(int unitIndex) {
     if (p1 != std::string::npos) title.replace(p1, 8, "");
     spec.lines.push_back(title);
 
-    std::vector<std::string> optLabels = {
-        "Move to front.",
-        "Clear orders.",
-        "Sentry / Board ship.",
-        "Fortify.",
-        "No changes."
-    };
+    std::vector<std::string> optLabels;
     if (getDialogManager()) {
         if (const auto* entry = getDialogManager()->getEntry("UNITOPTIONS")) {
             if (entry->lines.size() >= 5) {
-                optLabels.clear();
                 for (size_t i = 0; i < 5 && i < entry->lines.size(); ++i) {
                     optLabels.push_back(entry->lines[i].getFormattedText());
                 }
             }
         }
+    }
+    if (optLabels.empty()) {
+        optLabels = {
+            "Move to front.",
+            "Clear orders.",
+            "Sentry / Board ship.",
+            "Fortify.",
+            "No changes."
+        };
     }
 
     bool isFirst = false;
@@ -645,7 +647,8 @@ void ColonyScreen::promptCustomHouseDialog() {
     spec.lines.push_back(promptText);
 
     const Colonize::GameData* gd = _gameData ? _gameData.get() : (_gameState ? _gameState->getGameData() : nullptr);
-    uint16_t customHouseBits = *reinterpret_cast<const uint16_t*>(&col.customHouse);
+    uint16_t customHouseBits = 0;
+    std::memcpy(&customHouseBits, &col.customHouse, sizeof(uint16_t));
 
     for (int i = 0; i < 16; ++i) {
         DialogSpec::Option opt;
@@ -673,7 +676,7 @@ void ColonyScreen::promptCustomHouseDialog() {
                     newBits |= (1 << i);
                 }
             }
-            *reinterpret_cast<uint16_t*>(&colony.customHouse) = newBits;
+            std::memcpy(&colony.customHouse, &newBits, sizeof(uint16_t));
         });
         _ignoreDialogMouseUp = true;
         _activeDialog = std::move(dlg);

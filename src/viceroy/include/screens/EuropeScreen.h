@@ -4,6 +4,7 @@
 #include "GameState.h"
 #include "colonize/SaveGame.h"
 #include "widgets/Dialog.h"
+#include "rendering/UnitRenderer.h"
 #include <vector>
 #include <string>
 #include <functional>
@@ -159,7 +160,7 @@ private:
     void handleDrop(int vx, int vy);
     int findFirstEmptyHold(const Colonize::UnitData& ship) const;
 
-    std::unordered_map<uint32_t, SDL_Texture*> _glyphCache;
+    UnitRenderer _unitRenderer;
 };
 
 } // namespace Viceroy

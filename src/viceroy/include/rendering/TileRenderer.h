@@ -7,6 +7,7 @@
 
 namespace Colonize {
 class SpriteSheet;
+class Map;
 }
 
 namespace Viceroy {
@@ -24,27 +25,33 @@ public:
     /**
      * Determine the base terrain sprite index in TERRAIN.SS based on latitude/type.
      */
-    static int getTerrainTileIndex(uint8_t terrainByte, int tileY);
+    static int getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHeight = Colonize::MAP_HEIGHT);
 
     /**
      * Check if a specific terrain feature flag is active on the given tile.
      */
     static bool hasFeatureAt(const GameState& gameState, int tileX, int tileY, uint8_t featureMask);
+    static bool hasFeatureAt(const Colonize::SaveGame& saveGame, int tileX, int tileY, uint8_t featureMask);
+    static bool hasFeatureAt(const Colonize::Map& map, int tileX, int tileY, uint8_t featureMask);
 
     /**
      * Retrieve physical feature sprite indices (hills, mountains, forests, inland rivers).
      */
     static std::vector<int> getPhysSpriteIndices(const GameState& gameState, int tileX, int tileY);
+    static std::vector<int> getPhysSpriteIndices(const Colonize::SaveGame& saveGame, int tileX, int tileY);
+    static std::vector<int> getPhysSpriteIndices(const Colonize::Map& map, int tileX, int tileY);
 
     /**
      * Retrieve tile improvement sprite index (plowed fields, mines), or -1 if none.
      */
     static int getImprovementSpriteIndex(const GameState& gameState, int tileX, int tileY);
+    static int getImprovementSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY);
 
     /**
      * Retrieve prime resource bonus icon sprite index (silver, tobacco, game, etc.), or -1 if none.
      */
     static int getResourceSpriteIndex(const GameState& gameState, int tileX, int tileY);
+    static int getResourceSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY);
 
     /**
      * Render a complete terrain tile using the full authentic rendering pipeline:

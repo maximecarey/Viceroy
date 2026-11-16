@@ -556,8 +556,9 @@ TileYield Colony::calculatePotentialWorkedTileYield(
     y *= 2;
   }
 
+  // Discoverer difficulty harvest bonus (+1 to plowed food farming):
   if (gameState.getDifficulty() == Colonize::Difficulty::Discoverer && y > 0 &&
-      job <= 4) {
+      job == 0 && (l1 & 0x40) != 0) {
     y += 1;
   }
 

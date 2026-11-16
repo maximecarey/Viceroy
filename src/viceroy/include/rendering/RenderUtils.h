@@ -219,7 +219,8 @@ int drawResourceIcons(SDL_Renderer* renderer,
                       int overlaySpriteIdx = -1,
                       bool center = false,
                       int defaultStep = 0,
-                      int minStep = 0);
+                      int minStep = 0,
+                      bool suppressBadge = false);
 
 /**
  * Draws a heterogeneous sequence of repeating resource icons horizontally with space fitting.
@@ -256,7 +257,8 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
                              int overlaySpriteIdx = -1,
                              bool center = false,
                              int defaultStep = 0,
-                             int minStep = 0);
+                             int minStep = 0,
+                             bool suppressBadge = false);
 
 // ========================================================================
 // Text Rendering & Measurement

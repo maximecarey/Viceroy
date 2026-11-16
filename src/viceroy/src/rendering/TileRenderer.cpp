@@ -4,44 +4,16 @@
 #include "managers/AssetManager.h"
 #include "game/GameState.h"
 #include "colonize/SaveGame.h"
+#include "colonize/Map.h"
 #include "colonize/SpriteSheet.h"
 #include "colonize/PhysSprites.h"
 #include <algorithm>
 
 namespace Viceroy {
 
-int TileRenderer::getTerrainTileIndex(uint8_t terrainByte, int tileY) {
-    if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
-        return 9; // Arctic ice land border
-    }
+namespace {
 
-    const bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    if (isSea) {
-        const int seaType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-        if (seaType == 2) {
-            return 11; // Sea Lane
-        }
-        return 10; // Ocean Water
-    }
-
-    int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
-    if (baseTile == 1) {
-        const bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) != 0 ||
-                               (terrainByte & Colonize::TerrainFeature::HeavyForest) != 0;
-        if (hasForest) {
-            baseTile = 8;
-        }
-    }
-
-    return std::clamp(baseTile, 0, 11);
-}
-
-bool TileRenderer::hasFeatureAt(const GameState& gameState, int tileX, int tileY, uint8_t featureMask) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return false;
-    }
-
-    const uint8_t terrainByte = gameState.getTile(0, tileX, tileY).full;
+bool checkFeature(uint8_t terrainByte, uint8_t featureMask) {
     const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater && featureMask != Colonize::TerrainFeature::River) {
         return false;
@@ -66,13 +38,23 @@ bool TileRenderer::hasFeatureAt(const GameState& gameState, int tileX, int tileY
     return (terrainByte & featureMask) != 0;
 }
 
-std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, int tileX, int tileY) {
+template <typename TileLookup, typename CoordCheck>
+bool hasFeatureAtGeneric(TileLookup&& getTile0, CoordCheck&& isValidCoord, int tileX, int tileY, uint8_t featureMask) {
+    if (!isValidCoord(tileX, tileY)) {
+        return false;
+    }
+    const uint8_t terrainByte = getTile0(tileX, tileY);
+    return checkFeature(terrainByte, featureMask);
+}
+
+template <typename TileLookup, typename CoordCheck>
+std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&& isValidCoord, int tileX, int tileY) {
     std::vector<int> indices;
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (!isValidCoord(tileX, tileY)) {
         return indices;
     }
 
-    const uint8_t tile = gameState.getTile(0, tileX, tileY).full;
+    const uint8_t tile = getTile0(tileX, tileY);
     const bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
     if (isWater) {
         return indices;
@@ -86,22 +68,26 @@ std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, 
     const bool isMajorRiver = (tile & 0xC0) == 0xC0;
     const bool hasRiver = (tile & 0x40) != 0 && !isMajorRiver;
 
-    auto getConnections = [&gameState](int x, int y, uint8_t featureMask) {
+    auto hasFeat = [&](int x, int y, uint8_t mask) {
+        return hasFeatureAtGeneric(getTile0, isValidCoord, x, y, mask);
+    };
+
+    auto getConnections = [&](int x, int y, uint8_t featureMask) {
         uint8_t connections = 0;
-        if (hasFeatureAt(gameState, x + 1, y, featureMask)) connections |= Colonize::PhysConnection::East;
-        if (hasFeatureAt(gameState, x - 1, y, featureMask)) connections |= Colonize::PhysConnection::West;
-        if (hasFeatureAt(gameState, x, y + 1, featureMask)) connections |= Colonize::PhysConnection::South;
-        if (hasFeatureAt(gameState, x, y - 1, featureMask)) connections |= Colonize::PhysConnection::North;
+        if (hasFeat(x + 1, y, featureMask)) connections |= Colonize::PhysConnection::East;
+        if (hasFeat(x - 1, y, featureMask)) connections |= Colonize::PhysConnection::West;
+        if (hasFeat(x, y + 1, featureMask)) connections |= Colonize::PhysConnection::South;
+        if (hasFeat(x, y - 1, featureMask)) connections |= Colonize::PhysConnection::North;
         return connections;
     };
 
     const bool isDesertWithForest = (tileType == 1) && hasForest;
     if (hasForest && !isDesertWithForest) {
-        auto hasForestAt = [&gameState](int x, int y) {
-            if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+        auto hasForestAt = [&](int x, int y) {
+            if (!isValidCoord(x, y)) {
                 return false;
             }
-            const uint8_t neighbor = gameState.getTile(0, x, y).full;
+            const uint8_t neighbor = getTile0(x, y);
             const uint8_t nForestBits = neighbor & Colonize::TerrainFeature::ForestMask;
             const bool neighborForest = (nForestBits == Colonize::TerrainFeature::LightForest || nForestBits == Colonize::TerrainFeature::HeavyForest);
             const bool isDesertCacti = (neighbor & Colonize::TerrainFeature::TerrainTypeMask) == 1 && neighborForest;
@@ -131,51 +117,13 @@ std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, 
     return indices;
 }
 
-int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
-        return -1;
-    }
-    const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
-    const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
-    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    if (isWater) {
-        return -1;
-    }
-
-    const bool isImproved = (l1 & 0x40) != 0;
-    if (!isImproved) {
-        return -1;
-    }
-
-    const bool isMountain = (l0 & 0xA0) == 0xA0;
-    const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
-    if (isMountain || isHill) {
-        return Colonize::PhysResource::SmallSilver;
-    }
-
-    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
-    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
-    if (!isForest) {
-        return Colonize::PhysMisc::PlowedField;
-    }
-
-    return -1;
-}
-
-int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
-        return -1;
-    }
-
-    const uint8_t terrainByte = gameState.getTile(0, tileX, tileY).full;
-    const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
-    const uint8_t l2 = gameState.getTile(2, tileX, tileY).full;
+template <typename TileLookup>
+int calculateResourceSprite(TileLookup&& getTile0, uint8_t terrainByte, uint8_t l1, uint8_t l2, uint8_t offsetByte, int tileX, int tileY) {
     const uint8_t forestBits = terrainByte & Colonize::TerrainFeature::ForestMask;
     const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
     const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
-    const uint8_t offsetByte = gameState.getTail().getMapFeatureSeed();
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 
@@ -257,7 +205,7 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
                         int nx = tileX + dx;
                         int ny = tileY + dy;
                         if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
-                            uint8_t nTerrain = gameState.getTile(0, nx, ny).full;
+                            uint8_t nTerrain = getTile0(nx, ny);
                             if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
                                 nearLand = true;
                                 break;
@@ -300,6 +248,166 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
     }
 
     return -1;
+}
+
+} // anonymous namespace
+
+int TileRenderer::getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHeight) {
+    if (tileY == 0 || tileY == mapHeight - 1) {
+        return 9; // Arctic ice land border
+    }
+
+    const bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isSea) {
+        const int seaType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
+        if (seaType == 2) {
+            return 11; // Sea Lane
+        }
+        return 10; // Ocean Water
+    }
+
+    int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
+    if (baseTile == 1) {
+        const bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) != 0 ||
+                               (terrainByte & Colonize::TerrainFeature::HeavyForest) != 0;
+        if (hasForest) {
+            baseTile = 8;
+        }
+    }
+
+    return std::clamp(baseTile, 0, 11);
+}
+
+bool TileRenderer::hasFeatureAt(const GameState& gameState, int tileX, int tileY, uint8_t featureMask) {
+    return hasFeatureAtGeneric(
+        [&](int x, int y) { return gameState.getTile(0, x, y).full; },
+        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        tileX, tileY, featureMask);
+}
+
+bool TileRenderer::hasFeatureAt(const Colonize::SaveGame& saveGame, int tileX, int tileY, uint8_t featureMask) {
+    return hasFeatureAtGeneric(
+        [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
+        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        tileX, tileY, featureMask);
+}
+
+bool TileRenderer::hasFeatureAt(const Colonize::Map& map, int tileX, int tileY, uint8_t featureMask) {
+    return hasFeatureAtGeneric(
+        [&](int x, int y) { return map.getTile(x, y); },
+        [&](int x, int y) { return map.isValidCoord(x, y); },
+        tileX, tileY, featureMask);
+}
+
+std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, int tileX, int tileY) {
+    return getPhysSpriteIndicesGeneric(
+        [&](int x, int y) { return gameState.getTile(0, x, y).full; },
+        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        tileX, tileY);
+}
+
+std::vector<int> TileRenderer::getPhysSpriteIndices(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
+    return getPhysSpriteIndicesGeneric(
+        [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
+        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        tileX, tileY);
+}
+
+std::vector<int> TileRenderer::getPhysSpriteIndices(const Colonize::Map& map, int tileX, int tileY) {
+    return getPhysSpriteIndicesGeneric(
+        [&](int x, int y) { return map.getTile(x, y); },
+        [&](int x, int y) { return map.isValidCoord(x, y); },
+        tileX, tileY);
+}
+
+int TileRenderer::getImprovementSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
+    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+        return -1;
+    }
+    const uint8_t l1 = saveGame.getTile(1, tileX, tileY).full;
+    const uint8_t l0 = saveGame.getTile(0, tileX, tileY).full;
+    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isWater) {
+        return -1;
+    }
+
+    const bool isImproved = (l1 & 0x40) != 0;
+    if (!isImproved) {
+        return -1;
+    }
+
+    const bool isMountain = (l0 & 0xA0) == 0xA0;
+    const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+    if (isMountain || isHill) {
+        return Colonize::PhysResource::SmallSilver;
+    }
+
+    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
+    if (!isForest) {
+        return Colonize::PhysMisc::PlowedField;
+    }
+
+    return -1;
+}
+
+int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tileX, int tileY) {
+    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+        return -1;
+    }
+    const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
+    const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
+    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isWater) {
+        return -1;
+    }
+
+    const bool isImproved = (l1 & 0x40) != 0;
+    if (!isImproved) {
+        return -1;
+    }
+
+    const bool isMountain = (l0 & 0xA0) == 0xA0;
+    const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+    if (isMountain || isHill) {
+        return Colonize::PhysResource::SmallSilver;
+    }
+
+    const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
+    if (!isForest) {
+        return Colonize::PhysMisc::PlowedField;
+    }
+
+    return -1;
+}
+
+int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, int tileY) {
+    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
+        return -1;
+    }
+
+    return calculateResourceSprite(
+        [&](int x, int y) { return gameState.getTile(0, x, y).full; },
+        gameState.getTile(0, tileX, tileY).full,
+        gameState.getTile(1, tileX, tileY).full,
+        gameState.getTile(2, tileX, tileY).full,
+        gameState.getTail().getMapFeatureSeed(),
+        tileX, tileY);
+}
+
+int TileRenderer::getResourceSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
+    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
+        return -1;
+    }
+
+    return calculateResourceSprite(
+        [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
+        saveGame.getTile(0, tileX, tileY).full,
+        saveGame.getTile(1, tileX, tileY).full,
+        saveGame.getTile(2, tileX, tileY).full,
+        saveGame.getTail().getMapFeatureSeed(),
+        tileX, tileY);
 }
 
 void TileRenderer::renderTile(SDL_Renderer* renderer,

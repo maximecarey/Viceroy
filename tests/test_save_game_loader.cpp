@@ -3383,7 +3383,8 @@ TEST(test_bahia_fort_and_always_show_numbers_mode) {
   };
 
   // When number mode is OFF:
-  // Distinguishable quantities (Carpenter's 1 hammer, Town Hall's 4 bells) have NO black badge
+  // Distinguishable quantities (Carpenter's 1 hammer, Town Hall's 4 bells) have
+  // NO black badge
   const int carpBadgeX = recifeLayout.carpentersShop.x + 1;
   const int carpBadgeY = recifeLayout.carpentersShop.y + 3;
   const int thBadgeX = recifeLayout.townHall.x + 4;
@@ -4130,19 +4131,19 @@ TEST(test_vlissingen_colony03) {
          centerYields[1].count == 4);
 
   auto eastYield = vlissColony.calculateWorkedTileYield(1);
-  assert(eastYield.cargo == Colonize::CargoType::Food && eastYield.count == 3);
+  assert(eastYield.cargo == Colonize::CargoType::Food && eastYield.count == 2);
 
   auto westYield = vlissColony.calculateWorkedTileYield(3);
-  assert(westYield.cargo == Colonize::CargoType::Food && westYield.count == 3);
+  assert(westYield.cargo == Colonize::CargoType::Food && westYield.count == 2);
 
   auto neYield = vlissColony.calculateWorkedTileYield(5);
-  assert(neYield.cargo == Colonize::CargoType::Furs && neYield.count == 8);
+  assert(neYield.cargo == Colonize::CargoType::Furs && neYield.count == 7);
 
-  assert(vlissColony.calculateGrossFoodProduction() == 10);
+  assert(vlissColony.calculateGrossFoodProduction() == 8);
   int horseCap = 0;
   int bred = vlissColony.calculateHorseBreeding(horseCap);
   assert(horseCap == 4);
-  assert(bred == 1);
+  assert(bred == 0);
   Viceroy::ColonyScreen colonyScreenObj(result.gameState.get(), vIdx);
   assert(colonyScreenObj.getBuildingLayoutIndex(vIdx, col) == 3);
 
@@ -4383,132 +4384,257 @@ TEST(test_colony07_indian_villages_render) {
 }
 
 TEST(test_jamestown_colony07) {
-    const std::string assetsDir = getTestAssetsPath();
-    auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
-    assert(result.gameState != nullptr);
+  const std::string assetsDir = getTestAssetsPath();
+  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+  assert(result.gameState != nullptr);
 
-    auto gameData = std::make_shared<Colonize::GameData>();
-    assert(gameData->load(assetsDir));
-    result.gameState->setGameData(gameData.get());
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+  result.gameState->setGameData(gameData.get());
 
-    int jamestownIdx = -1;
-    const auto& colonies = result.gameState->getColonies();
-    for (size_t i = 0; i < colonies.size(); ++i) {
-        if (std::string(colonies[i].name) == "Jamestown") {
-            jamestownIdx = static_cast<int>(i);
-            break;
-        }
+  int jamestownIdx = -1;
+  const auto &colonies = result.gameState->getColonies();
+  for (size_t i = 0; i < colonies.size(); ++i) {
+    if (std::string(colonies[i].name) == "Jamestown") {
+      jamestownIdx = static_cast<int>(i);
+      break;
     }
-    assert(jamestownIdx == 2);
+  }
+  assert(jamestownIdx == 2);
 
-    Colonize::ColonyData colonyCopy = colonies[jamestownIdx];
-    Viceroy::Colony colonyModel(colonyCopy, *result.gameState, gameData.get());
+  Colonize::ColonyData colonyCopy = colonies[jamestownIdx];
+  Viceroy::Colony colonyModel(colonyCopy, *result.gameState, gameData.get());
 
-    auto centerYields = colonyModel.calculateCenterTileYield();
-    int centerFood = 0;
-    int centerTobacco = 0;
-    for (const auto& cy : centerYields) {
-        if (cy.cargo == Colonize::CargoType::Food) centerFood += cy.count;
-        if (cy.cargo == Colonize::CargoType::Tobacco) centerTobacco += cy.count;
+  auto centerYields = colonyModel.calculateCenterTileYield();
+  int centerFood = 0;
+  int centerTobacco = 0;
+  for (const auto &cy : centerYields) {
+    if (cy.cargo == Colonize::CargoType::Food)
+      centerFood += cy.count;
+    if (cy.cargo == Colonize::CargoType::Tobacco)
+      centerTobacco += cy.count;
+  }
+  assert(centerFood == 7);
+  assert(centerTobacco == 6);
+
+  int workedLumber = 0;
+  int workedFish = 0;
+  std::vector<int> workedOreTiles;
+  for (int t = 0; t < 8; ++t) {
+    if (colonyCopy.tiles[t] < 0)
+      continue;
+    auto y = colonyModel.calculateWorkedTileYield(t);
+    if (y.cargo == Colonize::CargoType::Lumber)
+      workedLumber += y.count;
+    else if (y.cargo == Colonize::CargoType::Food)
+      workedFish += y.count;
+    else if (y.cargo == Colonize::CargoType::Ore)
+      workedOreTiles.push_back(y.count);
+  }
+  assert(workedLumber == 20);
+  assert(workedFish == 14);
+  assert(workedOreTiles.size() == 2);
+  assert(workedOreTiles[0] == 6 && workedOreTiles[1] == 6);
+
+  assert(colonyModel.getBuildingProduction(10) == 4);  // Cigars
+  assert(colonyModel.getBuildingProduction(14) == 21); // Tools
+  assert(colonyModel.calculateHammerProductionCapacity() == 14);
+  assert(colonyModel.calculateCrossProduction() == 12);
+  assert(colonyModel.calculateBellProduction() == 19);
+
+  int horseCap = 0;
+  int horseBred = colonyModel.calculateHorseBreeding(horseCap);
+  assert(horseCap == 10);
+  assert(horseBred == 1);
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromFile(assetsDir + "LABELS.TXT");
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setFontManager(fontManager);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setGameData(gameData);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
+
+  auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(
+      result.gameState.get(), jamestownIdx);
+  auto layout = colonyScreen->getColonyBuildingLayout(jamestownIdx, colonyCopy);
+  assert(layout.hasDynamicSlots);
+  assert(layout.armory.x == 6 && layout.armory.y == 14);
+  assert(layout.weaversHouse.x == 56 && layout.weaversHouse.y == 13);
+  assert(layout.church.x == 87 && layout.church.y == 11);
+  assert(layout.furTradersHouse.x == 145 && layout.furTradersHouse.y == 15);
+  assert(layout.customHouse.x == 173 && layout.customHouse.y == 18);
+  assert(layout.tobacconistsHouse.x == 8 && layout.tobacconistsHouse.y == 41);
+  assert(layout.blacksmithsHouse.x == 37 && layout.blacksmithsHouse.y == 45);
+  assert(layout.printingPress.x == 67 && layout.printingPress.y == 54);
+  assert(layout.rumDistillersHouse.x == 96 &&
+         layout.rumDistillersHouse.y == 53);
+  assert(layout.carpentersShop.x == 128 && layout.carpentersShop.y == 53);
+  assert(layout.schoolhouse.x == 10 && layout.schoolhouse.y == 76);
+  assert(layout.warehouse.x == 15 && layout.warehouse.y == 102);
+  assert(layout.stables.x == 15 && layout.stables.y == 102);
+  assert(layout.townHall.x == 66 && layout.townHall.y == 87);
+  assert(layout.docks.x == 123 && layout.docks.y == 55);
+  assert(layout.fortification.x == 123 && layout.fortification.y == 106);
+
+  auto colonyScreenPtr = colonyScreen.get();
+  colonyScreenPtr->setAlwaysShowNumbers(false);
+  screenManager.pushScreen(std::move(colonyScreen));
+  screenManager.applyPendingTransitions();
+
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  bool savedNoNum = saveSurfaceToPng(
+      surface, "/Users/maxime/.gemini/antigravity/brain/"
+               "eca20a14-0608-4764-82e6-49b48aa610a0/jamestown_nonum.png");
+  assert(savedNoNum);
+
+  colonyScreenPtr->setAlwaysShowNumbers(true);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  bool saved = saveSurfaceToPng(
+      surface, "/Users/maxime/.gemini/antigravity/brain/"
+               "eca20a14-0608-4764-82e6-49b48aa610a0/jamestown_fixed.png");
+  assert(saved);
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+}
+
+TEST(test_plymouth_colony07) {
+  const std::string assetsDir = getTestAssetsPath();
+  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+  assert(result.gameState != nullptr);
+
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+  result.gameState->setGameData(gameData.get());
+
+  int plymouthIdx = 5;
+  const auto &colonies = result.gameState->getColonies();
+  Colonize::ColonyData colonyCopy = colonies[plymouthIdx];
+  Viceroy::Colony colonyModel(colonyCopy, *result.gameState, gameData.get());
+
+  std::cout << "Plymouth name: " << colonyCopy.name << " at ("
+            << (int)colonyCopy.x << ", " << (int)colonyCopy.y << ")\n";
+  std::cout << "Difficulty: "
+            << static_cast<int>(result.gameState->getDifficulty()) << "\n";
+
+  for (int t = 0; t < 8; ++t) {
+    int citIdx = colonyCopy.tiles[t];
+    int dx = 0, dy = 0;
+    Viceroy::Colony::getOffsetFromTileIndex(t, dx, dy);
+    int tx = colonyCopy.x + dx;
+    int ty = colonyCopy.y + dy;
+    uint8_t l0 = result.gameState->getTile(0, tx, ty).full;
+    uint8_t l1 = result.gameState->getTile(1, tx, ty).full;
+    uint8_t l2 = result.gameState->getTile(2, tx, ty).full;
+    std::cout << "Tile " << t << " dx=" << dx << " dy=" << dy << " (" << tx
+              << "," << ty << "): ";
+    std::cout << "L0=0x" << std::hex << (int)l0 << " L1=0x" << (int)l1
+              << " L2=0x" << (int)l2 << std::dec << " cit=" << citIdx;
+    if (citIdx >= 0) {
+      std::cout << " prof=" << (int)colonyCopy.profession[citIdx]
+                << " occ=" << (int)colonyCopy.occupation[citIdx];
+      auto y = colonyModel.calculateWorkedTileYield(t);
+      std::cout << " yield=" << y.count
+                << " cargo=" << static_cast<int>(y.cargo);
     }
-    assert(centerFood == 7);
-    assert(centerTobacco == 6);
+    std::cout << "\n";
+  }
 
-    int workedLumber = 0;
-    int workedFish = 0;
-    std::vector<int> workedOreTiles;
-    for (int t = 0; t < 8; ++t) {
-        if (colonyCopy.tiles[t] < 0) continue;
-        auto y = colonyModel.calculateWorkedTileYield(t);
-        if (y.cargo == Colonize::CargoType::Lumber) workedLumber += y.count;
-        else if (y.cargo == Colonize::CargoType::Food) workedFish += y.count;
-        else if (y.cargo == Colonize::CargoType::Ore) workedOreTiles.push_back(y.count);
-    }
-    assert(workedLumber == 20);
-    assert(workedFish == 14);
-    assert(workedOreTiles.size() == 2);
-    assert(workedOreTiles[0] == 6 && workedOreTiles[1] == 6);
+  assert(colonyModel.calculateWorkedTileYield(4).count ==
+         7); // NW: Expert Farmer on plowed Savannah -> 7 Food
+  assert(colonyModel.calculateWorkedTileYield(4).cargo ==
+         Colonize::CargoType::Food);
+  assert(colonyModel.calculateWorkedTileYield(3).count ==
+         14); // W: Expert Sugar Planter on plowed Savannah w/ Sugar Cane -> 14
+              // Sugar
+  assert(colonyModel.calculateWorkedTileYield(3).cargo ==
+         Colonize::CargoType::Sugar);
+  assert(colonyModel.calculateWorkedTileYield(5).count ==
+         4); // NE: Indian Convert Sugar Planter on Savannah -> 4 Sugar
+  assert(colonyModel.calculateWorkedTileYield(5).cargo ==
+         Colonize::CargoType::Sugar);
+  assert(colonyModel.calculateWorkedTileYield(7).count ==
+         10); // SW: Expert Lumberjack on Forest -> 10 Lumber
+  assert(colonyModel.calculateWorkedTileYield(7).cargo ==
+         Colonize::CargoType::Lumber);
+  assert(colonyModel.calculateWorkedTileYield(6).count ==
+         4); // SE: Free Colonist on Ocean (Fisherman) -> 4 Food
+  assert(colonyModel.calculateWorkedTileYield(6).cargo ==
+         Colonize::CargoType::Food);
 
-    assert(colonyModel.getBuildingProduction(10) == 4);  // Cigars
-    assert(colonyModel.getBuildingProduction(14) == 21); // Tools
-    assert(colonyModel.calculateHammerProductionCapacity() == 14);
-    assert(colonyModel.calculateCrossProduction() == 12);
-    assert(colonyModel.calculateBellProduction() == 19);
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
 
-    int horseCap = 0;
-    int horseBred = colonyModel.calculateHorseBreeding(horseCap);
-    assert(horseCap == 10);
-    assert(horseBred == 1);
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
 
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
-    assert(surface != nullptr);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
-    assert(renderer != nullptr);
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
 
-    auto fontManager = std::make_shared<Viceroy::FontManager>();
-    fontManager->setAssetsPath(assetsDir);
-    fontManager->loadDefaultPalette();
-    fontManager->loadStandardFonts();
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromFile(assetsDir + "LABELS.TXT");
 
-    Viceroy::AssetManager assetManager;
-    assetManager.initialize(renderer, assetsDir);
-    assetManager.setDefaultPalette(fontManager->getPalette());
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setFontManager(fontManager);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setGameData(gameData);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
 
-    Viceroy::LabelManager labelManager;
-    labelManager.loadFromFile(assetsDir + "LABELS.TXT");
+  auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(
+      result.gameState.get(), plymouthIdx);
+  auto colonyScreenPtr = colonyScreen.get();
+  colonyScreenPtr->setAlwaysShowNumbers(true);
+  screenManager.pushScreen(std::move(colonyScreen));
+  screenManager.applyPendingTransitions();
 
-    Viceroy::ScreenManager screenManager;
-    screenManager.setRenderer(renderer);
-    screenManager.setAssetManager(&assetManager);
-    screenManager.setFontManager(fontManager);
-    screenManager.setLabelManager(&labelManager);
-    screenManager.setGameData(gameData);
-    screenManager.setPalette(fontManager->getPalette());
-    screenManager.setAssetsPath(assetsDir);
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
 
-    auto colonyScreen = std::make_unique<Viceroy::ColonyScreen>(result.gameState.get(), jamestownIdx);
-    auto layout = colonyScreen->getColonyBuildingLayout(jamestownIdx, colonyCopy);
-    assert(layout.hasDynamicSlots);
-    assert(layout.armory.x == 6 && layout.armory.y == 14);
-    assert(layout.weaversHouse.x == 56 && layout.weaversHouse.y == 13);
-    assert(layout.church.x == 87 && layout.church.y == 11);
-    assert(layout.furTradersHouse.x == 145 && layout.furTradersHouse.y == 15);
-    assert(layout.customHouse.x == 173 && layout.customHouse.y == 18);
-    assert(layout.tobacconistsHouse.x == 8 && layout.tobacconistsHouse.y == 41);
-    assert(layout.blacksmithsHouse.x == 37 && layout.blacksmithsHouse.y == 45);
-    assert(layout.printingPress.x == 67 && layout.printingPress.y == 54);
-    assert(layout.rumDistillersHouse.x == 96 && layout.rumDistillersHouse.y == 53);
-    assert(layout.carpentersShop.x == 128 && layout.carpentersShop.y == 53);
-    assert(layout.schoolhouse.x == 10 && layout.schoolhouse.y == 76);
-    assert(layout.warehouse.x == 15 && layout.warehouse.y == 102);
-    assert(layout.stables.x == 15 && layout.stables.y == 102);
-    assert(layout.townHall.x == 66 && layout.townHall.y == 87);
-    assert(layout.docks.x == 123 && layout.docks.y == 55);
-    assert(layout.fortification.x == 123 && layout.fortification.y == 106);
+  bool saved = saveSurfaceToPng(
+      surface, "/Users/maxime/.gemini/antigravity/brain/"
+               "eca20a14-0608-4764-82e6-49b48aa610a0/plymouth_nw_fixed.png");
+  assert(saved);
 
-    auto colonyScreenPtr = colonyScreen.get();
-    colonyScreenPtr->setAlwaysShowNumbers(false);
-    screenManager.pushScreen(std::move(colonyScreen));
-    screenManager.applyPendingTransitions();
-
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderClear(renderer);
-    screenManager.render(renderer);
-    SDL_RenderPresent(renderer);
-
-    bool savedNoNum = saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity/brain/70ac646d-2f97-4684-9b31-dddd5452b808/jamestown_nonum.png");
-    assert(savedNoNum);
-
-    colonyScreenPtr->setAlwaysShowNumbers(true);
-    SDL_RenderClear(renderer);
-    screenManager.render(renderer);
-    SDL_RenderPresent(renderer);
-
-    bool saved = saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity/brain/70ac646d-2f97-4684-9b31-dddd5452b808/jamestown_fixed.png");
-    assert(saved);
-
-    SDL_DestroyRenderer(renderer);
-    SDL_FreeSurface(surface);
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
 }
 
 void run_save_game_loader_tests() {
@@ -4560,5 +4686,6 @@ void run_save_game_loader_tests() {
   test_vlissingen_colony03_runner r_vlissingen;
   test_new_amsterdam_colony03_runner r_na;
   test_colony07_indian_villages_render_runner r_col07;
-    test_jamestown_colony07_runner r_jamestown;
+  test_jamestown_colony07_runner r_jamestown;
+  test_plymouth_colony07_runner r_plymouth;
 }

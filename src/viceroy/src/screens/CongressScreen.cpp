@@ -172,7 +172,14 @@ void CongressScreen::renderActivitiesReport(SDL_Renderer* renderer) {
     // Liberty Bells Row with black count badge and compacted bell icons
     int bellsTotal = _gameState.getLibertyBellsTotal(nation);
     if (bellsTotal > 0) {
-        drawResourceIcons(renderer, "ICONS.SS", 62, bellsTotal, 4, 35, 186, true, sx, sy, -1, false, 12, 2);
+        ResourceRenderOptions opts;
+        opts.availableWidth = 186;
+        opts.drawNumber = true;
+        opts.scaleX = sx;
+        opts.scaleY = sy;
+        opts.defaultStep = 12;
+        opts.minStep = 2;
+        drawResourceIcons(renderer, "ICONS.SS", 62, bellsTotal, 4, 35, opts);
     }
 
     // 4. Rebel Sentiment: X%   Tory Sentiment:   Y% (LABELS.TXT @MISC indices 69, 70, 71)
@@ -252,16 +259,44 @@ void CongressScreen::renderActivitiesReport(SDL_Renderer* renderer) {
 
     // Units rendered using standard drawResourceIcons with badge across continuous columns (no gaps)
     if (regulars > 0) {
-        drawResourceIcons(renderer, "ICONS.SS", 125, regulars, 4, 102, 140, true, sx, sy, -1, false, 8, 2);
+        ResourceRenderOptions opts;
+        opts.availableWidth = 140;
+        opts.drawNumber = true;
+        opts.scaleX = sx;
+        opts.scaleY = sy;
+        opts.defaultStep = 8;
+        opts.minStep = 2;
+        drawResourceIcons(renderer, "ICONS.SS", 125, regulars, 4, 102, opts);
     }
     if (cavalry > 0) {
-        drawResourceIcons(renderer, "ICONS.SS", 126, cavalry, 144, 102, 57, true, sx, sy, -1, false, 9, 2);
+        ResourceRenderOptions opts;
+        opts.availableWidth = 57;
+        opts.drawNumber = true;
+        opts.scaleX = sx;
+        opts.scaleY = sy;
+        opts.defaultStep = 9;
+        opts.minStep = 2;
+        drawResourceIcons(renderer, "ICONS.SS", 126, cavalry, 144, 102, opts);
     }
     if (artillery > 0) {
-        drawResourceIcons(renderer, "ICONS.SS", 9, artillery, 201, 102, 67, true, sx, sy, -1, false, 8, 2);
+        ResourceRenderOptions opts;
+        opts.availableWidth = 67;
+        opts.drawNumber = true;
+        opts.scaleX = sx;
+        opts.scaleY = sy;
+        opts.defaultStep = 8;
+        opts.minStep = 2;
+        drawResourceIcons(renderer, "ICONS.SS", 9, artillery, 201, 102, opts);
     }
     if (manOfWar > 0) {
-        drawResourceIcons(renderer, "ICONS.SS", 127, manOfWar, 268, 102, 46, true, sx, sy, -1, false, 8, 2);
+        ResourceRenderOptions opts;
+        opts.availableWidth = 46;
+        opts.drawNumber = true;
+        opts.scaleX = sx;
+        opts.scaleY = sy;
+        opts.defaultStep = 8;
+        opts.minStep = 2;
+        drawResourceIcons(renderer, "ICONS.SS", 127, manOfWar, 268, 102, opts);
     }
 
     // 6. Founding Fathers (LABELS.TXT @MISC index 89)

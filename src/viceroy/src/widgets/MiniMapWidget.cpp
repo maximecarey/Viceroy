@@ -51,19 +51,19 @@ void MiniMapWidget::bindGameState(GameState& gameState) {
 
 SDL_Color MiniMapWidget::getCellColor(int tileX, int tileY) const {
     if (!_gameState) {
-        return SDL_Color{0, 0, 0, 255};
+        return _screen.getColor(PaletteIndex::Black);
     }
 
     const int mapWidth = Colonize::MAP_WIDTH;
     const int mapHeight = Colonize::MAP_HEIGHT;
 
     if (tileX < 0 || tileX >= mapWidth || tileY < 0 || tileY >= mapHeight) {
-        return SDL_Color{0, 0, 0, 255};
+        return _screen.getColor(PaletteIndex::Black);
     }
 
     // 1. Arctic row check (always pale white/ice on rows 0 and mapHeight - 1)
     if (tileY == 0 || tileY == mapHeight - 1) {
-        return SDL_Color{234, 234, 234, 255}; // Palette index 18
+        return _screen.getColor(PaletteIndex::MiniMapArctic);
     }
 
     // 2. Base terrain byte from GameState layer 0
@@ -74,9 +74,9 @@ SDL_Color MiniMapWidget::getCellColor(int tileX, int tileY) const {
     if (isWater) {
         const int seaType = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
         if (seaType == 2) {
-            return SDL_Color{40, 56, 145, 255}; // Sea Lane Blue (Palette index 59)
+            return _screen.getColor(PaletteIndex::MiniMapSeaLane);
         }
-        return SDL_Color{52, 72, 157, 255}; // Ocean Deep Blue (Palette index 58)
+        return _screen.getColor(PaletteIndex::MiniMapOcean);
     }
 
     // 4. Land features
@@ -90,29 +90,29 @@ SDL_Color MiniMapWidget::getCellColor(int tileX, int tileY) const {
     const int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
 
     if (hasMountain) {
-        return SDL_Color{170, 145, 109, 255}; // Mountain Brown/Gray (Palette index 90)
+        return _screen.getColor(PaletteIndex::MiniMapMountain);
     }
     if (hasHills) {
-        return SDL_Color{153, 129, 93, 255}; // Hill Tan (Palette index 91)
+        return _screen.getColor(PaletteIndex::MiniMapHills);
     }
     if (hasForest && baseTile != 1) { // Exclude desert cacti
-        return SDL_Color{4, 93, 4, 255}; // Forest Dark Green (Palette index 71)
+        return _screen.getColor(PaletteIndex::MiniMapForest);
     }
     if (hasMajorRiver || hasRiver) {
-        return SDL_Color{76, 101, 174, 255}; // River Blue (Palette index 56)
+        return _screen.getColor(PaletteIndex::MiniMapRiver);
     }
 
     // 5. Base land terrain type
     switch (baseTile) {
-        case 0: return SDL_Color{210, 210, 210, 255}; // Tundra Pale Gray (Palette index 21)
-        case 1: return SDL_Color{194, 174, 133, 255}; // Desert Sand (Palette index 111)
-        case 2: return SDL_Color{153, 157, 64, 255};  // Plains Olive Earth (Palette index 74)
-        case 3: return SDL_Color{186, 186, 64, 255};  // Prairie Yellow-Green (Palette index 72)
-        case 4: return SDL_Color{28, 109, 16, 255};   // Grassland Rich Green (Palette index 70)
-        case 5: return SDL_Color{52, 129, 32, 255};   // Savannah Medium Green (Palette index 69)
-        case 6: return SDL_Color{80, 89, 48, 255};    // Marsh Murky Green (Palette index 79)
-        case 7: return SDL_Color{28, 109, 16, 255};   // Swamp Murky Dark Green (Palette index 70)
-        default: return SDL_Color{28, 109, 16, 255};
+        case 0: return _screen.getColor(PaletteIndex::MiniMapTundra);
+        case 1: return _screen.getColor(PaletteIndex::MiniMapDesert);
+        case 2: return _screen.getColor(PaletteIndex::MiniMapPlains);
+        case 3: return _screen.getColor(PaletteIndex::MiniMapPrairie);
+        case 4: return _screen.getColor(PaletteIndex::MiniMapGrassland);
+        case 5: return _screen.getColor(PaletteIndex::MiniMapSavannah);
+        case 6: return _screen.getColor(PaletteIndex::MiniMapMarsh);
+        case 7: return _screen.getColor(PaletteIndex::MiniMapSwamp);
+        default: return _screen.getColor(PaletteIndex::MiniMapGrassland);
     }
 }
 
@@ -267,12 +267,15 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
 
     // Nation colors from NAMES.TXT:
     // 0=England (Red), 1=France (Blue), 2=Spain (Yellow), 3=Netherlands (Orange)
-    static const SDL_Color nationColors[4] = {
-        {255, 0, 0, 255},     // England (Palette index 12)
-        {85, 85, 255, 255},   // France (Palette index 9)
-        {255, 255, 85, 255},  // Spain (Palette index 14)
-        {255, 113, 0, 255}    // Netherlands (Palette index 13)
+    const SDL_Color nationColors[4] = {
+        _screen.getColor(PaletteIndex::NationEngland),     // England (Palette index 12)
+        _screen.getColor(PaletteIndex::NationFrance),      // France (Palette index 9)
+        _screen.getColor(PaletteIndex::NationSpain),       // Spain (Palette index 14)
+        _screen.getColor(PaletteIndex::NationNetherlands)  // Netherlands (Palette index 13)
     };
+
+    const SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
+    const SDL_Color whiteVillageCol = _screen.getColor(PaletteIndex::White);
 
     // 4. Populate pixel buffer for the 56x39 visible mini-map window
     for (int py = 0; py < kInteriorHeight; ++py) {
@@ -286,7 +289,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
                 const bool isVisible = (humanNation < 0) || FogOfWarSystem::isTileVisible(*_gameState, humanNation, tileX, tileY);
 
                 if (!isVisible) {
-                    color = SDL_Color{0, 0, 0, 255};
+                    color = blackCol;
                 } else {
                     const int tileIdx = tileY * mapWidth + tileX;
 
@@ -297,7 +300,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
                     }
                     // Priority 2: Indian Villages
                     else if (villageGrid[tileIdx]) {
-                        color = SDL_Color{255, 255, 255, 255}; // White village dot (Palette index 15)
+                        color = whiteVillageCol; // White village dot (Palette index 15)
                     }
                     // Priority 3: Active / Standing Units
                     else if (unitGrid[tileIdx] >= 0) {
@@ -310,7 +313,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
                     }
                 }
             } else {
-                color = SDL_Color{0, 0, 0, 255};
+                color = blackCol;
             }
 
             _pixelBuffer[py * kInteriorWidth + px] = colorToRgba32(color);
@@ -343,7 +346,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
     }
 
     // 8. Render 1px solid border colored #aa5500 (Palette index 6)
-    drawStrokedRect(renderer, SDL_Color{170, 85, 0, 255}, borderThick, dstOuterRect);
+    drawStrokedRect(renderer, _screen.getColor(PaletteIndex::MiniMapBorder), borderThick, dstOuterRect);
 
     // 9. Render 1px white viewport indicator rectangle matching current zoom level
     // Clip drawing strictly to the mini-map interior window
@@ -361,7 +364,7 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
         std::max(1, static_cast<int>(std::lround(vRectH * scaleY)))
     };
 
-    drawStrokedRect(renderer, SDL_Color{255, 255, 255, 255}, borderThick, vpIndicatorRect);
+    drawStrokedRect(renderer, _screen.getColor(PaletteIndex::MiniMapViewport), borderThick, vpIndicatorRect);
 
     // Reset clip rect
     SDL_RenderSetClipRect(renderer, nullptr);

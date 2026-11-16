@@ -5,6 +5,7 @@
 #include "MapCameraController.h"
 #include "RoadRenderer.h"
 #include "TerrainBlender.h"
+#include "rendering/UnitRenderer.h"
 
 #include "colonize/SpriteSheet.h"
 
@@ -151,7 +152,7 @@ private:
 
     SDL_Texture* _masterMapTexture = nullptr;
     bool _mapDirty = true;
-    std::unordered_map<uint32_t, SDL_Texture*> _orderGlyphCache;
+    UnitRenderer _unitRenderer;
 
     struct TileUnitGroup {
         int topUnitIdx = -1;

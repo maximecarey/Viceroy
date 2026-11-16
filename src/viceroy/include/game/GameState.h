@@ -285,6 +285,10 @@ public:
     
     const Colonize::ColonyData* getColony(int index) const;
     Colonize::ColonyData* getColony(int index);
+
+    int getColonyIndexAt(int x, int y) const;
+    const Colonize::ColonyData* getColonyAt(int x, int y) const;
+    Colonize::ColonyData* getColonyAt(int x, int y);
     
     /**
      * Add a new colony.
@@ -299,6 +303,10 @@ public:
     
     const std::vector<Colonize::TribeData>& getTribes() const { return _tribes; }
     std::vector<Colonize::TribeData>& getTribes() { return _tribes; }
+
+    int getTribeIndexAt(int x, int y) const;
+    const Colonize::TribeData* getTribeAt(int x, int y) const;
+    Colonize::TribeData* getTribeAt(int x, int y);
     
     // ========================================================================
     // Trade Routes

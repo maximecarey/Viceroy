@@ -29,7 +29,6 @@ EuropeScreen::EuropeScreen(GameState *gameState, std::function<void()> onClose)
     : _gameState(gameState), _onClose(std::move(onClose)) {}
 
 EuropeScreen::~EuropeScreen() {
-  EntityRenderer::clearOrderGlyphCache(_glyphCache);
   if (_onClose)
     _onClose();
 }
@@ -1120,24 +1119,25 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
   const uint8_t dragoonType = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
   const uint8_t scoutType = static_cast<uint8_t>(Colonize::UnitType::Scout);
 
-  std::vector<std::string> rawOptions = {
-      "Don't get on next ship.",
-      "Board next ship.",
-      "Move to front of dock.",
-      "Arm with {Muskets} (costs {%NUMBER0$}).",
-      "Sell {Muskets} (save {%NUMBER0$}).",
-      "Equip with {Tools} (costs {%NUMBER1$}).",
-      "Sell {Tools} (save {%NUMBER1$}).",
-      "Equip with {Horses} (costs {%NUMBER2$}).",
-      "Sell {Horses} (save {%NUMBER2$}).",
-      "Bless as {Missionaries}.",
-      "Cancel {Missionary} Status.",
-      "No changes."};
+  std::vector<std::string> rawOptions;
   if (optionsEntry && !optionsEntry->lines.empty()) {
-    rawOptions.clear();
     for (const auto &l : optionsEntry->lines) {
       rawOptions.push_back(l.getFormattedText());
     }
+  } else {
+    rawOptions = {
+        "Don't get on next ship.",
+        "Board next ship.",
+        "Move to front of dock.",
+        "Arm with {Muskets} (costs {%NUMBER0$}).",
+        "Sell {Muskets} (save {%NUMBER0$}).",
+        "Equip with {Tools} (costs {%NUMBER1$}).",
+        "Sell {Tools} (save {%NUMBER1$}).",
+        "Equip with {Horses} (costs {%NUMBER2$}).",
+        "Sell {Horses} (save {%NUMBER2$}).",
+        "Bless as {Missionaries}.",
+        "Cancel {Missionary} Status.",
+        "No changes."};
   }
 
   // Mapping of dialog option index -> action ID (0..11)
@@ -1756,8 +1756,8 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
     if (s) {
       int shipX = 2 + static_cast<int>(i) * 34;
       if (icons) {
-        EntityRenderer::renderUnitCompositeVirtual(
-            renderer, *icons, tinyFont, _glyphCache, *s, shipX, 146, sx, sy,
+        _unitRenderer.renderVirtual(
+            renderer, *icons, tinyFont, *s, shipX, 146, sx, sy,
             false, pal, gameData, humanNation);
       }
 
@@ -1767,8 +1767,8 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
         const auto *passenger = _gameState->getUnit(passengers[p]);
         if (passenger && icons) {
           int pxPos = shipX + 14 + static_cast<int>(p) * 14;
-          EntityRenderer::renderUnitCompositeVirtual(
-              renderer, *icons, tinyFont, _glyphCache, *passenger, pxPos, 146,
+          _unitRenderer.renderVirtual(
+              renderer, *icons, tinyFont, *passenger, pxPos, 146,
               sx, sy, false, pal, gameData, humanNation);
         }
       }
@@ -1789,8 +1789,8 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
     if (s) {
       int shipX = 73 + static_cast<int>(i) * 34;
       if (icons) {
-        EntityRenderer::renderUnitCompositeVirtual(
-            renderer, *icons, tinyFont, _glyphCache, *s, shipX, 146, sx, sy,
+        _unitRenderer.renderVirtual(
+            renderer, *icons, tinyFont, *s, shipX, 146, sx, sy,
             false, pal, gameData, humanNation);
       }
 
@@ -1800,8 +1800,8 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
         const auto *passenger = _gameState->getUnit(passengers[p]);
         if (passenger && icons) {
           int pxPos = shipX + 14 + static_cast<int>(p) * 14;
-          EntityRenderer::renderUnitCompositeVirtual(
-              renderer, *icons, tinyFont, _glyphCache, *passenger, pxPos, 146,
+          _unitRenderer.renderVirtual(
+              renderer, *icons, tinyFont, *passenger, pxPos, 146,
               sx, sy, false, pal, gameData, humanNation);
         }
       }
@@ -1870,8 +1870,8 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
         int syPos = 146;
 
         if (icons) {
-            EntityRenderer::renderUnitCompositeVirtual(renderer, *icons, tinyFont, _glyphCache,
-                                                       *s, sxPos, syPos, sx, sy, false, pal, &gd, humanNation);
+            _unitRenderer.renderVirtual(renderer, *icons, tinyFont,
+                                        *s, sxPos, syPos, sx, sy, false, pal, &gd, humanNation);
         }
 
         // Selected ship is surrounded by rectangle
@@ -1914,8 +1914,8 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
         int pIdx = contained[passengerIdx++];
         const auto *pu = _gameState->getUnit(pIdx);
         if (pu && icons) {
-          EntityRenderer::renderUnitCompositeVirtual(
-              renderer, *icons, tinyFont, _glyphCache, *pu, r.x, r.y, sx, sy,
+          _unitRenderer.renderVirtual(
+              renderer, *icons, tinyFont, *pu, r.x, r.y, sx, sy,
               false, pal, gameData, humanNation);
         }
       }
@@ -1960,8 +1960,8 @@ void EuropeScreen::renderDockColonists(SDL_Renderer *renderer, float sx,
       }
     }
     if (icons) {
-      EntityRenderer::renderUnitCompositeVirtual(renderer, *icons, tinyFont, _glyphCache,
-                                                 *u, cx, 137, sx, sy, false, pal, &resolvedData, humanNation);
+      _unitRenderer.renderVirtual(renderer, *icons, tinyFont,
+                                 *u, cx, 137, sx, sy, false, pal, &resolvedData, humanNation);
     }
   }
 }
@@ -1971,7 +1971,7 @@ void EuropeScreen::renderActionButtons(SDL_Renderer * /*renderer*/,
   const SDL_Color shadowCol =
       getColor(PaletteIndex::InactiveBorder); // Index 57: RGB(64, 88, 164)
   const SDL_Color highlightCol =
-      SDL_Color{216, 236, 252, 255}; // Index 48: RGB(216, 236, 252)
+      getColor(PaletteIndex::ButtonHighlight); // Index 48: RGB(216, 236, 252)
   const SDL_Color yellowCol =
       getColor(PaletteIndex::NationSpain); // Index 14: Yellow hotkey
   const SDL_Color whiteCol = getColor(PaletteIndex::White);

@@ -886,7 +886,7 @@ flowchart TD
   - Settlement tiers & sprites (`ICONS.SS`): Camps (Apache, Sioux, Tupi -> Sprite `10` with tribal tent accents; home radius 1); Villages/Longhouses (Arawak, Iroquois, Cherokee -> Sprite `11` with tribal roof/wall accents; home radius 1); Cities (Aztec Pyramid -> Sprite `12`, Inca Stone City -> Sprite `13`; home radius 2).
   - Tribal Capitals: Marked with a golden star (`ICONS.SS:17` rendered at `(dstX + 2, dstY)` behind exclamation marks and mission cross); better defended, larger treasures, superior trade goods.
   - Homeland territory squares marked by **totem poles** (`ICONS.SS:108` at `(px + 8, py + 4)`) in the colony 3×3 surroundings view on unworked, non-water tiles without prime resources claimed by Native Americans (`Layer 2` owner `4..11` or within radius of an active village).
-  - Totem poles are suppressed when the colony nation possesses Peter Minuit (`FoundingFatherId::PeterMinuit`), when the tile is European-owned (`Layer 2` owner `0..3`), or when the tile has been improved with a Road (`Layer 1 & 0x10`) or Plowing (`Layer 1 & 0x20`), matching MS-DOS `VICEROY.EXE` ground truth (`0x26479..0x264af`, `0x0a846..0x0a960`).
+  - Totem poles are suppressed when the colony nation possesses Peter Minuit (`FoundingFatherId::PeterMinuit`), when the tile is European-owned (`Layer 2` owner `0..3`), or when the tile has been improved with a Road (`Layer 1 & 0x08`) or Plowing (`Layer 1 & 0x40` / `0x20`), matching MS-DOS `VICEROY.EXE` ground truth (`0x26479..0x264af`, `0x0a846..0x0a960`).
   - Improving or working totem pole squares without buying incurs tribal anger.
 
 ##### Story 5.2: Village Alarm & Exclam Markers

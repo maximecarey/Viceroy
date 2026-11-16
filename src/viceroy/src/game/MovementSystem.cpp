@@ -222,16 +222,14 @@ bool MovementSystem::canMakeLandfallAt(const GameState& state, int x, int y, uin
         return false;
     }
     // Landfalls cannot be made onto foreign colonies
-    for (const auto& col : state.getColonies()) {
-        if (col.x == x && col.y == y && col.nation != ownerNation) {
+    if (const auto* col = state.getColonyAt(x, y)) {
+        if (col->nation != ownerNation) {
             return false;
         }
     }
     // Landfalls cannot be made onto Indian settlements
-    for (const auto& tr : state.getTribes()) {
-        if (tr.x == x && tr.y == y) {
-            return false;
-        }
+    if (state.getTribeAt(x, y) != nullptr) {
+        return false;
     }
     return true;
 }
@@ -505,13 +503,7 @@ std::vector<int> MovementSystem::getContainedUnits(
                 if (nu->order == UnitActionSystem::kOrderFortify || nu->order == UnitActionSystem::kOrderFortified) continue; // Fortified garrison units are not aboard ships
 
                 // In a colony, a unit without sentry orders (kOrderNone) is stationed in the colony, not aboard a docked transport
-                bool isInColony = false;
-                for (const auto& col : state.getColonies()) {
-                    if (col.x == carrier->x && col.y == carrier->y) {
-                        isInColony = true;
-                        break;
-                    }
-                }
+                const bool isInColony = (state.getColonyAt(carrier->x, carrier->y) != nullptr);
                 if (isInColony && nu->order != UnitActionSystem::kOrderSentry) {
                     continue;
                 }
@@ -730,12 +722,12 @@ bool MovementSystem::canTraverse(
             return true;
         }
         // Naval units can enter friendly coastal colonies (must be adjacent to water)
-        for (const auto& col : state.getColonies()) {
-            if (col.x == toX && col.y == toY && col.nation == unit.owner) {
+        if (const auto* col = state.getColonyAt(toX, toY)) {
+            if (col->nation == unit.owner) {
                 for (int ddx = -1; ddx <= 1; ++ddx) {
                     for (int ddy = -1; ddy <= 1; ++ddy) {
                         if (ddx != 0 || ddy != 0) {
-                            if (isWaterTile(state, col.x + ddx, col.y + ddy)) {
+                            if (isWaterTile(state, col->x + ddx, col->y + ddy)) {
                                 return true;
                             }
                         }
@@ -883,14 +875,8 @@ MoveResult MovementSystem::executeMove(
     // When a boat gets into a colony all the sentry units that it held
     // automatically lose their orders and will be played in the turn.
     if (isNavalUnit(gameData, unit->type)) {
-        bool enteringColony = false;
-        for (const auto& col : state.getColonies()) {
-            if (col.x == toX && col.y == toY && col.nation == unit->owner) {
-                enteringColony = true;
-                break;
-            }
-        }
-        if (enteringColony) {
+        const auto* destCol = state.getColonyAt(toX, toY);
+        if (destCol && destCol->nation == unit->owner) {
             for (int cargoIdx : contained) {
                 auto* cargo = state.getUnit(cargoIdx);
                 if (cargo && cargo->type != 0xFF) {
@@ -906,12 +892,7 @@ MoveResult MovementSystem::executeMove(
     // Check Indian Village
     int vIdx = -1;
     if (unit->owner < 4) {
-        for (size_t vi = 0; vi < state.getTribes().size(); ++vi) {
-            if (state.getTribes()[vi].x == toX && state.getTribes()[vi].y == toY) {
-                vIdx = static_cast<int>(vi);
-                break;
-            }
-        }
+        vIdx = state.getTribeIndexAt(toX, toY);
     }
 
     if (vIdx >= 0) {
@@ -922,12 +903,9 @@ MoveResult MovementSystem::executeMove(
         result.status = MoveResultStatus::LostCityDiscovered;
     } else {
         result.status = MoveResultStatus::Success;
-        for (size_t cIdx = 0; cIdx < state.getColonies().size(); ++cIdx) {
-            const auto& col = state.getColonies()[cIdx];
-            if (col.x == toX && col.y == toY && col.nation == unit->owner) {
-                result.enteredColonyIndex = static_cast<int>(cIdx);
-                break;
-            }
+        const int cIdx = state.getColonyIndexAt(toX, toY);
+        if (cIdx >= 0 && state.getColonies()[cIdx].nation == unit->owner) {
+            result.enteredColonyIndex = cIdx;
         }
         if (isNavalUnit(gameData, unit->type) && !isSeaLane(state, result.fromX, result.fromY) && isSeaLane(state, toX, toY)) {
             result.reachedHighSeas = true;

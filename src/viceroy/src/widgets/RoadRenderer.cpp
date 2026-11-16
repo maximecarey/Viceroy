@@ -24,12 +24,7 @@ bool RoadRenderer::isRoadOrColonyAt(const GameState& gameState, int tileX, int t
     if (isRoadAt(gameState, tileX, tileY)) {
         return true;
     }
-    for (const auto& col : gameState.getColonies()) {
-        if (col.x == tileX && col.y == tileY) {
-            return true;
-        }
-    }
-    return false;
+    return gameState.getColonyAt(tileX, tileY) != nullptr;
 }
 
 std::vector<int> RoadRenderer::getRoadSpriteIndices(const GameState& gameState, int tileX, int tileY) {

@@ -276,9 +276,17 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     }
     avail = std::max(baseGroupW, avail);
 
+    ResourceRenderOptions opts;
+    opts.availableWidth = avail;
+    opts.drawNumber = showNums;
+    opts.scaleX = scaleX;
+    opts.scaleY = scaleY;
+    opts.overlaySpriteIdx = g.overlaySpriteIdx;
+    opts.center = false;
+    opts.defaultStep = 8;
+    opts.minStep = 2;
     int used = _screen.drawResourceIconSequence(
-        renderer, "ICONS.SS", g.spriteIndices, curX, 163, avail,
-        showNums, scaleX, scaleY, g.overlaySpriteIdx, false, 8, 2);
+        renderer, "ICONS.SS", g.spriteIndices, curX, 163, opts);
 
     int advance = (used > 0) ? used : allocW[i];
     curX += advance + gap;
@@ -567,10 +575,17 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
         groupAvail = std::min(naturalW, std::max(sW, 302 - curX1));
       }
       bool showNums = !g.suppressNumber && _screen.isAlwaysShowingNumbers();
+      ResourceRenderOptions opts;
+      opts.availableWidth = groupAvail;
+      opts.drawNumber = showNums;
+      opts.scaleX = scaleX;
+      opts.scaleY = scaleY;
+      opts.overlaySpriteIdx = g.overlaySpriteIdx;
+      opts.center = false;
+      opts.defaultStep = g.defaultStep;
+      opts.minStep = 2;
       int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", g.spriteIdx, g.count, curX1, 136, groupAvail,
-          showNums, scaleX, scaleY, g.overlaySpriteIdx, false,
-          g.defaultStep, 2);
+          renderer, "ICONS.SS", g.spriteIdx, g.count, curX1, 136, opts);
       if (g.noGapAfter) {
         curX1 += std::max(3, used - sW + 3);
       } else {
@@ -674,10 +689,17 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
         }
       }
       bool showNums = !g.suppressNumber && _screen.isAlwaysShowingNumbers();
+      ResourceRenderOptions opts;
+      opts.availableWidth = groupAvail;
+      opts.drawNumber = showNums;
+      opts.scaleX = scaleX;
+      opts.scaleY = scaleY;
+      opts.overlaySpriteIdx = g.overlaySpriteIdx;
+      opts.center = false;
+      opts.defaultStep = g.defaultStep;
+      opts.minStep = 2;
       int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", g.spriteIdx, g.count, curX2, 150, groupAvail,
-          showNums, scaleX, scaleY, g.overlaySpriteIdx, false,
-          g.defaultStep, 2);
+          renderer, "ICONS.SS", g.spriteIdx, g.count, curX2, 150, opts);
       if (g.noGapAfter) {
         curX2 += std::max(3, used - sW + 3);
       } else {
@@ -769,10 +791,17 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       if (i + 1 == activeRow3.size()) {
         groupAvail = std::min(groupAvail, 302 - curX3);
       }
+      ResourceRenderOptions opts;
+      opts.availableWidth = groupAvail;
+      opts.drawNumber = _screen.isAlwaysShowingNumbers();
+      opts.scaleX = scaleX;
+      opts.scaleY = scaleY;
+      opts.overlaySpriteIdx = item.overlaySpriteIdx;
+      opts.center = false;
+      opts.defaultStep = item.defaultStep;
+      opts.minStep = 3;
       int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", item.spriteIdx, item.count, curX3, item.yPos,
-          groupAvail, _screen.isAlwaysShowingNumbers(), scaleX, scaleY,
-          item.overlaySpriteIdx, false, item.defaultStep, 3);
+          renderer, "ICONS.SS", item.spriteIdx, item.count, curX3, item.yPos, opts);
 
       int currentGap = baseGap;
       if (item.isWood && i + 1 < activeRow3.size() && activeRow3[i + 1].isHammer) {

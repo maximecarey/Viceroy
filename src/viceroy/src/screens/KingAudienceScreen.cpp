@@ -134,8 +134,10 @@ void KingAudienceScreen::render(SDL_Renderer* renderer) {
     dialogBox.h = static_cast<int>(60 * scaleY);
     
     // Dark brown panel with gold border
-    drawFilledRect(dialogBox, SDL_Color{48, 28, 16, 235}, false);
-    drawStrokedRect(dialogBox, SDL_Color{212, 175, 55, 255}, 1, false);
+    SDL_Color boxBg = getColor(PaletteIndex::BrownSelection);
+    boxBg.a = 235;
+    drawFilledRect(dialogBox, boxBg, false);
+    drawStrokedRect(dialogBox, getColor(PaletteIndex::GoldEmphasis), 1, false);
     
     // Format dialogue text based on audience reason
     std::string line1, line2, line3;

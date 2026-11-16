@@ -1,5 +1,6 @@
 #include "strategies/MapViewer.h"
 #include "TextureUtils.h"
+#include "rendering/TileRenderer.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 #include <iostream>
@@ -180,29 +181,10 @@ uint8_t MapViewer::getTerrainAt(int x, int y) const {
 }
 
 int MapViewer::getTileIndex(uint8_t terrainByte, int y, int mapHeight) const {
-    int baseTile = terrainByte & 0x07;
-    bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-
-    if (isSea) {
-        baseTile += 9;
-    }
-
-    if (baseTile == 1) {
-        bool hasForest = (terrainByte & Colonize::TerrainFeature::LightForest) ||
-                        (terrainByte & Colonize::TerrainFeature::HeavyForest);
-        if (hasForest) {
-            baseTile = 8;
-        }
-    }
-
-    if (y == 0 || y == mapHeight - 1) {
-        baseTile = 9;
-    }
-
+    int baseTile = Viceroy::TileRenderer::getTerrainTileIndex(terrainByte, y, mapHeight);
     if (baseTile >= static_cast<int>(_terrainTextures.size())) {
         baseTile = 0;
     }
-
     return baseTile;
 }
 
@@ -285,166 +267,28 @@ void MapViewer::renderTerrainBlending(int x, int y, int scaledTileSize, ViewerCo
 }
 
 bool MapViewer::hasFeatureAt(int x, int y, uint8_t featureMask) const {
-    uint8_t tile = 0;
-
     if (_saveGame) {
-        if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) return false;
-        auto t = _saveGame->getTile(0, x, y);
-        tile = t.full;
+        return Viceroy::TileRenderer::hasFeatureAt(*_saveGame, x, y, featureMask);
     } else if (_map) {
-        if (!_map->isValidCoord(x, y)) return false;
-        tile = _map->getTile(x, y);
-    } else {
-        return false;
+        return Viceroy::TileRenderer::hasFeatureAt(*_map, x, y, featureMask);
     }
-
-    bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    if (isWater && featureMask != Colonize::TerrainFeature::River) return false;
-
-    if (featureMask == Colonize::TerrainFeature::Mountain) {
-        bool isMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
-        if (isMajorRiver) return false;
-    }
-
-    if (featureMask == Colonize::TerrainFeature::Hills) {
-        bool hasMountain = (tile & Colonize::TerrainFeature::Mountain) != 0;
-        bool isMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
-        if (hasMountain && !isMajorRiver) return false;
-    }
-
-    return (tile & featureMask) != 0;
+    return false;
 }
 
 std::vector<int> MapViewer::getPhysSpriteIndices(int x, int y) const {
-    std::vector<int> indices;
-
-    uint8_t tile = 0;
-    bool validCoord = false;
-
     if (_saveGame) {
-        if (x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT) {
-            auto t = _saveGame->getTile(0, x, y);
-            tile = t.full;
-            validCoord = true;
-        }
-    } else if (_map && _map->isValidCoord(x, y)) {
-        tile = _map->getTile(x, y);
-        validCoord = true;
+        return Viceroy::TileRenderer::getPhysSpriteIndices(*_saveGame, x, y);
+    } else if (_map) {
+        return Viceroy::TileRenderer::getPhysSpriteIndices(*_map, x, y);
     }
-
-    if (!validCoord) return indices;
-
-    Colonize::TerrainInfo info;
-    info.tileType = (tile & 0x07);
-    info.hasLightForest = (tile & 0x08) != 0;
-    info.hasHeavyForest = (tile & 0x10) != 0;
-    info.isWater = (tile & 0x18) == 0x18;
-    info.hasHills = (tile & 0x20) != 0;
-    info.hasRiver = (tile & 0x40) != 0;
-    info.hasMountain = (tile & 0x80) != 0;
-    info.hasMajorRiver = (tile & 0xC0) == 0xC0;
-
-    if (info.isWater) {
-        return indices;
-    }
-
-    auto getConnections = [this](int cx, int cy, uint8_t featureMask) -> uint8_t {
-        uint8_t connections = 0;
-        if (hasFeatureAt(cx + 1, cy, featureMask)) connections |= Colonize::PhysConnection::East;
-        if (hasFeatureAt(cx - 1, cy, featureMask)) connections |= Colonize::PhysConnection::West;
-        if (hasFeatureAt(cx, cy + 1, featureMask)) connections |= Colonize::PhysConnection::South;
-        if (hasFeatureAt(cx, cy - 1, featureMask)) connections |= Colonize::PhysConnection::North;
-        return connections;
-    };
-
-    bool isDesertWithForest = (info.tileType == 1) && info.hasForest();
-    if (info.hasForest() && !isDesertWithForest) {
-        uint8_t connections = 0;
-        auto hasForestAt = [this](int fx, int fy) -> bool {
-            uint8_t ftile = 0;
-            if (_saveGame) {
-                if (fx < 0 || fx >= Colonize::MAP_WIDTH || fy < 0 || fy >= Colonize::MAP_HEIGHT) return false;
-                auto ft = _saveGame->getTile(0, fx, fy);
-                ftile = ft.full;
-            } else if (_map) {
-                if (!_map->isValidCoord(fx, fy)) return false;
-                ftile = _map->getTile(fx, fy);
-            } else {
-                return false;
-            }
-            bool hasForest = ((ftile & 0x08) != 0 || (ftile & 0x10) != 0) && ((ftile & 0x18) != 0x18);
-            bool isDesertCacti = (ftile & 0x07) == 1 && hasForest;
-            return hasForest && !isDesertCacti;
-        };
-        if (hasForestAt(x + 1, y)) connections |= Colonize::PhysConnection::East;
-        if (hasForestAt(x - 1, y)) connections |= Colonize::PhysConnection::West;
-        if (hasForestAt(x, y + 1)) connections |= Colonize::PhysConnection::South;
-        if (hasForestAt(x, y - 1)) connections |= Colonize::PhysConnection::North;
-        indices.push_back(Colonize::PhysBase::Forest + connections);
-    }
-
-    if (info.hasMountain && !info.hasMajorRiver) {
-        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::Mountain);
-        indices.push_back(Colonize::PhysBase::Mountain + connections);
-    } else if (info.hasHills) {
-        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::Hills);
-        indices.push_back(Colonize::PhysBase::Hill + connections);
-    }
-
-    if (info.hasMajorRiver) {
-        uint8_t connections = 0;
-        if (hasFeatureAt(x + 1, y, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::East;
-        if (hasFeatureAt(x - 1, y, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::West;
-        if (hasFeatureAt(x, y + 1, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::South;
-        if (hasFeatureAt(x, y - 1, Colonize::TerrainFeature::River)) connections |= Colonize::PhysConnection::North;
-        indices.push_back(Colonize::PhysBase::MajorRiver + connections);
-    } else if (info.hasRiver) {
-        uint8_t connections = getConnections(x, y, Colonize::TerrainFeature::River);
-        indices.push_back(Colonize::PhysBase::SmallRiver + connections);
-    }
-
-    return indices;
+    return {};
 }
 
 int MapViewer::getResourceSpriteIndex(int x, int y) const {
-    if (!_saveGame) return -1;
-
-    auto t2 = _saveGame->getTile(2, x, y);
-    uint8_t val = t2.full;
-
-    auto t0 = _saveGame->getTile(0, x, y);
-    bool isWater = (t0.full & 0x18) == 0x18;
-
-    if (val == 0 || (val & 0xF0) == 0xF0) return -1;
-
-    int resourceType = -1;
-
-    if (val == 0x01 && !isWater) {
-        resourceType = Colonize::PhysSpecial::LostCityRumour;
-        return resourceType;
+    if (_saveGame) {
+        return Viceroy::TileRenderer::getResourceSpriteIndex(*_saveGame, x, y);
     }
-
-    if ((val & 0xF0) == 0x60 && !isWater) {
-        int resIdx = (val & 0x0F);
-        switch (resIdx) {
-            case 1: resourceType = Colonize::PhysResource::Oasis; break;
-            case 2: resourceType = Colonize::PhysResource::Wheat; break;
-            case 3: resourceType = Colonize::PhysResource::Cotton; break;
-            case 4: resourceType = Colonize::PhysResource::Tobacco; break;
-            case 5: resourceType = Colonize::PhysResource::SugarCane; break;
-            case 6: resourceType = Colonize::PhysResource::IronOre; break;
-            case 7: resourceType = Colonize::PhysResource::Fishery; break;
-            case 8: resourceType = Colonize::PhysResource::Fur; break;
-            case 9: resourceType = Colonize::PhysResource::Deer; break;
-            case 10: resourceType = Colonize::PhysResource::Pine; break;
-            case 11: resourceType = Colonize::PhysResource::Pine; break;
-            case 12: resourceType = Colonize::PhysResource::BigSilver; break;
-            case 13: resourceType = Colonize::PhysResource::SmallSilver; break;
-            default: break;
-        }
-    }
-
-    return resourceType;
+    return -1;
 }
 
 void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext& ctx) {

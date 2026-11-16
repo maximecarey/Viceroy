@@ -500,6 +500,48 @@ int Screen::drawResourceIconSequence(SDL_Renderer* renderer,
                                              drawNumber, scaleX, scaleY, overlaySpriteIdx, center, defaultStep, minStep);
 }
 
+int Screen::drawResourceIcons(SDL_Renderer* renderer,
+                              const std::string& sheetName,
+                              size_t spriteIdx,
+                              int count,
+                              int startX, int startY,
+                              const ResourceRenderOptions& options) {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    ResourceRenderer rr(_assetManager, _fontManager.get(), _textCache.get());
+    return rr.renderIcons(targetRenderer, sheetName, spriteIdx, count, startX, startY, options);
+}
+
+int Screen::drawResourceIcons(const std::string& sheetName,
+                              size_t spriteIdx,
+                              int count,
+                              int startX, int startY,
+                              const ResourceRenderOptions& options) {
+    ResourceRenderOptions opt = options;
+    opt.scaleX = getScaleX();
+    opt.scaleY = getScaleY();
+    return drawResourceIcons(_renderer, sheetName, spriteIdx, count, startX, startY, opt);
+}
+
+int Screen::drawResourceIconSequence(SDL_Renderer* renderer,
+                                     const std::string& sheetName,
+                                     const std::vector<size_t>& spriteIndices,
+                                     int startX, int startY,
+                                     const ResourceRenderOptions& options) {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    ResourceRenderer rr(_assetManager, _fontManager.get(), _textCache.get());
+    return rr.renderSequence(targetRenderer, sheetName, spriteIndices, startX, startY, options);
+}
+
+int Screen::drawResourceIconSequence(const std::string& sheetName,
+                                     const std::vector<size_t>& spriteIndices,
+                                     int startX, int startY,
+                                     const ResourceRenderOptions& options) {
+    ResourceRenderOptions opt = options;
+    opt.scaleX = getScaleX();
+    opt.scaleY = getScaleY();
+    return drawResourceIconSequence(_renderer, sheetName, spriteIndices, startX, startY, opt);
+}
+
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
     assert(_renderer != nullptr && "Screen::fillTiledTexture called without an active renderer");
     Viceroy::fillTiledTexture(_renderer, texture, rect, srcTile, getScaleX(), getScaleY());

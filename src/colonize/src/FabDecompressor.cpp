@@ -55,13 +55,10 @@ std::vector<uint8_t> FabDecompressor::decompress(const std::vector<uint8_t>& inp
     }
 
     // 1. Read and validate signature
-    std::vector<uint8_t> signature_bytes_vec(3);
-    for (int32_t i = 0; i < 3; ++i) {
-        signature_bytes_vec[i] = readByteFromInputStream();
-    }
-    // Assuming signature is ASCII and char can represent it.
-    std::string signatureString(reinterpret_cast<const char*>(signature_bytes_vec.data()), 3);
-    if (signatureString != "FAB") {
+    const uint8_t b0 = readByteFromInputStream();
+    const uint8_t b1 = readByteFromInputStream();
+    const uint8_t b2 = readByteFromInputStream();
+    if (b0 != 'F' || b1 != 'A' || b2 != 'B') {
         throw std::runtime_error("Invalid compressed data: Incorrect signature");
     }
 

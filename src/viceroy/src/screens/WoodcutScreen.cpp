@@ -137,12 +137,11 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
     const int frameY = (200 - frameH) / 2; // 15
     
     // Drop shadow behind modal wooden panel
-    SDL_Rect shadowRect;
-    shadowRect.x = originX + static_cast<int>((frameX + 3) * scale);
-    shadowRect.y = originY + static_cast<int>((frameY + 3) * scale);
-    shadowRect.w = static_cast<int>(frameW * scale);
-    shadowRect.h = static_cast<int>(frameH * scale);
-    drawFilledRect(shadowRect, SDL_Color{0, 0, 0, 160}, true);
+    SDL_Rect frameRect{originX + static_cast<int>(frameX * scale),
+                       originY + static_cast<int>(frameY * scale),
+                       static_cast<int>(frameW * scale),
+                       static_cast<int>(frameH * scale)};
+    WindowFrameRenderer::drawDropShadow(_renderer, frameRect, static_cast<int>(3 * scale), static_cast<int>(3 * scale), 160);
     
     // 1. Render the woodcut illustration (Sprite 0, 192x115) positioned inside the frame cutout
     // In WOODFRAM.SS, the transparent cutout window is located at relative (40, 24)

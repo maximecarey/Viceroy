@@ -4,8 +4,11 @@
 #include "game/CongressSystem.h"
 #include "game/MovementSystem.h"
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace Viceroy {
 
@@ -14,22 +17,11 @@ namespace Viceroy {
 // =============================================================================
 
 const Colonize::TribeData* NativeSystem::getVillageAt(const GameState& state, int x, int y) {
-    for (const auto& tr : state.getTribes()) {
-        if (tr.x == x && tr.y == y) {
-            return &tr;
-        }
-    }
-    return nullptr;
+    return state.getTribeAt(x, y);
 }
 
 int NativeSystem::getVillageIndexAt(const GameState& state, int x, int y) {
-    const auto& tribes = state.getTribes();
-    for (size_t i = 0; i < tribes.size(); ++i) {
-        if (tribes[i].x == x && tribes[i].y == y) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return state.getTribeIndexAt(x, y);
 }
 
 uint8_t NativeSystem::getNormalizedNation(uint8_t rawNation) {
@@ -249,16 +241,13 @@ int NativeSystem::calculateVillageThreat(
             }
         }
 
-        const uint8_t* bBytes = reinterpret_cast<const uint8_t*>(&col.buildings);
-        int buildingScore = 0;
-        for (int b = 0; b < 6; ++b) {
-            for (int bit = 0; bit < 8; ++bit) {
-                if (bBytes[b] & (1 << bit)) {
-                    buildingScore += mult;
-                }
-            }
+        std::array<uint8_t, sizeof(Colonize::BuildingFlags)> bBytes{};
+        std::memcpy(bBytes.data(), &col.buildings, sizeof(bBytes));
+        int bitCount = 0;
+        for (uint8_t byte : bBytes) {
+            bitCount += static_cast<int>(std::bitset<8>(byte).count());
         }
-        buildingScore /= div;
+        const int buildingScore = (bitCount * mult) / div;
         const int diffMod = diffVal + ((buildingScore - 8) >> 2);
 
         const int pop = static_cast<int>(col.population);

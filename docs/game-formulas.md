@@ -153,7 +153,7 @@ For raw materials gathered on an adjacent map tile (Food, Sugar, Tobacco, Cotton
 6. **Docks Gate, Henry Hudson, Difficulty, Convert & Tory Penalty:**
    - Ocean/water tiles (`job == 8`) yield $0$ if Docks are unbuilt (unless Expert Fisherman).
    - **Henry Hudson:** Doubles Furs (`job == 4`, $\times 2$).
-   - **Discoverer Harvest Bonus (`difficulty == 0`):** $+1$ when $\text{yield} > 0$ strictly for `job <= 4` (Food, Sugar, Tobacco, Cotton, Furs). Industrial jobs (Lumber `5`, Ore `6`, Silver `7`) and Ocean Fish (`8`) do not receive this bonus.
+   - **Discoverer Harvest Bonus (`difficulty == 0`):** $+1$ when $\text{yield} > 0$ strictly for plowed food farming (`job == 0` and `layer1 & 0x40 != 0`). Cash crops (Sugar, Tobacco, Cotton), Furs, Industrial jobs (Lumber `5`, Ore `6`, Silver `7`), and Ocean Fish (`8`) do not receive this bonus.
    - **Native Convert (`profession == 27`):** $+1$ when $\text{yield} > 0$ for `job <= 4 || job >= 8`.
    - **Tory Inefficiency (`solMod < 0`):** Subtracted at the end for $\text{job} \ne 0$ (Land Farmers exempt), clamped $\ge 0$.
 
@@ -319,9 +319,9 @@ Resource icons displayed on the colony screen (settlement lot buildings, 3x3 sur
      - **Stables (Horses):** `(layout.stables.x + 3, layout.stables.y + 12)`, `availableWidth = 20, defaultStep = 7, minStep = 3`.
 
 2. **Number Badge Visibility & Fanned Icon Stacking:**
-   $$\text{shouldDrawNumber} = \text{drawNumber}$$
-   - **Number Mode Inactive (Default):** Numbers are disabled across mini-map tiles, building lots, dock grass, and the resource production tab. Repeating commodity icons fan naturally across the available slot without any number badges.
-   - **Number Mode Active (`'N'` key toggle):** All resource stacks (mini-map worked tiles, center colony tile, building production slots, dock grass food/bells/crosses, and the bottom-right resource production tab) display solid black badges with the exact count in white `FontType::Tiny` (`FONTTINY.FF`).
+   $$\text{shouldDrawNumber} = \text{drawNumber} \lor (\neg \text{suppressBadge} \land ((\text{overlaySpriteIdx} == 55) \lor \text{isCompacted} \lor \text{isCompressed}))$$
+   - **Number Mode Inactive (Default):** Normal uncompressed stacks fan naturally across the available slot without badges. However, any stack that is compressed ($\text{step} < \text{defaultStep}$, such as high-yield worked tiles or high-capacity workshops), compacted, or displaying a deficit (`overlaySpriteIdx == 55`) automatically displays its count badge even when global Number Mode is inactive (unless explicitly suppressed by `suppressBadge` for wide roof elements like the Church crosses when production fits across the roof).
+   - **Number Mode Active (`'N'` key toggle):** Forces all resource stacks—including low uncompressed counts and church crosses—to display solid black badges with the exact count in white `FontType::Tiny` (`FONTTINY.FF`). `suppressBadge` never suppresses badges when `drawNumber` is active.
    - **Unindented Superimposed Badges:** Resource icons are **never indented** to make room for numbers; they always start at their natural baseline (`iconsStartX = actualStartX`). When Number Mode is active, the number badge is drawn directly on top of (superimposed above) the first icon at `(actualStartX, startY)`. Toggling Number Mode (`'N'`) draws or removes the badge in place with 0 pixels of horizontal shifting across all icons.
    - **Mini-Map Worked Tiles & Center Colony Tile:** On $24 \times 24$ mini-map tiles, worked tile resource icons start at $(x = \text{px} + 4, y = \text{py} + 2)$ with `availableWidth = 20`, `defaultStep = 3`, and `minStep = 1`. Large outputs (such as 20 Lumber or 14 Fish) compress to $\text{step} = 1$, tightly packing all icons into a continuous block/strip extending across the tile frontage to the worker on the right, with the count badge superimposed on top on the left. The center colony tile renders its primary food yield on the top row and secondary yield on the bottom row over the palisade base.
 
@@ -765,8 +765,8 @@ Pioneers (colonists equipped with 100 Tools) perform overland engineering improv
 
 | Improvement | Order Key | Work Turns Required ($T_{\text{req}}$) | Tools Deducted | Outcome |
 | :--- | :---: | :---: | :---: | :--- |
-| **Build Road** | `R` | $3$ turns | $20$ tools | Sets Layer 1 road bitmask (`0x10`); connects colony road network |
-| **Plow Field** | `P` | $5$ turns | $20$ tools | Sets Layer 1 plow bitmask (`0x20`); $+1$ Food / Cash crop tile yield |
+| **Build Road** | `R` | $3$ turns | $20$ tools | Sets Layer 1 road bitmask (`0x08`); connects colony road network |
+| **Plow Field** | `P` | $5$ turns | $20$ tools | Sets Layer 1 plow bitmask (`0x40` / `0x20`); $+1$ Food / Cash crop tile yield |
 | **Clear Forest** | `P` | $8$ turns | $20$ tools | Converts forest tile to unforested base; delivers $20$ Lumber to nearest colony; **land cannot be re-forested** |
 
 - **Hardy Pioneer Bonus:** Units with innate `Profession::HardyPioneer` complete improvements at double speed ($T_{\text{req}} \leftarrow \lceil T_{\text{req}} / 2 \rceil$).
@@ -982,7 +982,7 @@ When assigning a colonist or outside unit onto an Indian-claimed tile in `Colony
    - Tile layer 2 owner bits `(l2 >> 4) & 0x0F` in $[4..11]$ (Tribe index = $\text{owner} - 4$), or active native village within Chebyshev distance $\le 1$.
    - Unclaimed / European tiles have $\text{owner} < 4$.
    - **Totem Pole Icon (`ICONS.SS:108` at `(px + 8, py + 4)`):** Drawn in the colony $3\times3$ surroundings view (`ColonySurroundingsWidget.cpp`, `VICEROY.EXE:0x26479..0x264af`) to demarcate Indian-claimed territory. The totem pole is suppressed if:
-     - The tile has been improved with a Road (`Layer 1` bit `0x10`) or Plowing (`Layer 1` bit `0x20`), indicating prior European clearing (`VICEROY.EXE:0x87ba`).
+     - The tile has been improved with a Road (`Layer 1` bit `0x08`) or Plowing (`Layer 1` bit `0x40` / `0x20`), indicating prior European clearing (`VICEROY.EXE:0x87ba`).
      - The colony nation possesses *Peter Minuit* (Father 2), waiving all indigenous land claims (`VICEROY.EXE:0xa946..0xa95e`).
      - The tile is European-owned (`Layer 2` owner `0..3`).
      - The tile is water or contains a prime natural resource.

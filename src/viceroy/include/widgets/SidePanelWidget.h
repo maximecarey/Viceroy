@@ -7,6 +7,7 @@
 #include "FontManager.h"
 #include "LabelManager.h"
 #include "EntityRenderer.h"
+#include "rendering/UnitRenderer.h"
 #include <SDL2/SDL.h>
 #include <string>
 #include <vector>
@@ -124,7 +125,7 @@ private:
     GameState* _gameState = nullptr;
     MiniMapWidget _miniMap;
 
-    std::unordered_map<uint32_t, SDL_Texture*> _orderGlyphCache;
+    UnitRenderer _unitRenderer;
     std::unordered_map<std::string, CachedPanelText> _textTextureCache;
 };
 

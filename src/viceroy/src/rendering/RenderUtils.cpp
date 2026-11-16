@@ -466,7 +466,8 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
                              int overlaySpriteIdx,
                              bool center,
                              int defaultStep,
-                             int minStep) {
+                             int minStep,
+                             bool suppressBadge) {
     if (!renderer || spriteIndices.empty() || availableWidth <= 0) {
         return 0;
     }
@@ -503,46 +504,37 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
     }
 
     int availableSpan = std::max(0, availableWidth - spriteW);
-    int minRequired = spriteW + (count - 1) * minStep;
-    bool isCompacted = (minStep > 1) && (count > 1) && (minRequired > availableWidth);
+    int effectiveMinStep = std::max(1, minStep);
+    int maxPossible = (availableWidth >= spriteW) ? (1 + availableSpan / effectiveMinStep) : 1;
+    int numIcons = std::clamp(count, 1, maxPossible);
+    bool isCompacted = (count > numIcons);
 
-    int numIcons = count;
     int step = defaultStep;
     int iconsStartX = actualStartX;
     int totalSpan = spriteW;
 
-    if (isCompacted) {
-        numIcons = 1;
-        totalSpan = boxW + spriteW;
-        if (center && totalSpan < availableWidth) {
-            int centerShift = (availableWidth - totalSpan) / 2;
-            actualStartX += centerShift;
-        }
-        iconsStartX = actualStartX + boxW;
-    } else {
-        if (numIcons > 1) {
-            int totalWithDef = (numIcons - 1) * defaultStep;
-            if (totalWithDef <= availableSpan) {
-                step = defaultStep;
-                totalSpan = spriteW + totalWithDef;
-            } else {
-                step = std::max(minStep, availableSpan / (numIcons - 1));
-                totalSpan = spriteW + (numIcons - 1) * step;
-            }
+    if (numIcons > 1) {
+        int totalWithDef = (numIcons - 1) * defaultStep;
+        if (totalWithDef <= availableSpan) {
+            step = defaultStep;
+            totalSpan = spriteW + totalWithDef;
         } else {
-            step = 0;
-            totalSpan = spriteW;
+            step = std::max(effectiveMinStep, availableSpan / (numIcons - 1));
+            totalSpan = spriteW + (numIcons - 1) * step;
         }
+    } else {
+        step = 0;
+        totalSpan = spriteW;
+    }
 
-        if (center && totalSpan < availableWidth) {
-            int centerShift = (availableWidth - totalSpan) / 2;
-            actualStartX += centerShift;
-            iconsStartX += centerShift;
-        }
+    if (center && totalSpan < availableWidth) {
+        int centerShift = (availableWidth - totalSpan) / 2;
+        actualStartX += centerShift;
+        iconsStartX += centerShift;
     }
 
     bool isCompressed = (numIcons > 1) && (step < defaultStep);
-    bool shouldDrawNumber = drawNumber || (overlaySpriteIdx == 55) || isCompacted || isCompressed;
+    bool shouldDrawNumber = drawNumber || (!suppressBadge && ((overlaySpriteIdx == 55) || isCompacted || isCompressed));
 
     // 3. Draw repeating resource icons
     for (int i = 0; i < numIcons; ++i) {
@@ -589,13 +581,14 @@ int drawResourceIcons(SDL_Renderer* renderer,
                       int overlaySpriteIdx,
                       bool center,
                       int defaultStep,
-                      int minStep) {
+                      int minStep,
+                      bool suppressBadge) {
     if (count <= 0) return 0;
     std::vector<size_t> indices(count, spriteIdx);
     return drawResourceIconSequence(renderer, assetManager, fontManager, textCache,
                                     sheetName, indices, startX, startY, availableWidth,
                                     drawNumber, scaleX, scaleY, overlaySpriteIdx,
-                                    center, defaultStep, minStep);
+                                    center, defaultStep, minStep, suppressBadge);
 }
 
 } // namespace Viceroy

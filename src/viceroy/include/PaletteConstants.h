@@ -35,12 +35,28 @@ constexpr uint8_t StockYellow = 147;     // RGB(255, 226, 44) - Warehouse stock 
 constexpr uint8_t DeficitRed = 112;       // RGB(242, 0, 0) - Production deficit badge number & red X
 constexpr uint8_t DarkRed = 117;         // RGB(161, 0, 0) - Stock overcapacity
 constexpr uint8_t InactiveBorder = 57;   // RGB(64, 88, 164) - Authentic DOS inactive button border (Index 57)
+constexpr uint8_t ButtonHighlight = 48;  // RGB(216, 236, 252) - Europe action button bottom/right highlight
 constexpr uint8_t CoinGold = 148;        // RGB(226, 194, 40) - Gold coin fill
 constexpr uint8_t CoinShadow = 150;      // RGB(165, 125, 28) - Gold coin shadow
 
 // Mini-Map Widget Palette Indices
 constexpr uint8_t MiniMapBorder = 6;        // RGB(170, 85, 0) #aa5500 - Classic Brown Mini-Map border
 constexpr uint8_t MiniMapViewport = 15;     // RGB(255, 255, 255) #ffffff - Viewport rectangle indicator
+constexpr uint8_t MiniMapArctic = 18;       // RGB(234, 234, 234) - Mini-map polar ice
+constexpr uint8_t MiniMapSeaLane = 59;      // RGB(40, 56, 145) - Mini-map sea lane blue
+constexpr uint8_t MiniMapOcean = 58;        // RGB(52, 72, 157) - Mini-map deep ocean blue
+constexpr uint8_t MiniMapMountain = 90;     // RGB(170, 145, 109) - Mini-map mountain brown/gray
+constexpr uint8_t MiniMapHills = 91;        // RGB(153, 129, 93) - Mini-map hill tan
+constexpr uint8_t MiniMapForest = 71;       // RGB(4, 93, 4) - Mini-map forest green
+constexpr uint8_t MiniMapRiver = 56;        // RGB(76, 101, 174) - Mini-map river blue
+constexpr uint8_t MiniMapTundra = 21;       // RGB(210, 210, 210) - Mini-map tundra pale gray
+constexpr uint8_t MiniMapDesert = 111;      // RGB(194, 174, 133) - Mini-map desert sand
+constexpr uint8_t MiniMapPlains = 74;       // RGB(153, 157, 64) - Mini-map plains olive earth
+constexpr uint8_t MiniMapPrairie = 72;      // RGB(186, 186, 64) - Mini-map prairie yellow-green
+constexpr uint8_t MiniMapGrassland = 70;    // RGB(28, 109, 16) - Mini-map grassland rich green
+constexpr uint8_t MiniMapSavannah = 69;     // RGB(52, 129, 32) - Mini-map savannah medium green
+constexpr uint8_t MiniMapMarsh = 79;        // RGB(80, 89, 48) - Mini-map marsh murky green
+constexpr uint8_t MiniMapSwamp = 70;        // RGB(28, 109, 16) - Mini-map swamp dark green
 
 // European Nation Palette Indices (from NAMES.TXT @COUNTRY)
 constexpr uint8_t NationEngland = 12;     // Red

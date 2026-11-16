@@ -180,6 +180,9 @@ public:
      * @return True if the line appears to be table data.
      */
     static bool isTableRow(const std::string& line);
+
+    static std::string trim(const std::string& str);
+    static bool startsWith(const std::string& str, const std::string& prefix);
     
 private:
     struct ParseState {
@@ -192,8 +195,6 @@ private:
     
     void parseLine(const std::string& line, ParseState& state, TextFile& file) const;
     void parseDirective(const std::string& directive, ParseState& state) const;
-    static std::string trim(const std::string& str);
-    static bool startsWith(const std::string& str, const std::string& prefix);
 };
 
 /**

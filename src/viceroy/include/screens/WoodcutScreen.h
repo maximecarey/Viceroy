@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "rendering/WindowFrameRenderer.h"
 #include <string>
 #include <functional>
 

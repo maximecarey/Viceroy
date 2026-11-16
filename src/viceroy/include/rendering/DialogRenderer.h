@@ -8,6 +8,8 @@
 #include "FontManager.h"
 #include "PaletteConstants.h"
 #include "RenderUtils.h"
+#include "rendering/UnitRenderer.h"
+#include "rendering/WindowFrameRenderer.h"
 #include "colonize/Font.h"
 #include "colonize/Palette.h"
 
@@ -217,8 +219,8 @@ private:
     AssetManager* _assetManager = nullptr;
     const Colonize::GameData* _gameData = nullptr;
     
-    // Order badge glyph cache for unit options
-    mutable std::unordered_map<uint32_t, SDL_Texture*> _orderGlyphCache;
+    // Unit renderer service
+    mutable UnitRenderer _unitRenderer;
     
     // Character texture cache: key is (char, fontPtr, colorRGBA)
     std::unordered_map<uint64_t, CharacterTexture> _charCache;

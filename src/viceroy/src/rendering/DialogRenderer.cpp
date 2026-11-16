@@ -38,7 +38,6 @@ DialogRenderer::DialogRenderer(SDL_Renderer *renderer, int screenWidth,
 
 DialogRenderer::~DialogRenderer() {
   clearCharCache();
-  EntityRenderer::clearOrderGlyphCache(_orderGlyphCache);
 }
 
 void DialogRenderer::clearCharCache() {
@@ -351,8 +350,8 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
       const Colonize::Font *tinyFont =
           _fontManager ? _fontManager->getTinyFont() : nullptr;
       if (icons && tinyFont) {
-        EntityRenderer::renderUnitComposite(
-            _renderer, *icons, tinyFont, _orderGlyphCache, *dialog.getHeaderUnitIcon(),
+        _unitRenderer.render(
+            _renderer, *icons, tinyFont, *dialog.getHeaderUnitIcon(),
             iconScreenX, iconScreenY, 1.0f, _scaleX, _scaleY, false,
             _palette.get(), _gameData, dialog.getHeaderUnitNation());
       }
@@ -503,42 +502,15 @@ void DialogRenderer::renderDialogBox(int x, int y, int width, int height) {
 
 void DialogRenderer::renderBorder(int x, int y, int width, int height,
                                   int thickness) {
-  // Create a 3D beveled wood border effect
-  // From outside to inside (in native 320x200 pixels, scaled to screen):
-  // 1. 1 black pixel (outermost)
-  // 2. 1 brown pixel (84, 50, 42)
-  // 3. Top and right: lighter brown (114, 75, 56)
-  //    Left and bottom: darker brown (53, 33, 26)
+  (void)thickness;
+  FrameColors frameColors;
+  frameColors.outer = colorFromPaletteIndex(_palette, 0);
+  frameColors.border = _colors.border;
+  frameColors.highlight = _colors.borderHighlight;
+  frameColors.shadow = _colors.borderShadow;
+  frameColors.background = _colors.background;
 
-  const SDL_Color black = colorFromPaletteIndex(_palette, 0);
-  const SDL_Color brown = _colors.border;
-  const SDL_Color lightBrown = _colors.borderHighlight;
-  const SDL_Color darkBrown = _colors.borderShadow;
-
-  // Scale pixel sizes from native resolution
-  int p1 = std::max(1, scaleX(1)); // 1 native pixel scaled
-  int p2 = std::max(1, scaleX(2)); // 2 native pixels scaled
-  int p3 = std::max(1, scaleX(3)); // 3 native pixels scaled
-
-  // Layer 1: Black outline (outermost, 1 native pixel)
-  drawStrokedRect(_renderer, black, p1, x, y, width, height);
-
-  // Layer 2: Brown border (1 native pixel inward)
-  drawStrokedRect(_renderer, brown, p1, x + p1, y + p1, width - p2,
-                  height - p2);
-
-  // Layer 3: Inner bevel (1 native pixel inward from brown)
-  // Top: light brown
-  drawFilledRect(_renderer, lightBrown, x + p2, y + p2, width - 2 * p2, p1);
-  // Right: light brown
-  drawFilledRect(_renderer, lightBrown, x + width - p3, y + p2, p1,
-                 height - 2 * p2);
-
-  // Left: dark brown (start 1 pixel below top-left corner to keep it light)
-  drawFilledRect(_renderer, darkBrown, x + p2, y + p3, p1, height - p3 - p2);
-  // Bottom: dark brown
-  drawFilledRect(_renderer, darkBrown, x + p2, y + height - p3, width - 2 * p2,
-                 p1);
+  WindowFrameRenderer::drawDialogFrame(_renderer, x, y, width, height, _scaleX, _scaleY, frameColors);
 }
 
 void DialogRenderer::renderFormattedLine(const Colonize::FormattedText &line,
@@ -799,8 +771,8 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
       const Colonize::Font *tinyFont =
           _fontManager ? _fontManager->getTinyFont() : nullptr;
       if (icons && tinyFont) {
-        EntityRenderer::renderUnitComposite(
-            _renderer, *icons, tinyFont, _orderGlyphCache, *option.unitIcon,
+        _unitRenderer.render(
+            _renderer, *icons, tinyFont, *option.unitIcon,
             iconScreenX, iconScreenY, 1.0f, _scaleX, _scaleY, false,
             _palette.get(), _gameData, option.unitIcon->owner);
       }
