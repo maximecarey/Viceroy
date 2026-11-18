@@ -129,7 +129,7 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests` — Automated unit test suites
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors` — Diagnostic tools
 
 ### CMake Build Options
@@ -167,11 +167,16 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/movement_tests
 ./build/bin/turn_tests
 ./build/bin/colony_founding_tests
+./build/bin/congress_tests
+./build/bin/labor_adviser_tests
+./build/bin/native_tests
+./build/bin/combat_tests
+./build/bin/revolution_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute all 4 test suites via CMake's test driver:
+Alternatively, execute all 9 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -179,7 +184,7 @@ ctest --test-dir build --output-on-failure
 
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across seven test executables:
+The test suite in `tests/` is split across nine test executables:
 - **`colonize_tests` (`test_parsers.cpp`, `test_save_game_loader.cpp`)**:
   - MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
   - Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
@@ -227,6 +232,17 @@ The test suite in `tests/` is split across seven test executables:
   - Colony siege capture, plundering treasuries, Indian village conquest, and Hernan Cortes bonus
   - Coastal Fort and Fortress automatic bombardment of passing enemy ships
   - Privateer commerce raiding without war declaration, and mercenary force package recruitment
+- **`revolution_tests` (`test_revolution_system.cpp`)**: Epic 7 Declaration of Independence & The Revolutionary War:
+  - Sons of Liberty prerequisites ($\ge 50\%$, `@TOOTORY`, `@DECLARE`, `@ALREADYREVOLUTION`)
+  - Animated calligraphic cursive signature letter mapping (`DEC-UPP*.SS`, `DEC-LOW*.SS`, `DEC-SQIG.SS`)
+  - Savegame header `unkb[0]` revolution bitmask toggles and serialization
+  - Population-weighted rebel sentiment calculation with Simon Bolivar bonus (+20%)
+  - Continental Army (`ContinentalArmy` type 9) and Continental Cavalry (`ContinentalCavalry` type 7) promotion/hardening from victorious veterans, and Washington non-veteran promotion
+  - King's Expeditionary Force (REF) baseline difficulty initialization and dynamic bell scaling (+1 unit per 100 bells, `@KINGBUY`)
+  - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, REF and French allied bombardment (+50%), and Royal Regular battle elimination
+  - Custom House automated export and 50% tariff/smuggling penalty during revolution
+  - French foreign intervention threshold accumulation ($100 \times (\text{diff} + 1)$), `@CONSIDER` alert, `@INTERVENTION` and `@INTERVENE` alerts, and donated fleet generation
+  - Victory and defeat conditions (`@WINNING`, `@LOSING1`..`@LOSING3`), full score calculation with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE`
 
 ---
 

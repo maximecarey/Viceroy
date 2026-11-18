@@ -123,6 +123,11 @@ public:
     // Content
     const std::vector<Colonize::FormattedText>& getLines() const { return _lines; }
     std::vector<Colonize::FormattedText> getProcessedLines() const;
+    void addLine(const std::string& line) {
+        Colonize::FormattedText ft;
+        ft.spans.push_back(Colonize::TextSpan{line, false, '\0'});
+        _lines.push_back(std::move(ft));
+    }
     const std::vector<DialogOption>& getOptions() const { return _options; }
     std::vector<DialogOption>& getOptions() { return _options; }
     void setOptions(const std::vector<DialogOption>& options);

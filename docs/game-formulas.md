@@ -1227,54 +1227,213 @@ When a unit of type `Treasure` moves into a coastal European colony:
 ## 13. War of Independence & Expeditionary Forces
 
 ### Declaration of Independence Requirements
-- Overall National Sons of Liberty sentiment $\ge 50\%$ across all colonies.
+- Overall National Sons of Liberty sentiment $\ge 50\%$ across all colonies:
+  $$\text{Nation SoL \%} = \frac{\sum_{\text{colonies}} (\text{SoL}_{\text{col}} \times \text{Pop}_{\text{col}})}{\sum_{\text{colonies}} \text{Pop}_{\text{col}}}$$
+  *(With Simon Bolivar in Continental Congress, all colonies receive a $+20\%$ SoL boost).*
+- **Prerequisite Enforcement:**
+  - If $\text{Nation SoL \%} < 50\%$, independence declaration is rejected with `@TOOTORY`.
+  - If $\text{Nation SoL \%} \ge 50\%$, player is prompted with `@DECLARE` confirmation dialog.
+  - If independence is already declared, attempts to declare again display `@ALREADYREVOLUTION`.
+- **Ceremony & Signature Screen:**
+  - Triggers [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK` (320x200), drawing the player's name in Title Case using animated calligraphic cursive strokes (`DEC-UPP*.SS` and `DEC-LOW*.SS` with palette index 255 transparent mask, starting at pen position $X=126, Y=148$, ascending with each stroke), followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`).
+- **Post-Declaration Repercussions:**
+  - Sons of Liberty sentiment surges across all colonies.
+  - European home ports are closed; transatlantic voyages are permanently blocked.
+  - Any colonial ships on high seas or units on European docks are seized by the Crown (`@SEIZURESEA`, `@SEIZURELAND`).
+  - Tactical wilderness combat advice is presented (`@AMBUSHHINT`).
+  - **Continental Army Muster:** Veteran soldiers and dragoons in colonies muster into Continental Army (`ContinentalArmy` unit type 9) and Continental Cavalry (`ContinentalCavalry` unit type 7) based on local colony SoL % (colonies $< 50\%$ produce 0 muster troops; colonies $90\%-100\%$ muster all eligible veterans).
 
-### King's Royal Expeditionary Force (REF) Scaling
-Throughout the game, for every $100$ Liberty Bells generated before the declaration:
+---
 
-$$\Delta \text{Royal Force} \propto \frac{\text{National Liberty Bells}}{K_{\text{King}}}$$
+### King's Royal Expeditionary Force (REF) Baseline & Scaling
 
-The King purchases reinforcements:
-- **Royal Regulars** (Infantry, Strength 5)
-- **Royal Cavalry** (Cavalry, Strength 7)
-- **Royal Artillery** (Strength 5)
-- **Men-O'-War** (Naval Strength 18)
+#### 1. Baseline Initialization by Difficulty
+Initialized in `GameState::initializeNewGameHeader` (`SaveGameHeader::expeditionaryForce[4]`):
 
-### French / Foreign Intervention Force
-Once Independence is declared, accumulating post-declaration Liberty Bells summons the French Intervention Force:
+| Difficulty | Regulars (Infantry) | Cavalry | Artillery | Men-O'-War | Total Units |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Discoverer** (0) | 15 | 5 | 2 | 2 | 24 |
+| **Explorer** (1) | 17 | 6 | 3 | 2 | 28 |
+| **Conquistador** (2) | 21 | 9 | 4 | 3 | 37 |
+| **Governor** (3) | 25 | 11 | 5 | 4 | 45 |
+| **Viceroy** (4) | 31 | 14 | 7 | 4 | 56 |
 
-$$\text{Post-Declaration Bells Required} = 100 \times \text{Difficulty Multiplier}$$
+#### 2. Pre-Revolution Dynamic Force Scaling
+Throughout the game prior to declaring independence, every 100 national liberty bells produced triggers a royal purchase of $+1$ REF unit:
 
-- Unlocks French Army and French Navy assistance (Regulars, Dragoons, and Ships-of-the-line).
+$$\Delta \text{REF Unit} = \left\lfloor \frac{\text{National Bells}}{100} \right\rfloor$$
+
+The King cycles through Regulars, Cavalry, Artillery, and Men-O'-War, queuing the `@KINGBUY` warning alert during turn advance. Composition is stored and queried in `GameState::getExpeditionaryForce()`.
+
+#### 3. REF Amphibious Invasion Landing Waves (`@INVASION`)
+During the Revolutionary War, the Royal Expeditionary Force is transported by the Royal Navy across the Atlantic and disembarked onto the New World in amphibious landing waves (`TurnSystem::advanceTurn`):
+- **Cadence & Trigger:** Waves launch on the first turn of the revolution and every 3 turns thereafter while units remain in `expeditionaryForce[4]`.
+- **Targeting:** Selects the largest coastal rebel colony, searching adjacent perimeter tiles for a deep-water tile $(wx, wy)$ for naval escorts and an adjacent land tile $(lx, ly)$ for ground troops.
+- **Wave Size:** Disembarks up to 1 Men-O'-War, up to 4 Regulars, up to 2 Cavalry, and up to 1 Artillery (landing all remaining units if total pool $\le 6$).
+- **Alert:** Displays authentic `@INVASION` dialog (`Royal Expeditionary Force lands near {%STRING0}!`) with the targeted colony formatted into `%STRING0`.
+
+#### 4. Tory Uprisings (`@TORYUPRISING`)
+In colonies where Sons of Liberty sentiment is weak ($\le 70\%$, meaning loyalist Tory presence $\ge 30\%$):
+- **Uprising Strength:**
+  $$\text{ToryUnits} = \min\left(3, \max\left(1, \left\lfloor \frac{\text{Population} \times (100 - \text{SoL})}{100} \right\rfloor \right)\right)$$
+- **Execution:** Spawns Tory Militia (`ToryRegular` and `ToryCavalry` with royal marker `unk04 = 0xF`) on an adjacent land tile outside the settlement and displays the authentic `@TORYUPRISING` alert (`Tory uprising near %STRING0!  Parliament arms Tory Militia!`).
+
+---
+
+### Revolutionary Combat Mechanics & Modifiers
+
+1. **Royal vs. Rebel Unit Recognition (`isToryUnit`):**
+   - Identifies King's units across ground and naval forces:
+     - `UnitType::ToryRegular` (UnitType 6)
+     - `UnitType::ToryCavalry` (UnitType 8)
+     - Royal Artillery and Royal Men-O'-War marked with royal bitmask `unk04 != 0`.
+   - Distinguishes royal forces from continental/rebel forces even when sharing the same European nation index.
+
+2. **Popular Support & Tory Support Modifiers:**
+   - When combat occurs in or adjacent to a colony:
+     - **Rebel Forces:** Receive a combat bonus equal to the local colony Sons of Liberty percentage ($+\text{SoL}\%$).
+     - **Royal Forces:** Receive a combat bonus equal to the local colony Tory loyalist percentage ($+(100 - \text{SoL})\%$).
+3. **Bombardment Bonuses:**
+   - **REF Bombardment Bonus:** $+50\%$ combat strength for King's troops assaulting fortified or unfortified colonies.
+   - **Allied French Bombardment Bonus:** $+50\%$ combat strength for French intervention forces bombarding Tory-occupied colonies.
+4. **Continental Army Promotions & Hardening:**
+   - Victorious Veteran Soldiers harden into `ContinentalArmy` (UnitType 9, Strength 4, $+50\%$ terrain ambush bonus in forest, hills, and mountains) with authentic `@CONTINENTAL` dialog.
+   - Victorious Veteran Dragoons harden into `ContinentalCavalry` (UnitType 7, Strength 5, $+50\%$ terrain ambush bonus in rough terrain) with authentic `@CONTINENTAL` dialog.
+   - Non-veteran soldiers and dragoons promote to Veteran status upon victory if George Washington is in Congress, or through combat experience, with `@VETERAN`.
+5. **Royal Loss Hierarchy:**
+   - Defeated `ToryCavalry` demotes to `ToryRegular`.
+   - Defeated `ToryRegular`, Royal Artillery, and Royal Men-O'-War are **permanently eliminated/annihilated** upon defeat in battle, reducing the total REF invasion count.
+6. **Occupied Colonies:**
+   - In colonies occupied by royal forces, liberty bells produced by colonists increase Tory sentiment instead of Rebel sentiment.
+
+---
+
+### Trade During Rebellion & Custom House Smuggling
+- Custom Houses continue automated turn export of selected commodities (bitmask `col.customHouse`).
+- Smuggling and foreign blockade tariffs inflict a **50% penalty** on all sales:
+  $$\text{Net Revenue} = \left\lfloor \frac{\text{Gross Revenue}}{2} \right\rfloor$$
+- Direct trade with foreign European colonies remains possible if Jan de Witt is in Congress.
+
+---
+
+### French Foreign Intervention Alliance
+
+#### 1. Bell Requirement
+Once independence is declared, accumulating post-declaration liberty bells summons the French Expeditionary Force:
+
+$$\text{Post-Declaration Bells Required} = 100 \times (\text{difficulty} + 1)$$
+
+- Discoverer: 100 bells
+- Explorer: 200 bells
+- Conquistador: 300 bells
+- Governor: 400 bells
+- Viceroy: 500 bells
+
+#### 2. Sequence of Events
+1. At $75\%$ progress toward the required threshold, the King's ministers become concerned, queuing the `@CONSIDER` alert.
+2. Upon reaching the threshold:
+   - Queues `@INTERVENTION` followed by `@INTERVENE` dialog.
+   - Pushes `WoodcutScreen(WoodcutEvent::ForeignIntervention)`.
+   - Spawns the donated French naval fleet at the player's primary coastal port:
+     - 2 Men-O'-War (Naval Strength 24)
+     - 2 Continental Army (Strength 4)
+     - 2 Continental Cavalry (Strength 5)
+3. **Post-Intervention Scoring:** Every liberty bell produced after the foreign intervention alliance arrives scores **$+1$ point** at the end of the game.
 
 ---
 
 ## 14. Final Victory Score & Rating
 
-Upon defeating the King's Expeditionary Force, the player's final score is calculated:
+### Victory & Defeat Conditions
 
-### Score Formula
-$$\text{Score} = \left( \text{Pop}_{\text{citizens}} \times 2 + \text{Treasury Bonus} + \text{SoL Bonus} + \text{KEF Defeated} - \text{Turn Penalty} \right) \times M_{\text{difficulty}}$$
+#### 1. Victory Condition
+The player achieves total independence when **both** conditions are met in `TurnSystem::advanceTurn`:
+1. All colonies are under player control ($0$ occupied colonies); AND
+2. All REF ground units (Regulars, Cavalry, Artillery) in the New World are eliminated.
 
-Where:
-- $\text{Pop}_{\text{citizens}}$: Total free citizens and specialists in independent colonies ($+2$ points each).
-- $\text{Treasury Bonus}$: $+1$ point per $1,000$ gold.
-- $\text{SoL Bonus}$: $+2$ points per $1\%$ final national Sons of Liberty sentiment.
-- $\text{Turn Penalty}$: Points deducted for turns taken past 1776.
-- $M_{\text{difficulty}}$:
-  - Discoverer: $1.0\times$
-  - Explorer: $1.25\times$
-  - Conquistador: $1.5\times$
-  - Governor: $1.75\times$
-  - Viceroy: $2.0\times$
+Upon victory:
+- Displays victory alert `@WINNING`.
+- Pushes [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h) playing track `0x3D` and `CLOSING.TXT` cinematic sequence.
+- Calculates final score and displays `@EXPLOITS` (rating percentage and historical epitaph title).
+- Displays `@SCORED` offering options to retire to Main Menu ("That's all.") or continue playing ("Keep playing anyway.").
 
-### Historical Rank Assignment
-- $> 1000$ pts: **George Washington / Continental General**
-- $800 - 999$ pts: **Thomas Jefferson**
-- $600 - 799$ pts: **Benjamin Franklin**
-- $400 - 599$ pts: **Alexander Hamilton**
-- $200 - 399$ pts: **John Adams**
-- $< 200$ pts: **Benedict Arnold**
+#### 2. Defeat Conditions
+The revolution fails if any of the following occur:
+1. Royal forces control all coastal ports (`@LOSING1`).
+2. Royal forces control all colonies (`@LOSING2`).
+3. Royal forces control colonies containing $\ge 90\%$ of total population (`@LOSING3`).
+
+Preceded by progressive royal warning alerts: `@WARN1` (ports threatened), `@WARN2` (colonies threatened), `@WARN3` (population loss threatened).
+
+---
+
+### Official Scoring Algorithm (`GameState::calculateFinalScore`)
+
+$$\text{Base Score} = \text{Score}_{\text{pop}} + \text{Score}_{\text{fathers}} + \text{Score}_{\text{treasury}} + \text{Score}_{\text{rebel}} - \text{Penalty}_{\text{native}}$$
+
+$$\text{Independence Score} = \text{Base Score} \times 2.0 + \text{PostInterventionBells} + \text{EarlyBonus}$$
+
+$$\text{Final Score} = \left\lfloor \text{Independence Score} \times M_{\text{difficulty}} \right\rfloor$$
+
+#### Component Breakdown:
+1. **Population Points ($\text{Score}_{\text{pop}}$):**
+   - $+1$ point per Petty Criminal or Indentured Servant.
+   - $+2$ points per Free Colonist.
+   - $+4$ points per Specialist, Expert, or Master colonist.
+2. **Founding Fathers ($\text{Score}_{\text{fathers}}$):**
+   - $+5$ points per Founding Father in Continental Congress ($25 \times 5 = 125$ max).
+3. **Treasury ($\text{Score}_{\text{treasury}}$):**
+   - $+1$ point per $1,000$ gold in national treasury.
+4. **Rebel Sentiment ($\text{Score}_{\text{rebel}}$):**
+   - $+1$ point per $1\%$ nationwide population-weighted Sons of Liberty sentiment ($100$ max).
+5. **Indian Destruction Penalty ($\text{Penalty}_{\text{native}}$):**
+   - $-(\text{difficulty} + 1)$ points for each Native American village burned or destroyed.
+6. **Revolution Multiplier:**
+   - Score is doubled ($\times 2.0$) upon achieving independence.
+7. **Post-Intervention Bells:**
+   - $+1$ point per liberty bell produced after the French intervention fleet arrives.
+8. **Early Declaration Bonus ($\text{EarlyBonus}$):**
+   - $+2$ points per year declared before 1780:
+     $$\text{EarlyBonus} = \max(0, (1780 - \text{yearDeclared}) \times 2)$$
+9. **Difficulty Multiplier ($M_{\text{difficulty}}$):**
+   - Discoverer (0): $1.0\times$ ($100\%$)
+   - Explorer (1): $1.25\times$ ($125\%$)
+   - Conquistador (2): $1.5\times$ ($150\%$)
+   - Governor (3): $1.75\times$ ($175\%$)
+   - Viceroy (4): $2.0\times$ ($200\%$)
+
+---
+
+### Historical Epitaph Rank Mapping (`GameState::calculateEpitaphRank`)
+
+The final calculated score is mapped to the 24 historical ranks defined in `GAME.TXT @SCORE`:
+
+| Rank Index | Historical Epitaph Title |
+| :---: | :--- |
+| **0** | George Washington |
+| **1** | Thomas Jefferson |
+| **2** | Alexander Hamilton |
+| **3** | Benjamin Franklin |
+| **4** | John Adams |
+| **5** | James Madison |
+| **6** | John Jay |
+| **7** | Thomas Paine |
+| **8** | Patrick Henry |
+| **9** | Paul Revere |
+| **10** | John Hancock |
+| **11** | Nathanael Greene |
+| **12** | Nathan Hale |
+| **13** | John Paul Jones |
+| **14** | Ethan Allen |
+| **15** | Samuel Adams |
+| **16** | Francis Marion |
+| **17** | Marquis de Lafayette |
+| **18** | Baron von Steuben |
+| **19** | Thaddeus Kosciuszko |
+| **20** | Casimir Pulaski |
+| **21** | Betsy Ross |
+| **22** | Crispus Attucks |
+| **23** | Benedict Arnold |
 
 ---
 

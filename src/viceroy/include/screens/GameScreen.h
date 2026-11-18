@@ -119,6 +119,7 @@ private:
     void onSaveGameDialogActivated(Dialog& dialog, int optionIndex);
     void onLoadGameDialogActivated(Dialog& dialog, int optionIndex);
     void onDeclareDialogActivated(Dialog& dialog, int optionIndex);
+    void executeDeclarationOfIndependence(const std::string& leaderName);
     void onRetireDialogActivated(Dialog& dialog, int optionIndex);
     void onExitToDosDialogActivated(Dialog& dialog, int optionIndex);
     void onFindColonyDialogActivated(Dialog& dialog, int optionIndex);

@@ -1,5 +1,6 @@
 #include "screens/DeclarationSignatureScreen.h"
 #include "AssetManager.h"
+#include "PaletteConstants.h"
 #include <cctype>
 #include <algorithm>
 #include <cassert>
@@ -34,14 +35,31 @@ void DeclarationSignatureScreen::prepareCalligraphySequence() {
     _isSquiggleFinished = false;
     _isFullySigned = false;
     
-    // Starting position for signature line on DECLARAT.PIK:
-    // Signature field is located at bottom-center / bottom-right (X=130, Y=145 in 320x200 space)
-    int curX = 130;
-    int curY = 145;
+    // In original Colonization (assets/VICEROY.EXE @ 0x3da40):
+    // Signature starting pen position on DECOIND.PIK is X = 126 (0x7e), Y = 148 (0x94).
+    int curX = 126;
+    int curY = 148;
+
+    // Format leader name into title case (capitalize each word)
+    std::string formattedName = _leaderName;
+    bool capitalizeNext = true;
+    for (char& ch : formattedName) {
+        if (std::isalpha(static_cast<unsigned char>(ch))) {
+            if (capitalizeNext) {
+                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                capitalizeNext = false;
+            } else {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+        } else {
+            capitalizeNext = true;
+        }
+    }
     
-    for (char c : _leaderName) {
+    for (char c : formattedName) {
         if (c == ' ') {
-            curX += 8; // Space advance
+            curX += 3; // Space advance: 3 pixels
+            curY -= 1; // Slight upward slant: -1 pixel
             continue;
         }
         
@@ -52,6 +70,13 @@ void DeclarationSignatureScreen::prepareCalligraphySequence() {
         
         auto sheet = _assetManager ? _assetManager->loadSpriteSheet(asset) : nullptr;
         size_t count = sheet ? sheet->getSpriteCount() : 1;
+        
+        int spriteWidth = 10;
+        if (sheet && sheet->getSpriteCount() > 0) {
+            spriteWidth = sheet->sprites[0].width;
+        } else if (std::islower(static_cast<unsigned char>(c))) {
+            spriteWidth = 7;
+        }
         
         CalligraphyLetter letter;
         letter.character = c;
@@ -65,17 +90,14 @@ void DeclarationSignatureScreen::prepareCalligraphySequence() {
         
         _letters.push_back(letter);
         
-        // Advance pen position based on character width
-        int advance = 10;
-        if (std::islower(static_cast<unsigned char>(c))) {
-            advance = 7;
-        }
-        curX += advance;
+        // Ground-truth pen advancement:
+        curX += spriteWidth;
+        curY += std::isupper(static_cast<unsigned char>(c)) ? -3 : -2;
     }
     
-    // Position the underline squiggle flourish directly beneath the signature
-    _squiggleX = 130;
-    _squiggleY = curY + 12;
+    // Position underline flourish squiggle directly following / beneath the signature
+    _squiggleX = curX;
+    _squiggleY = curY;
     auto sqigSheet = _assetManager ? _assetManager->loadSpriteSheet(_squiggleAsset) : nullptr;
     _squiggleTotalFrames = sqigSheet ? sqigSheet->getSpriteCount() : 1;
     _squiggleFrame = 0;
@@ -89,11 +111,6 @@ void DeclarationSignatureScreen::prepareCalligraphySequence() {
 
 void DeclarationSignatureScreen::onEnter() {
     prepareCalligraphySequence();
-    
-    // AUDIO TRIGGER: Play Declaration of Independence fanfare theme
-    // Example: Audio::SoundManager::playMusicTrack(MusicTrack::IndependenceWay);
-    // AUDIO TRIGGER: Play scratchy quill pen on parchment writing SFX
-    // Audio::SoundManager::playSFX(SFXId::QuillScratching);
 }
 
 ScreenResult DeclarationSignatureScreen::handleEvent(const SDL_Event& event) {
@@ -155,9 +172,6 @@ ScreenResult DeclarationSignatureScreen::update(float deltaTime) {
             auto& activeLetter = _letters[_activeLetterIndex];
             if (activeLetter.currentFrame + 1 < activeLetter.totalFrames) {
                 activeLetter.currentFrame++;
-                
-                // AUDIO TRIGGER: Play soft quill scratch step
-                // if (activeLetter.currentFrame % 3 == 0) Audio::SoundManager::playSFX(SFXId::QuillScratchTick);
             } else {
                 activeLetter.completed = true;
                 _activeLetterIndex++;
@@ -175,9 +189,6 @@ ScreenResult DeclarationSignatureScreen::update(float deltaTime) {
             } else {
                 _isSquiggleFinished = true;
                 _isFullySigned = true;
-                
-                // AUDIO TRIGGER: Play triumphant declaration stinger / chime
-                // Audio::SoundManager::playStinger(StingerId::DeclarationSigned);
             }
         }
     }
@@ -206,33 +217,37 @@ void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
     int originY = (screenH - viewH) / 2;
     SDL_Rect viewRect{originX, originY, viewW, viewH};
     
-    // 3. Render Declaration Parchment document (DECLARAT.PIK)
-    auto pik = _assetManager ? _assetManager->loadPicture("DECLARAT.PIK") : nullptr;
+    // 3. Render Declaration Parchment document (DECOIND.PIK, fallback DECLARAT.PIK)
+    auto pik = _assetManager ? _assetManager->loadPicture("DECOIND.PIK") : nullptr;
+    if (!pik) {
+        pik = _assetManager ? _assetManager->loadPicture("DECLARAT.PIK") : nullptr;
+    }
     if (pik && pik->texture) {
         SDL_RenderCopy(renderer, pik->texture, nullptr, &viewRect);
     }
     
     // 4. Render nation name heading on parchment if available
     if (!_countryName.empty()) {
-        SDL_Color black{20, 10, 5, 255};
+        const SDL_Color black = Screen::getColor(PaletteIndex::Black);
         drawText(renderer, _countryName, originX + static_cast<int>(160 * scale), originY + static_cast<int>(52 * scale), black, FontType::Normal, TextAlign::Center);
     }
     
-    // 5. Render animated cursive letters
+    // 5. Render animated cursive letters (cumulative stroke frames)
     for (const auto& letter : _letters) {
         if (!letter.active && !letter.completed) {
             continue;
         }
         
         auto sheet = _assetManager ? _assetManager->loadSpriteSheet(letter.assetPath) : nullptr;
-        if (sheet && letter.currentFrame < sheet->getSpriteCount()) {
-            SDL_Texture* tex = sheet->getSprite(letter.currentFrame);
+        size_t frameToDraw = letter.completed ? (letter.totalFrames > 0 ? letter.totalFrames - 1 : 0) : letter.currentFrame;
+        if (sheet && frameToDraw < sheet->getSpriteCount()) {
+            SDL_Texture* tex = sheet->getSprite(frameToDraw);
             if (tex) {
                 int sw = 0, sh = 0;
                 SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
                 SDL_Rect dst;
                 dst.x = originX + static_cast<int>(letter.posX * scale);
-                dst.y = originY + static_cast<int>(letter.posY * scale);
+                dst.y = originY + static_cast<int>((letter.posY + 2) * scale);
                 dst.w = static_cast<int>(sw * scale);
                 dst.h = static_cast<int>(sh * scale);
                 SDL_RenderCopy(renderer, tex, nullptr, &dst);
@@ -243,14 +258,15 @@ void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
     // 6. Render animated underline flourish squiggle
     if (_isSquiggleStarted) {
         auto sheet = _assetManager ? _assetManager->loadSpriteSheet(_squiggleAsset) : nullptr;
-        if (sheet && _squiggleFrame < sheet->getSpriteCount()) {
-            SDL_Texture* tex = sheet->getSprite(_squiggleFrame);
+        size_t sqigFrameToDraw = _isSquiggleFinished ? (_squiggleTotalFrames > 0 ? _squiggleTotalFrames - 1 : 0) : _squiggleFrame;
+        if (sheet && sqigFrameToDraw < sheet->getSpriteCount()) {
+            SDL_Texture* tex = sheet->getSprite(sqigFrameToDraw);
             if (tex) {
                 int sw = 0, sh = 0;
                 SDL_QueryTexture(tex, nullptr, nullptr, &sw, &sh);
                 SDL_Rect dst;
                 dst.x = originX + static_cast<int>(_squiggleX * scale);
-                dst.y = originY + static_cast<int>(_squiggleY * scale);
+                dst.y = originY + static_cast<int>((_squiggleY + 2) * scale);
                 dst.w = static_cast<int>(sw * scale);
                 dst.h = static_cast<int>(sh * scale);
                 SDL_RenderCopy(renderer, tex, nullptr, &dst);

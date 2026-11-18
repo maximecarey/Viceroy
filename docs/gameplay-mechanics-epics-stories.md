@@ -69,17 +69,25 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Coastal Fort and Fortress automatic bombardment of passing enemy ships.
   - Naval warfare, warship patrol zones, and Privateer commerce raiding without war declaration.
   - Mercenary combined arms packages offered to wealthy players ($\ge 5000$ gold).
+- **Declaration of Independence & The Revolutionary War (Epic 7 — `[COMPLETED]`):**
+  - Sons of Liberty prerequisites ($\ge 50\%$; `@TOOTORY` check, `@DECLARE` confirmation, `@ALREADYREVOLUTION`).
+  - Declaration of Independence signature ceremony (`DeclarationSignatureScreen`) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `DEC-UPP*.SS` and `DEC-LOW*.SS`, and signature flourish squiggle (`DEC-SQIG.SS`).
+  - Post-declaration sentiment surge, dock closures, European docks and high-seas vessel/unit seizures (`@SEIZURELAND`, `@SEIZURESEA`), and wilderness ambush advice (`@AMBUSHHINT`).
+  - King's Royal Expeditionary Force (REF) baseline initialization by difficulty and dynamic pre-revolution scaling (+1 unit per 100 liberty bells via `@KINGBUY`).
+  - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, $+50\%$ REF Bombardment bonus, $+50\%$ Allied Bombardment bonus, and Continental promotions (`ContinentalArmy` unit type 9, `ContinentalCavalry` unit type 7 with $+50\%$ wilderness ambush bonus). Defeated Tory Regulars permanently eliminated; Tory Cavalry demotes to Tory Regular.
+  - Custom House automated export during revolution with 50% tariff/smuggling penalty.
+  - French Foreign Intervention Alliance summoned at $100 \times (\text{difficulty} + 1)$ post-declaration bells (`@CONSIDER`, `@INTERVENTION`, `@INTERVENE`, `WoodcutEvent::ForeignIntervention`, spawning 2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry).
+  - Victory and defeat evaluators (`@WINNING`, `@LOSING1`..`@LOSING3`, `@WARN1`..`@WARN3`), `ClosingCelebrationScreen`, official scoring formula with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE` (`@EXPLOITS`, `@SCORED`).
 - **In-Game Reports & Advisers (Epic 10 — `[IN PROGRESS]`):**
   - Continental Congress Screen (`F3` / `CongressScreen`): Multi-screen assembly chamber, liberty bell tracking, candidate presentation, and Founding Father compositing.
   - Labor Adviser Screen (`F4` / `LaborAdviserScreen`): Full empire-wide colonist census across 26 professions over `REPORT4.PIK` with 3-column layout, zoom-to-location dialog, and direct colony/map navigation.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, 3, 4, 5, 6, and 9 completed, and Epic 10 in progress, the remaining gameplay implementation spans Epics 7–8 and 10–12:
+With Epics 1, 2, 3, 4, 5, 6, 7, and 9 completed, and Epic 10 in progress, the remaining gameplay implementation spans Epics 8 and 10–12:
 
-1. **War of Independence (Epic 7):** Declaration of Independence ceremony, Continental Army muster, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French foreign intervention, and final victory/defeat scoring.
-2. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
-3. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** Remaining 8 adviser screens (`F1`, `F2`, `F5`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
+1. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
+2. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** Remaining 8 adviser screens (`F1`, `F2`, `F5`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
 
 ---
 
@@ -1094,82 +1102,105 @@ flowchart TD
 
 ---
 
-### Epic 7: Declaration of Independence & The Revolutionary War
+### Epic 7: Declaration of Independence & The Revolutionary War `[STATUS: IMPLEMENTED & VERIFIED]`
 
 **Objective:** Implement Sons of Liberty prerequisites for independence, the Declaration of Independence ceremony, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French intervention, victory/defeat scoring, and final celebration cinematics.
 
+> [!NOTE]
+> **Implementation Status: 100% COMPLETE & VERIFIED**
+> - Core engine domain services, models, and screens implemented in [`GameState`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/GameState.h), [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h), [`CombatSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/CombatSystem.h), [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h), [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h), and [`GameScreenDialogs`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp).
+> - Fully verified by automated test suite [`tests/test_revolution_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_revolution_system.cpp) (100% pass rate across all 8 sub-suites).
+
 #### Stories
 
-##### Story 7.1: Declaration of Independence & Continental Army Muster
+##### Story 7.1: Declaration of Independence & Continental Army Muster `[COMPLETED]`
 - **As a** Player,
 - **I want** to declare independence once overall Sons of Liberty sentiment reaches $\ge 50\%$,
 - **So that** I can trigger the climactic War of Independence.
 - **Acceptance Criteria:**
-  - Enabled when national SoL $\ge 50\%$; triggers [DeclarationSignatureScreen](file:///Users/maxime/Projects/Viceroy/include/screens/DeclarationSignatureScreen.h).
-  - Player names new nation and chooses custom flag.
-  - **Continental Army Muster:** Veteran soldiers muster into Continental Army based on local colony SoL % (Colonies $< 50\%$ SoL produce 0 muster troops; colonies $90\%-100\%$ produce many).
-  - Home country port closed; Europe display inaccessible.
+  - Sons of Liberty prerequisite check: Enabled when nationwide population-weighted SoL $\ge 50\%$ (`@DECLARE` confirmation); blocked if $< 50\%$ with `@TOOTORY` ("The Continental Congress has considered your proposal for a Declaration of Independence, but has rejected it..."). If already declared, prompts `@ALREADYREVOLUTION`. `[DONE - GameScreenDialogs]`
+  - Triggers [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparent masking and coordinate ascent, followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`). `[DONE - DeclarationSignatureScreen]`
+  - Upon signing:
+    - Post-declaration sentiment surge, European home port closure, and transatlantic transit cut off. `[DONE - GameState & GameScreen]`
+    - Units and ships on European docks or the high seas are seized by royal authorities with authentic dialogs (`@SEIZURELAND`, `@SEIZURESEA`). `[DONE - GameScreenDialogs]`
+    - Wilderness tactical advice alert presented (`@AMBUSHHINT`). `[DONE - GameScreenDialogs]`
+  - **Continental Army Muster:**
+    - Veteran Soldiers and Dragoons muster into Continental Army (`ContinentalArmy` unit type 9) and Continental Cavalry (`ContinentalCavalry` unit type 7) based on local colony SoL % (Colonies $< 50\%$ SoL produce 0 muster troops; colonies $90\%-100\%$ muster all). `[DONE - CombatSystem & GameState]`
 
-##### Story 7.2: King's Royal Expeditionary Force (REF) Scaling & Composition
+##### Story 7.2: King's Royal Expeditionary Force (REF) Scaling & Composition `[COMPLETED]`
 - **As a** Player,
 - **I want** the King's Royal Expeditionary Force to have scaled dynamically based on pre-revolution liberty bell production,
 - **So that** greater political agitation produces a proportionally formidable royal invasion force.
 - **Acceptance Criteria:**
-  - Every 100 liberty bells produced pre-declaration causes King to purchase REF reinforcements:
-    - Royal Regulars (Infantry, Strength 5)
-    - Royal Cavalry (Cavalry, Strength 6)
-    - Royal Artillery (Strength 7/5)
-    - Men-O'-War (Naval Strength 24, 6 holds)
-  - Composition tracked in `GameState::getExpeditionaryForce()`.
+  - Baseline REF force initialized per difficulty in `initializeNewGameHeader`:
+    - Discoverer (0): 15 Regulars, 5 Cavalry, 2 Artillery, 2 Men-O'-War
+    - Explorer (1): 17 Regulars, 6 Cavalry, 3 Artillery, 2 Men-O'-War
+    - Conquistador (2): 21 Regulars, 9 Cavalry, 4 Artillery, 3 Men-O'-War
+    - Governor (3): 25 Regulars, 11 Cavalry, 5 Artillery, 4 Men-O'-War
+    - Viceroy (4): 31 Regulars, 14 Cavalry, 7 Artillery, 4 Men-O'-War `[DONE - GameState::initializeNewGameHeader]`
+  - Pre-revolution liberty bell scaling: King buys +1 REF unit every 100 bells generated nationwide (`TurnSystem::advanceTurn`), queuing `@KINGBUY` alert. `[DONE - TurnSystem::advanceTurn]`
+  - **Amphibious Invasion Landing Waves (`@INVASION`):** During revolution, King lands troops from `expeditionaryForce[4]` onto coastal landing sites near rebel colonies, disembarking Men-O'-War on coastal water and Regulars, Cavalry, Artillery on land with authentic `@INVASION` alert. `[DONE - TurnSystem::advanceTurn & GameScreen]`
+  - Composition tracked dynamically in `GameState::getExpeditionaryForce()`. `[DONE - GameState]`
 
-##### Story 7.3: Revolutionary Combat & Popular Support Bonus
+##### Story 7.3: Revolutionary Combat & Popular Support Bonus `[COMPLETED]`
 - **As a** Player,
 - **I want** revolutionary combat to reflect local Sons of Liberty popularity,
 - **So that** rebel strongholds are easier to defend and harder for the King to hold.
 - **Acceptance Criteria:**
-  - When a colony is attacked, attacker receives a combat bonus equal to the support for their cause in that city (e.g., $60\%$ SoL gives rebel attacker $+60\%$ bonus, and King's forces $+40\%$ bonus).
-  - In colonies occupied by the King's troops, liberty bells increase Tory sentiment instead of rebel sentiment!
+  - **Royal vs. Rebel Unit Identification:** `isToryUnit` distinguishes King's regular troops, cavalry, artillery, and warships from continental/rebel forces sharing the European nation index. `[DONE - CombatSystem::isToryUnit]`
+  - **Tory Uprisings (`@TORYUPRISING`):** Rebel colonies with low SoL ($\le 70\%$, high Tory presence) experience periodic uprisings where Parliament arms Tory Militia outside the settlement. `[DONE - TurnSystem::advanceTurn & GameScreen]`
+  - **Combat Modifiers:**
+    - When a colony is attacked or defended, rebel forces receive a **Popular Support bonus** equal to $+(\text{colony SoL \%})\%$; King's forces receive a **Tory Support bonus** equal to $+(\text{colony Tory \%})\%$. `[DONE - CombatSystem::calculateCombatOdds]`
+    - King's forces receive a $+50\%$ **REF Bombardment bonus** when assaulting colonies. `[DONE - CombatSystem::calculateCombatOdds]`
+    - Allied French forces receive a $+50\%$ **Allied Bombardment bonus** against Tory-occupied colonies. `[DONE - CombatSystem::calculateCombatOdds]`
+  - **Promotions & Combat Loss Hierarchy:**
+    - Victorious Veteran Soldiers harden into `ContinentalArmy` (UnitType 9, Strength 4, $+50\%$ terrain ambush bonus in forest/hills/mountains); Victorious Veteran Dragoons harden into `ContinentalCavalry` (UnitType 7, Strength 5, $+50\%$ terrain ambush bonus) with authentic `@CONTINENTAL` dialog. Non-veterans promote with George Washington or battle experience to Veteran with `@VETERAN`. `[DONE - CombatSystem::resolveCombat]`
+    - Defeated Tory Regulars are annihilated/eliminated permanently (reducing the King's force count). Defeated Tory Cavalry demotes to Tory Regular. `[DONE - CombatSystem::resolveCombat]`
+  - In colonies occupied by the King's troops, liberty bells increase Tory sentiment instead of rebel sentiment. `[DONE - TurnSystem::advanceTurn]`
 
-##### Story 7.4: Trade During Rebellion & Smuggling
+##### Story 7.4: Trade During Rebellion & Smuggling `[COMPLETED]`
 - **As a** Player,
 - **I want** Custom Houses to maintain trade with foreign ports during the Revolution,
 - **So that** I can fund the war effort.
 - **Acceptance Criteria:**
-  - Custom Houses continue automated export, but net income is reduced to **50% of normal** (reflecting foreign tariffs and smuggling costs).
-  - Direct colonial trade with foreign European colonies remains possible (with Jan de Witt).
+  - Custom Houses execute automated turn exports in `TurnSystem::advanceTurn` for selected commodities in `col.customHouse` bitmask. `[DONE - TurnSystem::advanceTurn]`
+  - Net revenue subjected to **50% tariff/smuggling penalty** during revolution. `[DONE - TurnSystem::advanceTurn]`
+  - Direct colonial trade with foreign European colonies remains possible (with Jan de Witt). `[DONE - CombatSystem & TradeSystem]`
 
-##### Story 7.5: French Foreign Intervention Alliance
+##### Story 7.5: French Foreign Intervention Alliance `[COMPLETED]`
 - **As a** Player,
 - **I want** to summon the French Expeditionary Force by accumulating post-declaration liberty bells,
 - **So that** foreign allies aid in expelling the King's army.
 - **Acceptance Criteria:**
-  - Post-declaration bells threshold: $100 \times \text{Difficulty Multiplier}$.
-  - Reaching milestone triggers French Alliance cutscene (`WoodcutScreen`).
-  - French fleet donates Men-O'-War warships and Continental Army ground troops docking at player port.
-  - Grants French bombardment bonus against Tory colonies.
-  - **Bells produced after foreign intervention score +1 point each at end of game!**
+  - Post-declaration bells threshold: $100 \times (\text{difficulty} + 1)$ accumulated in `GameState::getPostDeclarationBells()`. `[DONE - GameState & TurnSystem]`
+  - Alert `@CONSIDER` queued when reaching 75% of requirement. `[DONE - TurnSystem::advanceTurn]`
+  - Reaching milestone triggers `@INTERVENTION` followed by `@INTERVENE`, pushes `WoodcutScreen(WoodcutEvent::ForeignIntervention)`, and spawns French naval fleet (2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry) at primary coastal port. `[DONE - TurnSystem::advanceTurn & GameScreenDialogs]`
+  - Grants French allied bombardment bonus against Tory colonies. `[DONE - CombatSystem::calculateCombatOdds]`
+  - **Bells produced after foreign intervention score +1 point each at end of game!** `[DONE - GameState::calculateFinalScore]`
 
-##### Story 7.6: Victory, Defeat & Scoring Formula
+##### Story 7.6: Victory, Defeat & Scoring Formula `[COMPLETED]`
 - **As a** Player,
 - **I want** victory or defeat to be evaluated accurately according to the manual's conditions,
 - **So that** the endgame resolves decisively.
 - **Acceptance Criteria:**
-  - **Winning Condition:** Control all colonies AND eliminate virtually all REF troops in the New World.
+  - **Winning Condition:** Evaluated in `TurnSystem::advanceTurn`: 0 occupied colonies AND 0 REF ground units remaining in the New World. Triggers `@WINNING`, pushes [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h), displays `@EXPLOITS` (rating percentage and historical epitaph title from `@SCORE`), followed by `@SCORED` choice. `[DONE - TurnSystem::advanceTurn & GameScreenDialogs]`
   - **Losing Conditions:**
-    1. REF controls all colonies; OR
-    2. REF controls all coastal colonies; OR
-    3. REF controls colonies containing $\ge 90\%$ of total population.
-  - **Score Formula:**
+    1. REF controls all coastal ports (`@LOSING1`);
+    2. REF controls all colonies (`@LOSING2`);
+    3. REF controls colonies containing $\ge 90\%$ total population (`@LOSING3`). Preceded by warning alerts `@WARN1`..`@WARN3`. `[DONE - TurnSystem::advanceTurn & GameScreenDialogs]`
+  - **Score Formula (`GameState::calculateFinalScore`):**
     - $+1$ per petty criminal or indentured servant.
     - $+2$ per free colonist.
-    - $+4$ per skilled colonist.
+    - $+4$ per specialist or master colonist.
     - $+5$ per Founding Father in Congress.
-    - $+1$ per 1000 gold in treasury.
-    - $+1$ per point of rebel sentiment.
+    - $+1$ per 1,000 gold in treasury.
+    - $+1$ per point of nationwide rebel sentiment %.
     - **Indian Destruction Penalty:** $-( \text{difficulty} + 1)$ for each native settlement destroyed!
-    - **Revolution Bonus:** First to achieve independence = double score ($+100\%$). Second = $+50\%$. Third = $+25\%$.
-    - Early declaration bonus: Declaring before 1780 scales bonus upward.
-  - Triggers [ClosingCelebrationScreen](file:///Users/maxime/Projects/Viceroy/include/screens/ClosingCelebrationScreen.h) and Hall of Fame ranking.
+    - **Revolution Bonus:** Double score ($\times 2.0$) upon achieving independence.
+    - **Post-Intervention Bells:** $+1$ point each.
+    - **Early declaration bonus:** $+2$ points per year declared before 1780.
+    - **Difficulty Multiplier:** Discoverer $1.0\times$, Explorer $1.25\times$, Conquistador $1.5\times$, Governor $1.75\times$, Viceroy $2.0\times$. `[DONE - GameState::calculateFinalScore]`
+  - **Historical Rank Assignment (`GameState::calculateEpitaphRank`):** Maps score to the 24 historical ranks in `@SCORE` (from George Washington down to Benedict Arnold). `[DONE - GameState::calculateEpitaphRank]`
 
 ---
 

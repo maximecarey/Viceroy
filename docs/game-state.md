@@ -82,6 +82,7 @@ Core game progression and settings.
 | `expeditionaryForce[4]` | uint16_t[] | King's expeditionary force: Regulars, Cavalry, Man-O-War, Artillery |
 | `countdown[16]` | uint16_t[] | Various game timers |
 | `events` | EventFlags | Woodcut events that have been shown |
+| `unkb[2]` | uint8_t[] | Revolution flags and status byte (`unkb[0]` bitmask: Revolution active, Intervention, Victory/Defeat) |
 
 #### Difficulty Enum
 
@@ -139,6 +140,16 @@ Core game progression and settings.
 | `colonyBurning` | Colony attacked |
 | `colonyDestroyed` | Colony destroyed |
 | `indianRaid` | Indian raid occurred |
+
+#### Revolution Status Flags (`unkb[0]`)
+
+| Mask | Flag / Accessor | Description |
+|:---:|---|---|
+| `0x01` | `isRevolution()` / `setRevolution()` | Set when Declaration of Independence is declared. Closes European docks; begins War of Independence. |
+| `0x02` | `isIndependenceSigned()` / `isForeignInterventionOccurred()` | Set when Declaration ceremony is signed or French alliance active. |
+| `0x04` | `isInterventionConsidered()` | Set when post-declaration bells reach 75% of threshold, prompting royal concern alert `@CONSIDER`. |
+| `0x10` | `isRevolutionVictory()` | Set when all colonies are liberated and all REF ground units are defeated (`@WINNING`). |
+| `0x20` | `isRevolutionDefeat()` | Set when REF conquers all colonies, all ports, or $\ge 90\%$ population (`@LOSING1`..`@LOSING3`). |
 
 ---
 

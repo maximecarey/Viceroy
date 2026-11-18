@@ -398,6 +398,36 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 }
             }
         }
+
+        // E. Custom House automated export (Story 7.4 & manual pp. 58, 87)
+        if (col.buildings.customHouse > 0 && col.nation < 4) {
+            uint16_t customHouseBits = 0;
+            std::memcpy(&customHouseBits, &col.customHouse, sizeof(uint16_t));
+            auto nat = static_cast<Colonize::Nation>(col.nation);
+            const bool isRev = state.isRevolution();
+            const int taxRate = isRev ? 0 : state.getTaxRate(nat);
+
+            for (int s = 1; s < 16; ++s) {
+                if (((customHouseBits >> s) & 1) != 0 && col.stock[s] > 0) {
+                    const int exportAmount = std::min<int>(col.stock[s], 100);
+                    const int unitPrice = state.getEuroPrice(nat, static_cast<Colonize::CargoType>(s));
+                    if (unitPrice > 0) {
+                        int grossRevenue = (exportAmount * unitPrice);
+                        int netRevenue = 0;
+                        if (isRev) {
+                            // Story 7.4: Net income reduced to 50% during revolution due to smuggling/tariffs
+                            netRevenue = grossRevenue / 2;
+                        } else {
+                            netRevenue = (grossRevenue * (100 - taxRate)) / 100;
+                        }
+                        col.stock[s] = static_cast<int16_t>(col.stock[s] - exportAmount);
+                        state.setGold(nat, state.getGold(nat) + netRevenue);
+                        state.setTradeTons(nat, static_cast<Colonize::CargoType>(s),
+                            state.getTradeTons(nat, static_cast<Colonize::CargoType>(s)) + exportAmount);
+                    }
+                }
+            }
+        }
     }
 
     // 2. Unit Turn Reset & Action Advancement (movement reset, pioneer work, fortify upgrades, auto-sentry on boats)
@@ -578,6 +608,413 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 } else {
                     // AI nominates best candidate
                     CongressSystem::nominateCandidate(state, nation, candidates.front());
+                }
+            }
+        }
+
+        // Story 7.2: King REF scaling before revolution
+        if (!state.isRevolution() && static_cast<int>(nation) == humanNation) {
+            uint32_t currentBells = state.getLibertyBellsTotal(nation);
+            uint32_t lastBells = state.getLastKingBuyBells();
+            if (currentBells >= lastBells + 100) {
+                // Add unit to Royal Expeditionary Force:
+                // 0: Regulars, 1: Cavalry, 2: Artillery, 3: Man-O-War
+                static int cycle = 0;
+                int unitChoice = (cycle % 10 < 5) ? 0 : ((cycle % 10 < 8) ? 1 : ((cycle % 10 == 8) ? 2 : 3));
+                cycle++;
+                state.setExpeditionaryForce(unitChoice, state.getExpeditionaryForce(unitChoice) + 1);
+                state.setLastKingBuyBells(currentBells);
+
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::KingBuyForce;
+                alert.dialogName = "KINGBUY";
+                static const char* kUnitNames[] = { "Royal Regulars", "Royal Cavalry", "Artillery", "Man-O'-War" };
+                alert.placeholderString0 = kUnitNames[unitChoice];
+                result.alerts.push_back(alert);
+            }
+        }
+
+        // Story 7.5: Post-declaration bells & French Foreign Intervention
+        if (state.isRevolution() && static_cast<int>(nation) == humanNation) {
+            int bellsThisTurn = state.getLibertyBellsLastTurn(nation);
+            if (!state.isForeignInterventionOccurred()) {
+                state.addPostDeclarationBells(bellsThisTurn);
+                int totalPostBells = state.getPostDeclarationBells();
+                int threshold = state.getInterventionBellsThreshold();
+                if (threshold == 0) {
+                    threshold = 100 * (static_cast<int>(state.getDifficulty()) + 1);
+                    state.setInterventionBellsThreshold(threshold);
+                }
+
+                // Advisory notification in the turn following declaration
+                if (!state.isInterventionConsidered()) {
+                    state.setInterventionConsidered(true);
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::InterventionConsidered;
+                    alert.dialogName = "CONSIDER";
+                    alert.placeholderString0 = "France";
+                    alert.placeholderNumber0 = (totalPostBells < threshold) ? (threshold - totalPostBells) : 0;
+                    result.alerts.push_back(alert);
+                }
+
+                if (totalPostBells >= threshold) {
+                    state.setForeignInterventionOccurred(true);
+
+                    // Find largest friendly coastal port colony
+                    int bestPortIdx = -1;
+                    int maxPop = -1;
+                    for (size_t c = 0; c < state.getColonies().size(); ++c) {
+                        const auto& col = state.getColonies()[c];
+                        if (col.nation == humanNation && col.population > maxPop) {
+                            maxPop = col.population;
+                            bestPortIdx = static_cast<int>(c);
+                        }
+                    }
+
+                    std::string portName = "Colony";
+                    int spawnX = 10, spawnY = 10;
+                    if (bestPortIdx >= 0) {
+                        const auto& portCol = state.getColonies()[bestPortIdx];
+                        portName = portCol.name;
+                        spawnX = portCol.x;
+                        spawnY = portCol.y;
+                    }
+
+                    // Alert 1: @INTERVENTION
+                    TurnAlert alertIntervene;
+                    alertIntervene.kind = TurnAlertKind::ForeignIntervention;
+                    alertIntervene.dialogName = "INTERVENTION";
+                    alertIntervene.placeholderString0 = "France";
+                    alertIntervene.placeholderString1 = state.getPlayer(humanNation).country;
+                    alertIntervene.placeholderString2 = "French General Lafayette";
+                    alertIntervene.placeholderString3 = portName;
+                    alertIntervene.placeholderString4 = "French";
+                    result.alerts.push_back(alertIntervene);
+
+                    // Alert 2: @INTERVENE
+                    TurnAlert alertArrival;
+                    alertArrival.kind = TurnAlertKind::InterventionForceArrived;
+                    alertArrival.dialogName = "INTERVENE";
+                    alertArrival.placeholderString0 = portName;
+                    alertArrival.placeholderString1 = "French";
+                    result.alerts.push_back(alertArrival);
+
+                    // Donate 2 Men-O'-War warships + 2 Continental Army + 2 Continental Cavalry
+                    for (int m = 0; m < 2; ++m) {
+                        Colonize::UnitData mow{};
+                        mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+                        mow.owner = humanNation;
+                        mow.x = spawnX;
+                        mow.y = spawnY;
+                        state.addUnit(mow);
+                    }
+                    for (int c = 0; c < 2; ++c) {
+                        Colonize::UnitData ca{};
+                        ca.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
+                        ca.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+                        ca.owner = humanNation;
+                        ca.x = spawnX;
+                        ca.y = spawnY;
+                        state.addUnit(ca);
+
+                        Colonize::UnitData cc{};
+                        cc.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
+                        cc.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+                        cc.owner = humanNation;
+                        cc.x = spawnX;
+                        cc.y = spawnY;
+                        state.addUnit(cc);
+                    }
+                }
+            } else {
+                // Post-intervention bells score +1 point each
+                state.addPostInterventionBells(bellsThisTurn);
+            }
+        }
+
+        // Royal Expeditionary Force Amphibious Landings (Story 7.2 / INVASION)
+        if (state.isRevolution() && static_cast<int>(nation) == humanNation &&
+            !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
+            int refPoolTotal = 0;
+            for (int t = 0; t < 4; ++t) {
+                refPoolTotal += state.getExpeditionaryForce(t);
+            }
+            int refUnitsOnMap = 0;
+            for (const auto& u : state.getUnits()) {
+                if (u.type != 0xFF) {
+                    if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
+                        u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
+                        ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
+                          u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.unk04 != 0)) {
+                        refUnitsOnMap++;
+                    }
+                }
+            }
+
+            if (refPoolTotal > 0 && (refUnitsOnMap == 0 || (state.getTurn() % 3 == 0))) {
+                // Find a coastal rebel colony to target
+                int targetColonyIdx = -1;
+                int maxPop = -1;
+                for (size_t c = 0; c < state.getColonies().size(); ++c) {
+                    const auto& col = state.getColonies()[c];
+                    if (col.nation == humanNation && col.population > maxPop) {
+                        maxPop = col.population;
+                        targetColonyIdx = static_cast<int>(c);
+                    }
+                }
+
+                if (targetColonyIdx >= 0) {
+                    const auto& targetCol = state.getColonies()[targetColonyIdx];
+                    static const int dx[] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+                    static const int dy[] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+                    int waterX = -1, waterY = -1;
+                    int landX = -1, landY = -1;
+
+                    for (int dir = 0; dir < 8; ++dir) {
+                        int nx = targetCol.x + dx[dir];
+                        int ny = targetCol.y + dy[dir];
+                        if (nx < 0 || ny < 0 || nx >= Colonize::MAP_WIDTH || ny >= Colonize::MAP_HEIGHT) continue;
+                        if (MovementSystem::isWaterTile(state, nx, ny)) {
+                            if (waterX < 0) { waterX = nx; waterY = ny; }
+                        } else {
+                            if (landX < 0) { landX = nx; landY = ny; }
+                        }
+                    }
+
+                    if (waterX < 0) { waterX = targetCol.x; waterY = targetCol.y; }
+                    if (landX < 0) { landX = targetCol.x; landY = targetCol.y; }
+
+                    int landRegulars = std::min(4, static_cast<int>(state.getExpeditionaryForce(0)));
+                    int landCavalry = std::min(2, static_cast<int>(state.getExpeditionaryForce(1)));
+                    int landArtillery = std::min(1, static_cast<int>(state.getExpeditionaryForce(2)));
+                    int landMoW = std::min(1, static_cast<int>(state.getExpeditionaryForce(3)));
+
+                    if (refPoolTotal <= 6) {
+                        landRegulars = state.getExpeditionaryForce(0);
+                        landCavalry = state.getExpeditionaryForce(1);
+                        landArtillery = state.getExpeditionaryForce(2);
+                        landMoW = state.getExpeditionaryForce(3);
+                    }
+
+                    state.setExpeditionaryForce(0, state.getExpeditionaryForce(0) - landRegulars);
+                    state.setExpeditionaryForce(1, state.getExpeditionaryForce(1) - landCavalry);
+                    state.setExpeditionaryForce(2, state.getExpeditionaryForce(2) - landArtillery);
+                    state.setExpeditionaryForce(3, state.getExpeditionaryForce(3) - landMoW);
+
+                    for (int m = 0; m < landMoW; ++m) {
+                        Colonize::UnitData mow{};
+                        mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+                        mow.owner = humanNation;
+                        mow.unk04 = 0xF;
+                        mow.x = waterX;
+                        mow.y = waterY;
+                        state.addUnit(mow);
+                    }
+
+                    for (int r = 0; r < landRegulars; ++r) {
+                        Colonize::UnitData reg{};
+                        reg.type = static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
+                        reg.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+                        reg.owner = humanNation;
+                        reg.unk04 = 0xF;
+                        reg.x = landX;
+                        reg.y = landY;
+                        state.addUnit(reg);
+                    }
+                    for (int c = 0; c < landCavalry; ++c) {
+                        Colonize::UnitData cav{};
+                        cav.type = static_cast<uint8_t>(Colonize::UnitType::ToryCavalry);
+                        cav.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+                        cav.owner = humanNation;
+                        cav.unk04 = 0xF;
+                        cav.x = landX;
+                        cav.y = landY;
+                        state.addUnit(cav);
+                    }
+                    for (int a = 0; a < landArtillery; ++a) {
+                        Colonize::UnitData art{};
+                        art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+                        art.owner = humanNation;
+                        art.unk04 = 0xF;
+                        art.x = landX;
+                        art.y = landY;
+                        state.addUnit(art);
+                    }
+
+                    TurnAlert alertInvasion;
+                    alertInvasion.kind = TurnAlertKind::RevolutionInvasionWave;
+                    alertInvasion.dialogName = "INVASION";
+                    alertInvasion.placeholderString0 = targetCol.name;
+                    alertInvasion.tileX = landX;
+                    alertInvasion.tileY = landY;
+                    result.alerts.push_back(alertInvasion);
+                }
+            }
+        }
+
+        // Tory Uprising in colonies with low SoL (Story 7.3 / TORYUPRISING)
+        if (state.isRevolution() && static_cast<int>(nation) == humanNation &&
+            !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
+            for (auto& col : state.getColonies()) {
+                if (col.nation == humanNation && col.population >= 3) {
+                    const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+                    if (solPct <= 70 && (state.getTurn() % 5 == 1)) {
+                        int toryUnits = std::max(1, (col.population * (100 - solPct)) / 100);
+                        toryUnits = std::min(toryUnits, 3);
+
+                        static const int dx[] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+                        static const int dy[] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+                        int landX = col.x, landY = col.y;
+                        for (int dir = 0; dir < 8; ++dir) {
+                            int nx = col.x + dx[dir];
+                            int ny = col.y + dy[dir];
+                            if (nx >= 0 && ny >= 0 && nx < Colonize::MAP_WIDTH && ny < Colonize::MAP_HEIGHT) {
+                                if (!MovementSystem::isWaterTile(state, nx, ny)) {
+                                    landX = nx;
+                                    landY = ny;
+                                    break;
+                                }
+                            }
+                        }
+
+                        for (int u = 0; u < toryUnits; ++u) {
+                            Colonize::UnitData militia{};
+                            militia.type = (u == 0 && toryUnits >= 2) ?
+                                static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) :
+                                static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
+                            militia.owner = humanNation;
+                            militia.unk04 = 0xF;
+                            militia.x = landX;
+                            militia.y = landY;
+                            state.addUnit(militia);
+                        }
+
+                        TurnAlert alertTory;
+                        alertTory.kind = TurnAlertKind::RevolutionToryUprising;
+                        alertTory.dialogName = "TORYUPRISING";
+                        alertTory.placeholderString0 = col.name;
+                        alertTory.tileX = landX;
+                        alertTory.tileY = landY;
+                        result.alerts.push_back(alertTory);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Story 7.6: Revolution Victory & Defeat conditions
+        if (state.isRevolution() && static_cast<int>(nation) == humanNation &&
+            !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
+            int totalHumanColonies = 0;
+            int humanControlledColonies = 0;
+            int humanControlledPorts = 0;
+            int enemyControlledColonies = 0;
+            int humanPop = 0;
+            int enemyPop = 0;
+
+            for (const auto& col : state.getColonies()) {
+                if (col.nation == humanNation) {
+                    totalHumanColonies++;
+                    humanControlledColonies++;
+                    humanPop += col.population;
+                    if (col.buildings.docks >= 1 || col.buildings.customHouse >= 1) {
+                        humanControlledPorts++;
+                    }
+                } else if (col.nation != humanNation && col.nation < 4) {
+                    enemyControlledColonies++;
+                    enemyPop += col.population;
+                }
+            }
+
+            int totalPop = humanPop + enemyPop;
+
+            // Defeat Condition 1: Lost all colonies
+            if (humanControlledColonies == 0 && totalHumanColonies > 0) {
+                state.setRevolutionDefeat(true);
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RevolutionDefeatColonies;
+                alert.dialogName = "LOSING2";
+                alert.placeholderString0 = state.getPlayer(humanNation).country;
+                alert.placeholderString1 = state.getPlayer(humanNation).name;
+                alert.placeholderString2 = "Europe";
+                result.alerts.push_back(alert);
+                result.isGameOver = true;
+            }
+            // Defeat Condition 2: Lost all ports
+            else if (humanControlledPorts == 0 && totalHumanColonies > 0 && enemyControlledColonies > 0) {
+                state.setRevolutionDefeat(true);
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RevolutionDefeatPorts;
+                alert.dialogName = "LOSING1";
+                alert.placeholderString0 = state.getPlayer(humanNation).country;
+                alert.placeholderString1 = state.getPlayer(humanNation).name;
+                alert.placeholderString2 = "Europe";
+                result.alerts.push_back(alert);
+                result.isGameOver = true;
+            }
+            // Defeat Condition 3: Enemy controls >= 90% of population
+            else if (totalPop > 0 && (enemyPop * 100 / totalPop) >= 90) {
+                state.setRevolutionDefeat(true);
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RevolutionDefeatPopulation;
+                alert.dialogName = "LOSING3";
+                alert.placeholderString0 = state.getPlayer(humanNation).country;
+                alert.placeholderString1 = state.getPlayer(humanNation).name;
+                alert.placeholderString2 = "Europe";
+                result.alerts.push_back(alert);
+                result.isGameOver = true;
+            }
+            // Warnings before defeat
+            else {
+                if (humanControlledPorts == 1 && totalHumanColonies > 1) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::RevolutionWarningPorts;
+                    alert.dialogName = "WARN1";
+                    alert.placeholderString0 = state.getPlayer(humanNation).country;
+                    alert.placeholderNumber0 = 1;
+                    result.alerts.push_back(alert);
+                }
+                if (humanControlledColonies == 1 && totalHumanColonies > 1) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::RevolutionWarningColonies;
+                    alert.dialogName = "WARN2";
+                    alert.placeholderString0 = state.getPlayer(humanNation).country;
+                    alert.placeholderNumber1 = 1;
+                    result.alerts.push_back(alert);
+                }
+                if (totalPop > 0 && (enemyPop * 100 / totalPop) >= 75) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::RevolutionWarningPopulation;
+                    alert.dialogName = "WARN3";
+                    alert.placeholderString0 = state.getPlayer(humanNation).country;
+                    alert.placeholderNumber2 = (enemyPop * 100 / totalPop);
+                    result.alerts.push_back(alert);
+                }
+
+                // Victory Condition: Control all colonies AND all REF units eliminated
+                int remainingRefUnits = 0;
+                for (const auto& u : state.getUnits()) {
+                    if (u.type != 0xFF) {
+                        if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
+                            u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
+                            ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
+                              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.unk04 != 0)) {
+                            remainingRefUnits++;
+                        }
+                    }
+                }
+                for (int t = 0; t < 4; ++t) {
+                    remainingRefUnits += state.getExpeditionaryForce(t);
+                }
+
+                if (enemyControlledColonies == 0 && remainingRefUnits == 0 && humanControlledColonies > 0) {
+                    state.setRevolutionVictory(true);
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::RevolutionVictory;
+                    alert.dialogName = "WINNING";
+                    alert.placeholderString0 = state.getPlayer(humanNation).name;
+                    alert.placeholderString1 = state.getPlayer(humanNation).country;
+                    result.alerts.push_back(alert);
                 }
             }
         }

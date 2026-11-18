@@ -31,6 +31,23 @@ enum class TurnAlertKind {
     FoundingFatherElected,
     ConvertsLostFaith,
     MercenaryOffer,
+    RevolutionIndependence,
+    RevolutionMobilize,
+    RevolutionSeizure,
+    RevolutionAmbushHint,
+    RevolutionInvasionWave,
+    RevolutionToryUprising,
+    KingBuyForce,
+    InterventionConsidered,
+    ForeignIntervention,
+    InterventionForceArrived,
+    RevolutionDefeatColonies,
+    RevolutionDefeatPorts,
+    RevolutionDefeatPopulation,
+    RevolutionWarningPorts,
+    RevolutionWarningColonies,
+    RevolutionWarningPopulation,
+    RevolutionVictory,
     GameOver
 };
 
@@ -43,8 +60,10 @@ struct TurnAlert {
     std::string placeholderString1;
     std::string placeholderString2;
     std::string placeholderString3;
+    std::string placeholderString4;
     uint32_t placeholderNumber0 = 0;
     uint32_t placeholderNumber1 = 0;
+    uint32_t placeholderNumber2 = 0;
     int colonyIndex = -1;
     int tileX = -1;
     int tileY = -1;

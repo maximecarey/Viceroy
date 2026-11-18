@@ -1,4 +1,5 @@
 #include "screens/GameScreen.h"
+#include "screens/DeclarationSignatureScreen.h"
 #include "managers/SoundManager.h"
 #include "UnitActionSystem.h"
 #include "game/MovementSystem.h"
@@ -186,7 +187,41 @@ void GameScreen::openLoadGameDialog() {
 
 
 void GameScreen::openDeclareDialog() {
-    openDialogByName(kDeclareDialog);
+    auto& state = gameState();
+    if (state.isRevolution()) {
+        openDialogByName("ALREADYREVOLUTION");
+        return;
+    }
+
+    const auto humanNation = state.getHumanNation();
+    int solPct = state.calculateRebelSentiment(humanNation);
+    if (solPct < 50) {
+        // @TOOTORY: Only {%NUMBER0%%} of the colonists support the independence movement...
+        if (!getDialogManager()) return;
+        auto dlg = getDialogManager()->createDialog("TOOTORY");
+        if (dlg) {
+            dlg->setPlaceholder("%NUMBER0%", std::to_string(solPct) + "%");
+            dlg->setPlaceholder("%NUMBER0", std::to_string(solPct));
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    // @DECLARE: Shall we declare our independence from {%STRING0}, Your Excellency?
+    if (!getDialogManager()) return;
+    auto dlg = getDialogManager()->createDialog(kDeclareDialog);
+    if (dlg) {
+        std::string countryName = "England";
+        if (getGameData()) {
+            if (const auto* country = getGameData()->getCountryByIndex(static_cast<int>(humanNation))) {
+                countryName = country->name;
+            }
+        }
+        dlg->setPlaceholder("%STRING0", countryName);
+        _activeDialog = std::move(dlg);
+        _mapViewport.markMapDirty();
+    }
 }
 
 void GameScreen::openRetireDialog() {
@@ -845,6 +880,133 @@ void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
 
 void GameScreen::onDeclareDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+    closeActiveDialog();
+
+    if (optionIndex == 1) { // "Yes! Give me liberty or give me death!"
+        auto& state = gameState();
+        const auto humanNation = state.getHumanNation();
+        const int nationIdx = static_cast<int>(humanNation);
+        std::string leaderName = state.getPlayer(nationIdx).name;
+        std::string countryName = state.getPlayer(nationIdx).country;
+        if (leaderName.empty()) {
+            leaderName = "Washington";
+        }
+        if (countryName.empty()) {
+            countryName = "United States of America";
+        }
+
+        pushScreen(std::make_unique<DeclarationSignatureScreen>(
+            leaderName, countryName,
+            [this, leaderName]() {
+                executeDeclarationOfIndependence(leaderName);
+            }
+        ));
+    }
+}
+
+void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName) {
+    auto& state = gameState();
+    state.setRevolution(true);
+    state.setIndependenceSigned(true);
+
+    const auto humanNation = state.getHumanNation();
+    const uint8_t nationIdx = static_cast<uint8_t>(humanNation);
+
+    // 1. Continental Army muster from Veteran Soldiers & Dragoons across colonies
+    for (const auto& col : state.getColonies()) {
+        if (col.nation != nationIdx) continue;
+        int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+        if (solPct < 50) continue;
+
+        std::vector<int> vetIndices;
+        for (size_t uIdx = 0; uIdx < state.getUnits().size(); ++uIdx) {
+            auto& u = state.getUnits()[uIdx];
+            if (u.owner != nationIdx) continue;
+            if (u.x == col.x && u.y == col.y) {
+                const auto uType = static_cast<Colonize::UnitType>(u.type);
+                if (uType == Colonize::UnitType::Dragoon || uType == Colonize::UnitType::Soldier ||
+                    u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon) ||
+                    u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) {
+                    vetIndices.push_back(static_cast<int>(uIdx));
+                }
+            }
+        }
+
+        if (vetIndices.empty()) continue;
+
+        int numToPromote = std::max(1, static_cast<int>((vetIndices.size() * solPct + 50) / 100));
+        numToPromote = std::min(numToPromote, static_cast<int>(vetIndices.size()));
+
+        std::string lastPromotedType = "Soldiers";
+        for (int i = 0; i < numToPromote; ++i) {
+            auto& u = state.getUnits()[vetIndices[i]];
+            const auto uType = static_cast<Colonize::UnitType>(u.type);
+            if (uType == Colonize::UnitType::Dragoon || u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+                u.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
+                lastPromotedType = "Dragoons";
+            } else {
+                u.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
+                lastPromotedType = "Soldiers";
+            }
+        }
+
+        TurnAlert alert;
+        alert.kind = TurnAlertKind::RevolutionMobilize;
+        alert.dialogName = (numToPromote == 1) ? "MOBILIZE" : "MOBILIZE2";
+        alert.placeholderString0 = col.name;
+        alert.placeholderString1 = lastPromotedType;
+        alert.placeholderNumber0 = static_cast<uint32_t>(numToPromote);
+        alert.tileX = col.x;
+        alert.tileY = col.y;
+        _turnAlerts.push_back(alert);
+    }
+
+    // 2. Seize player ships / units stranded in European ports or sailing to/from Europe
+    std::vector<int> seizedIndices;
+    for (size_t uIdx = 0; uIdx < state.getUnits().size(); ++uIdx) {
+        auto& u = state.getUnits()[uIdx];
+        if (u.owner != nationIdx) continue;
+        if (u.getEuropeTransitState() != Colonize::EuropeTransitState::None) {
+            seizedIndices.push_back(static_cast<int>(uIdx));
+            const bool isNaval = getGameData() ? MovementSystem::isNavalUnit(*getGameData(), u.type) : false;
+            std::string unitTypeName = "Ship";
+            if (getGameData()) {
+                if (const auto* ut = getGameData()->getUnitByIndex(u.type)) {
+                    unitTypeName = ut->name;
+                }
+            }
+
+            TurnAlert alert;
+            alert.kind = TurnAlertKind::RevolutionSeizure;
+            alert.dialogName = isNaval ? "SEIZURESEA" : "SEIZURELAND";
+            alert.placeholderString0 = unitTypeName;
+            _turnAlerts.push_back(alert);
+        }
+    }
+    // Remove seized units in reverse index order
+    for (auto it = seizedIndices.rbegin(); it != seizedIndices.rend(); ++it) {
+        state.removeUnit(*it);
+    }
+
+    // 3. Ambush tactics hint dialog
+    TurnAlert ambushAlert;
+    ambushAlert.kind = TurnAlertKind::RevolutionAmbushHint;
+    ambushAlert.dialogName = "AMBUSHHINT";
+    _turnAlerts.push_back(ambushAlert);
+
+    // 4. Show @INDEPENDENCE proclamation dialog
+    if (getDialogManager()) {
+        auto dlg = getDialogManager()->createDialog("INDEPENDENCE");
+        if (dlg) {
+            dlg->setPlaceholder("%STRING0", leaderName);
+            dlg->setOptionActivatedCallback([this](Dialog&, int) {
+                closeActiveDialog();
+                processNextTurnAlert();
+            });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+    }
 }
 
 void GameScreen::onRetireDialogActivated(Dialog& dialog, int optionIndex) {

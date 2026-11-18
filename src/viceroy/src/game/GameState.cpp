@@ -612,6 +612,21 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     // Default colony report options
     _header.colonyReportOptions.reportFoodShortages = 1;
     _header.colonyReportOptions.reportRawMaterialsShortages = 1;
+
+    // Baseline Royal Expeditionary Force scaled by difficulty
+    int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
+    static const uint16_t kDefRegulars[]  = {15, 17, 21, 25, 31};
+    static const uint16_t kDefCavalry[]   = { 5,  6,  9, 11, 14};
+    static const uint16_t kDefArtillery[] = { 2,  3,  4,  5,  7};
+    static const uint16_t kDefManOfWar[]  = { 2,  2,  3,  4,  4};
+    _header.expeditionaryForce[0] = kDefRegulars[diff];
+    _header.expeditionaryForce[1] = kDefCavalry[diff];
+    _header.expeditionaryForce[2] = kDefArtillery[diff];
+    _header.expeditionaryForce[3] = kDefManOfWar[diff];
+    _header.numbers07[0] = kDefRegulars[diff];
+    _header.numbers07[1] = kDefCavalry[diff];
+    _header.numbers07[2] = kDefArtillery[diff];
+    _header.numbers07[3] = kDefManOfWar[diff];
 }
 
 void GameState::initializePlayers(Colonize::Nation humanNation, const std::string& leaderName) {
@@ -680,6 +695,118 @@ void GameState::generateEmptyOceanMap() {
             }
         }
     }
+}
+
+int GameState::calculateRebelSentiment(Colonize::Nation nation) const {
+    const int nationIdx = static_cast<int>(nation);
+    int totalPop = 0;
+    int totalRebels = 0;
+    const bool hasBolivar = hasFoundingFather(static_cast<uint8_t>(nationIdx), Colonize::FoundingFatherId::SimonBolivar);
+    for (const auto& col : _colonies) {
+        if (col.nation == nationIdx) {
+            uint32_t rebels = col.rebelDividend;
+            uint32_t divisor = col.rebelDivisor;
+            int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
+            if (hasBolivar) {
+                solPct += 20;
+            }
+            solPct = std::clamp(solPct, 0, 100);
+            int rebelPop = (col.population * solPct + 50) / 100;
+            if (solPct > 0 && rebelPop == 0) {
+                rebelPop = 1;
+            }
+            totalPop += col.population;
+            totalRebels += rebelPop;
+        }
+    }
+    return (totalPop > 0) ? std::clamp((totalRebels * 100) / totalPop, 0, 100) : 0;
+}
+
+int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::GameData& /*gameData*/) const {
+    const int natIdx = static_cast<int>(nation);
+    int popScore = 0;
+
+    // 1. Population score across colonies
+    for (const auto& col : _colonies) {
+        if (col.nation == natIdx) {
+            for (int i = 0; i < col.population && i < 32; ++i) {
+                uint8_t prof = col.profession[i];
+                if (prof == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
+                    prof == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
+                    popScore += 1;
+                } else if (prof == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
+                    popScore += 2;
+                } else {
+                    popScore += 4; // Specialist
+                }
+            }
+        }
+    }
+
+    // 2. Units on map
+    for (const auto& u : _units) {
+        if (u.type != 0xFF && u.owner == natIdx) {
+            if (u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
+                if (u.profession == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
+                    u.profession == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
+                    popScore += 1;
+                } else if (u.profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
+                    popScore += 2;
+                } else {
+                    popScore += 4;
+                }
+            }
+        }
+    }
+
+    // 3. Continental Congress: +5 per Founding Father
+    int fatherCount = 0;
+    for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
+        if (getFoundingFatherOwner(i) == natIdx) {
+            fatherCount++;
+        }
+    }
+    int congressScore = fatherCount * 5;
+
+    // 4. Treasury: +1 per 1000 gold
+    int treasuryScore = getGold(nation) / 1000;
+
+    // 5. Rebel Sentiment: +1 per 1% sentiment
+    int rebelScore = calculateRebelSentiment(nation);
+
+    // 6. Indian Destruction Penalty: -(difficulty + 1) per burned village
+    int diff = std::clamp(static_cast<int>(getDifficulty()), 0, 4);
+    int burnedPenalty = (diff + 1) * getVillagesBurned(nation);
+
+    int baseScore = popScore + congressScore + treasuryScore + rebelScore - burnedPenalty;
+    if (baseScore < 0) baseScore = 0;
+
+    // 7. Revolution Bonus: Double score (x2.0) if achieved independence
+    float revMultiplier = 1.0f;
+    if (isIndependenceSigned() || isRevolutionVictory()) {
+        revMultiplier = 2.0f;
+    }
+
+    // Post-intervention bells: +1 point each
+    int postInterventionBells = getPostInterventionBells();
+
+    // Early declaration bonus (before 1780: +2 points per year)
+    int earlyBonus = 0;
+    if (isIndependenceSigned() && _header.year < 1780) {
+        earlyBonus = (1780 - _header.year) * 2;
+    }
+
+    // Difficulty multiplier: Discoverer 1.0, Explorer 1.25, Conquistador 1.5, Governor 1.75, Viceroy 2.0
+    float diffMult = 1.0f + (diff * 0.25f);
+
+    int finalScore = static_cast<int>(std::round((baseScore * revMultiplier + postInterventionBells + earlyBonus) * diffMult));
+    return std::max(0, finalScore);
+}
+
+int GameState::calculateEpitaphRank(int score) const {
+    // 24 ranks (0..23). Rating percentage typically 0..150%+, clamp score / 45 to 0..23
+    int rank = score / 45;
+    return std::clamp(rank, 0, 23);
 }
 
 } // namespace Viceroy

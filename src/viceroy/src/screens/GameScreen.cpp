@@ -6,6 +6,7 @@
 #include "screens/LaborAdviserScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
+#include "screens/ClosingCelebrationScreen.h"
 #include "models/Colony.h"
 #include "MovementSystem.h"
 #include "FogOfWarSystem.h"
@@ -1526,8 +1527,73 @@ void GameScreen::processNextTurnAlert() {
             if (!dlg) {
                 dlg = std::make_unique<Dialog>(spec);
             }
+        } else if (alert.kind == TurnAlertKind::RevolutionVictory) {
+            dlg = getDialogManager() ? getDialogManager()->createDialog("WINNING") : nullptr;
+            if (dlg) {
+                dlg->setPlaceholder("%STRING0", alert.placeholderString0);
+                dlg->setPlaceholder("%STRING1", alert.placeholderString1);
+                dlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    closeActiveDialog();
+                    // Push ClosingCelebrationScreen
+                    pushScreen(std::make_unique<ClosingCelebrationScreen>([this]() {
+                        // After celebration, calculate score and show EXPLOITS
+                        const auto nat = gameState().getHumanNation();
+                        const int score = getGameData() ? gameState().calculateFinalScore(nat, *getGameData()) : 100;
+                        const int rankIdx = gameState().calculateEpitaphRank(score);
+                        std::string rankTitle = "A Prestigious Award, %STRING0 Medal of Honor";
+                        if (getDialogManager()) {
+                            if (const auto* scoreEntry = getDialogManager()->getEntry("SCORE")) {
+                                if (rankIdx >= 0 && rankIdx < static_cast<int>(scoreEntry->lines.size())) {
+                                    rankTitle = scoreEntry->lines[rankIdx].getFormattedText();
+                                }
+                            }
+                        }
+                        const std::string leader = gameState().getPlayer(static_cast<int>(nat)).name;
+                        size_t pos = 0;
+                        while ((pos = rankTitle.find("%STRING0", pos)) != std::string::npos) {
+                            rankTitle.replace(pos, 8, leader);
+                            pos += leader.length();
+                        }
+
+                        auto expDlg = getDialogManager() ? getDialogManager()->createDialog("EXPLOITS") : nullptr;
+                        if (expDlg) {
+                            expDlg->setPlaceholder("%NUMBER0%", std::to_string(score) + "%");
+                            expDlg->setPlaceholder("%NUMBER0", std::to_string(score));
+                            expDlg->setPlaceholder("%STRING0", gameState().getPlayer(static_cast<int>(nat)).country);
+                            expDlg->addLine("");
+                            expDlg->addLine(rankTitle);
+                            expDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                                closeActiveDialog();
+                                auto scoredDlg = getDialogManager() ? getDialogManager()->createDialog("SCORED") : nullptr;
+                                if (scoredDlg) {
+                                    scoredDlg->setOptionActivatedCallback([this](Dialog&, int opt) {
+                                        closeActiveDialog();
+                                        if (opt == 0) {
+                                            if (getScreenManager()) {
+                                                getScreenManager()->popScreen();
+                                            }
+                                        } else {
+                                            processNextTurnAlert();
+                                        }
+                                    });
+                                    _activeDialog = std::move(scoredDlg);
+                                    _mapViewport.markMapDirty();
+                                }
+                            });
+                            _activeDialog = std::move(expDlg);
+                            _mapViewport.markMapDirty();
+                        }
+                    }));
+                });
+            }
         } else if (!alert.dialogName.empty() && getDialogManager()) {
             dlg = getDialogManager()->createDialog(alert.dialogName);
+            if (dlg) {
+                dlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    closeActiveDialog();
+                    processNextTurnAlert();
+                });
+            }
         }
 
         if (!dlg) {
@@ -1552,11 +1618,27 @@ void GameScreen::processNextTurnAlert() {
             if (!alert.placeholderString1.empty()) {
                 dlg->setPlaceholder("%STRING1", alert.placeholderString1);
             }
+            if (!alert.placeholderString2.empty()) {
+                dlg->setPlaceholder("%STRING2", alert.placeholderString2);
+            }
+            if (!alert.placeholderString3.empty()) {
+                dlg->setPlaceholder("%STRING3", alert.placeholderString3);
+            }
+            if (!alert.placeholderString4.empty()) {
+                dlg->setPlaceholder("%STRING4", alert.placeholderString4);
+            }
             if (alert.placeholderNumber0 > 0 || alert.kind == TurnAlertKind::FoodDepleting || alert.kind == TurnAlertKind::WarehouseExceeded || alert.kind == TurnAlertKind::NeedTools) {
                 dlg->setPlaceholder("%NUMBER0", std::to_string(alert.placeholderNumber0));
+                dlg->setPlaceholder("%NUMBER0%", std::to_string(alert.placeholderNumber0) + "%");
+                dlg->setPlaceholder("%NUMBER0$", std::to_string(alert.placeholderNumber0));
             }
             if (alert.placeholderNumber1 > 0 || alert.kind == TurnAlertKind::NeedTools) {
                 dlg->setPlaceholder("%NUMBER1", std::to_string(alert.placeholderNumber1));
+                dlg->setPlaceholder("%NUMBER1%", std::to_string(alert.placeholderNumber1) + "%");
+            }
+            if (alert.placeholderNumber2 > 0) {
+                dlg->setPlaceholder("%NUMBER2", std::to_string(alert.placeholderNumber2));
+                dlg->setPlaceholder("%NUMBER2%", std::to_string(alert.placeholderNumber2) + "%");
             }
             _activeDialog = std::move(dlg);
             _mapViewport.markMapDirty();

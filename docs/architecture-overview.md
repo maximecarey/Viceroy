@@ -178,8 +178,8 @@ Stateless or state-operating domain services that mutate `GameState` while query
 - [`CongressScreen.h`](../src/viceroy/include/screens/CongressScreen.h) / `.cpp`: Two-phase Continental Congress sequence (`F3` / Reports menu). Phase 1 renders `REPORT3.PIK` ("CONTINENTAL CONGRESS ACTIVITIES", next candidate with bell progress, national Rebel/Tory sentiment with crown icons, Royal Expeditionary Force composition, and elected fathers list with OK button). Any keypress or mouse click seamlessly transitions to Phase 2 rendering `CCBKGD.PIK` with all 25 elected Founding Fathers composited in authentic Z-index order.
 - [`WoodcutScreen.h`](../src/viceroy/include/screens/WoodcutScreen.h) / `.cpp`: Modal overlay (`isOverlay() == true`) rendering `WOODFRAM.SS`, `WDCUT01.SS`–`WDCUT13.SS`, 3-slice `NAMEPLAT.SS` plaque, `FONT-NP.FF` engraved title from `WOODCUT.TXT`, and milestone fanfare.
 - [`KingAudienceScreen.h`](../src/viceroy/include/screens/KingAudienceScreen.h) / `.cpp`: Royal audience screen (`FONTKING.FF`, track `0x3E`).
-- [`DeclarationSignatureScreen.h`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) / `.cpp`: Declaration of Independence parchment signature animation.
-- [`ClosingCelebrationScreen.h`](../src/viceroy/include/screens/ClosingCelebrationScreen.h) / `.cpp`: Victory celebration sequence (`CLOSING.TXT` + track `0x3D`).
+- [`DeclarationSignatureScreen.h`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) / `.cpp`: Declaration of Independence ceremony screen rendering `assets/DECOIND.PIK` (320x200), animated calligraphic cursive stroke lettering from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparency and pen ascent ($X=126, Y=148$), followed by the signature flourish underline squiggle (`assets/DEC-SQIG.SS`).
+- [`ClosingCelebrationScreen.h`](../src/viceroy/include/screens/ClosingCelebrationScreen.h) / `.cpp`: Victory celebration sequence rendering `CLOSING.TXT` animations with track `0x3D`, followed by the final score rating (`@EXPLOITS`), historical epitaph title from `@SCORE` (24 ranks), and `@SCORED` decision prompt.
 - [`StaticBackgroundScreen.h`](../src/viceroy/include/screens/StaticBackgroundScreen.h) / `.cpp` & [`StubScreen.h`](../src/viceroy/include/screens/StubScreen.h) / `.cpp`: Base/placeholder screens for unimplemented adviser views.
 
 ---
@@ -301,6 +301,8 @@ All code and documentation changes **must** uphold these three core policies:
 | Add or modify overworld unit movement, pathfinding, or transports | `src/viceroy/include/game/MovementSystem.h`, `FogOfWarSystem.h`, `UnitSelectionDialog.h`, `tests/test_movement_system.cpp` |
 | Add or modify unit orders, pioneering, or colony founding | `src/viceroy/include/game/UnitActionSystem.h`, `src/viceroy/src/screens/GameScreenDialogs.cpp`, `tests/test_colony_founding.cpp` |
 | Add or modify colony economics, yields, buildings, or citizen jobs | `src/viceroy/include/models/Colony.h`, `src/viceroy/include/screens/ColonyScreen.h`, `src/viceroy/src/widgets/colony/` |
+| Add or modify combat mechanics, odds, or sieges | `src/viceroy/include/game/CombatSystem.h`, `tests/test_combat_system.cpp` |
+| Add or modify revolution, REF, intervention, or scoring | `src/viceroy/include/game/CombatSystem.h`, `TurnSystem.h`, `GameState.h`, `tests/test_revolution_system.cpp` |
 | Add or modify turn progression, alerts, or woodcuts | `src/viceroy/include/game/TurnSystem.h`, `src/viceroy/include/screens/WoodcutScreen.h`, `tests/test_turn_system.cpp` |
 | Add or modify modal dialogs or advisor portraits | `src/viceroy/include/widgets/Dialog.h`, `src/viceroy/include/rendering/DialogRenderer.h` |
 | Add a new game screen or adviser report | `src/viceroy/include/screens/`, `src/viceroy/include/game/GameAction.h`, `src/viceroy/src/screens/GameScreen.cpp`, `src/viceroy/CMakeLists.txt` |

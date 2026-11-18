@@ -25,6 +25,19 @@ static bool isMilitaryLandUnit(uint8_t type) {
            t == Colonize::UnitType::MountedWarrior;
 }
 
+static bool isToryUnit(const Colonize::UnitData& u) {
+    const auto t = static_cast<Colonize::UnitType>(u.type);
+    if (t == Colonize::UnitType::ToryRegular || t == Colonize::UnitType::ToryCavalry) {
+        return true;
+    }
+    if ((t == Colonize::UnitType::Artillery ||
+         t == Colonize::UnitType::ManOWar) &&
+        (u.unk04 != 0)) {
+        return true;
+    }
+    return false;
+}
+
 static const Colonize::TerrainType* getTerrainAtTile(
     int tileX, int tileY,
     const GameState& gameState,
@@ -205,10 +218,26 @@ CombatIntent CombatSystem::checkCombatIntent(
     const auto& units = state.getUnits();
     for (size_t i = 0; i < units.size(); ++i) {
         const auto& target = units[i];
-        if (target.type == 0xFF || target.owner == attacker->owner) {
+        if (target.type == 0xFF) {
             continue;
         }
         if (target.x != toX || target.y != toY) {
+            continue;
+        }
+
+        // Revolutionary War: Rebel and Tory forces are hostile even if sharing European nation ID
+        if (state.isRevolution()) {
+            const bool isAttackerTory = isToryUnit(*attacker);
+            const bool isTargetTory = isToryUnit(target);
+            if (isAttackerTory != isTargetTory) {
+                intent.targetUnitIndex = static_cast<int>(i);
+                intent.targetNation = target.owner;
+                intent.status = CombatIntentStatus::AttackHostileUnit;
+                return intent;
+            }
+        }
+
+        if (target.owner == attacker->owner) {
             continue;
         }
 
@@ -563,6 +592,44 @@ CombatOdds CombatSystem::calculateCombatOdds(
             col.buildings.stockade >= 1 && attacker && attacker->owner >= 4) {
             odds.defenseModifiers.push_back({ "Artillery vs Natives", 75 });
         }
+
+        // Revolutionary War colony modifiers (Story 7.3)
+        if (state.isRevolution()) {
+            const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+            const bool isAttackerTory = (attacker && isToryUnit(*attacker));
+            const bool isDefenderTory = (defender && isToryUnit(*defender));
+
+            // Popular Support combat bonus: Rebel forces get SoL %, Tory forces get Tory % (100 - SoL %)
+            if (isAttackerTory) {
+                if (100 - solPct > 0) {
+                    odds.attackModifiers.push_back({ "Tory Support", 100 - solPct });
+                }
+            } else {
+                if (solPct > 0) {
+                    odds.attackModifiers.push_back({ "Popular Support", solPct });
+                }
+            }
+
+            if (isDefenderTory) {
+                if (100 - solPct > 0) {
+                    odds.defenseModifiers.push_back({ "Tory Support", 100 - solPct });
+                }
+            } else {
+                if (solPct > 0) {
+                    odds.defenseModifiers.push_back({ "Popular Support", solPct });
+                }
+            }
+
+            // REF Bombardment bonus (+50% for King's troops attacking colony, manual p. 88)
+            if (isAttackerTory) {
+                odds.attackModifiers.push_back({ "REF Bombardment", 50 });
+            }
+
+            // Allied Bombardment bonus (+50% for Rebel troops attacking Tory-held colonies if foreign intervention occurred)
+            if (!isAttackerTory && isDefenderTory && state.isForeignInterventionOccurred()) {
+                odds.attackModifiers.push_back({ "Allied Bombardment", 50 });
+            }
+        }
     }
 
     // 4. Effective Values Computation
@@ -661,8 +728,14 @@ CombatResult CombatSystem::resolveCombat(
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Brave);
             lossType = CombatLossType::Demoted;
             result.dialogName = "DEMOTE";
+        } else if (loserType == Colonize::UnitType::ToryRegular ||
+                   ((loserType == Colonize::UnitType::Artillery ||
+                     loserType == Colonize::UnitType::ManOWar) && loser->unk04 != 0)) {
+            // Royal units are eliminated when defeated in battle
+            lossType = CombatLossType::Captured;
+            shouldRemoveLoser = true;
+            result.dialogName = "DEMOTE";
         } else if (loserType == Colonize::UnitType::Soldier ||
-                   loserType == Colonize::UnitType::ToryRegular ||
                    loserType == Colonize::UnitType::ContinentalArmy) {
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
             lossType = CombatLossType::Demoted;
@@ -896,7 +969,20 @@ CombatResult CombatSystem::resolveCombat(
     if (winner) {
         const auto winType = static_cast<Colonize::UnitType>(winner->type);
         if (winType == Colonize::UnitType::Soldier || winType == Colonize::UnitType::Dragoon) {
-            if (!isVeteran(*winner)) {
+            if (isVeteran(*winner)) {
+                // During revolution, Veteran troops harden into the Continental Army / Cavalry upon victory
+                if (state.isRevolution() && winner->owner < 4) {
+                    if (winType == Colonize::UnitType::Dragoon ||
+                        winner->profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+                        winner->type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
+                        result.dialogName = "CONTINENTAL";
+                    } else if (winType == Colonize::UnitType::Soldier ||
+                               winner->profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) {
+                        winner->type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
+                        result.dialogName = "CONTINENTAL";
+                    }
+                }
+            } else {
                 const bool hasWashington = state.hasFoundingFather(winner->owner, Colonize::FoundingFatherId::GeorgeWashington);
                 if (hasWashington) {
                     winner->profession = (winType == Colonize::UnitType::Dragoon)

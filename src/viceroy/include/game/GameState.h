@@ -243,6 +243,80 @@ public:
 
     uint16_t getExpeditionaryForce(int unitTypeIndex) const;
     void setExpeditionaryForce(int unitTypeIndex, uint16_t count);
+
+    // ========================================================================
+    // Revolution & Independence State (Epic 7)
+    // ========================================================================
+
+    bool isRevolution() const { return (_header.unkb[0] & 0x01) != 0; }
+    void setRevolution(bool rev) {
+        if (rev) {
+            _header.unkb[0] |= 0x01;
+        } else {
+            _header.unkb[0] &= ~0x01;
+        }
+    }
+
+    bool isIndependenceSigned() const { return (_header.unkb[0] & 0x02) != 0; }
+    void setIndependenceSigned(bool signedState) {
+        if (signedState) {
+            _header.unkb[0] |= 0x02;
+        } else {
+            _header.unkb[0] &= ~0x02;
+        }
+    }
+
+    bool isInterventionConsidered() const { return (_header.unkb[0] & 0x04) != 0; }
+    void setInterventionConsidered(bool v) {
+        if (v) _header.unkb[0] |= 0x04;
+        else _header.unkb[0] &= ~0x04;
+    }
+
+    bool isForeignInterventionOccurred() const { return (_header.unkb[0] & 0x08) != 0; }
+    void setForeignInterventionOccurred(bool v) {
+        if (v) _header.unkb[0] |= 0x08;
+        else _header.unkb[0] &= ~0x08;
+    }
+
+    bool isRevolutionVictory() const { return (_header.unkb[0] & 0x10) != 0; }
+    void setRevolutionVictory(bool v) {
+        if (v) _header.unkb[0] |= 0x10;
+        else _header.unkb[0] &= ~0x10;
+    }
+
+    bool isRevolutionDefeat() const { return (_header.unkb[0] & 0x20) != 0; }
+    void setRevolutionDefeat(bool v) {
+        if (v) _header.unkb[0] |= 0x20;
+        else _header.unkb[0] &= ~0x20;
+    }
+
+    int getPostDeclarationBells() const { return getCountdown(14); }
+    void setPostDeclarationBells(int bells) { setCountdown(14, static_cast<uint16_t>(bells)); }
+    void addPostDeclarationBells(int bells) { setCountdown(14, static_cast<uint16_t>(getPostDeclarationBells() + bells)); }
+
+    int getPostInterventionBells() const { return getCountdown(13); }
+    void addPostInterventionBells(int bells) { setCountdown(13, static_cast<uint16_t>(getPostInterventionBells() + bells)); }
+
+    int getInterventionBellsThreshold() const { return getCountdown(15); }
+    void setInterventionBellsThreshold(int bells) { setCountdown(15, static_cast<uint16_t>(bells)); }
+
+    int getLastKingBuyBells() const { return getCountdown(12); }
+    void setLastKingBuyBells(int bells) { setCountdown(12, static_cast<uint16_t>(bells)); }
+
+    /**
+     * Calculate nationwide Sons of Liberty sentiment (0-100%).
+     */
+    int calculateRebelSentiment(Colonize::Nation nation) const;
+
+    /**
+     * Calculate final game score according to official Colonization scoring rules.
+     */
+    int calculateFinalScore(Colonize::Nation nation, const Colonize::GameData& gameData) const;
+
+    /**
+     * Determine historical/humorous epitaph rank index (0-23) from @SCORE.
+     */
+    int calculateEpitaphRank(int score) const;
     
     // ========================================================================
     // Map
