@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10.0)
 project(Viceroy 
-    VERSION 0.2.0 
+    VERSION 0.3.0 
     DESCRIPTION "A clean room reimplementation of Sid Meier's Colonization"
     LANGUAGES C CXX
 )
