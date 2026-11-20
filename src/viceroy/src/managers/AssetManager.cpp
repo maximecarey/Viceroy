@@ -17,6 +17,12 @@ void AssetManager::initialize(SDL_Renderer* renderer, const std::string& assetsP
     if (!_assetsPath.empty() && _assetsPath.back() != '/') {
         _assetsPath += '/';
     }
+
+    // Load CYCLE.DAT if available, keeping cycling disabled (phase 0) until ticked
+    _waterColorCycle = Colonize::ColorCycle{};
+    _waterColorCycle.loadFromFile(getFullPath("CYCLE.DAT"));
+    _waterColorCycle.setEnabled(false);
+    _appliedWaterCycleGeneration = _waterColorCycle.getGeneration();
 }
 
 void AssetManager::setDefaultPalette(std::shared_ptr<Colonize::Palette> palette) {
@@ -132,15 +138,27 @@ std::shared_ptr<const CachedSpriteSheet> AssetManager::loadSpriteSheet(const std
         cached->data = spriteSheetData;
         cached->sprites.reserve(spriteSheetData->getSpriteCount());
         const bool transparentGray = (filename != "TERRAIN.SS" && filename != "WOODTILE.SS");
+        const bool trackWaterCycle = isWaterCycledSpriteSheet(filename) && _waterColorCycle.hasActiveBands();
+        Colonize::Palette effectivePalette = trackWaterCycle ? getEffectiveMapPalette(palette) : *palette;
+
         for (size_t i = 0; i < spriteSheetData->getSpriteCount(); ++i) {
             const auto& sprite = spriteSheetData->getSprite(i);
             int width = sprite.getWidth();
             int height = sprite.getHeight();
             const auto& pixels = sprite.getPixels();
+
+            if (trackWaterCycle) {
+                for (uint8_t px : pixels) {
+                    if (_waterColorCycle.isIndexCycled(px)) {
+                        cached->cycledSpriteIndices.push_back(i);
+                        break;
+                    }
+                }
+            }
             
             // Create RGB texture with transparent gray/255 mask (index 0 is opaque black)
             SDL_Texture* texture = SDLUtil::createTextureFromIndexedPixels(
-                _renderer, pixels, width, height, *palette, 0, false, transparentGray
+                _renderer, pixels, width, height, effectivePalette, 0, false, transparentGray
             );
             CachedTexture spriteTexture;
             spriteTexture.texture = texture;
@@ -179,6 +197,77 @@ void AssetManager::unloadSpriteSheet(const std::string& filename) {
 void AssetManager::clearCache() {
     _pictures.clear();
     _spriteSheets.clear();
+}
+
+bool AssetManager::isWaterCycledSpriteSheet(const std::string& filename) {
+    return filename == "TERRAIN.SS" || filename == "PHYS0.SS";
+}
+
+Colonize::Palette AssetManager::getEffectiveMapPalette(const Colonize::Palette* baseSheetPalette) const {
+    const Colonize::Palette* base = baseSheetPalette ? baseSheetPalette : _defaultPalette.get();
+    if (!base) {
+        return Colonize::Palette(std::vector<uint8_t>(768, 0));
+    }
+    if (!_waterColorCycle.hasActiveBands()) {
+        return *base;
+    }
+    return _waterColorCycle.applyToPalette(*base, _defaultPalette.get());
+}
+
+bool AssetManager::updateWaterColorCycle(float deltaTime, bool enabled) {
+    _waterColorCycle.setEnabled(enabled);
+    _waterColorCycle.update(deltaTime);
+    if (_waterColorCycle.getGeneration() != _appliedWaterCycleGeneration) {
+        _appliedWaterCycleGeneration = _waterColorCycle.getGeneration();
+        refreshCycledMapSprites();
+        return true;
+    }
+    return false;
+}
+
+void AssetManager::refreshCycledMapSprites() {
+    if (!_renderer || !_waterColorCycle.hasActiveBands()) {
+        return;
+    }
+
+    for (const char* name : {"TERRAIN.SS", "PHYS0.SS"}) {
+        auto it = _spriteSheets.find(name);
+        if (it == _spriteSheets.end() || !it->second || !it->second->data) {
+            continue;
+        }
+        auto& sheet = it->second;
+        if (sheet->cycledSpriteIndices.empty()) {
+            continue;
+        }
+
+        const Colonize::Palette* basePal = sheet->data->hasPalette()
+            ? &sheet->data->getPalette()
+            : _defaultPalette.get();
+        if (!basePal) {
+            continue;
+        }
+
+        const Colonize::Palette effectivePal = getEffectiveMapPalette(basePal);
+        const bool transparentGray = (std::string(name) != "TERRAIN.SS" && std::string(name) != "WOODTILE.SS");
+
+        for (size_t i : sheet->cycledSpriteIndices) {
+            if (i >= sheet->sprites.size() || i >= sheet->data->getSpriteCount()) {
+                continue;
+            }
+            const auto& sprite = sheet->data->getSprite(i);
+            SDL_Texture* tex = SDLUtil::createTextureFromIndexedPixels(
+                _renderer, sprite.getPixels(), sprite.getWidth(), sprite.getHeight(),
+                effectivePal, 0, false, transparentGray
+            );
+            if (tex) {
+                CachedTexture updated;
+                updated.texture = tex;
+                updated.width = sprite.getWidth();
+                updated.height = sprite.getHeight();
+                sheet->sprites[i] = std::move(updated);
+            }
+        }
+    }
 }
 
 } // namespace Viceroy

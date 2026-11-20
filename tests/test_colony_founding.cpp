@@ -1657,6 +1657,7 @@ void test_colony_indian_land_interaction() {
         assert(colRef.tiles[6] == 1);
         assert(state.getGold(Colonize::Nation::English) == 500 - expectedCompensation); // Gold debited!
         assert(((state.getTile(2, 21, 21).full >> 4) & 0x0F) == 0); // Claim cleared to European nation 0!
+        assert((state.getTile(1, 21, 21).full & 0x10) != 0); // European claim bit set in Layer 1!
 
         // Dialog should now be replaced by follow-up @INDIANBRIBE
         assert(screen.hasActiveDialog());
@@ -1681,6 +1682,8 @@ void test_colony_indian_land_interaction() {
         auto& colRef = state.getColonies()[colIdx];
         colRef.tiles[6] = -1;
         colRef.occupation[1] = 19;
+        Colonize::MapTile t1Reset{};
+        state.setTile(1, 21, 21, t1Reset);
         t2.full = 0x91;
         state.setTile(2, 21, 21, t2);
         state.getIndianRelations(5)->aggr[0].aggr = 10;
@@ -1699,6 +1702,7 @@ void test_colony_indian_land_interaction() {
 
         assert(colRef.tiles[6] == 1); // Colonist 1 IS moved to tile 3!
         assert(((state.getTile(2, 21, 21).full >> 4) & 0x0F) == 0); // Claim cleared to nation 0!
+        assert((state.getTile(1, 21, 21).full & 0x10) != 0); // European claim bit set in Layer 1!
         assert(state.getIndianRelations(5)->aggr[0].aggr == 30); // Aggression increased from 10 to 30!
     }
 
@@ -1710,6 +1714,8 @@ void test_colony_indian_land_interaction() {
         auto& colRef = state.getColonies()[colIdx];
         colRef.tiles[6] = -1;
         colRef.occupation[1] = 19;
+        Colonize::MapTile t1Reset{};
+        state.setTile(1, 21, 21, t1Reset);
         t2.full = 0x91;
         state.setTile(2, 21, 21, t2);
         state.setGold(Colonize::Nation::English, 200);
@@ -1728,6 +1734,7 @@ void test_colony_indian_land_interaction() {
         // Reset and grant Paul Revere (Father 12)
         colRef.tiles[6] = -1;
         colRef.occupation[1] = 19;
+        state.setTile(1, 21, 21, t1Reset);
         state.setTile(2, 21, 21, t2);
         state.setFoundingFatherOwner(2, -1);
         state.setFoundingFatherOwner(12, 0); // Paul Revere

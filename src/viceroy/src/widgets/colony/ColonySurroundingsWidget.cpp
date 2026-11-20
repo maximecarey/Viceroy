@@ -4,6 +4,7 @@
 #include "colonize/GameData.h"
 #include "colonize/SpriteIndex.h"
 #include "models/Colony.h"
+#include "game/NativeSystem.h"
 #include "rendering/EntityRenderer.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/SettlementRenderer.h"
@@ -52,53 +53,20 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
           tx < Colonize::MAP_WIDTH && ty >= 0 && ty < Colonize::MAP_HEIGHT) {
         TileRenderer::renderTile(renderer, *_screen._assetManager,
                                  *_screen._gameState, _screen._terrainBlender,
-                                 tx, ty, tileDst);
+                                 tx, ty, tileDst, true, true, true, 24);
       }
 
       // Indian land: Native Totem Pole icon on unworked Indian-claimed tiles
-      // without prime resources In original MS-DOS VICEROY.EXE
-      // (0x26479..0x264af, 0x0a846..0x0a960):
-      // - If the colony nation has Peter Minuit (Father 2), all Indian land
-      // claims are waived
-      // - If the tile has a road (Layer 1 bit 0x10) or is plowed (bit 0x20), it
-      // is European-developed
-      // - If Layer 2 owner is European (0..3), it is European-owned
+      // using exact MS-DOS VICEROY.EXE rules (0x26479..0x264af, 0x0a846..0x0a97b).
       if (_screen._gameState && (dx != 0 || dy != 0)) {
         int offsetIdx = Colony::getTileIndexFromOffset(dx, dy);
-        if (offsetIdx < 0 || !colonyModel.isTileWorked(offsetIdx)) {
-          uint8_t l0Byte = _screen._gameState->getTile(0, tx, ty).full;
-          bool isWater = (l0Byte & Colonize::TerrainFeature::Sea) ==
-                         Colonize::TerrainFeature::Sea;
-          const bool hasMinuit = _screen._gameState->hasFoundingFather(
-              colony.nation, Colonize::FoundingFatherId::PeterMinuit);
-          const uint8_t l1Byte = _screen._gameState->getTile(1, tx, ty).full;
-          const bool hasImprovement =
-              (l1Byte & 0x08) != 0 || (l1Byte & 0x40) != 0 || (l1Byte & 0x20) != 0; // Road (0x08) or Plowed (0x40 / 0x20)
-          const uint8_t l2Byte = _screen._gameState->getTile(2, tx, ty).full;
-          const int tileOwner = (l2Byte >> 4) & 0x0F;
-
-          if (!isWater && !hasMinuit && !hasImprovement && tileOwner >= 4) {
-            bool isIndianClaimed = false;
-            if (tileOwner <= 11) {
-              isIndianClaimed = true;
-            } else {
-              for (const auto &tribe : _screen._gameState->getTribes()) {
-                if (tribe.population > 0 && std::abs(tribe.x - tx) <= 1 &&
-                    std::abs(tribe.y - ty) <= 1) {
-                  isIndianClaimed = true;
-                  break;
-                }
-              }
-            }
-            if (isIndianClaimed) {
-              int primeRes = TileRenderer::getResourceSpriteIndex(
-                  *_screen._gameState, tx, ty);
-              if (primeRes < 0) {
-                _screen.drawSprite(renderer, "ICONS.SS", 108, px + 8, py + 4,
-                                   scaleX, scaleY);
-              }
-            }
-          }
+        if ((offsetIdx < 0 || !colonyModel.isTileWorked(offsetIdx)) &&
+            !NativeSystem::isTileBlockedForColonyTotem(*_screen._gameState,
+                                                       colony, tx, ty) &&
+            NativeSystem::getIndianLandClaimTribe(*_screen._gameState, colony,
+                                                  tx, ty) >= 0) {
+          _screen.drawSprite(renderer, "ICONS.SS", 108, px + 8, py + 4, scaleX,
+                             scaleY);
         }
       }
     }
@@ -130,31 +98,17 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
                                        colony.nation, px, py, opts);
     }
 
-    // 2. Render center tile production yields
+    // 2. Render center tile production yields using exact MS-DOS layout (0x2652e..0x2657a)
     auto centerYields = colonyModel.calculateCenterTileYield();
     for (size_t i = 0; i < centerYields.size(); ++i) {
       int yieldCount = centerYields[i].count;
       size_t yieldSprite = centerYields[i].spriteIndex;
       if (yieldCount > 0) {
-        ResourceRenderOptions opts;
-        opts.availableWidth = 24;
-        opts.drawNumber = _screen.isAlwaysShowingNumbers();
-        opts.scaleX = scaleX;
-        opts.scaleY = scaleY;
-        opts.center = true;
-        if (i == 0) {
-          // Top row (Food): centered horizontally across the 24px tile, defaultStep 2, minStep 2
-          opts.defaultStep = 2;
-          opts.minStep = 2;
-          _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite,
-                                    yieldCount, px, py + 2, opts);
-        } else {
-          // Bottom row (Secondary: Ore/Lumber): py + 14, centered across the tile over the palisade base
-          opts.defaultStep = 3;
-          opts.minStep = 3;
-          _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite,
-                                    yieldCount, px, py + 14, opts);
-        }
+        const int drawY = (i == 0) ? py : (py + 13);
+        _screen.drawDosResourceIcons(renderer, "ICONS.SS", yieldSprite,
+                                     yieldCount, px, drawY, 24, 16,
+                                     _screen.isAlwaysShowingNumbers(), scaleX,
+                                     scaleY);
       }
     }
   }
@@ -177,18 +131,13 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
         size_t yieldSprite = tileYield.spriteIndex;
 
         // 1. Resource icons and numbers drawn AFTER the center colony
-        // settlement, fanning across the tile from px + 2
+        // settlement using exact MS-DOS layout (0x265cd..0x265f0)
         if (yieldCount > 0) {
-          ResourceRenderOptions opts;
-          opts.availableWidth = 24;
-          opts.drawNumber = _screen.isAlwaysShowingNumbers();
-          opts.scaleX = scaleX;
-          opts.scaleY = scaleY;
-          opts.center = false;
-          opts.defaultStep = 6;
-          opts.minStep = 1;
-          _screen.drawResourceIcons(renderer, "ICONS.SS", yieldSprite,
-                                    yieldCount, px + 2, py + 2, opts);
+          const int centerWidth = (yieldCount <= 2) ? 24 : 16;
+          _screen.drawDosResourceIcons(renderer, "ICONS.SS", yieldSprite,
+                                       yieldCount, px, py, 24, centerWidth,
+                                       _screen.isAlwaysShowingNumbers(), scaleX,
+                                       scaleY);
         }
 
         // 2. Colonist worker sprite drawn ABOVE the resource icons, with feet

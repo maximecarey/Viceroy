@@ -410,6 +410,21 @@ int TileRenderer::getResourceSpriteIndex(const Colonize::SaveGame& saveGame, int
         tileX, tileY);
 }
 
+SDL_Rect TileRenderer::computeResourceDestRect(const SDL_Rect& dstRect, int virtualTileSize) {
+    if (virtualTileSize > 16) {
+        const float factor = 16.0f / static_cast<float>(virtualTileSize);
+        const int scaledW = static_cast<int>(std::lround(dstRect.w * factor));
+        const int scaledH = static_cast<int>(std::lround(dstRect.h * factor));
+        return SDL_Rect{
+            dstRect.x + (dstRect.w - scaledW) / 2,
+            dstRect.y + (dstRect.h - scaledH) / 2,
+            scaledW,
+            scaledH
+        };
+    }
+    return dstRect;
+}
+
 void TileRenderer::renderTile(SDL_Renderer* renderer,
                               AssetManager& assetManager,
                               const GameState& gameState,
@@ -418,7 +433,8 @@ void TileRenderer::renderTile(SDL_Renderer* renderer,
                               const SDL_Rect& dstRect,
                               bool renderRoads,
                               bool renderImprovements,
-                              bool renderResources) {
+                              bool renderResources,
+                              int virtualTileSize) {
     if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
         return;
     }
@@ -477,21 +493,8 @@ void TileRenderer::renderTile(SDL_Renderer* renderer,
             if (resIdx >= 0) {
                 SDL_Texture* tex = physSS->getSprite(static_cast<size_t>(resIdx));
                 if (tex) {
-                    if (dstRect.w > 16) {
-                        float sX = dstRect.w / 24.0f;
-                        float sY = dstRect.h / 24.0f;
-                        int scaledW = static_cast<int>(std::lround(16.0f * sX));
-                        int scaledH = static_cast<int>(std::lround(16.0f * sY));
-                        SDL_Rect resDst{
-                            dstRect.x + (dstRect.w - scaledW) / 2,
-                            dstRect.y + (dstRect.h - scaledH) / 2,
-                            scaledW,
-                            scaledH
-                        };
-                        SDL_RenderCopy(renderer, tex, nullptr, &resDst);
-                    } else {
-                        SDL_RenderCopy(renderer, tex, nullptr, &dstRect);
-                    }
+                    SDL_Rect resDst = computeResourceDestRect(dstRect, virtualTileSize);
+                    SDL_RenderCopy(renderer, tex, nullptr, &resDst);
                 }
             }
         }

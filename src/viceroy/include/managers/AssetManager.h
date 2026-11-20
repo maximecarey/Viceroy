@@ -3,7 +3,9 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <algorithm>
 #include <SDL2/SDL.h>
+#include "colonize/ColorCycle.h"
 #include "colonize/Picture.h"
 #include "colonize/SpriteSheet.h"
 #include "colonize/Palette.h"
@@ -51,9 +53,14 @@ struct CachedTexture {
 struct CachedSpriteSheet {
     std::vector<CachedTexture> sprites;
     std::shared_ptr<Colonize::SpriteSheet> data;
+    std::vector<size_t> cycledSpriteIndices;
     
     SDL_Texture* getSprite(size_t index) const {
         return index < sprites.size() ? sprites[index].texture : nullptr;
+    }
+
+    bool hasCycledSprite(size_t index) const {
+        return std::binary_search(cycledSpriteIndices.begin(), cycledSpriteIndices.end(), index);
     }
     
     size_t getSpriteCount() const { return sprites.size(); }
@@ -144,10 +151,24 @@ public:
      */
     std::string getFullPath(const std::string& filename) const;
 
+    /**
+     * MS-DOS Colonization map water color cycling (CYCLE.DAT / indices 120..127).
+     */
+    const Colonize::ColorCycle& getWaterColorCycle() const { return _waterColorCycle; }
+    uint64_t getWaterColorCycleGeneration() const { return _waterColorCycle.getGeneration(); }
+    bool isWaterCycleIndex(uint8_t paletteIndex) const { return _waterColorCycle.isIndexCycled(paletteIndex); }
+    Colonize::Palette getEffectiveMapPalette(const Colonize::Palette* baseSheetPalette = nullptr) const;
+    bool updateWaterColorCycle(float deltaTime, bool enabled);
+
 private:
+    static bool isWaterCycledSpriteSheet(const std::string& filename);
+    void refreshCycledMapSprites();
+
     SDL_Renderer* _renderer = nullptr;
     std::string _assetsPath;
     std::shared_ptr<Colonize::Palette> _defaultPalette;
+    Colonize::ColorCycle _waterColorCycle;
+    uint64_t _appliedWaterCycleGeneration = 0;
     
     // Cached assets
     std::unordered_map<std::string, std::shared_ptr<CachedTexture>> _pictures;

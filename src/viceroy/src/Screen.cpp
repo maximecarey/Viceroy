@@ -565,6 +565,23 @@ int Screen::drawResourceIconSequence(const std::string& sheetName,
     return drawResourceIconSequence(_renderer, sheetName, spriteIndices, startX, startY, opt);
 }
 
+int Screen::drawDosResourceIcons(SDL_Renderer* renderer,
+                                 const std::string& sheetName,
+                                 size_t spriteIdx,
+                                 int count,
+                                 int startX, int startY,
+                                 int availableWidth,
+                                 int centerWidth,
+                                 bool alwaysShowNumbers,
+                                 float scaleX,
+                                 float scaleY) {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;
+    return Viceroy::drawDosResourceIcons(targetRenderer, _assetManager, _fontManager.get(), _textCache.get(),
+                                         sheetName, spriteIdx, count, startX, startY,
+                                         availableWidth, centerWidth, alwaysShowNumbers,
+                                         scaleX, scaleY);
+}
+
 void Screen::fillTiledTexture(SDL_Texture* texture, const SDL_Rect& rect, const SDL_Rect* srcTile) {
     assert(_renderer != nullptr && "Screen::fillTiledTexture called without an active renderer");
     Viceroy::fillTiledTexture(_renderer, texture, rect, srcTile, getScaleX(), getScaleY());

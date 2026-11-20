@@ -14,6 +14,7 @@
 #include "SaveGameLoader.h"
 #include "Screen.h"
 #include "SidePanelWidget.h"
+#include "colonize/ColorCycle.h"
 #include "colonize/GameData.h"
 #include "colonize/PhysSprites.h"
 #include "colonize/TextParser.h"
@@ -21,6 +22,7 @@
 #include "game/UnitActionSystem.h"
 #include "game/UnitSelectionDialog.h"
 #include "models/Colony.h"
+#include "rendering/RenderUtils.h"
 #include "rendering/TileRenderer.h"
 #include "screens/ColonyScreen.h"
 #include "screens/GameScreen.h"
@@ -4969,6 +4971,240 @@ TEST(test_side_panel_relative_layout_and_aspect_ratios) {
   SDL_FreeSurface(surface);
 }
 
+TEST(test_tile_renderer_resource_rect_and_dos_colony_icons) {
+  // 1. TileRenderer::computeResourceDestRect with explicit virtualTileSize
+  {
+    const SDL_Rect r16_1x = Viceroy::TileRenderer::computeResourceDestRect(SDL_Rect{10, 20, 16, 16}, 16);
+    assert(r16_1x.x == 10 && r16_1x.y == 20 && r16_1x.w == 16 && r16_1x.h == 16);
+
+    // At 2x and 3x window scales, 16x16 world/dialog tiles MUST NOT shrink prime resources
+    const SDL_Rect r16_2x = Viceroy::TileRenderer::computeResourceDestRect(SDL_Rect{10, 20, 32, 32}, 16);
+    assert(r16_2x.x == 10 && r16_2x.y == 20 && r16_2x.w == 32 && r16_2x.h == 32);
+
+    const SDL_Rect r16_3x = Viceroy::TileRenderer::computeResourceDestRect(SDL_Rect{10, 20, 48, 48}, 16);
+    assert(r16_3x.x == 10 && r16_3x.y == 20 && r16_3x.w == 48 && r16_3x.h == 48);
+
+    // 24x24 Colony mini-map tiles keep 16/24 centered prime resource icons
+    const SDL_Rect r24_1x = Viceroy::TileRenderer::computeResourceDestRect(SDL_Rect{224, 32, 24, 24}, 24);
+    assert(r24_1x.x == 228 && r24_1x.y == 36 && r24_1x.w == 16 && r24_1x.h == 16);
+
+    const SDL_Rect r24_2x = Viceroy::TileRenderer::computeResourceDestRect(SDL_Rect{448, 64, 48, 48}, 24);
+    assert(r24_2x.x == 456 && r24_2x.y == 72 && r24_2x.w == 32 && r24_2x.h == 32);
+  }
+
+  // 2. Viceroy::computeDosResourceIconLayout exact MS-DOS spacing and badge rule
+  {
+    // Center tile: 4 Corn (spriteW=7, avail=24, centerW=16) -> step=5, no forced badge
+    const auto corn4 = Viceroy::computeDosResourceIconLayout(7, 4, 24, 16);
+    assert(corn4.numIcons == 4 && corn4.step == 5 && corn4.startXOffset == 1 && !corn4.forceBadge);
+
+    // Center/worked tile: 3 Furs/Silver (spriteW=9, avail=24, centerW=16) -> step=7, no forced badge
+    const auto fur3 = Viceroy::computeDosResourceIconLayout(9, 3, 24, 16);
+    assert(fur3.numIcons == 3 && fur3.step == 7 && fur3.startXOffset == 0 && !fur3.forceBadge);
+
+    // 7 Corn (spriteW=7, avail=24, centerW=16) -> step=2, no forced badge
+    const auto corn7 = Viceroy::computeDosResourceIconLayout(7, 7, 24, 16);
+    assert(corn7.numIcons == 7 && corn7.step == 2 && corn7.startXOffset == 2 && !corn7.forceBadge);
+
+    // 6 Furs (spriteW=9, avail=24, centerW=16) -> step=3, no forced badge
+    const auto fur6 = Viceroy::computeDosResourceIconLayout(9, 6, 24, 16);
+    assert(fur6.numIcons == 6 && fur6.step == 3 && fur6.startXOffset == 0 && !fur6.forceBadge);
+
+    // Forced badge only triggers when step == 1 && count > 1 (plus halving shift on overflow)
+    const auto corn18 = Viceroy::computeDosResourceIconLayout(7, 18, 24, 16);
+    assert(corn18.numIcons == 18 && corn18.step == 1 && corn18.shift == 0 && corn18.forceBadge);
+
+    const auto corn20 = Viceroy::computeDosResourceIconLayout(7, 20, 24, 16);
+    assert(corn20.numIcons == 10 && corn20.step == 1 && corn20.shift == 1 && corn20.forceBadge);
+
+    // Worked surrounding tiles with count <= 2 use centerWidth = 24
+    const auto w1 = Viceroy::computeDosResourceIconLayout(8, 1, 24, 24);
+    assert(w1.numIcons == 1 && w1.startXOffset == 8 && !w1.forceBadge);
+
+    const auto w2 = Viceroy::computeDosResourceIconLayout(8, 2, 24, 24);
+    assert(w2.numIcons == 2 && w2.step == 9 && w2.startXOffset == 3 && !w2.forceBadge);
+  }
+}
+
+TEST(test_water_color_cycling_and_map_animation) {
+  std::string assetsDir = getTestAssetsPath();
+
+  // 1. Colonize::ColorCycle parsing & MS-DOS rightward palette rotation math
+  {
+    Colonize::ColorCycle cycle;
+    assert(cycle.loadFromFile(assetsDir + "CYCLE.DAT"));
+    assert(cycle.getBandCount() == 1);
+    assert(cycle.getBand(0).length == 8);
+    assert(cycle.getBand(0).startIndex == 120);
+    assert(cycle.getBand(0).delayTicks == 35);
+    assert(cycle.getBandPosition(0) == 0);
+
+    assert(!cycle.isIndexCycled(119));
+    for (uint8_t idx = 120; idx <= 127; ++idx) {
+      assert(cycle.isIndexCycled(idx));
+    }
+    assert(!cycle.isIndexCycled(128));
+
+    std::ifstream pf(assetsDir + "VICEROY.PAL", std::ios::binary);
+    assert(pf.good());
+    Colonize::Palette basePal(pf);
+
+    cycle.setEnabled(true);
+    assert(cycle.update(0.6f));
+    assert(cycle.getBandPosition(0) == 1);
+    assert(cycle.getGeneration() == 1);
+
+    const Colonize::Palette step1Pal = cycle.applyToPalette(basePal);
+    for (int k = 0; k < 8; ++k) {
+      const uint8_t dstIdx = static_cast<uint8_t>(120 + k);
+      const uint8_t expectedSrc = static_cast<uint8_t>(120 + ((k + 7) % 8));
+      const auto actual = step1Pal.getColor(dstIdx);
+      const auto expected = basePal.getColor(expectedSrc);
+      assert(actual.r == expected.r && actual.g == expected.g && actual.b == expected.b);
+    }
+    assert(step1Pal.getColor(119).r == basePal.getColor(119).r);
+    assert(step1Pal.getColor(128).b == basePal.getColor(128).b);
+
+    for (int s = 0; s < 7; ++s) {
+      assert(cycle.update(0.6f));
+    }
+    assert(cycle.getBandPosition(0) == 0);
+    const Colonize::Palette wrappedPal = cycle.applyToPalette(basePal);
+    for (int k = 0; k < 8; ++k) {
+      const uint8_t idx = static_cast<uint8_t>(120 + k);
+      assert(wrappedPal.getColor(idx).r == basePal.getColor(idx).r &&
+             wrappedPal.getColor(idx).g == basePal.getColor(idx).g &&
+             wrappedPal.getColor(idx).b == basePal.getColor(idx).b);
+    }
+
+    assert(cycle.update(0.6f));
+    assert(cycle.getBandPosition(0) == 1);
+    const uint64_t genBeforeDisable = cycle.getGeneration();
+    cycle.setEnabled(false);
+    assert(cycle.getBandPosition(0) == 0);
+    assert(cycle.getGeneration() == genBeforeDisable + 1);
+  }
+
+  // 2. Inverted MS-DOS GameOptions::waterColorCycling bit polarity (0 = enabled, 1 = disabled)
+  {
+    auto res00 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(res00.gameState != nullptr);
+    assert(res00.gameState->isWaterColorCyclingEnabled() == true);
+
+    auto res07 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    assert(res07.gameState != nullptr);
+    assert(res07.gameState->isWaterColorCyclingEnabled() == true);
+
+    res07.gameState->setWaterColorCyclingEnabled(false);
+    assert(res07.gameState->isWaterColorCyclingEnabled() == false);
+    assert(res07.gameState->getHeader().gameOptions.waterColorCycling == 1);
+
+    res07.gameState->setWaterColorCyclingEnabled(true);
+    assert(res07.gameState->isWaterColorCyclingEnabled() == true);
+    assert(res07.gameState->getHeader().gameOptions.waterColorCycling == 0);
+  }
+
+  // 3. Live AssetManager + MapViewportWidget incremental water cycling render check on COLONY07.SAV
+  {
+    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    assert(res.gameState != nullptr);
+    auto& state = *res.gameState;
+    state.setActiveUnitIndex(-1);
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    auto terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
+    auto phys = assetManager.loadSpriteSheet("PHYS0.SS");
+    assert(terrain != nullptr && phys != nullptr);
+    assert(terrain->cycledSpriteIndices.size() == 2);
+    assert(terrain->hasCycledSprite(7) && terrain->hasCycledSprite(11));
+    assert(phys->cycledSpriteIndices.size() == 34);
+    assert(phys->hasCycledSprite(1) && phys->hasCycledSprite(17) &&
+           phys->hasCycledSprite(150) && phys->hasCycledSprite(153));
+
+    Viceroy::MapViewportWidget viewport;
+    viewport.setAssetsPath(assetsDir);
+    viewport.bindGameState(state);
+    viewport.initialize();
+    state.setZoomLevel(0); // 16x16 tiles, 15x12 viewport
+    viewport.setSelectedTile(0, 0);
+    viewport.centerOnTile(44, 42);
+
+    auto captureViewport = [&]() {
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+      viewport.render(renderer, assetManager, fontManager.get());
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+      SDL_RenderPresent(renderer);
+      SDL_LockSurface(surface);
+      std::vector<uint32_t> copy(320 * 200);
+      const uint32_t* px = static_cast<const uint32_t*>(surface->pixels);
+      std::copy(px, px + (320 * 200), copy.begin());
+      SDL_UnlockSurface(surface);
+      return copy;
+    };
+
+    const auto phase0Pixels = captureViewport();
+
+    // Advance one cycle step without marking map dirty
+    assert(assetManager.updateWaterColorCycle(0.6f, true));
+    const auto phase1Pixels = captureViewport();
+
+    const SDL_Rect vpRect = viewport.getViewportRect(320, 200);
+    const float scrollX = viewport.getScrollTileX();
+    const float scrollY = viewport.getScrollTileY();
+    auto sampleTileDiffCount = [&](int tileX, int tileY) {
+      int diffs = 0;
+      const int x0 = vpRect.x + static_cast<int>(std::lround((tileX - scrollX) * 16.0f));
+      const int y0 = vpRect.y + static_cast<int>(std::lround((tileY - scrollY) * 16.0f));
+      for (int py = 0; py < 16; ++py) {
+        for (int px = 0; px < 16; ++px) {
+          const int sx = x0 + px;
+          const int sy = y0 + py;
+          if (sx >= 0 && sx < 320 && sy >= 0 && sy < 200) {
+            const size_t i = static_cast<size_t>(sy * 320 + sx);
+            if (phase0Pixels[i] != phase1Pixels[i]) {
+              ++diffs;
+            }
+          }
+        }
+      }
+      return diffs;
+    };
+
+    // High Seas tile (45, 42) has cycling whitecaps; open Ocean O1 tile (43, 41) must stay static
+    assert(sampleTileDiffCount(45, 42) > 0);
+    assert(sampleTileDiffCount(43, 41) == 0);
+
+    // Disabling resets phase to 0 and restores exact pixels
+    assert(assetManager.updateWaterColorCycle(0.0f, false));
+    const auto disabledPixels = captureViewport();
+    assert(disabledPixels == phase0Pixels);
+
+    viewport.clearTextureCaches();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+  }
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -5021,4 +5257,6 @@ void run_save_game_loader_tests() {
   test_jamestown_colony07_runner r_jamestown;
   test_plymouth_colony07_runner r_plymouth;
   test_side_panel_relative_layout_and_aspect_ratios_runner r_side_rel;
+  test_tile_renderer_resource_rect_and_dos_colony_icons_runner r_dos_icons;
+  test_water_color_cycling_and_map_animation_runner r_water_cycle;
 }

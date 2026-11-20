@@ -20,9 +20,15 @@ TerrainBlender::~TerrainBlender() {
 
 TerrainBlender::TerrainBlender(TerrainBlender&& other) noexcept
     : _blendTextureCache(std::move(other._blendTextureCache)),
-      _shorelineTextureCache(std::move(other._shorelineTextureCache)) {
+      _shorelineTextureCache(std::move(other._shorelineTextureCache)),
+      _cycledBlendKeys(std::move(other._cycledBlendKeys)),
+      _cycledShorelineKeys(std::move(other._cycledShorelineKeys)),
+      _cachedWaterCycleGeneration(other._cachedWaterCycleGeneration) {
     other._blendTextureCache.clear();
     other._shorelineTextureCache.clear();
+    other._cycledBlendKeys.clear();
+    other._cycledShorelineKeys.clear();
+    other._cachedWaterCycleGeneration = 0;
 }
 
 TerrainBlender& TerrainBlender::operator=(TerrainBlender&& other) noexcept {
@@ -30,8 +36,14 @@ TerrainBlender& TerrainBlender::operator=(TerrainBlender&& other) noexcept {
         clearCache();
         _blendTextureCache = std::move(other._blendTextureCache);
         _shorelineTextureCache = std::move(other._shorelineTextureCache);
+        _cycledBlendKeys = std::move(other._cycledBlendKeys);
+        _cycledShorelineKeys = std::move(other._cycledShorelineKeys);
+        _cachedWaterCycleGeneration = other._cachedWaterCycleGeneration;
         other._blendTextureCache.clear();
         other._shorelineTextureCache.clear();
+        other._cycledBlendKeys.clear();
+        other._cycledShorelineKeys.clear();
+        other._cachedWaterCycleGeneration = 0;
     }
     return *this;
 }
@@ -43,6 +55,7 @@ void TerrainBlender::clearCache() {
         }
     }
     _blendTextureCache.clear();
+    _cycledBlendKeys.clear();
 
     for (auto& [key, texture] : _shorelineTextureCache) {
         if (texture) {
@@ -50,6 +63,38 @@ void TerrainBlender::clearCache() {
         }
     }
     _shorelineTextureCache.clear();
+    _cycledShorelineKeys.clear();
+    _cachedWaterCycleGeneration = 0;
+}
+
+void TerrainBlender::syncWaterColorCycle(const AssetManager& assetManager) {
+    const uint64_t curGen = assetManager.getWaterColorCycleGeneration();
+    if (curGen == _cachedWaterCycleGeneration) {
+        return;
+    }
+
+    for (uint64_t key : _cycledBlendKeys) {
+        auto it = _blendTextureCache.find(key);
+        if (it != _blendTextureCache.end()) {
+            if (it->second) {
+                SDL_DestroyTexture(it->second);
+            }
+            _blendTextureCache.erase(it);
+        }
+    }
+    _cycledBlendKeys.clear();
+
+    for (uint64_t key : _cycledShorelineKeys) {
+        auto it = _shorelineTextureCache.find(key);
+        if (it != _shorelineTextureCache.end()) {
+            if (it->second) {
+                SDL_DestroyTexture(it->second);
+            }
+            _shorelineTextureCache.erase(it);
+        }
+    }
+    _cycledShorelineKeys.clear();
+    _cachedWaterCycleGeneration = curGen;
 }
 
 int TerrainBlender::getBaseTerrainType(uint8_t terrainByte, int tileY) {
@@ -182,6 +227,8 @@ SDL_Texture* TerrainBlender::getBlendTexture(SDL_Renderer* renderer, AssetManage
         return nullptr;
     }
 
+    syncWaterColorCycle(assetManager);
+
     const uint64_t key = (static_cast<uint64_t>(neighborTileIndex) << 16) |
                          static_cast<uint64_t>(maskSpriteIndex);
 
@@ -200,12 +247,14 @@ SDL_Texture* TerrainBlender::getBlendTexture(SDL_Renderer* renderer, AssetManage
         return nullptr;
     }
 
+    const Colonize::Palette effectiveTerrainPalette = assetManager.getEffectiveMapPalette(terrainPalette);
     const auto& maskSprite = physSpriteData->getSprite(static_cast<size_t>(maskSpriteIndex));
     const auto& terrainSprite = terrainSpriteData->getSprite(static_cast<size_t>(neighborTileIndex));
     const auto& maskPixels = maskSprite.getPixels();
     const auto& terrainPixels = terrainSprite.getPixels();
     const int width = maskSprite.getWidth();
     const int height = maskSprite.getHeight();
+    bool usedCycledColor = false;
 
     SDL_Surface* surface = SDL_CreateRGBSurface(0, width, height, 32,
         0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
@@ -220,7 +269,11 @@ SDL_Texture* TerrainBlender::getBlendTexture(SDL_Renderer* renderer, AssetManage
                     break;
                 }
                 const uint8_t alpha = (maskPixels[index] == 0) ? 255 : 0;
-                const auto color = terrainPalette->getColor(terrainPixels[index]);
+                const uint8_t palIdx = terrainPixels[index];
+                if (alpha > 0 && assetManager.isWaterCycleIndex(palIdx)) {
+                    usedCycledColor = true;
+                }
+                const auto color = effectiveTerrainPalette.getColor(palIdx);
                 row[px] = color.r | (color.g << 8) | (color.b << 16) | (static_cast<uint32_t>(alpha) << 24);
             }
         }
@@ -230,6 +283,9 @@ SDL_Texture* TerrainBlender::getBlendTexture(SDL_Renderer* renderer, AssetManage
         if (texture) {
             SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
             _blendTextureCache[key] = texture;
+            if (usedCycledColor) {
+                _cycledBlendKeys.insert(key);
+            }
             return texture;
         }
     }
@@ -287,6 +343,8 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         return;
     }
 
+    syncWaterColorCycle(assetManager);
+
     auto getTerrainByte = [&gameState](int x, int y) -> uint8_t {
         if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
             return 0xFF;
@@ -316,6 +374,9 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
     if (!terrainPalette || !physPalette) {
         return;
     }
+
+    const Colonize::Palette effectiveTerrainPalette = assetManager.getEffectiveMapPalette(terrainPalette);
+    const Colonize::Palette effectivePhysPalette = assetManager.getEffectiveMapPalette(physPalette);
 
     const bool hasRiver = (tile & Colonize::TerrainFeature::River) != 0;
     const bool hasMajorRiver = (tile & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
@@ -423,6 +484,7 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
             SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
                 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
             if (surface) {
+                bool usedCycledColor = false;
                 uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
                 const int pitch = surface->pitch;
                 for (int py = 0; py < spriteHeight; ++py) {
@@ -434,14 +496,21 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
                             const int sampleX = std::min(px, landSprite.getWidth() - 1);
                             const int sampleY = std::min(py, landSprite.getHeight() - 1);
                             const size_t sampleIndex = static_cast<size_t>(sampleY * landSprite.getWidth() + sampleX);
-                            auto color = terrainPalette->getColor(landPixels[sampleIndex]);
+                            uint8_t chosenIdx = landPixels[sampleIndex];
                             if (needsBlend && sampleIndex < blendTerrainPixels->size() && sampleIndex < blendMaskPixels->size() &&
                                 (*blendMaskPixels)[sampleIndex] == 0) {
-                                color = terrainPalette->getColor((*blendTerrainPixels)[sampleIndex]);
+                                chosenIdx = (*blendTerrainPixels)[sampleIndex];
                             }
+                            if (assetManager.isWaterCycleIndex(chosenIdx)) {
+                                usedCycledColor = true;
+                            }
+                            const auto color = effectiveTerrainPalette.getColor(chosenIdx);
                             row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
                         } else {
-                            const auto color = physPalette->getColor(paletteIndex);
+                            if (assetManager.isWaterCycleIndex(paletteIndex)) {
+                                usedCycledColor = true;
+                            }
+                            const auto color = effectivePhysPalette.getColor(paletteIndex);
                             row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
                         }
                     }
@@ -451,6 +520,9 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
                 SDL_FreeSurface(surface);
                 if (texture) {
                     _shorelineTextureCache[key] = texture;
+                    if (usedCycledColor) {
+                        _cycledShorelineKeys.insert(key);
+                    }
                 }
             }
         }
@@ -521,6 +593,7 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
             SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteWidth, spriteHeight, 32,
                 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
             if (surface) {
+                bool usedCycledColor = false;
                 uint8_t* surfaceBytes = static_cast<uint8_t*>(surface->pixels);
                 const int pitch = surface->pitch;
                 for (int py = 0; py < spriteHeight; ++py) {
@@ -532,10 +605,17 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
                         } else if (paletteIndex == 255) {
                             const int sampleX = std::clamp(sampleOffsetX + px, 0, landSprite.getWidth() - 1);
                             const int sampleY = std::clamp(sampleOffsetY + py, 0, landSprite.getHeight() - 1);
-                            const auto color = terrainPalette->getColor(landPixels[sampleY * landSprite.getWidth() + sampleX]);
+                            const uint8_t landPalIdx = landPixels[sampleY * landSprite.getWidth() + sampleX];
+                            if (assetManager.isWaterCycleIndex(landPalIdx)) {
+                                usedCycledColor = true;
+                            }
+                            const auto color = effectiveTerrainPalette.getColor(landPalIdx);
                             row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
                         } else {
-                            const auto color = physPalette->getColor(paletteIndex);
+                            if (assetManager.isWaterCycleIndex(paletteIndex)) {
+                                usedCycledColor = true;
+                            }
+                            const auto color = effectivePhysPalette.getColor(paletteIndex);
                             row[px] = color.r | (color.g << 8) | (color.b << 16) | (0xFFu << 24);
                         }
                     }
@@ -546,6 +626,9 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
                 if (texture) {
                     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
                     _shorelineTextureCache[key] = texture;
+                    if (usedCycledColor) {
+                        _cycledShorelineKeys.insert(key);
+                    }
                 }
             }
         }

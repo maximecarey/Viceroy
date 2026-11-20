@@ -441,6 +441,17 @@ public:
                                  int startX, int startY,
                                  const ResourceRenderOptions& options);
 
+    int drawDosResourceIcons(SDL_Renderer* renderer,
+                             const std::string& sheetName,
+                             size_t spriteIdx,
+                             int count,
+                             int startX, int startY,
+                             int availableWidth,
+                             int centerWidth,
+                             bool alwaysShowNumbers,
+                             float scaleX = 1.0f,
+                             float scaleY = 1.0f);
+
     /**
      * Tile a sprite from a sprite sheet across a target rectangle.
      * @param rect Target rectangle (in virtual 320x200 coordinates).

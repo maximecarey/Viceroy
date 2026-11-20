@@ -11,6 +11,7 @@
 #include "colonize/GameData.h"
 #include "colonize/PhysSprites.h"
 #include "game/MovementSystem.h"
+#include "game/NativeSystem.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -273,7 +274,17 @@ void ColonyScreen::onEnter() {
         _iconsSheet = _assetManager->loadSpriteSheet("ICONS.SS");
         _assetManager->loadSpriteSheet("TERRAIN.SS");
         _assetManager->loadSpriteSheet("PHYS0.SS");
+        if (_gameState) {
+            _assetManager->updateWaterColorCycle(0.0f, _gameState->isWaterColorCyclingEnabled());
+        }
     }
+}
+
+ScreenResult ColonyScreen::update(float deltaTime) {
+    if (_gameState && _assetManager) {
+        _assetManager->updateWaterColorCycle(deltaTime, _gameState->isWaterColorCyclingEnabled());
+    }
+    return ScreenResult::Continue;
 }
 
 bool ColonyScreen::isCoastalColony(const Colonize::ColonyData& colony) const {
@@ -3084,21 +3095,15 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
         return false;
     }
 
-    const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
-    const int owner = (l2 >> 4) & 0x0F;
-    bool isIndianLand = false;
-    int tribeIndex = -1;
-
-    if (owner >= 4 && owner <= 11) {
-        isIndianLand = true;
-        tribeIndex = owner - 4;
-    } else if (owner > 11) {
-        for (const auto& tribe : _gameState->getTribes()) {
-            if (tribe.population > 0 && std::abs(tribe.x - tx) <= 1 && std::abs(tribe.y - ty) <= 1) {
-                isIndianLand = true;
-                tribeIndex = (tribe.nation >= 4) ? (tribe.nation - 4) : tribe.nation;
-                break;
-            }
+    int tribeIndex = NativeSystem::getIndianLandClaimTribe(*_gameState, col, tx, ty);
+    bool isIndianLand = (tribeIndex >= 0);
+    if (!isIndianLand && _gameState->getTribes().empty()) {
+        const uint8_t l1 = _gameState->getTile(1, tx, ty).full;
+        const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
+        const int owner = (l2 >> 4) & 0x0F;
+        if ((l1 & 0x10) == 0 && owner >= 4 && owner <= 11) {
+            isIndianLand = true;
+            tribeIndex = owner - 4;
         }
     }
 
@@ -3154,10 +3159,13 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
             if (gold >= static_cast<uint32_t>(compensation)) {
                 _gameState->setGold(colonyNation, gold - compensation);
 
-                // Clear Indian claim in layer 2 and assign to colony nation
+                // Clear Indian claim in layer 2, mark European-claimed in layer 1 (0x10), and assign to colony nation
                 auto t2 = _gameState->getTile(2, tx, ty);
                 t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(colony.nation) << 4);
                 _gameState->setTile(2, tx, ty, t2);
+                auto t1 = _gameState->getTile(1, tx, ty);
+                t1.full |= 0x10;
+                _gameState->setTile(1, tx, ty, t1);
 
                 if (draggedCitizen >= 0 && draggedCitizen < static_cast<int>(colony.population)) {
                     Colony colonyModel(colony, *_gameState, _gameData.get());
@@ -3200,10 +3208,13 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx, int draggedCiti
                 }
             }
         } else if (optionIndex == 2) {
-            // Third choice: OUR land now! Clear claim, move colonist, increase tribe alarm
+            // Third choice: OUR land now! Clear claim, set Layer 1 |= 0x10, move colonist, increase tribe alarm
             auto t2 = _gameState->getTile(2, tx, ty);
             t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(colony.nation) << 4);
             _gameState->setTile(2, tx, ty, t2);
+            auto t1 = _gameState->getTile(1, tx, ty);
+            t1.full |= 0x10;
+            _gameState->setTile(1, tx, ty, t1);
 
             if (draggedCitizen >= 0 && draggedCitizen < static_cast<int>(colony.population)) {
                 Colony colonyModel(colony, *_gameState, _gameData.get());

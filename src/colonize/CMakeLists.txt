@@ -12,6 +12,7 @@ add_library(colonize
     src/FabDecompressor.cpp
     src/MadsPack.cpp
     src/Palette.cpp
+    src/ColorCycle.cpp
     src/RleDecoder.cpp
     src/SpriteSheet.cpp
     src/Picture.cpp

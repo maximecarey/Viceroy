@@ -158,6 +158,41 @@ public:
     static int getVillageIndexAt(const GameState& state, int x, int y);
     static uint8_t getNormalizedNation(uint8_t rawNation);
 
+    /**
+     * Compute MS-DOS Colonization octagonal distance:
+     * max(|dx|, |dy|) + min(|dx|, |dy|) / 2 (VICEROY.EXE:0x024c:0x0034).
+     */
+    static int octagonalDistance(int x1, int y1, int x2, int y2);
+
+    /**
+     * Get the Indian homeland claim radius from civilization level
+     * (VICEROY.EXE:0x05cb:0x0064):
+     * - level <= 1 (Semi-Nomadic / Agrarian): radius 1
+     * - level == 2 (Civilized, e.g. Aztec):   radius 2
+     * - level >= 3 (Advanced, e.g. Inca):     radius 3
+     */
+    static int getClaimRadius(uint8_t techLevel);
+
+    /**
+     * Determine whether (tileX, tileY) is actively claimed by a Native American
+     * tribe for `colony` using exact MS-DOS rules (VICEROY.EXE:0x0a846..0x0a97b):
+     * nearest living village on the same continent within octagonal claim radius,
+     * met by colony nation ((meeting.met & 0x20) != 0), not water, not already
+     * claimed/purchased (Layer 1 & 0x10 == 0), and no Peter Minuit exemption.
+     * @return Normalized tribe index (0..7), or -1 if unclaimed/suppressed.
+     */
+    static int getIndianLandClaimTribe(const GameState& state,
+                                       const Colonize::ColonyData& colony,
+                                       int tileX, int tileY);
+
+    /**
+     * Check MS-DOS non-zero tile status blockers that suppress drawing a totem pole
+     * on (tileX, tileY) in the colony 3x3 surroundings grid (VICEROY.EXE:0x0a556..0x0a7ef).
+     */
+    static bool isTileBlockedForColonyTotem(const GameState& state,
+                                            const Colonize::ColonyData& colony,
+                                            int tileX, int tileY);
+
     static TribalAttitude getAttitude(const GameState& state, uint8_t indianNation, uint8_t europeanNation);
     static void setAttitude(GameState& state, uint8_t indianNation, uint8_t europeanNation, TribalAttitude attitude);
 

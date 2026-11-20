@@ -73,6 +73,8 @@ void MapViewportWidget::clearTextureCaches() {
     }
     _terrainBlender.clearCache();
     _unitRenderer.clearCache();
+    _tileHasCycling.fill(0);
+    _tileCycleGen.fill(0);
     _mapDirty = true;
 }
 
@@ -205,6 +207,143 @@ void MapViewportWidget::updateAutoScroll(float deltaTime) {
     if (_camera.getScrollTileX() != oldX || _camera.getScrollTileY() != oldY) {
         syncViewportState();
     }
+}
+
+void MapViewportWidget::renderTileBaseAndFeaturesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                          const CachedSpriteSheet& terrain, const CachedSpriteSheet* phys,
+                                                          int tileX, int tileY) {
+    const SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+    const uint8_t terrainByte = getTerrainByte(tileX, tileY);
+    const int spriteIndex = getTerrainTileIndex(terrainByte, tileY);
+    if (SDL_Texture* baseTex = terrain.getSprite(static_cast<size_t>(spriteIndex))) {
+        SDL_RenderCopy(renderer, baseTex, nullptr, &dstRect);
+    }
+
+    renderTerrainBlendingToMaster(renderer, assetManager, tileX, tileY);
+
+    if (phys) {
+        renderShorelinesToMaster(renderer, assetManager, tileX, tileY, *phys);
+
+        for (int physIndex : getPhysSpriteIndices(tileX, tileY)) {
+            if (SDL_Texture* texture = phys->getSprite(static_cast<size_t>(physIndex))) {
+                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+            }
+        }
+
+        const int impIndex = getImprovementSpriteIndex(tileX, tileY);
+        if (impIndex >= 0) {
+            if (SDL_Texture* texture = phys->getSprite(static_cast<size_t>(impIndex))) {
+                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+            }
+        }
+
+        const int resIndex = getResourceSpriteIndex(tileX, tileY);
+        if (resIndex >= 0) {
+            if (SDL_Texture* texture = phys->getSprite(static_cast<size_t>(resIndex))) {
+                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+            }
+        }
+
+        for (int roadIndex : getRoadSpriteIndices(tileX, tileY)) {
+            if (SDL_Texture* texture = phys->getSprite(static_cast<size_t>(roadIndex))) {
+                SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+            }
+        }
+    }
+}
+
+void MapViewportWidget::renderFogOfWarTileToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                   SDL_Texture* fowSprite, int tileX, int tileY, uint8_t playerMask) {
+    const SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderFillRect(renderer, &dstRect);
+    if (fowSprite) {
+        SDL_RenderCopy(renderer, fowSprite, nullptr, &dstRect);
+    }
+    renderFogOfWarBlendingToMaster(renderer, assetManager, tileX, tileY, playerMask);
+}
+
+bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const CachedSpriteSheet& terrain,
+                                              const CachedSpriteSheet* phys) const {
+    const int humanNation = gameState().getHumanPlayerIndex();
+    const uint8_t playerMask = (humanNation >= 0) ? static_cast<uint8_t>(0x10 << humanNation) : 0;
+    const bool isShrouded = (!_showHiddenTerrain && humanNation >= 0 &&
+                             (gameState().getTile(3, tileX, tileY).full & playerMask) == 0);
+
+    static constexpr int dx[4] = {0, 1, 0, -1};
+    static constexpr int dy[4] = {-1, 0, 1, 0};
+
+    if (isShrouded) {
+        for (int dir = 0; dir < 4; ++dir) {
+            const int nx = tileX + dx[dir];
+            const int ny = tileY + dy[dir];
+            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                continue;
+            }
+            if ((gameState().getTile(3, nx, ny).full & playerMask) != 0) {
+                const uint8_t nL0 = getTerrainByte(nx, ny);
+                if (terrain.hasCycledSprite(static_cast<size_t>(getTerrainTileIndex(nL0, ny)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    const uint8_t l0 = getTerrainByte(tileX, tileY);
+    if (terrain.hasCycledSprite(static_cast<size_t>(getTerrainTileIndex(l0, tileY)))) {
+        return true;
+    }
+
+    if (phys) {
+        for (int physIdx : getPhysSpriteIndices(tileX, tileY)) {
+            if (physIdx >= 0 && phys->hasCycledSprite(static_cast<size_t>(physIdx))) {
+                return true;
+            }
+        }
+    }
+
+    const bool isArctic = (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1);
+    const bool isWater = !isArctic && ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
+
+    if (!isWater) {
+        for (int dir = 0; dir < 4; ++dir) {
+            const int nx = tileX + dx[dir];
+            const int ny = tileY + dy[dir];
+            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                continue;
+            }
+            const bool nArctic = (ny == 0 || ny == Colonize::MAP_HEIGHT - 1);
+            const uint8_t nL0 = getTerrainByte(nx, ny);
+            const bool nWater = !nArctic && ((nL0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
+            if (!nWater && terrain.hasCycledSprite(static_cast<size_t>(getTerrainTileIndex(nL0, ny)))) {
+                return true;
+            }
+        }
+    } else if (phys) {
+        auto isLandAt = [&](int x, int y) {
+            if (y < 0 || y >= Colonize::MAP_HEIGHT) return true;
+            if (x < 0 || x >= Colonize::MAP_WIDTH) return false;
+            const uint8_t t = getTerrainByte(x, y);
+            return (t & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea;
+        };
+        const bool landN = isLandAt(tileX, tileY - 1);
+        const bool landS = isLandAt(tileX, tileY + 1);
+        const bool landE = isLandAt(tileX + 1, tileY);
+        const bool landW = isLandAt(tileX - 1, tileY);
+        const bool landNE = isLandAt(tileX + 1, tileY - 1);
+        const bool landNW = isLandAt(tileX - 1, tileY - 1);
+        const bool landSE = isLandAt(tileX + 1, tileY + 1);
+        const bool landSW = isLandAt(tileX - 1, tileY + 1);
+        if ((landN && landNW && landW && !landS && !landE) ||
+            (landN && landNE && landE && !landS && !landW) ||
+            (landS && landSW && landW && !landN && !landE) ||
+            (landS && landSE && landE && !landN && !landW)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager) {
@@ -346,21 +485,146 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
                 for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
                     const uint8_t vis = gameState().getTile(3, tileX, tileY).full;
                     if ((vis & playerMask) == 0) {
-                        SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
-                        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-                        SDL_RenderFillRect(renderer, &dstRect);
-                        if (fowSprite) {
-                            SDL_RenderCopy(renderer, fowSprite, nullptr, &dstRect);
-                        }
-                        renderFogOfWarBlendingToMaster(renderer, assetManager, tileX, tileY, playerMask);
+                        renderFogOfWarTileToMaster(renderer, assetManager, fowSprite, tileX, tileY, playerMask);
                     }
                 }
             }
         }
     }
 
+    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
+        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+            const size_t idx = static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX);
+            _tileHasCycling[idx] = computeTileHasCycling(tileX, tileY, *terrain, phys.get()) ? 1 : 0;
+        }
+    }
+    _tileCycleGen.fill(assetManager.getWaterColorCycleGeneration());
+
     SDL_SetRenderTarget(renderer, prevTarget);
     _mapDirty = false;
+}
+
+void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, AssetManager& assetManager,
+                                                   int startTileX, int startTileY, int endTileX, int endTileY) {
+    if (!_masterMapTexture) {
+        return;
+    }
+
+    const uint64_t curGen = assetManager.getWaterColorCycleGeneration();
+    std::vector<std::pair<int, int>> staleTiles;
+    const int minX = std::max(0, startTileX);
+    const int minY = std::max(0, startTileY);
+    const int maxX = std::min(Colonize::MAP_WIDTH, endTileX);
+    const int maxY = std::min(Colonize::MAP_HEIGHT, endTileY);
+
+    for (int tileY = minY; tileY < maxY; ++tileY) {
+        for (int tileX = minX; tileX < maxX; ++tileX) {
+            const size_t idx = static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX);
+            if (_tileHasCycling[idx] != 0 && _tileCycleGen[idx] != curGen) {
+                staleTiles.emplace_back(tileX, tileY);
+            }
+        }
+    }
+
+    if (staleTiles.empty()) {
+        return;
+    }
+
+    auto terrain = assetManager.loadSpriteSheet("TERRAIN.SS");
+    auto phys = assetManager.loadSpriteSheet("PHYS0.SS");
+    auto icons = assetManager.loadSpriteSheet("ICONS.SS");
+    if (!terrain) {
+        return;
+    }
+
+    const int humanNation = gameState().getHumanPlayerIndex();
+    const uint8_t playerMask = (humanNation >= 0) ? static_cast<uint8_t>(0x10 << humanNation) : 0;
+    const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
+    const auto* pal = _screen.getPalette().get();
+    SDL_Texture* fowSprite = phys ? phys->getSprite(static_cast<size_t>(Colonize::PhysMisc::FogOfWar)) : nullptr;
+
+    SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
+    const bool hadClip = (SDL_RenderIsClipEnabled(renderer) == SDL_TRUE);
+    SDL_Rect prevClip{};
+    if (hadClip) {
+        SDL_RenderGetClipRect(renderer, &prevClip);
+    }
+
+    SDL_SetRenderTarget(renderer, _masterMapTexture);
+
+    for (const auto& [tileX, tileY] : staleTiles) {
+        const SDL_Rect tileRect{tileX * 16, tileY * 16, 16, 16};
+        SDL_RenderSetClipRect(renderer, &tileRect);
+
+        const bool shrouded = (!_showHiddenTerrain && humanNation >= 0 &&
+                               (gameState().getTile(3, tileX, tileY).full & playerMask) == 0);
+        if (!shrouded) {
+            renderTileBaseAndFeaturesToMaster(renderer, assetManager, *terrain, phys.get(), tileX, tileY);
+
+            if (icons) {
+                const auto& tribes = gameState().getTribes();
+                for (size_t vIdx = 0; vIdx < tribes.size(); ++vIdx) {
+                    const auto& tr = tribes[vIdx];
+                    if (std::abs(static_cast<int>(tr.x) - tileX) <= 1 &&
+                        std::abs(static_cast<int>(tr.y) - tileY) <= 1) {
+                        renderIndianVillageAtIndexToMaster(renderer, *icons, vIdx, humanNation, gd, pal);
+                    }
+                }
+                for (const auto& col : gameState().getColonies()) {
+                    if (std::abs(static_cast<int>(col.x) - tileX) <= 1 &&
+                        std::abs(static_cast<int>(col.y) - tileY) <= 1) {
+                        renderColonyToMaster(renderer, *icons, col);
+                    }
+                }
+            }
+        } else {
+            renderFogOfWarTileToMaster(renderer, assetManager, fowSprite, tileX, tileY, playerMask);
+        }
+
+        _tileCycleGen[static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX)] = curGen;
+    }
+
+    SDL_RenderSetClipRect(renderer, hadClip ? &prevClip : nullptr);
+    SDL_SetRenderTarget(renderer, prevTarget);
+}
+
+void MapViewportWidget::renderIndianVillageAtIndexToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures,
+                                                           size_t villageIndex, int humanNation,
+                                                           const Colonize::GameData* gd, const Colonize::Palette* pal) {
+    const auto& tr = gameState().getTribes()[villageIndex];
+    if (tr.x >= Colonize::MAP_WIDTH || tr.y >= Colonize::MAP_HEIGHT) {
+        return;
+    }
+
+    int exclamCount = 0;
+    uint8_t exclamColor = PaletteIndex::SelectionGreen;
+    int rivalNation = -1;
+    int threatVal = -1;
+    if (humanNation >= 0) {
+        Colonize::GameData fallbackData;
+        const auto* threatGd = gd ? gd : &fallbackData;
+        exclamCount = NativeSystem::getExclamCount(gameState(), static_cast<int>(villageIndex), static_cast<uint8_t>(humanNation));
+        exclamColor = NativeSystem::getExclamColor(gameState(), static_cast<int>(villageIndex), static_cast<uint8_t>(humanNation));
+        rivalNation = NativeSystem::getRivalAlarmNation(gameState(), static_cast<int>(villageIndex), static_cast<uint8_t>(humanNation));
+        int hatedNation = NativeSystem::calculateVillageThreat(gameState(), *threatGd, static_cast<int>(villageIndex), &threatVal);
+        if (hatedNation != humanNation) {
+            threatVal = 0;
+        }
+    }
+
+    VillageRenderOptions opts;
+    opts.zoomFactor = 1.0f;
+    opts.scaleX = 1.0f;
+    opts.scaleY = 1.0f;
+    opts.centerOverCell = true;
+    opts.palette = pal;
+    opts.gameData = gd;
+    opts.exclamCount = exclamCount;
+    opts.exclamColor = exclamColor;
+    opts.rivalNationBg = rivalNation;
+    opts.exclamThreatValue = threatVal;
+    SettlementRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
+                                            tr.x * 16, tr.y * 16, opts);
 }
 
 void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures) {
@@ -369,55 +633,27 @@ void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, con
     const auto* pal = _screen.getPalette().get();
 
     for (size_t vIdx = 0; vIdx < gameState().getTribes().size(); ++vIdx) {
-        const auto& tr = gameState().getTribes()[vIdx];
-        if (tr.x < 0 || tr.x >= Colonize::MAP_WIDTH || tr.y < 0 || tr.y >= Colonize::MAP_HEIGHT) {
-            continue;
-        }
-
-        int exclamCount = 0;
-        uint8_t exclamColor = PaletteIndex::SelectionGreen;
-        int rivalNation = -1;
-        int threatVal = -1;
-        if (humanNation >= 0) {
-            Colonize::GameData fallbackData;
-            const auto* threatGd = gd ? gd : &fallbackData;
-            exclamCount = NativeSystem::getExclamCount(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
-            exclamColor = NativeSystem::getExclamColor(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
-            rivalNation = NativeSystem::getRivalAlarmNation(gameState(), static_cast<int>(vIdx), static_cast<uint8_t>(humanNation));
-            int hatedNation = NativeSystem::calculateVillageThreat(gameState(), *threatGd, static_cast<int>(vIdx), &threatVal);
-            if (hatedNation != humanNation) {
-                threatVal = 0;
-            }
-        }
-
-        VillageRenderOptions opts;
-        opts.zoomFactor = 1.0f;
-        opts.scaleX = 1.0f;
-        opts.scaleY = 1.0f;
-        opts.centerOverCell = true;
-        opts.palette = pal;
-        opts.gameData = gd;
-        opts.exclamCount = exclamCount;
-        opts.exclamColor = exclamColor;
-        opts.rivalNationBg = rivalNation;
-        opts.exclamThreatValue = threatVal;
-        SettlementRenderer::renderIndianVillage(renderer, iconTextures, tr.nation, tr.mission, tr.state.capital != 0,
-                                                tr.x * 16, tr.y * 16, opts);
+        renderIndianVillageAtIndexToMaster(renderer, iconTextures, vIdx, humanNation, gd, pal);
     }
+}
+
+void MapViewportWidget::renderColonyToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures,
+                                             const Colonize::ColonyData& col) {
+    if (col.x >= Colonize::MAP_WIDTH || col.y >= Colonize::MAP_HEIGHT) {
+        return;
+    }
+    ColonyRenderOptions opts;
+    opts.zoomFactor = 1.0f;
+    opts.scaleX = 1.0f;
+    opts.scaleY = 1.0f;
+    opts.centerOverCell = true;
+    SettlementRenderer::renderColony(renderer, iconTextures, col.buildings.stockade, col.nation,
+                                     col.x * 16, col.y * 16, opts);
 }
 
 void MapViewportWidget::renderColoniesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures) {
     for (const auto& col : gameState().getColonies()) {
-        if (col.x < 0 || col.x >= Colonize::MAP_WIDTH || col.y < 0 || col.y >= Colonize::MAP_HEIGHT) {
-            continue;
-        }
-        ColonyRenderOptions opts;
-        opts.zoomFactor = 1.0f;
-        opts.scaleX = 1.0f;
-        opts.scaleY = 1.0f;
-        opts.centerOverCell = true;
-        SettlementRenderer::renderColony(renderer, iconTextures, col.buildings.stockade, col.nation,
-                                         col.x * 16, col.y * 16, opts);
+        renderColonyToMaster(renderer, iconTextures, col);
     }
 }
 
@@ -836,6 +1072,12 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     const float scrollX = _camera.getScrollTileX();
     const float scrollY = _camera.getScrollTileY();
+
+    const int visibleMinX = std::max(0, static_cast<int>(std::floor(scrollX)));
+    const int visibleMinY = std::max(0, static_cast<int>(std::floor(scrollY)));
+    const int visibleMaxX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)));
+    const int visibleMaxY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)));
+    refreshVisibleCyclingTiles(renderer, assetManager, visibleMinX, visibleMinY, visibleMaxX, visibleMaxY);
 
     SDL_Rect srcRect{
         static_cast<int>(std::floor(scrollX * 16.0f)),

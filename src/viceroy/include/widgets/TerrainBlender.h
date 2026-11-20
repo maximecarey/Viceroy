@@ -2,6 +2,7 @@
 
 #include <SDL2/SDL.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <cstdint>
 #include <memory>
 
@@ -58,8 +59,13 @@ public:
                                  const Colonize::SpriteSheet* terrainSpriteData);
 
 private:
+    void syncWaterColorCycle(const AssetManager& assetManager);
+
     std::unordered_map<uint64_t, SDL_Texture*> _blendTextureCache;
     std::unordered_map<uint64_t, SDL_Texture*> _shorelineTextureCache;
+    std::unordered_set<uint64_t> _cycledBlendKeys;
+    std::unordered_set<uint64_t> _cycledShorelineKeys;
+    uint64_t _cachedWaterCycleGeneration = 0;
 };
 
 } // namespace Viceroy

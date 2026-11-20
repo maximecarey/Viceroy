@@ -3,6 +3,7 @@
 #include "game/UnitActionSystem.h"
 #include "game/CongressSystem.h"
 #include "game/MovementSystem.h"
+#include "models/Colony.h"
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -29,6 +30,122 @@ uint8_t NativeSystem::getNormalizedNation(uint8_t rawNation) {
         return rawNation - 4;
     }
     return (rawNation < 8) ? rawNation : 0;
+}
+
+int NativeSystem::octagonalDistance(int x1, int y1, int x2, int y2) {
+    const int dx = std::abs(x1 - x2);
+    const int dy = std::abs(y1 - y2);
+    return std::max(dx, dy) + std::min(dx, dy) / 2;
+}
+
+int NativeSystem::getClaimRadius(uint8_t techLevel) {
+    if (techLevel <= 1) return 1;
+    if (techLevel == 2) return 2;
+    return 3;
+}
+
+int NativeSystem::getIndianLandClaimTribe(const GameState& state,
+                                          const Colonize::ColonyData& colony,
+                                          int tileX, int tileY) {
+    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH ||
+        tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+        return -1;
+    }
+
+    const uint8_t l0 = state.getTile(0, tileX, tileY).full;
+    if ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) {
+        return -1;
+    }
+
+    if (state.hasFoundingFather(colony.nation, Colonize::FoundingFatherId::PeterMinuit)) {
+        return -1;
+    }
+
+    const uint8_t l1 = state.getTile(1, tileX, tileY).full;
+    if ((l1 & 0x10) != 0) {
+        return -1;
+    }
+
+    const uint8_t colonyContinent = state.getTile(2, colony.x, colony.y).full & 0x0F;
+
+    int bestDist = 9999;
+    const Colonize::TribeData* bestVillage = nullptr;
+    for (const auto& tribe : state.getTribes()) {
+        if (tribe.population == 0) {
+            continue;
+        }
+        const uint8_t tribeContinent = state.getTile(2, tribe.x, tribe.y).full & 0x0F;
+        if (tribeContinent != colonyContinent) {
+            continue;
+        }
+        const int dist = octagonalDistance(tileX, tileY, tribe.x, tribe.y);
+        if (dist <= bestDist) {
+            bestDist = dist;
+            bestVillage = &tribe;
+        }
+    }
+
+    if (!bestVillage) {
+        return -1;
+    }
+
+    const uint8_t tribeIdx = getNormalizedNation(bestVillage->nation);
+    if (tribeIdx >= Colonize::NUM_INDIAN_NATIONS) {
+        return -1;
+    }
+
+    const auto* rel = state.getIndianRelations(tribeIdx);
+    const uint8_t techLevel = rel ? rel->level : 0;
+    if (bestDist > getClaimRadius(techLevel)) {
+        return -1;
+    }
+
+    if (colony.nation < 4 && rel && (rel->meeting[colony.nation].met & 0x20) == 0) {
+        return -1;
+    }
+
+    return static_cast<int>(tribeIdx);
+}
+
+bool NativeSystem::isTileBlockedForColonyTotem(const GameState& state,
+                                               const Colonize::ColonyData& colony,
+                                               int tileX, int tileY) {
+    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH ||
+        tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+        return true;
+    }
+
+    if (colony.nation < 4) {
+        const uint8_t vis = state.getTile(3, tileX, tileY).full;
+        if ((vis & (0x10 << colony.nation)) == 0) {
+            return true;
+        }
+    }
+
+    if (const auto* village = getVillageAt(state, tileX, tileY)) {
+        if (village->population > 0) {
+            return true;
+        }
+    }
+
+    for (const auto& other : state.getColonies()) {
+        if (other.x == colony.x && other.y == colony.y) {
+            continue;
+        }
+        if (other.x == tileX && other.y == tileY) {
+            return true;
+        }
+        const int dx = tileX - other.x;
+        const int dy = tileY - other.y;
+        if (std::abs(dx) <= 1 && std::abs(dy) <= 1) {
+            const int slot = Colony::getTileIndexFromOffset(dx, dy);
+            if (slot >= 0 && slot < 8 && other.tiles[slot] >= 0) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 TribalAttitude NativeSystem::getAttitude(const GameState& state, uint8_t indianNation, uint8_t europeanNation) {

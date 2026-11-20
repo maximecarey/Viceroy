@@ -591,4 +591,100 @@ int drawResourceIcons(SDL_Renderer* renderer,
                                     center, defaultStep, minStep, suppressBadge);
 }
 
+DosResourceIconLayout computeDosResourceIconLayout(int spriteW,
+                                                   int count,
+                                                   int availableWidth,
+                                                   int centerWidth) {
+    DosResourceIconLayout layout{};
+    if (count <= 0 || spriteW <= 0 || availableWidth <= 0) {
+        return layout;
+    }
+
+    const int availableSpan = availableWidth - spriteW;
+    int step = 1;
+    if (count > 1) {
+        const int rawStep = (availableSpan > 0) ? (availableSpan / (count - 1)) : 1;
+        step = std::clamp(rawStep, 1, spriteW + 1);
+    }
+
+    const int rawSpanWithoutSprite = (count - 1) * step;
+    int shift = 0;
+    while (availableSpan >= 0 && (rawSpanWithoutSprite >> shift) > availableSpan && shift < 15) {
+        ++shift;
+    }
+
+    const int shiftedSpan = rawSpanWithoutSprite >> shift;
+    layout.shift = shift;
+    layout.step = step;
+    layout.totalSpan = shiftedSpan + spriteW;
+    layout.numIcons = std::max(1, count >> shift);
+
+    const int boxWidth = (layout.totalSpan < centerWidth - 1) ? centerWidth : availableWidth;
+    const int remainder = boxWidth - layout.totalSpan;
+    layout.startXOffset = (centerWidth != 0)
+        ? ((remainder >= 0) ? (remainder / 2) : -((-remainder + 1) / 2))
+        : 0;
+    layout.forceBadge = (step == 1 && count > 1);
+    return layout;
+}
+
+int drawDosResourceIcons(SDL_Renderer* renderer,
+                         AssetManager* assetManager,
+                         FontManager* fontManager,
+                         TextCache* textCache,
+                         const std::string& sheetName,
+                         size_t spriteIdx,
+                         int count,
+                         int startX, int startY,
+                         int availableWidth,
+                         int centerWidth,
+                         bool alwaysShowNumbers,
+                         float scaleX,
+                         float scaleY) {
+    if (!renderer || count <= 0 || availableWidth <= 0) {
+        return 0;
+    }
+
+    int spriteW = 8;
+    if (assetManager) {
+        auto sheet = assetManager->loadSpriteSheet(sheetName);
+        if (sheet && sheet->data && spriteIdx < sheet->data->getSpriteCount()) {
+            spriteW = sheet->data->getSprite(spriteIdx).getWidth();
+        }
+    }
+
+    const DosResourceIconLayout layout =
+        computeDosResourceIconLayout(spriteW, count, availableWidth, centerWidth);
+    if (layout.numIcons <= 0) {
+        return 0;
+    }
+
+    const int iconsStartX = startX + layout.startXOffset;
+    for (int i = 0; i < layout.numIcons; ++i) {
+        const int ix = iconsStartX + i * layout.step;
+        drawSprite(renderer, assetManager, sheetName, spriteIdx, ix, startY + 1, scaleX, scaleY);
+    }
+
+    const bool shouldDrawBadge = alwaysShowNumbers || layout.forceBadge;
+    if (shouldDrawBadge && fontManager) {
+        const std::string countStr = std::to_string(count);
+        const int textW = measureText(fontManager, countStr, FontType::Tiny);
+        const int boxW = (count < 10) ? 5 : (textW + 2);
+        const int boxH = 7;
+        const int boxX = iconsStartX + 2;
+        const int boxY = startY + 2;
+
+        const SDL_Color blackCol =
+            EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::Black);
+        const SDL_Color whiteCol =
+            EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::White);
+
+        drawFilledRect(renderer, blackCol, boxX, boxY, boxW, boxH, scaleX, scaleY);
+        drawTextVirtual(renderer, fontManager, textCache, countStr, boxX + 1, boxY + 1,
+                        whiteCol, FontType::Tiny, TextAlign::Left, scaleX, scaleY);
+    }
+
+    return std::min(layout.totalSpan, availableWidth);
+}
+
 } // namespace Viceroy

@@ -642,6 +642,9 @@ void GameScreen::savePersistentDialogState(const Dialog& dialog) {
         state.setCombatAnalysisEnabled(checked(5));
         state.setWaterColorCyclingEnabled(checked(6));
         state.setTutorialHintsEnabled(checked(7));
+        if (auto* assetManager = getAssetManager()) {
+            assetManager->updateWaterColorCycle(0.0f, state.isWaterColorCyclingEnabled());
+        }
         return;
     }
 
@@ -679,6 +682,9 @@ void GameScreen::closeActiveDialog() {
             _mapViewport.bindGameState(*_gameState);
             _mapViewport.clearTextureCaches();
             _mapViewport.initialize();
+            if (auto* assetManager = getAssetManager()) {
+                assetManager->updateWaterColorCycle(0.0f, _gameState->isWaterColorCyclingEnabled());
+            }
             _sidePanel.bindGameState(*_gameState);
             _sidePanel.clearTextureCaches();
             _sidePanel.getMiniMap().cancelDrag();

@@ -461,8 +461,8 @@ public:
     void setEndOfTurnEnabled(bool enabled) { _header.gameOptions.endOfTurn = enabled ? 1 : 0; }
     bool isCombatAnalysisEnabled() const { return _header.gameOptions.combatAnalysis != 0; }
     void setCombatAnalysisEnabled(bool enabled) { _header.gameOptions.combatAnalysis = enabled ? 1 : 0; }
-    bool isWaterColorCyclingEnabled() const { return _header.gameOptions.waterColorCycling != 0; }
-    void setWaterColorCyclingEnabled(bool enabled) { _header.gameOptions.waterColorCycling = enabled ? 1 : 0; }
+    bool isWaterColorCyclingEnabled() const { return _header.gameOptions.waterColorCycling == 0; }
+    void setWaterColorCyclingEnabled(bool enabled) { _header.gameOptions.waterColorCycling = enabled ? 0 : 1; }
 
     // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
     bool isRiverNavigationAllowed() const { return _allowRiverNavigation; }

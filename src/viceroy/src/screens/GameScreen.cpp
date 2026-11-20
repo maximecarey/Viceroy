@@ -71,6 +71,9 @@ void GameScreen::onEnter() {
     _mapViewport.setAssetsPath(getAssetsPath());
     _mapViewport.initialize();
     _sidePanel.bindGameState(gameState());
+    if (auto* assetManager = getAssetManager()) {
+        assetManager->updateWaterColorCycle(0.0f, gameState().isWaterColorCyclingEnabled());
+    }
     registerDialogCallbacks();
 
     // If no active unit, focus the first movable unit
@@ -618,6 +621,10 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
 }
 
 ScreenResult GameScreen::update(float deltaTime) {
+    if (auto* assetManager = getAssetManager()) {
+        assetManager->updateWaterColorCycle(deltaTime, gameState().isWaterColorCyclingEnabled());
+    }
+
     if (_activeDialog || _menu.isOpen()) {
         return ScreenResult::Continue;
     }

@@ -272,7 +272,7 @@ struct ColonyReportOptions {
 struct GameOptions {
     uint16_t unknown7 : 7;
     uint16_t tutorialHints : 1;
-    uint16_t waterColorCycling : 1;
+    uint16_t waterColorCycling : 1;       // Inverted in DOS (VICEROY.EXE:0x22f1b/0x22fb6/0x75a00): 0 = enabled, 1 = disabled
     uint16_t combatAnalysis : 1;
     uint16_t autosave : 1;
     uint16_t endOfTurn : 1;

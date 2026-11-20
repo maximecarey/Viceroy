@@ -15,6 +15,11 @@ public:
     explicit Palette(std::istream& stream);
     
     Color getColor(uint8_t index) const { return _colors[index]; }
+    void setColor(uint8_t index, Color color) {
+        if (index < _colors.size()) {
+            _colors[index] = color;
+        }
+    }
     const Color* getData() const { return _colors.data(); }
     size_t size() const { return _colors.size(); }
 

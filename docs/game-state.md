@@ -99,7 +99,7 @@ Core game progression and settings.
 | Flag | Description |
 |------|-------------|
 | `tutorialHints` | Show tutorial hints |
-| `waterColorCycling` | Animate water tiles |
+| `waterColorCycling` | Animate water tiles (inverted MS-DOS polarity in `VICEROY.EXE:0x22f1b`, `0x22fb6`, `0x75a00`: `0 = enabled`, `1 = disabled`) |
 | `combatAnalysis` | Show combat odds |
 | `autosave` | Auto-save each turn |
 | `endOfTurn` | Prompt at end of turn |

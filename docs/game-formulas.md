@@ -27,6 +27,7 @@ This document provides the definitive mathematical formulas, algorithms, thresho
 14. [Final Victory Score & Rating](#14-final-victory-score--rating)
 15. [Artificial Intelligence (AI) Formulas & Decision Engines](#15-artificial-intelligence-ai-formulas--decision-engines)
 16. [Music & Audio Track Selection Algorithm](#16-music--audio-track-selection-algorithm)
+17. [Water Color Cycling (`CYCLE.DAT`)](#17-water-color-cycling-cycledat)
 
 ---
 
@@ -1100,13 +1101,18 @@ $$\text{Tension} = \text{Base Aggression} + \frac{\text{Colony Population}}{\tex
 When assigning a colonist or outside unit onto an Indian-claimed tile in `ColonyScreen`:
 
 1. **Claim Detection & Totem Pole Rendering**:
-   - Tile layer 2 owner bits `(l2 >> 4) & 0x0F` in $[4..11]$ (Tribe index = $\text{owner} - 4$), or active native village within Chebyshev distance $\le 1$.
-   - Unclaimed / European tiles have $\text{owner} < 4$.
-   - **Totem Pole Icon (`ICONS.SS:108` at `(px + 8, py + 4)`):** Drawn in the colony $3\times3$ surroundings view (`ColonySurroundingsWidget.cpp`, `VICEROY.EXE:0x26479..0x264af`) to demarcate Indian-claimed territory. The totem pole is suppressed if:
-     - The tile has been improved with a Road (`Layer 1` bit `0x08`) or Plowing (`Layer 1` bit `0x40` / `0x20`), indicating prior European clearing (`VICEROY.EXE:0x87ba`).
-     - The colony nation possesses *Peter Minuit* (Father 2), waiving all indigenous land claims (`VICEROY.EXE:0xa946..0xa95e`).
-     - The tile is European-owned (`Layer 2` owner `0..3`).
-     - The tile is water or contains a prime natural resource.
+   - In MS-DOS `VICEROY.EXE` (`0x0a846..0x0a97b`, `0x05cb:0x0064`, `0x45df8..0x45e99`, `0x087ba`), tile ownership checks the nearest living native village (`tribe.population > 0`) on the **same continent** (`Layer 2 & 0x0F` match with colony) using octagonal distance:
+     $$\text{dist} = \max(|\Delta x|, |\Delta y|) + \left\lfloor \frac{\min(|\Delta x|, |\Delta y|)}{2} \right\rfloor$$
+   - A tile is claimed only when $\text{dist} \le R(\text{level})$, where $\text{level}$ is the tribe's civilization level (`IndianRelationsData::level`):
+     - Semi-Nomadic (`0`) / Agrarian (`1`): $R = 1$
+     - Civilized (`2`, e.g., Aztec): $R = 2$
+     - Advanced (`3`, e.g., Inca): $R = 3$
+   - **Totem Pole Icon (`ICONS.SS:108` at `(px + 8, py + 4)`):** Drawn in the colony $3\times3$ surroundings view (`ColonySurroundingsWidget.cpp`, `VICEROY.EXE:0x26479..0x264af`) when a surrounding tile is claimed. Both `@INDIANLAND` and totem pole rendering are suppressed if:
+     - `Layer 1 & 0x10` is set (tile claimed/purchased by Europe, `VICEROY.EXE:0x087ba`),
+     - the tribe has not yet met the colony's European nation (`(meeting[nation].met & 0x20) == 0`, `VICEROY.EXE:0x0a922..0x0a945`),
+     - the colony nation possesses *Peter Minuit* (Father 2, `VICEROY.EXE:0x0a946..0x0a95e`),
+     - the tile is water, currently worked by the colony, unexplored (`Layer 3 & (0x10 << nation) == 0`), occupied by a native village, or occupied/worked by another European colony (`VICEROY.EXE:0x0a556..0x0a7ef`).
+   - *(Note on prime resource tiles in `ColonySurroundingsWidget`: `TileRenderer::renderTile` passes explicit `virtualTileSize = 24` so `16x16` prime resource sprites stay `16/24` (`2/3`) centered inside each `24x24` mini-map cell matching DOS, while `16x16` world/dialog callers keep `virtualTileSize = 16`.)*
 
 2. **Exemption**:
    - If *Peter Minuit* (Father 2) or *Paul Revere* (Father 12) is in the Continental Congress, no payment or dialog is required; assignment proceeds immediately.
@@ -1122,11 +1128,18 @@ When assigning a colonist or outside unit onto an Indian-claimed tile in `Colony
 5. **Outcomes**:
    - **Option 0 ("Very well, we shall respect your wishes.")**: Move is canceled; colonist returns to previous position/occupation.
    - **Option 1 ("We offer you {%NUMBER1$} for this land.")**:
-     - If $\text{Treasury Gold} \ge \text{Compensation}$: Gold is deducted, layer 2 tile owner is updated to `colony.nation`, colonist is assigned to the tile, and follow-up `@INDIANBRIBE` is displayed with the chieftain portrait.
+     - If $\text{Treasury Gold} \ge \text{Compensation}$: Gold is deducted, `Layer 1 |= 0x10` is set and layer 2 tile owner is updated to `colony.nation`, colonist is assigned to the tile, and follow-up `@INDIANBRIBE` is displayed with the chieftain portrait.
      - If $\text{Treasury Gold} < \text{Compensation}$: Move is canceled, colonist returns to origin, and `@NOTENOUGH` is displayed with Economic/Treasury Advisor portrait `MSS2.SS` and current gold in `%NUMBER0`.
    - **Option 2 ("You are mistaken; this is OUR land now!")**:
-     - Layer 2 tile owner is updated to `colony.nation`, colonist is assigned to the tile, and tribal aggression increases:
+     - `Layer 1 |= 0x10` is set and layer 2 tile owner is updated to `colony.nation`, colonist is assigned to the tile, and tribal aggression increases:
        $$\text{aggr}_{\text{new}} = \min(100, \text{aggr}_{\text{current}} + 20)$$
+
+6. **Colony $3 \times 3$ Mini-Map Resource Icon Layout (`VICEROY.EXE` `FUN_1097_0004` / `0x2652e..0x265f5`)**:
+   - Center tile renders Food at `(px, py)` and Secondary output at `(px, py + 13)` with `availableWidth = 24`, `centerWidth = 16`.
+   - Worked surrounding tiles render output at `(px, py)` with `availableWidth = 24` and `centerWidth = (count \le 2) ? 24 : 16`.
+   - Spacing step: $\text{step} = \text{clamp}(\lfloor (\text{availableWidth} - \text{spriteW}) / (\text{count} - 1) \rfloor, 1, \text{spriteW} + 1)$ (or $1$ if $\text{count} \le 1$). When $\text{step} = 1$ still exceeds `availableWidth`, $\text{count}$ and span are right-shifted by bits until fitting.
+   - Centering: $\text{boxWidth} = (\text{totalSpan} < \text{centerWidth} - 1) \ ? \ \text{centerWidth} : \text{availableWidth}$, shifting `startX` by $\text{boxWidth} - \text{totalSpan}$ arithmetically halved; sprites draw at `startY + 1`.
+   - Forced number badge: Drawn at `(iconsStartX + 2, startY + 2)` only when `alwaysShowNumbers` is enabled OR `step == 1 && count > 1`.
 
 ---
 
@@ -1678,6 +1691,29 @@ When an event occurs with `Event Music` enabled:
 3. **Playlist Transition:** Once the stinger finishes or the player dismisses the modal dialog:
    - If the game state transitioned (e.g. Declaration of Independence signed), the engine switches to the new pool (`IndependenceTunes`).
    - Otherwise, the background music engine triggers the next song in the active pool.
+
+---
+
+## 17. Water Color Cycling (`CYCLE.DAT`)
+
+Original MS-DOS `VICEROY.EXE` (`0x77ad7..0x77b0f`, `19ee:000a..01a8`) animates water features continuously on the world map and colony mini-map via VGA DAC palette cycling:
+
+1. **Binary File Structure (`assets/CYCLE.DAT`, 34 bytes):**
+   - `uint16_t count` (`1` in stock `CYCLE.DAT`) followed by up to 8 `ColorCycleEntry` records (`length`, `position`, `startIndex`, `delayTicks`).
+   - Active stock band: `startIndex = 120` (`0x78`), `length = 8` (palette indices `120..127`), `delayTicks = 35` (`0x23`).
+
+2. **PIT Clock Rate & Rotation Direction:**
+   - PIT channel 0 divisor `1960` (`0x7a8`), divided by `2` and `5` (`VICEROY.EXE:0x0e34e`, `1a0d:0011..01cd`):
+     $$f_{\text{tick}} = \frac{1193181.8181818}{1960 \times 2 \times 5} \approx 60.8766\text{ Hz}$$
+   - Step interval is $35 / f_{\text{tick}} \approx 0.575\text{ s}$ per palette shift.
+   - At each step (`position = (position + 1) % length`), entries `[startIndex .. startIndex + length - 1]` rotate **rightward** (`STD` block copy at `19ee:0118..015a`):
+     $$\text{out}[\text{start} + k] = \text{VICEROY.PAL}\big[\text{start} + ((k + \text{length} - \text{position}) \bmod \text{length})\big]$$
+
+3. **Affected Map Assets & Incremental Refresh:**
+   - Palette indices `120..127` appear in High Seas (`TERRAIN.SS[11]`), Swamp puddles (`TERRAIN.SS[7]`), Major & Minor Rivers (`PHYS0.SS[1..15, 17..31]`), and 3-sided Shoreline Coves (`PHYS0.SS[150..153]`).
+   - Non-map UI sprite sheets (`ICONS.SS`, `BUILDING.SS`, `WDCUT*.SS`, `CC-*.SS`, etc.) retain their static palettes unaffected.
+   - `GameOptions::waterColorCycling` uses inverted DOS polarity (`0 = enabled`, `1 = disabled`); disabling immediately resets `position = 0` (`VICEROY.EXE:0x22fe9..0x22ff7`).
+   - `MapViewportWidget` tracks per-tile cycling flags (`_tileHasCycling`) and incrementally re-renders only visible stale tiles inside `_masterMapTexture` using tile-clipped 8-pass updates.
 
 ---
 

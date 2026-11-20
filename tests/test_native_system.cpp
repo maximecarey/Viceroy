@@ -768,6 +768,129 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     std::cout << "[PASS] testWagonTrainMoveAdjacentAndChiefDialogLayout\n";
 }
 
+void testIndianLandClaimAndTotemFormula() {
+    // 1. Octagonal distance and claim radius by tech level
+    assert(NativeSystem::octagonalDistance(10, 10, 10, 11) == 1);
+    assert(NativeSystem::octagonalDistance(10, 10, 11, 11) == 1);
+    assert(NativeSystem::octagonalDistance(10, 10, 12, 10) == 2);
+    assert(NativeSystem::octagonalDistance(10, 10, 12, 11) == 2);
+    assert(NativeSystem::octagonalDistance(10, 10, 12, 12) == 3);
+    assert(NativeSystem::octagonalDistance(10, 10, 13, 11) == 3);
+
+    assert(NativeSystem::getClaimRadius(0) == 1);
+    assert(NativeSystem::getClaimRadius(1) == 1);
+    assert(NativeSystem::getClaimRadius(2) == 2);
+    assert(NativeSystem::getClaimRadius(3) == 3);
+
+    // 2. Synthetic claim tests
+    GameState state;
+    Colonize::ColonyData col{};
+    col.x = 20;
+    col.y = 20;
+    col.nation = 2; // Spanish
+    state.addColony(col);
+
+    auto setContAndLand = [&](int x, int y, uint8_t cont, bool water = false) {
+        Colonize::MapTile t0{};
+        t0.full = water ? 0x19 : 0x02;
+        state.setTile(0, x, y, t0);
+        Colonize::MapTile t2{};
+        t2.full = cont & 0x0F;
+        state.setTile(2, x, y, t2);
+        Colonize::MapTile t3{};
+        t3.full = 0xF0;
+        state.setTile(3, x, y, t3);
+    };
+
+    for (int y = 16; y <= 24; ++y) {
+        for (int x = 16; x <= 24; ++x) {
+            setContAndLand(x, y, 1, false);
+        }
+    }
+
+    // Add an Apache (nation 9 -> tribe 5) village at (22, 21)
+    Colonize::TribeData village{};
+    village.x = 22;
+    village.y = 21;
+    village.nation = 9;
+    village.population = 4;
+    state.getTribes().push_back(village);
+
+    auto* rel = state.getIndianRelations(5);
+    assert(rel != nullptr);
+    rel->level = 0; // Semi-Nomadic -> radius 1
+    rel->meeting[2].met = 0x60; // Met Spanish (peace)
+
+    // Dist 1 tile (21, 21) claimed; dist 2 tile (20, 21) NOT claimed at level 0
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == 5);
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 20, 21) == -1);
+    assert(!NativeSystem::isTileBlockedForColonyTotem(state, col, 21, 21));
+
+    // Civilized (level 2) -> radius 2 claims (20, 21), NOT dist 3 tile (20, 19)
+    rel->level = 2;
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 20, 21) == 5);
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 20, 19) == -1);
+
+    // Advanced (level 3) -> radius 3 claims (20, 19) (octDist((20,19),(22,21)) = 2+1 = 3)
+    rel->level = 3;
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 20, 19) == 5);
+
+    // Unmet tribe suppresses claim; War (0x20) still claims
+    rel->meeting[2].met = 0x00;
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == -1);
+    rel->meeting[2].met = 0x20;
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == 5);
+
+    // Continent mismatch suppresses claim
+    setContAndLand(22, 21, 2, false);
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == -1);
+    setContAndLand(22, 21, 1, false);
+
+    // Layer 1 & 0x08 (Road alone) does NOT suppress claim; Layer 1 & 0x10 DOES suppress claim
+    {
+        Colonize::MapTile t1{};
+        t1.full = 0x08;
+        state.setTile(1, 21, 21, t1);
+        assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == 5);
+
+        t1.full = 0x10;
+        state.setTile(1, 21, 21, t1);
+        assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == -1);
+
+        t1.full = 0x00;
+        state.setTile(1, 21, 21, t1);
+    }
+
+    // Peter Minuit suppresses claim
+    state.setFoundingFatherOwner(static_cast<int>(Colonize::FoundingFatherId::PeterMinuit), 2);
+    assert(NativeSystem::getIndianLandClaimTribe(state, col, 21, 21) == -1);
+    state.setFoundingFatherOwner(static_cast<int>(Colonize::FoundingFatherId::PeterMinuit), -1);
+
+    // 3. Real save verification: COLONY00.SAV Isabella (32, 35)
+    auto saveRes = loadSaveGameFromFile("assets/COLONY00.SAV");
+    assert(saveRes.gameState != nullptr);
+    const Colonize::ColonyData* isabella = nullptr;
+    for (const auto& c : saveRes.gameState->getColonies()) {
+        if (std::string(c.name) == "Isabella") {
+            isabella = &c;
+            break;
+        }
+    }
+    assert(isabella != nullptr);
+    assert(isabella->x == 32 && isabella->y == 35);
+    // SE (33, 36): distance 1 from Apache tribe at (33, 37) -> claimed & totem visible
+    assert(NativeSystem::getIndianLandClaimTribe(*saveRes.gameState, *isabella, 33, 36) == 5);
+    assert(!NativeSystem::isTileBlockedForColonyTotem(*saveRes.gameState, *isabella, 33, 36));
+    // SW (31, 36): distance 2 from (33, 37) with Apache level 0 -> NOT claimed (no extra totem!)
+    assert(NativeSystem::getIndianLandClaimTribe(*saveRes.gameState, *isabella, 31, 36) == -1);
+    // E (33, 35): distance 2 -> NOT claimed
+    assert(NativeSystem::getIndianLandClaimTribe(*saveRes.gameState, *isabella, 33, 35) == -1);
+    // S (32, 36): Ocean -> NOT claimed
+    assert(NativeSystem::getIndianLandClaimTribe(*saveRes.gameState, *isabella, 32, 36) == -1);
+
+    std::cout << "[PASS] testIndianLandClaimAndTotemFormula\n";
+}
+
 int main() {
     std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
     testTribalAttitudeAndPortraits();
@@ -782,6 +905,7 @@ int main() {
     testMissionConvertsLossOfFaithTurn();
     testVillageSpritesAndColony07Exclams();
     testWagonTrainMoveAdjacentAndChiefDialogLayout();
+    testIndianLandClaimAndTotemFormula();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

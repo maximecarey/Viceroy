@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <array>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -130,6 +131,20 @@ private:
     int getTerrainTileIndex(uint8_t terrainByte, int tileY) const;
 
     void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
+    void renderTileBaseAndFeaturesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                           const CachedSpriteSheet& terrain, const CachedSpriteSheet* phys,
+                                           int tileX, int tileY);
+    void renderIndianVillageAtIndexToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures,
+                                            size_t villageIndex, int humanNation,
+                                            const Colonize::GameData* gd, const Colonize::Palette* pal);
+    void renderColonyToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures,
+                              const Colonize::ColonyData& col);
+    void renderFogOfWarTileToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                    SDL_Texture* fowSprite, int tileX, int tileY, uint8_t playerMask);
+    bool computeTileHasCycling(int tileX, int tileY, const CachedSpriteSheet& terrain,
+                               const CachedSpriteSheet* phys) const;
+    void refreshVisibleCyclingTiles(SDL_Renderer* renderer, AssetManager& assetManager,
+                                    int startTileX, int startTileY, int endTileX, int endTileY);
     void renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY);
     void renderShorelinesToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, const CachedSpriteSheet& physTextures);
     void renderFogOfWarBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager, int tileX, int tileY, uint8_t playerMask);
@@ -159,6 +174,8 @@ private:
 
     SDL_Texture* _masterMapTexture = nullptr;
     bool _mapDirty = true;
+    std::array<uint8_t, Colonize::MAP_SIZE> _tileHasCycling{};
+    std::array<uint64_t, Colonize::MAP_SIZE> _tileCycleGen{};
     UnitRenderer _unitRenderer;
 
     struct TileUnitGroup {

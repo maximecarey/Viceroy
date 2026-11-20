@@ -54,6 +54,14 @@ public:
     static int getResourceSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY);
 
     /**
+     * Compute the screen-space destination rectangle for a prime natural resource
+     * sprite within `dstRect`, keeping it at 16/virtualTileSize when rendered
+     * on enlarged mini-map cells (e.g. 24x24 ColonyScreen surroundings tiles)
+     * without shrinking 16x16 world tiles at >= 2x window scales.
+     */
+    static SDL_Rect computeResourceDestRect(const SDL_Rect& dstRect, int virtualTileSize = 16);
+
+    /**
      * Render a complete terrain tile using the full authentic rendering pipeline:
      * 1. Base terrain (TERRAIN.SS)
      * 2. Terrain edge blending (dither masks)
@@ -70,7 +78,8 @@ public:
                            const SDL_Rect& dstRect,
                            bool renderRoads = true,
                            bool renderImprovements = true,
-                           bool renderResources = true);
+                           bool renderResources = true,
+                           int virtualTileSize = 16);
 };
 
 } // namespace Viceroy

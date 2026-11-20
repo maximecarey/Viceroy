@@ -260,6 +260,46 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
                              int minStep = 0,
                              bool suppressBadge = false);
 
+/**
+ * Result of computing the authentic MS-DOS resource icon strip layout
+ * (VICEROY.EXE FUN_1097_0004 / FUN_1097_0174).
+ */
+struct DosResourceIconLayout {
+    int numIcons = 0;
+    int step = 0;
+    int shift = 0;
+    int totalSpan = 0;
+    int startXOffset = 0;
+    bool forceBadge = false;
+};
+
+/**
+ * Compute authentic MS-DOS resource icon spacing, halving shift, centering
+ * offset, and forced number badge flag (`step == 1 && count > 1`).
+ */
+DosResourceIconLayout computeDosResourceIconLayout(int spriteW,
+                                                   int count,
+                                                   int availableWidth,
+                                                   int centerWidth);
+
+/**
+ * Render homogeneous resource icons using exact MS-DOS Colonization layout and
+ * badge rules (`FUN_1097_0004` / `FUN_1097_0174` / `FUN_1097_00de`).
+ */
+int drawDosResourceIcons(SDL_Renderer* renderer,
+                         AssetManager* assetManager,
+                         FontManager* fontManager,
+                         TextCache* textCache,
+                         const std::string& sheetName,
+                         size_t spriteIdx,
+                         int count,
+                         int startX, int startY,
+                         int availableWidth,
+                         int centerWidth,
+                         bool alwaysShowNumbers,
+                         float scaleX = 1.0f,
+                         float scaleY = 1.0f);
+
 // ========================================================================
 // Text Rendering & Measurement
 // ========================================================================
