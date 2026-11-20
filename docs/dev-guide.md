@@ -16,6 +16,7 @@ This guide covers everything needed to build, configure, test, and develop **Vic
   - [Standard Build](#standard-build)
   - [CMake Build Options](#cmake-build-options)
   - [Sanitizer Builds (ASan / UBSan)](#sanitizer-builds-asan--ubsan)
+  - [Versioning & Releases](#versioning--releases)
 - [Running Unit Tests](#running-unit-tests)
   - [Running Tests Directly](#running-tests-directly)
   - [Running via CTest](#running-via-ctest)
@@ -31,6 +32,7 @@ The codebase is organized into modular components:
 
 ```
 Viceroy/
+├── cmake/              # CMake helper modules (GitVersion.cmake, UpdateVersion.cmake)
 ├── src/
 │   ├── colonize/       # libcolonize: Standalone C++17 parser library for DOS asset formats
 │   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
@@ -153,6 +155,15 @@ To detect memory corruption, buffer overflows, leaks, and undefined behavior dur
 cmake -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
 cmake --build build
 ```
+
+### Versioning & Releases
+
+Viceroy derives its version automatically from Git tags via [`cmake/GitVersion.cmake`](../cmake/GitVersion.cmake):
+
+- **Tagging Releases:** Create milestone tags using `git tag -a X.Y.Z -m "Release X.Y.Z"` (both `X.Y.Z` and `vX.Y.Z` tags, as well as prerelease suffixes like `0.4.0-rc1`, are supported).
+- **`VERSION` vs. `VERSION_FULL`:** `Viceroy::VERSION` (and CMake/CPack `PROJECT_VERSION`) always holds the numeric `MAJOR.MINOR.PATCH` version from the latest reachable tag (e.g., `0.3.0`) for compact UI display, while `Viceroy::VERSION_FULL` includes the commit offset and hash when building ahead of a tag (e.g., `0.3.0+1.g8a350c1`).
+- **Build-Time Refresh:** The `viceroy_version` custom target runs [`cmake/UpdateVersion.cmake`](../cmake/UpdateVersion.cmake) on every build so `Version.h` stays current after new commits or tags (rewriting the file only when contents change to avoid unnecessary recompiles). Re-run `cmake -B build` after creating a new tag if you also need CMake/CPack `PROJECT_VERSION` refreshed in `CMakeCache.txt`.
+- **Non-Git / Shallow-Clone Fallback:** When built from a source tarball without Git history (or a shallow CI clone missing tags), versioning falls back to `VICEROY_FALLBACK_VERSION` in `cmake/GitVersion.cmake` (with `GIT_COMMIT = "unknown"` outside Git). In CI workflows such as GitHub Actions, set `fetch-depth: 0` on `actions/checkout` so tag history is available.
 
 ---
 

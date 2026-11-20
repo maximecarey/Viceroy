@@ -1,29 +1,31 @@
 cmake_minimum_required(VERSION 3.10.0)
-project(viceroy VERSION 0.1.0 LANGUAGES C CXX)
+
+get_filename_component(VICEROY_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+if(NOT DEFINED VICEROY_VERSION)
+    include(${VICEROY_REPO_ROOT}/cmake/GitVersion.cmake)
+    viceroy_resolve_git_version("${VICEROY_REPO_ROOT}")
+endif()
+project(viceroy VERSION ${VICEROY_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Generate build date in original game format: day-MonthAbbrev-year (e.g., 8-Feb-2026)
-string(TIMESTAMP BUILD_DATE "%d-%b-%Y")
-
-# Try to get git commit hash
-execute_process(
-    COMMAND git rev-parse --short HEAD
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    OUTPUT_VARIABLE GIT_COMMIT
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
-if(NOT GIT_COMMIT)
-    set(GIT_COMMIT "unknown")
-endif()
-
-# Generate Version.h from template
+# Generate Version.h from template at configure time for IDE availability
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/Version.h.in
     ${CMAKE_CURRENT_BINARY_DIR}/include/Version.h
     @ONLY
+)
+
+# Also refresh Version.h at build time so new Git tags/commits update it automatically
+add_custom_target(viceroy_version ALL
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${VICEROY_REPO_ROOT}
+        -DINPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/include/Version.h.in
+        -DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/include/Version.h
+        -P ${VICEROY_REPO_ROOT}/cmake/UpdateVersion.cmake
+    COMMENT "Checking Git version for Version.h"
+    VERBATIM
 )
 
 # Find dependencies
@@ -106,6 +108,8 @@ add_library(viceroy_lib STATIC
     src/game/CombatSystem.cpp
 )
 
+add_dependencies(viceroy_lib viceroy_version)
+
 target_include_directories(viceroy_lib PUBLIC
     ${SDL2_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -146,6 +150,8 @@ endif()
 add_executable(viceroy 
     src/main.cpp
 )
+
+add_dependencies(viceroy viceroy_version)
 
 target_link_libraries(viceroy PRIVATE
     viceroy_lib

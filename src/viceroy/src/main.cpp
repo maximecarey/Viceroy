@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::cout << "Viceroy " << Viceroy::VERSION << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
+    std::cout << "Viceroy " << Viceroy::VERSION_FULL << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
     std::cout << "Starting with resolution " << windowWidth << "x" << windowHeight << std::endl;
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {

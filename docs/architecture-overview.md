@@ -104,7 +104,7 @@ Bridges `libcolonize` 8-bit indexed pixel buffers to hardware-accelerated `SDL_T
 #### A. Core Root (`include/` & `src/`)
 - [`PaletteConstants.h`](../src/viceroy/include/PaletteConstants.h): Symbolic `PaletteIndex` constants mapping every UI, border, text, selection, mini-map, European nation (`NationEngland`, `NationFrance`, `NationSpain`, `NationNetherlands`), and Native tribe (`TribeInca`..`TribeTupi`) color to its exact index in `VICEROY.PAL`.
 - [`Screen.h`](../src/viceroy/include/Screen.h) / [`Screen.cpp`](../src/viceroy/src/Screen.cpp): Base `Screen` class (virtual $320 \times 200$ coordinate scaling helpers, text/sprite drawing utilities, modal dialog delegation, overlay flag `isOverlay()`) and `ScreenManager` (screen stack, deferred transition queue `Push`/`Pop`/`Replace`/`SetRoot`, global palette lookup, and service injection).
-- [`Version.h.in`](../src/viceroy/include/Version.h.in): CMake template generating `Version.h` with build date and Git commit hash.
+- [`Version.h.in`](../src/viceroy/include/Version.h.in): CMake template generating `Version.h` from Git tags via [`cmake/GitVersion.cmake`](../cmake/GitVersion.cmake) and [`cmake/UpdateVersion.cmake`](../cmake/UpdateVersion.cmake), exposing `VERSION`, `VERSION_FULL`, `VERSION_STRING`, `BUILD_DATE`, and `GIT_COMMIT`.
 
 #### B. Domain Simulation Systems (`include/game/` & `src/game/`)
 Stateless or state-operating domain services that mutate `GameState` while querying rules dynamically from `Colonize::GameData`:

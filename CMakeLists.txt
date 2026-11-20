@@ -1,9 +1,15 @@
 cmake_minimum_required(VERSION 3.10.0)
-project(Viceroy 
-    VERSION 0.3.0 
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/GitVersion.cmake)
+viceroy_resolve_git_version("${CMAKE_CURRENT_SOURCE_DIR}")
+
+project(Viceroy
+    VERSION ${VICEROY_VERSION}
     DESCRIPTION "A clean room reimplementation of Sid Meier's Colonization"
     LANGUAGES C CXX
 )
+
+message(STATUS "Viceroy version: ${VICEROY_VERSION_FULL} (CMake PROJECT_VERSION=${PROJECT_VERSION})")
 
 # Set C++ standard for all subprojects
 set(CMAKE_CXX_STANDARD 17)
