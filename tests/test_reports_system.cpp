@@ -439,6 +439,7 @@ void testNavalAdviserScreen() {
   // Ship 1: Merchantman Bound for America
   assert(ships[1].unitIndex == 1);
   assert(ships[1].shipType == "Merchantman");
+  assert(ships[1].location == "High Seas");
   assert(ships[1].isInEurope == false);
 
   // Click on Ship 0 triggers open Europe callback
@@ -618,9 +619,122 @@ void testColonizopediaScreen() {
   ColonizopediaScreen screen(state, &gameData);
   screen.onEnter();
 
-  // Initial state: Main Categories menu
-  assert(screen.getCurrentCategory() == ColonizopediaCategory::MainCategories);
+  // Initial default state: Complete index (16 + 23 + 21 + 27 + 38 + 25 + 12 = 162)
+  assert(screen.getCurrentCategory() == ColonizopediaCategory::Complete);
   assert(screen.getCurrentTopicIndex() == -1);
+  assert(screen.getTopics().size() == 162);
+
+  // Verify LABELS.TXT @MISC indices (Veteran, and, title, (More), (Exit), Fish, With, Unit Stats)
+  assert(screen.getResolvedLabel(65) == "Veteran");
+  assert(screen.getResolvedLabel(106) == "and");
+  assert(screen.getResolvedLabel(108) == "ENCYCLOPEDIA OF COLONIZATION");
+  assert(screen.getResolvedLabel(109) == "(More)");
+  assert(screen.getResolvedLabel(110) == "(Exit)");
+  assert(screen.getResolvedLabel(177) == "Fish");
+  assert(screen.getResolvedLabel(178) == "With");
+  assert(screen.getResolvedLabel(179) == "Combat");
+  assert(screen.getResolvedLabel(180) == "Attack");
+  assert(screen.getResolvedLabel(181) == "Cargo Holds");
+  assert(screen.getResolvedLabel(182) == "Moves");
+  assert(screen.getResolvedLabel(201) == "Damaged");
+
+  // Verify Unit variation sprites, labels, and single-line stats
+  {
+    auto colonistSprites = ColonizopediaScreen::getUnitVariationSprites(0);
+    assert(colonistSprites.size() == 26);
+    assert(colonistSprites[0] == 100);
+    assert(colonistSprites[1] == 106);
+    assert(colonistSprites[2] == 107);
+    assert(colonistSprites[3] == 66);
+    assert(colonistSprites[4] == 81);
+    assert(colonistSprites[22] == 101);
+    assert(colonistSprites[23] == 102);
+    assert(colonistSprites[24] == 60);
+    assert(colonistSprites[25] == 105);
+    assert(std::count(colonistSprites.begin(), colonistSprites.end(), size_t{102}) == 1);
+    assert(std::count(colonistSprites.begin(), colonistSprites.end(), size_t{99}) == 0);
+
+    assert((ColonizopediaScreen::getUnitVariationSprites(1) == std::vector<size_t>{ 74, 102 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(2) == std::vector<size_t>{ 73, 101 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(3) == std::vector<size_t>{ 77, 105 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(4) == std::vector<size_t>{ 76, 104 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(5) == std::vector<size_t>{ 75, 103 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(11) == std::vector<size_t>{ 9, 65 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(13) == std::vector<size_t>{ 5 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(18) == std::vector<size_t>{ 127 }));
+    assert((ColonizopediaScreen::getUnitVariationSprites(19) == std::vector<size_t>{ 109 }));
+
+    assert(screen.formatUnitVariationLabel(0, "Colonists") == "Colonists");
+    assert(screen.formatUnitVariationLabel(1, "Soldiers") == "Soldiers (and Veteran Soldiers)");
+    assert(screen.formatUnitVariationLabel(2, "Pioneers") == "Pioneers (and Hardy Pioneers)");
+    assert(screen.formatUnitVariationLabel(3, "Missionaries") == "Missionaries (and Jesuit Missionaries)");
+    assert(screen.formatUnitVariationLabel(4, "Dragoons") == "Dragoons (and Veteran Dragoons)");
+    assert(screen.formatUnitVariationLabel(5, "Scouts") == "Scouts (and Seasoned Scouts)");
+    assert(screen.formatUnitVariationLabel(11, "Artillery") == "Artillery (and Damaged Artillery)");
+    assert(screen.formatUnitVariationLabel(13, "Caravel") == "Caravel");
+
+    assert(screen.formatUnitStatsLine(0) == "Combat: 1   Moves: 1");
+    assert(screen.formatUnitStatsLine(1) == "Combat: 2   (Veteran: 3)   Moves: 1");
+    assert(screen.formatUnitStatsLine(4) == "Combat: 3   (Veteran: 4)   Moves: 4");
+    assert(screen.formatUnitStatsLine(11) == "Combat: 5   (Attack: +2 Damaged: -2)   Moves: 1");
+    assert(screen.formatUnitStatsLine(12) == "Combat: 1   Moves: 2   (Cargo Holds: 2)");
+    assert(screen.formatUnitStatsLine(13) == "Combat: 2   Moves: 4   (Cargo Holds: 2)");
+    assert(screen.formatUnitStatsLine(18) == "Combat: 24   Moves: 5   (Cargo Holds: 6)");
+    assert(screen.formatUnitStatsLine(10) == "Combat: 0   Moves: 1");
+  }
+
+  // Verify Cargo production chain rows
+  {
+    auto foodRows = ColonizopediaScreen::getCargoProductionRows(0);
+    assert(foodRows.size() == 2);
+    assert(foodRows[0].cargoId == 0 && foodRows[0].profId == 0);
+    assert(foodRows[1].cargoId == -1 && foodRows[1].profId == 8);
+
+    auto sugarRows = ColonizopediaScreen::getCargoProductionRows(1);
+    auto rumRows = ColonizopediaScreen::getCargoProductionRows(9);
+    assert(sugarRows.size() == 2 && rumRows.size() == 2);
+    assert(sugarRows[0].cargoId == 1 && sugarRows[0].profId == 1);
+    assert(sugarRows[1].cargoId == 9 && sugarRows[1].profId == 9);
+    assert(rumRows[0].cargoId == 1 && rumRows[0].profId == 1);
+    assert(rumRows[1].cargoId == 9 && rumRows[1].profId == 9);
+
+    auto lumberRows = ColonizopediaScreen::getCargoProductionRows(5);
+    assert(lumberRows.size() == 2);
+    assert(lumberRows[0].cargoId == 5 && lumberRows[0].profId == 5);
+    assert(lumberRows[1].cargoId == 16 && lumberRows[1].profId == 13);
+
+    for (int id : {6, 14, 15}) {
+      auto metalRows = ColonizopediaScreen::getCargoProductionRows(id);
+      assert(metalRows.size() == 3);
+      assert(metalRows[0].cargoId == 6 && metalRows[0].profId == 6);
+      assert(metalRows[1].cargoId == 14 && metalRows[1].profId == 14);
+      assert(metalRows[2].cargoId == 15 && metalRows[2].profId == 15);
+    }
+
+    auto silverRows = ColonizopediaScreen::getCargoProductionRows(7);
+    assert(silverRows.size() == 1);
+    assert(silverRows[0].cargoId == 7 && silverRows[0].profId == 7);
+
+    auto horseRows = ColonizopediaScreen::getCargoProductionRows(8);
+    auto tradeRows = ColonizopediaScreen::getCargoProductionRows(13);
+    assert(horseRows.size() == 1 && horseRows[0].cargoId == 8 && horseRows[0].profId == -1);
+    assert(tradeRows.size() == 1 && tradeRows[0].cargoId == 13 && tradeRows[0].profId == -1);
+  }
+
+  // Verify multi-line {...} emphasis preservation across continuation lines
+  {
+    const auto* cargo14 = gameData.getPedia().getEntry("CARGO14");
+    assert(cargo14 != nullptr && cargo14->lines.size() >= 2);
+    assert(!cargo14->lines.back().spans.empty());
+    assert(cargo14->lines[cargo14->lines.size() - 2].spans[0].emphasized == true);
+    assert(cargo14->lines.back().spans[0].emphasized == true);
+
+    const auto* building0 = gameData.getPedia().getEntry("BUILDING0");
+    assert(building0 != nullptr && building0->lines.size() >= 2);
+    assert(!building0->lines.back().spans.empty());
+    assert(building0->lines[building0->lines.size() - 2].spans[0].emphasized == true);
+    assert(building0->lines.back().spans[0].emphasized == true);
+  }
 
   // 1. Cargo Category
   screen.selectCategory(ColonizopediaCategory::Cargo);
@@ -631,29 +745,36 @@ void testColonizopediaScreen() {
   assert(screen.getTopics()[15].title == "Muskets");
   assert(screen.getTopics()[15].entryTag == "CARGO15");
 
-  // 2. Units Category
+  // 2. Units Category (0..22, skipping empty UNIT23)
   screen.selectCategory(ColonizopediaCategory::Units);
   assert(screen.getCurrentCategory() == ColonizopediaCategory::Units);
-  assert(screen.getTopics().size() == 24);
+  assert(screen.getTopics().size() == 23);
   assert(screen.getTopics()[0].entryTag == "UNIT0");
+  assert(screen.getTopics()[22].entryTag == "UNIT22");
 
-  // 3. Terrain Category
+  // 3. Terrain Category (0..15 + 24..28 = 21 entries, skipping duplicate 16..23)
   screen.selectCategory(ColonizopediaCategory::Terrain);
   assert(screen.getCurrentCategory() == ColonizopediaCategory::Terrain);
-  assert(screen.getTopics().size() == 29);
+  assert(screen.getTopics().size() == 21);
   assert(screen.getTopics()[0].entryTag == "TERRAIN0");
+  assert(screen.getTopics()[16].title == "Arctic");
+  assert(screen.getTopics()[16].entryTag == "TERRAIN24");
+  assert(screen.getTopics()[20].title == "Hills");
+  assert(screen.getTopics()[20].entryTag == "TERRAIN28");
 
-  // 4. Skills Category
+  // 4. Skills Category (0..27 skipping empty JOB18 Student = 27 entries)
   screen.selectCategory(ColonizopediaCategory::Skills);
   assert(screen.getCurrentCategory() == ColonizopediaCategory::Skills);
-  assert(screen.getTopics().size() == 28);
+  assert(screen.getTopics().size() == 27);
   assert(screen.getTopics()[0].entryTag == "JOB0");
+  assert(screen.getTopics()[18].entryTag == "JOB19");
 
-  // 5. Buildings Category
+  // 5. Buildings Category (0..41 skipping 10, 11, 30, 31 = 38 entries)
   screen.selectCategory(ColonizopediaCategory::Buildings);
   assert(screen.getCurrentCategory() == ColonizopediaCategory::Buildings);
-  assert(screen.getTopics().size() == 42);
+  assert(screen.getTopics().size() == 38);
   assert(screen.getTopics()[0].entryTag == "BUILDING0");
+  assert(screen.getTopics()[37].entryTag == "BUILDING41");
 
   // 6. Founding Fathers Category
   screen.selectCategory(ColonizopediaCategory::FoundingFathers);
@@ -661,40 +782,136 @@ void testColonizopediaScreen() {
   assert(screen.getTopics().size() == 25);
   assert(screen.getTopics()[0].entryTag == "FATHER0");
 
-  // 7. Concepts Category
+  // 7. Concepts (Miscellaneous) Category from PEDIA.TXT @MISCELLANEOUS
   screen.selectCategory(ColonizopediaCategory::Concepts);
   assert(screen.getCurrentCategory() == ColonizopediaCategory::Concepts);
   assert(screen.getTopics().size() == 12);
-  assert(screen.getTopics()[0].entryTag == "CONCEPT0");
+  assert(screen.getTopics()[0].title == "Disband");
+  assert(screen.getTopics()[0].entryTag == "MISC0");
+  assert(screen.getTopics()[11].title == "Hammers");
+  assert(screen.getTopics()[11].entryTag == "MISC11");
 
-  // Deep Linking Constructor Test
-  ColonizopediaScreen deepScreen(state, &gameData,
-                                 ColonizopediaCategory::Terrain, 3);
-  deepScreen.onEnter();
-  assert(deepScreen.getCurrentCategory() == ColonizopediaCategory::Terrain);
-  assert(deepScreen.getCurrentTopicIndex() == 3);
+  // Pagination button (More) on Cargo (16 topics -> 2 pages of 12): press-sink-release
+  screen.selectCategory(ColonizopediaCategory::Cargo);
+  assert(screen.getTopicPage() == 0);
+  assert(!screen.hasPressedButton());
 
-  // Navigation drilldown & back-stack testing:
-  // When viewing an article, Escape goes back to topic list.
-  SDL_Event escArticle{};
-  escArticle.type = SDL_KEYDOWN;
-  escArticle.key.keysym.sym = SDLK_ESCAPE;
-  assert(deepScreen.handleEvent(escArticle) == ScreenResult::Continue);
-  assert(deepScreen.getCurrentTopicIndex() == -1);
+  SDL_Event moreDown{};
+  moreDown.type = SDL_MOUSEBUTTONDOWN;
+  moreDown.button.button = SDL_BUTTON_LEFT;
+  moreDown.button.x = 210;
+  moreDown.button.y = 180;
 
-  // From topic list, Escape goes back to Main Categories
-  SDL_Event escTopicList{};
-  escTopicList.type = SDL_KEYDOWN;
-  escTopicList.key.keysym.sym = SDLK_ESCAPE;
-  assert(deepScreen.handleEvent(escTopicList) == ScreenResult::Continue);
-  assert(deepScreen.getCurrentCategory() ==
-         ColonizopediaCategory::MainCategories);
+  SDL_Event moreUp{};
+  moreUp.type = SDL_MOUSEBUTTONUP;
+  moreUp.button.button = SDL_BUTTON_LEFT;
+  moreUp.button.x = 210;
+  moreUp.button.y = 180;
 
-  // From Main Categories, Escape closes screen
-  SDL_Event escMainMenu{};
-  escMainMenu.type = SDL_KEYDOWN;
-  escMainMenu.key.keysym.sym = SDLK_ESCAPE;
-  assert(deepScreen.handleEvent(escMainMenu) == ScreenResult::PopScreen);
+  assert(screen.handleEvent(moreDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  assert(screen.getTopicPage() == 0);
+  assert(screen.handleEvent(moreUp) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  assert(screen.getTopicPage() == 1);
+
+  assert(screen.handleEvent(moreDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  assert(screen.handleEvent(moreUp) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  assert(screen.getTopicPage() == 0);
+
+  // Dragging cursor off (More) before release cancels activation
+  assert(screen.handleEvent(moreDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  SDL_Event moveOut{};
+  moveOut.type = SDL_MOUSEMOTION;
+  moveOut.motion.x = 10;
+  moveOut.motion.y = 10;
+  assert(screen.handleEvent(moveOut) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  SDL_Event upOut{};
+  upOut.type = SDL_MOUSEBUTTONUP;
+  upOut.button.button = SDL_BUTTON_LEFT;
+  upOut.button.x = 10;
+  upOut.button.y = 10;
+  assert(screen.handleEvent(upOut) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  assert(screen.getTopicPage() == 0);
+
+  // Clicking a topic card (slot 0 on Cargo page 0) via press + release opens topic,
+  // and OK button returns to topic list
+  SDL_Event cardDown{};
+  cardDown.type = SDL_MOUSEBUTTONDOWN;
+  cardDown.button.button = SDL_BUTTON_LEFT;
+  cardDown.button.x = 40;
+  cardDown.button.y = 40;
+  SDL_Event cardUp = cardDown;
+  cardUp.type = SDL_MOUSEBUTTONUP;
+  assert(screen.handleEvent(cardDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  assert(screen.getCurrentTopicIndex() == -1);
+  assert(screen.handleEvent(cardUp) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  assert(screen.getCurrentTopicIndex() == 0);
+
+  SDL_Event okDown{};
+  okDown.type = SDL_MOUSEBUTTONDOWN;
+  okDown.button.button = SDL_BUTTON_LEFT;
+  okDown.button.x = 30;
+  okDown.button.y = 185;
+  SDL_Event okUp = okDown;
+  okUp.type = SDL_MOUSEBUTTONUP;
+  assert(screen.handleEvent(okDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  assert(screen.handleEvent(okUp) == ScreenResult::Continue);
+  assert(!screen.hasPressedButton());
+  assert(screen.getCurrentTopicIndex() == -1);
+
+  // Clicking Exit directly pops the screen from a category page on release
+  SDL_Event exitDown{};
+  exitDown.type = SDL_MOUSEBUTTONDOWN;
+  exitDown.button.button = SDL_BUTTON_LEFT;
+  exitDown.button.x = 280;
+  exitDown.button.y = 180;
+  SDL_Event exitUp = exitDown;
+  exitUp.type = SDL_MOUSEBUTTONUP;
+  assert(screen.handleEvent(exitDown) == ScreenResult::Continue);
+  assert(screen.hasPressedButton());
+  assert(screen.handleEvent(exitUp) == ScreenResult::PopScreen);
+
+  // Deep Linking Constructor Test (TERRAIN3)
+  {
+    ColonizopediaScreen deepScreen(state, &gameData,
+                                   ColonizopediaCategory::Terrain, 3);
+    deepScreen.onEnter();
+    assert(deepScreen.getCurrentCategory() == ColonizopediaCategory::Terrain);
+    assert(deepScreen.getCurrentTopicIndex() == 3);
+    assert(deepScreen.getTopics()[3].entryTag == "TERRAIN3");
+
+    // When viewing an article, Escape goes back to topic list.
+    SDL_Event escArticle{};
+    escArticle.type = SDL_KEYDOWN;
+    escArticle.key.keysym.sym = SDLK_ESCAPE;
+    assert(deepScreen.handleEvent(escArticle) == ScreenResult::Continue);
+    assert(deepScreen.getCurrentTopicIndex() == -1);
+
+    // From topic list, Escape directly pops Colonizopedia (no intermediate category menu)
+    SDL_Event escTopicList{};
+    escTopicList.type = SDL_KEYDOWN;
+    escTopicList.key.keysym.sym = SDLK_ESCAPE;
+    assert(deepScreen.handleEvent(escTopicList) == ScreenResult::PopScreen);
+  }
+
+  // Deep Linking Constructor Test for Other Terrain (TERRAIN25 Ocean -> list index 17)
+  {
+    ColonizopediaScreen deepOcean(state, &gameData,
+                                  ColonizopediaCategory::Terrain, 25);
+    deepOcean.onEnter();
+    assert(deepOcean.getCurrentCategory() == ColonizopediaCategory::Terrain);
+    assert(deepOcean.getCurrentTopicIndex() == 17);
+    assert(deepOcean.getTopics()[17].entryTag == "TERRAIN25");
+  }
 
   std::cout << "  ColonizopediaScreen passed.\n";
 }

@@ -114,7 +114,8 @@ public:
                              int targetX, int targetY,
                              float zoomFactor = 1.0f, float scaleX = 1.0f, float scaleY = 1.0f,
                              bool centerOverCell = true,
-                             int cellW = 16, int cellH = 16);
+                             int cellW = 16, int cellH = 16,
+                             bool targetInScreenPixels = false);
 
     // ========================================================================
     // Native Village Rendering & Metadata
@@ -138,7 +139,8 @@ public:
                                     int exclamCount = 0,
                                     uint8_t exclamColor = PaletteIndex::SelectionGreen,
                                     int rivalNationBg = -1,
-                                    int exclamThreatValue = -1);
+                                    int exclamThreatValue = -1,
+                                    bool targetInScreenPixels = false);
 };
 
 } // namespace Viceroy

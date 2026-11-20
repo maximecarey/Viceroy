@@ -1,5 +1,6 @@
 #include "game/UnitSelectionDialog.h"
 #include "game/MovementSystem.h"
+#include "game/UnitActionSystem.h"
 #include "widgets/Dialog.h"
 #include <algorithm>
 #include <unordered_set>
@@ -101,39 +102,66 @@ std::vector<int> getPlayerUnitsAtTile(const GameState& gameState, int humanNatio
 
 std::vector<int> sortUnitsForTileSelection(const GameState& gameState, const Colonize::GameData* gameData, const std::vector<int>& unitIndices) {
     std::vector<int> sorted;
+    sorted.reserve(unitIndices.size());
     std::unordered_set<int> added;
 
-    // 1. First add carrier ships and their contained units immediately below each ship
-    for (int idx : unitIndices) {
-        const auto* u = gameState.getUnit(idx);
-        if (u && u->type != 0xFF) {
-            bool isNaval = false;
-            if (gameData) {
-                isNaval = MovementSystem::isNavalUnit(*gameData, u->type);
-            } else {
-                isNaval = (u->type >= 13 && u->type <= 18);
+    auto hasActiveOrder = [](const Colonize::UnitData* u) {
+        return u != nullptr && u->order != UnitActionSystem::kOrderNone;
+    };
+    auto isNaval = [&](const Colonize::UnitData* u) {
+        if (gameData) {
+            return MovementSystem::isNavalUnit(*gameData, u->type);
+        }
+        return (u->type >= 13 && u->type <= 18);
+    };
+    auto getContained = [&](int idx) {
+        if (gameData) {
+            return MovementSystem::getContainedUnits(gameState, *gameData, idx);
+        }
+        return MovementSystem::getContainedUnits(gameState, idx);
+    };
+
+    auto appendPhase = [&](bool orderedPhase) {
+        // 1. Carrier ships matching orderedPhase, followed immediately by their carried units
+        // (with unordered passengers placed before passengers that have active orders)
+        for (int idx : unitIndices) {
+            const auto* u = gameState.getUnit(idx);
+            if (!u || u->type == 0xFF || !isNaval(u) || hasActiveOrder(u) != orderedPhase) {
+                continue;
             }
-            if (isNaval) {
-                if (added.insert(idx).second) {
-                    sorted.push_back(idx);
-                }
-                std::vector<int> contained;
-                if (gameData) {
-                    contained = MovementSystem::getContainedUnits(gameState, *gameData, idx);
-                } else {
-                    Colonize::GameData fallbackData;
-                    contained = MovementSystem::getContainedUnits(gameState, fallbackData, idx);
-                }
-                for (int cIdx : contained) {
-                    if (added.insert(cIdx).second) {
-                        sorted.push_back(cIdx);
-                    }
+            if (added.insert(idx).second) {
+                sorted.push_back(idx);
+            }
+            std::vector<int> contained = getContained(idx);
+            std::stable_partition(contained.begin(), contained.end(), [&](int cIdx) {
+                return !hasActiveOrder(gameState.getUnit(cIdx));
+            });
+            for (int cIdx : contained) {
+                if (added.insert(cIdx).second) {
+                    sorted.push_back(cIdx);
                 }
             }
         }
-    }
 
-    // 2. Add remaining units at the tile
+        // 2. Remaining units at the tile matching orderedPhase
+        for (int idx : unitIndices) {
+            if (added.count(idx)) {
+                continue;
+            }
+            const auto* u = gameState.getUnit(idx);
+            if (!u || u->type == 0xFF || hasActiveOrder(u) != orderedPhase) {
+                continue;
+            }
+            if (added.insert(idx).second) {
+                sorted.push_back(idx);
+            }
+        }
+    };
+
+    appendPhase(false);
+    appendPhase(true);
+
+    // Defensive fallback in case any remaining entry was unhandled
     for (int idx : unitIndices) {
         if (added.insert(idx).second) {
             sorted.push_back(idx);

@@ -22,7 +22,12 @@ class MapViewportWidget;
  */
 class MiniMapWidget {
 public:
-    // Virtual 320x200 layout coordinates
+    // Panel-relative offsets (relative to SidePanelWidget origin)
+    static constexpr int kPanelOffsetX = 11;
+    static constexpr int kPanelOffsetY = 1;
+    static constexpr int kBorderThickness = 1;
+
+    // Virtual 320x200 reference layout coordinates
     static constexpr int kVirtualX = 251;
     static constexpr int kVirtualY = 8;
     static constexpr int kVirtualWidth = 58;
@@ -51,7 +56,11 @@ public:
     void markDirty() { _dirty = true; }
 
     bool handleEvent(const SDL_Event& event);
+    bool handleEventAt(const SDL_Event& event, int outerScreenX, int outerScreenY,
+                       float scaleX, float scaleY, MapViewportWidget& viewport);
     void render(SDL_Renderer* renderer = nullptr);
+    void renderAt(SDL_Renderer* renderer, int outerScreenX, int outerScreenY,
+                  float scaleX, float scaleY, const MapViewportWidget& viewport);
 
     // Compatibility overloads
     [[deprecated("Use handleEvent(const SDL_Event&) instead")]]

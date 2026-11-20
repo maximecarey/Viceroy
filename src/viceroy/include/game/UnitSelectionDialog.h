@@ -30,8 +30,11 @@ std::string formatTileUnitName(const Colonize::UnitData& unit, const Colonize::G
 std::vector<int> getPlayerUnitsAtTile(const GameState& gameState, int humanNation, int tileX, int tileY);
 
 /**
- * Arrange unit indices for tile selection so carrier ships are listed first,
- * with their carried units immediately following, then other units.
+ * Arrange unit indices for tile selection so units without active orders
+ * (kOrderNone) come first (carrier ships with their carried units, then
+ * remaining unordered units), and units with active orders are pushed to
+ * the end (ordered carrier ships with their carried units, then remaining
+ * ordered units).
  */
 std::vector<int> sortUnitsForTileSelection(const GameState& gameState, const Colonize::GameData* gameData, const std::vector<int>& unitIndices);
 

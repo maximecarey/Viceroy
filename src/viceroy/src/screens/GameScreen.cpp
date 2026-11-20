@@ -297,20 +297,14 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
             _mapViewport.handleMouseClick(event.button.x, event.button.y);
 
             // 2. If clicked on side panel settlement area when a player's colony is selected
-            const float sx = getScaleX();
-            const float sy = getScaleY();
-            if (sx > 0.0f && sy > 0.0f && humanNation >= 0) {
-                const int vx = static_cast<int>(event.button.x / sx);
-                const int vy = static_cast<int>(event.button.y / sy);
-                if (vx >= 240 && vy >= 70 && vy <= 160) {
-                    SDL_Point selTile = _mapViewport.getSelectedTile();
-                    const auto& colonies = gameState().getColonies();
-                    for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
-                        if (colonies[i].x == selTile.x && colonies[i].y == selTile.y &&
-                            colonies[i].nation == static_cast<uint8_t>(humanNation)) {
-                            openColonyScreen(i);
-                            return ScreenResult::Continue;
-                        }
+            if (humanNation >= 0 && _sidePanel.isPointInSettlementArea(event.button.x, event.button.y)) {
+                SDL_Point selTile = _mapViewport.getSelectedTile();
+                const auto& colonies = gameState().getColonies();
+                for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+                    if (colonies[i].x == selTile.x && colonies[i].y == selTile.y &&
+                        colonies[i].nation == static_cast<uint8_t>(humanNation)) {
+                        openColonyScreen(i);
+                        return ScreenResult::Continue;
                     }
                 }
             }
@@ -899,7 +893,7 @@ void GameScreen::reduce(const Action& action) {
             pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Concepts));
             break;
         case ActionId::OpenCompletePediaScreen:
-            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::MainCategories));
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Complete));
             break;
         case ActionId::CheatRevealMap: {
             const int humanNation = gameState().getHumanPlayerIndex();

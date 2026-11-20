@@ -704,9 +704,10 @@ When rendered in the side panel (`SidePanelWidget`):
   - **Line 1 (`Locat:`)**: `Locat: (x, y) <continent>` where `<continent>` is the landmass/sea zone ID extracted from `Layer 2 & 0x0F` (e.g. `Locat: (39, 39) 5`), matching MS-DOS Colonization ground truth.
   - **Line 2 (Allegiance)**: Formatted with the colony territory / New World discovery name (`state.getNewWorldName(owner)`, e.g. `New England`, `New France`, `New Spain`, `New Netherlands`) for European-claimed tiles, or the tribe singular name for Indian territory.
   - **Line 3 (Base Terrain)**: `(<Terrain>)` where Hills (`Layer 0` bit `0x20` without `0x80`) and Mountains (`Layer 0` bit `0x20` with `0x80`) are recognized as base terrain types rather than secondary overlays over underlying swamp/land.
-  - **Line 4+ (Secondary Features & Improvements)**: Features (`(River)`, `(Major River)`, `(Road)`, `(Plowed)`), excluding duplicate elevation designations already rendered on line 3.
+  - **Line 4+ (Secondary Features & Improvements)**: Features (`(Minor River)`, `(Major River)`, `(Road)` including colony tiles, `(Plowed)`), excluding duplicate elevation designations already rendered on line 3.
 - **Active Unit Context (`SidePanelWidget::renderActiveUnitContext`)**:
-  - Carrier units possessing commodity cargo or embarked units display `With:` directly under the orders line, followed by commodity sprites (`ICONS.SS:22..37` for full 100t loads, `38..53` for partial) and passenger unit icons.
+  - Below the orders line, displays the base terrain type, terrain features (`(Minor River)`/`(Major River)`, `(Road)` including colony tiles, `(Plowed)`), and prime resources/rumors.
+  - Carrier units possessing commodity cargo or embarked units then display `With:` (with vertical padding), followed by passenger unit icons and commodity sprites (`ICONS.SS:22..37` for full 100t loads, `38..53` for partial), followed by the settlement block (if on a colony/village) and other units on the same tile (`renderTileUnitList`).
 
 #### Dynamic Terrain Costs
 Movement costs in sub-points are dynamically queried from `GameData` (`NAMES.TXT @UNFORESTED`, `@FORESTED`, `@OTHER`):

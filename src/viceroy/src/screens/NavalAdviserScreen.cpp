@@ -72,11 +72,11 @@ void NavalAdviserScreen::onEnter() {
     // Location & destination
     auto transit = u.getEuropeTransitState();
     if (transit == Colonize::EuropeTransitState::BoundForEurope) {
-      row.location = getLabel(75, "High Seas");
+      row.location = getLabel(60, "High Seas");
       row.destination = "Europe";
     } else if (transit == Colonize::EuropeTransitState::BoundForAmerica ||
                transit == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
-      row.location = getLabel(75, "High Seas");
+      row.location = getLabel(60, "High Seas");
       row.destination = "New World";
     } else if (transit == Colonize::EuropeTransitState::Docks ||
                transit == Colonize::EuropeTransitState::InPort) {

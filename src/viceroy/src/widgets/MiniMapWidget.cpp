@@ -20,6 +20,18 @@ inline uint32_t colorToRgba32(const SDL_Color& color) {
           (static_cast<uint32_t>(color.a) << 24);
 }
 
+SDL_Rect computeMiniMapInteriorRect(int outerScreenX, int outerScreenY, float scaleX, float scaleY, int& outBorderThick) {
+    const int outerW = std::max(1, static_cast<int>(std::lround(MiniMapWidget::kVirtualWidth * scaleX)));
+    const int outerH = std::max(1, static_cast<int>(std::lround(MiniMapWidget::kVirtualHeight * scaleY)));
+    outBorderThick = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
+    return SDL_Rect{
+        outerScreenX + outBorderThick,
+        outerScreenY + outBorderThick,
+        std::max(1, outerW - 2 * outBorderThick),
+        std::max(1, outerH - 2 * outBorderThick)
+    };
+}
+
 } // namespace
 
 MiniMapWidget& MiniMapWidget::getDefaultMiniMap() {
@@ -132,25 +144,51 @@ void MiniMapWidget::updateTexture(SDL_Renderer* renderer) {
 }
 
 bool MiniMapWidget::handleEvent(const SDL_Event& event) {
-    return handleEvent(event, _screen.getScaleX(), _screen.getScaleY(), _viewport);
+    const float sx = _screen.getScaleX();
+    const float sy = _screen.getScaleY();
+    if (sx <= 0.0f || sy <= 0.0f) {
+        return false;
+    }
+    const int outerScreenX = static_cast<int>(std::lround(kVirtualX * sx));
+    const int outerScreenY = static_cast<int>(std::lround(kVirtualY * sy));
+    return handleEventAt(event, outerScreenX, outerScreenY, sx, sy, _viewport);
 }
 
 bool MiniMapWidget::handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport) {
     if (scaleX <= 0.0f || scaleY <= 0.0f) {
         return false;
     }
+    const int outerScreenX = static_cast<int>(std::lround(kVirtualX * scaleX));
+    const int outerScreenY = static_cast<int>(std::lround(kVirtualY * scaleY));
+    return handleEventAt(event, outerScreenX, outerScreenY, scaleX, scaleY, viewport);
+}
+
+bool MiniMapWidget::handleEventAt(const SDL_Event& event, int outerScreenX, int outerScreenY,
+                                  float scaleX, float scaleY, MapViewportWidget& viewport) {
+    if (scaleX <= 0.0f || scaleY <= 0.0f) {
+        return false;
+    }
+
+    int borderThick = 1;
+    const SDL_Rect interiorRect = computeMiniMapInteriorRect(outerScreenX, outerScreenY, scaleX, scaleY, borderThick);
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
-        const float vMouseX = event.button.x / scaleX;
-        const float vMouseY = event.button.y / scaleY;
+        const int mx = event.button.x;
+        const int my = event.button.y;
 
         // Check if clicked inside mini-map interior bounds
-        if (vMouseX >= kInteriorX && vMouseX < (kInteriorX + kInteriorWidth) &&
-            vMouseY >= kInteriorY && vMouseY < (kInteriorY + kInteriorHeight)) {
+        if (mx >= interiorRect.x && mx < (interiorRect.x + interiorRect.w) &&
+            my >= interiorRect.y && my < (interiorRect.y + interiorRect.h)) {
 
             _isDragging = true;
-            const int clickedTileX = _miniScrollX + static_cast<int>(vMouseX - kInteriorX);
-            const int clickedTileY = _miniScrollY + static_cast<int>(vMouseY - kInteriorY);
+            const int localX = std::clamp(
+                static_cast<int>(std::floor((static_cast<double>(mx - interiorRect.x) * kInteriorWidth) / static_cast<double>(interiorRect.w))),
+                0, kInteriorWidth - 1);
+            const int localY = std::clamp(
+                static_cast<int>(std::floor((static_cast<double>(my - interiorRect.y) * kInteriorHeight) / static_cast<double>(interiorRect.h))),
+                0, kInteriorHeight - 1);
+            const int clickedTileX = _miniScrollX + localX;
+            const int clickedTileY = _miniScrollY + localY;
 
             viewport.centerOnTile(clickedTileX, clickedTileY);
             return true;
@@ -160,14 +198,16 @@ bool MiniMapWidget::handleEvent(const SDL_Event& event, float scaleX, float scal
 
     if (event.type == SDL_MOUSEMOTION) {
         if (_isDragging) {
-            const float vMouseX = event.motion.x / scaleX;
-            const float vMouseY = event.motion.y / scaleY;
+            const int rawLocalX = static_cast<int>(std::floor(
+                (static_cast<double>(event.motion.x - interiorRect.x) * kInteriorWidth) / static_cast<double>(interiorRect.w)));
+            const int rawLocalY = static_cast<int>(std::floor(
+                (static_cast<double>(event.motion.y - interiorRect.y) * kInteriorHeight) / static_cast<double>(interiorRect.h)));
 
-            const float clampedX = std::clamp(vMouseX, static_cast<float>(kInteriorX), static_cast<float>(kInteriorX + kInteriorWidth - 1));
-            const float clampedY = std::clamp(vMouseY, static_cast<float>(kInteriorY), static_cast<float>(kInteriorY + kInteriorHeight - 1));
+            const int localX = std::clamp(rawLocalX, 0, kInteriorWidth - 1);
+            const int localY = std::clamp(rawLocalY, 0, kInteriorHeight - 1);
 
-            const int clickedTileX = _miniScrollX + static_cast<int>(clampedX - kInteriorX);
-            const int clickedTileY = _miniScrollY + static_cast<int>(clampedY - kInteriorY);
+            const int clickedTileX = _miniScrollX + localX;
+            const int clickedTileY = _miniScrollY + localY;
 
             viewport.centerOnTile(clickedTileX, clickedTileY);
             return true;
@@ -193,14 +233,24 @@ void MiniMapWidget::render(SDL_Renderer* renderer) {
     if (!renderer) {
         return;
     }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    render(renderer, _screen.getScaleX(), _screen.getScaleY(), _viewport);
-#pragma clang diagnostic pop
+    renderAt(renderer,
+             static_cast<int>(std::lround(kVirtualX * _screen.getScaleX())),
+             static_cast<int>(std::lround(kVirtualY * _screen.getScaleY())),
+             _screen.getScaleX(), _screen.getScaleY(), _viewport);
 }
 
 void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, const MapViewportWidget& viewport) {
-    if (!_gameState) {
+    if (scaleX <= 0.0f || scaleY <= 0.0f) {
+        return;
+    }
+    const int outerScreenX = static_cast<int>(std::lround(kVirtualX * scaleX));
+    const int outerScreenY = static_cast<int>(std::lround(kVirtualY * scaleY));
+    renderAt(renderer, outerScreenX, outerScreenY, scaleX, scaleY, viewport);
+}
+
+void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outerScreenY,
+                             float scaleX, float scaleY, const MapViewportWidget& viewport) {
+    if (!_gameState || !renderer || scaleX <= 0.0f || scaleY <= 0.0f) {
         return;
     }
 
@@ -323,22 +373,16 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
     // 5. Update streaming texture with latest pixels
     updateTexture(renderer);
 
-    // 6. Destination rectangles for scaled rendering
+    // 6. Destination rectangles for scaled rendering relative to (outerScreenX, outerScreenY)
     const SDL_Rect dstOuterRect{
-        static_cast<int>(std::lround(kVirtualX * scaleX)),
-        static_cast<int>(std::lround(kVirtualY * scaleY)),
-        static_cast<int>(std::lround(kVirtualWidth * scaleX)),
-        static_cast<int>(std::lround(kVirtualHeight * scaleY))
+        outerScreenX,
+        outerScreenY,
+        std::max(1, static_cast<int>(std::lround(kVirtualWidth * scaleX))),
+        std::max(1, static_cast<int>(std::lround(kVirtualHeight * scaleY)))
     };
 
-    const int borderThick = std::max(1, static_cast<int>(std::lround(std::min(scaleX, scaleY))));
-
-    const SDL_Rect dstInteriorRect{
-        dstOuterRect.x + borderThick,
-        dstOuterRect.y + borderThick,
-        dstOuterRect.w - 2 * borderThick,
-        dstOuterRect.h - 2 * borderThick
-    };
+    int borderThick = 1;
+    const SDL_Rect dstInteriorRect = computeMiniMapInteriorRect(outerScreenX, outerScreenY, scaleX, scaleY, borderThick);
 
     // 7. Render mini-map interior texture
     if (_texture) {
@@ -352,16 +396,14 @@ void MiniMapWidget::render(SDL_Renderer* renderer, float scaleX, float scaleY, c
     // Clip drawing strictly to the mini-map interior window
     SDL_RenderSetClipRect(renderer, &dstInteriorRect);
 
-    const float vRectX = kInteriorX + (scrollX - static_cast<float>(_miniScrollX));
-    const float vRectY = kInteriorY + (scrollY - static_cast<float>(_miniScrollY));
-    const float vRectW = visibleW;
-    const float vRectH = visibleH;
+    const float cellScaleX = static_cast<float>(dstInteriorRect.w) / static_cast<float>(kInteriorWidth);
+    const float cellScaleY = static_cast<float>(dstInteriorRect.h) / static_cast<float>(kInteriorHeight);
 
     const SDL_Rect vpIndicatorRect{
-        static_cast<int>(std::lround(vRectX * scaleX)),
-        static_cast<int>(std::lround(vRectY * scaleY)),
-        std::max(1, static_cast<int>(std::lround(vRectW * scaleX))),
-        std::max(1, static_cast<int>(std::lround(vRectH * scaleY)))
+        dstInteriorRect.x + static_cast<int>(std::lround((scrollX - static_cast<float>(_miniScrollX)) * cellScaleX)),
+        dstInteriorRect.y + static_cast<int>(std::lround((scrollY - static_cast<float>(_miniScrollY)) * cellScaleY)),
+        std::max(1, static_cast<int>(std::lround(visibleW * cellScaleX))),
+        std::max(1, static_cast<int>(std::lround(visibleH * cellScaleY)))
     };
 
     drawStrokedRect(renderer, _screen.getColor(PaletteIndex::MiniMapViewport), borderThick, vpIndicatorRect);

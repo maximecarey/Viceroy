@@ -21,6 +21,8 @@ All development on Viceroy must adhere to three core principles:
 | :--- | :--- | :--- |
 | [dev-guide.md](dev-guide.md) | Development | System requirements, CMake build options, compilation steps, unit tests, and directory tree. |
 | [architecture-overview.md](architecture-overview.md) | Architecture | Structural decomposition of CMake targets (`libcolonize`, `sdlutil`, `viceroy`, `viewer`), runtime flow, and module boundaries. |
+| [display-scaling-and-zoom-roadmap.md](display-scaling-and-zoom-roadmap.md) | Architecture | Post-1.0 specification for centralized display scaling, independent `uiScale`, aspect-corrected smooth map zoom, and fullscreen/windowed sub-screens. |
+| [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md) | Architecture | Post-1.0 specification for non-destructive `*.EXT` text asset overlays (`@OVERRIDE` / `@INHERIT`) and magic-tagged `.SAV` extension persistence. |
 | [codebase-inconsistencies.md](codebase-inconsistencies.md) | Architecture | Catalog of known design seams, runtime asset expectations, and technical debt notes. |
 | [game-formulas.md](game-formulas.md) | Engine Rules | Exact mathematical formulas and algorithms: colony growth, manufacturing, combat, immigration, taxation, and AI logic. |
 | [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas requiring work, 12 Epics, User Stories, and phased schedule. |
@@ -41,6 +43,8 @@ All development on Viceroy must adhere to three core principles:
 ### 1. Development & Architecture
 - **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the test suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`).
 - **[Architecture Overview](architecture-overview.md)**: Complete reference for CMake targets (`colonize`, `sdlutil`, `viceroy_lib`, `viceroy`, `viewer`, `tools`, `tests`), directory responsibilities, domain systems, runtime control flows, and core invariants.
+- **[Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0)](display-scaling-and-zoom-roadmap.md)**: Post-1.0 technical roadmap for unifying pixel multipliers, independent UI scale, continuous mouse-wheel zooming, and floating windowed in-game sub-screens.
+- **[Non-Destructive Asset & Savegame Extension Framework (Post-1.0)](asset-and-save-extension-roadmap.md)**: Post-1.0 design specification for companion `*.EXT` overlays (`@OVERRIDE` / `@INHERIT`), global config vs. savegame separation, and magic-tagged `.SAV` extension blocks.
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State

@@ -1268,6 +1268,54 @@ TEST(test_colony_cargo_display_selection_and_icons) {
   // type 0 (50 < 100) -> 38 + 0 = 38 (grayed out)
   assert(Viceroy::SidePanelWidget::getCargoSpriteIndex(
              resTop5[4].first, resTop5[4].second) == 38);
+
+  // Verify SidePanelWidget::getTerrainTypeName & getTerrainFeatureStrings:
+  // Minor River (0x40), Major River (0xC0), Colony implicit Road
+  {
+    const std::string assetsDir = getTestAssetsPath();
+    Colonize::GameData gd;
+    assert(gd.load(assetsDir));
+    Viceroy::LabelManager labels;
+    labels.loadFromTextFile(gd.getLabels());
+
+    Viceroy::GameState st;
+    Colonize::MapTile t0{};
+    t0.full = 0x04 | 0x40; // Grassland + Minor River
+    st.setTile(0, 38, 39, t0);
+    Colonize::MapTile t1{};
+    t1.full = 0x40; // Plowed only (no layer-1 road bit)
+    st.setTile(1, 38, 39, t1);
+
+    assert(Viceroy::SidePanelWidget::getTerrainTypeName(38, 39, st, &gd) ==
+           "Grassland");
+    auto nonColonyFeats =
+        Viceroy::SidePanelWidget::getTerrainFeatureStrings(
+            38, 39, st, &gd, &labels, false);
+    assert(nonColonyFeats.size() == 2);
+    assert(nonColonyFeats[0] == "(Minor River)");
+    assert(nonColonyFeats[1] == "(Plowed)");
+
+    Colonize::ColonyData col{};
+    col.x = 38;
+    col.y = 39;
+    std::snprintf(col.name, sizeof(col.name), "Jamestown");
+    st.addColony(col);
+    auto colonyFeats =
+        Viceroy::SidePanelWidget::getTerrainFeatureStrings(
+            38, 39, st, &gd, &labels, false);
+    assert(colonyFeats.size() == 3);
+    assert(colonyFeats[0] == "(Minor River)");
+    assert(colonyFeats[1] == "(Road)");
+    assert(colonyFeats[2] == "(Plowed)");
+
+    Colonize::MapTile maj0{};
+    maj0.full = 0x04 | 0xC0; // Grassland + Major River
+    st.setTile(0, 39, 39, maj0);
+    auto majFeats = Viceroy::SidePanelWidget::getTerrainFeatureStrings(
+        39, 39, st, &gd, &labels, false);
+    assert(majFeats.size() == 1);
+    assert(majFeats[0] == "(Major River)");
+  }
 }
 
 TEST(test_entity_renderer_colony_village_and_units) {
@@ -3865,6 +3913,110 @@ TEST(test_tile_unit_selection_dialog) {
   dialog->activateOption(0);
   assert(dialog->shouldKeepOpen() == false);
   assert(state.getActiveUnitIndex() == shipIdx);
+
+  // 5. Verify land stack with mixed orders pushes ordered units to the end
+  {
+    Viceroy::GameState landState;
+    landState.setPlayerControl(2, Colonize::PlayerControl::Human);
+
+    auto makeLandUnit = [](uint8_t type, uint8_t prof, uint8_t order) {
+      Colonize::UnitData u{};
+      u.owner = 2;
+      u.x = 22;
+      u.y = 30;
+      u.type = type;
+      u.profession = prof;
+      u.order = order;
+      return u;
+    };
+
+    int pioneerPlow = landState.addUnit(
+        makeLandUnit(2, 20, Viceroy::UnitActionSystem::kOrderClearPlow));
+    int soldierFort = landState.addUnit(
+        makeLandUnit(1, 21, Viceroy::UnitActionSystem::kOrderFortified));
+    int colonistNone = landState.addUnit(
+        makeLandUnit(0, 19, Viceroy::UnitActionSystem::kOrderNone));
+    int scoutSentry = landState.addUnit(
+        makeLandUnit(5, 23, Viceroy::UnitActionSystem::kOrderSentry));
+    int dragoonNone = landState.addUnit(
+        makeLandUnit(4, 24, Viceroy::UnitActionSystem::kOrderNone));
+
+    auto landUnits = Viceroy::getPlayerUnitsAtTile(landState, 2, 22, 30);
+    assert(landUnits.size() == 5);
+    auto landSorted = Viceroy::sortUnitsForTileSelection(
+        landState, gameData.get(), landUnits);
+    assert(landSorted.size() == 5);
+    assert(landSorted[0] == colonistNone);
+    assert(landSorted[1] == dragoonNone);
+    assert(landSorted[2] == pioneerPlow);
+    assert(landSorted[3] == soldierFort);
+    assert(landSorted[4] == scoutSentry);
+
+    auto landDialog = Viceroy::createTileUnitSelectionDialog(
+        dialogManager, landState, gameData.get(), landUnits, -1);
+    assert(landDialog != nullptr);
+    assert(landDialog->getOptions().size() == 5);
+    assert(landDialog->getOptions()[0].unitIndex == colonistNone);
+    assert(landDialog->getOptions()[1].unitIndex == dragoonNone);
+    assert(landDialog->getOptions()[2].unitIndex == pioneerPlow);
+    assert(landDialog->getOptions()[3].unitIndex == soldierFort);
+    assert(landDialog->getOptions()[4].unitIndex == scoutSentry);
+    assert(landDialog->getSelectedIndex() == 0);
+  }
+
+  // 6. Verify ordered carrier vs unordered units & mixed passenger ordering
+  {
+    Viceroy::GameState mixedState;
+    mixedState.setPlayerControl(2, Colonize::PlayerControl::Human);
+
+    auto makeUnit = [](uint8_t type, uint8_t prof, uint8_t order) {
+      Colonize::UnitData u{};
+      u.owner = 2;
+      u.x = 18;
+      u.y = 24;
+      u.type = type;
+      u.profession = prof;
+      u.order = order;
+      return u;
+    };
+
+    int orderedCaravel = mixedState.addUnit(
+        makeUnit(13, 0, Viceroy::UnitActionSystem::kOrderSentry));
+    int caravelSoldier = mixedState.addUnit(
+        makeUnit(1, 8, Viceroy::UnitActionSystem::kOrderSentry));
+    Viceroy::MovementSystem::boardUnitOntoShip(
+        mixedState, *gameData, caravelSoldier, orderedCaravel);
+
+    int dragoonNone = mixedState.addUnit(
+        makeUnit(4, 21, Viceroy::UnitActionSystem::kOrderNone));
+
+    int unorderedGalleon = mixedState.addUnit(
+        makeUnit(15, 0, Viceroy::UnitActionSystem::kOrderNone));
+    int galleonPioneerPlow = mixedState.addUnit(
+        makeUnit(2, 20, Viceroy::UnitActionSystem::kOrderClearPlow));
+    Viceroy::MovementSystem::boardUnitOntoShip(
+        mixedState, *gameData, galleonPioneerPlow, unorderedGalleon);
+    int galleonColonistNone = mixedState.addUnit(
+        makeUnit(0, 19, Viceroy::UnitActionSystem::kOrderNone));
+    Viceroy::MovementSystem::boardUnitOntoShip(
+        mixedState, *gameData, galleonColonistNone, unorderedGalleon);
+
+    int fortifiedSoldier = mixedState.addUnit(
+        makeUnit(1, 21, Viceroy::UnitActionSystem::kOrderFortified));
+
+    auto mixedUnits = Viceroy::getPlayerUnitsAtTile(mixedState, 2, 18, 24);
+    assert(mixedUnits.size() == 7);
+    auto mixedSorted = Viceroy::sortUnitsForTileSelection(
+        mixedState, gameData.get(), mixedUnits);
+    assert(mixedSorted.size() == 7);
+    assert(mixedSorted[0] == unorderedGalleon);
+    assert(mixedSorted[1] == galleonColonistNone);
+    assert(mixedSorted[2] == galleonPioneerPlow);
+    assert(mixedSorted[3] == dragoonNone);
+    assert(mixedSorted[4] == orderedCaravel);
+    assert(mixedSorted[5] == caravelSoldier);
+    assert(mixedSorted[6] == fortifiedSoldier);
+  }
 }
 
 TEST(test_trois_rivieres_layout_and_yields) {
@@ -4637,6 +4789,186 @@ TEST(test_plymouth_colony07) {
   SDL_FreeSurface(surface);
 }
 
+TEST(test_side_panel_relative_layout_and_aspect_ratios) {
+  // 1. Verify computeLayout across 16:10, 16:9, 21:9, and 4:3 resolutions
+  {
+    const auto l320 = Viceroy::SidePanelWidget::computeLayout(320, 200, 1.0f, 1.0f);
+    assert(l320.screenX == 240);
+    assert(l320.screenY == 7);
+    assert(l320.screenW == 80);
+    assert(l320.screenH == 193);
+    assert(l320.virtualHeight == 193);
+
+    const auto l640 = Viceroy::SidePanelWidget::computeLayout(640, 400, 2.0f, 2.0f);
+    assert(l640.screenX == 480);
+    assert(l640.screenY == 14);
+    assert(l640.screenW == 160);
+    assert(l640.screenH == 386);
+    assert(l640.virtualHeight == 193);
+
+    const auto l720 = Viceroy::SidePanelWidget::computeLayout(1280, 720, 3.6f, 3.6f);
+    assert(l720.screenX == 992);
+    assert(l720.screenY == 25);
+    assert(l720.screenW == 288);
+    assert(l720.screenH == 695);
+    assert(l720.virtualHeight == 193);
+
+    const auto l1080 = Viceroy::SidePanelWidget::computeLayout(2560, 1080, 5.4f, 5.4f);
+    assert(l1080.screenX == 2128);
+    assert(l1080.screenY == 38);
+    assert(l1080.screenW == 432);
+    assert(l1080.screenH == 1042);
+    assert(l1080.virtualHeight == 193);
+
+    const auto l480 = Viceroy::SidePanelWidget::computeLayout(640, 480, 2.0f, 2.0f);
+    assert(l480.screenX == 480);
+    assert(l480.screenY == 14);
+    assert(l480.screenW == 160);
+    assert(l480.screenH == 466);
+    assert(l480.virtualHeight == 233);
+  }
+
+  // 2. Software render onto widescreen 800x400 surface (2.0x uniform scale)
+  const std::string assetsDir = getTestAssetsPath();
+  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+  assert(result.gameState != nullptr);
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 800, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromFile(assetsDir + "LABELS.TXT");
+
+  Viceroy::MapViewportWidget viewport;
+  viewport.setAssetsPath(assetsDir);
+  viewport.bindGameState(*result.gameState);
+  viewport.initialize();
+
+  Viceroy::SidePanelWidget sidePanel;
+  sidePanel.bindGameState(*result.gameState);
+
+  auto checkWhite = [surface](int minX, int maxX, int minY, int maxY) {
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    for (int y = minY; y < maxY; ++y) {
+      for (int x = minX; x < maxX; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r != 255 || c.g != 255 || c.b != 255) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  auto countNonWhite = [surface](int minX, int maxX, int minY, int maxY) {
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    int count = 0;
+    for (int y = minY; y < maxY; ++y) {
+      for (int x = minX; x < maxX; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r != 255 || c.g != 255 || c.b != 255) {
+          ++count;
+        }
+      }
+    }
+    return count;
+  };
+
+  // Active unit render pass on white backdrop
+  result.gameState->setActiveUnitIndex(0);
+  SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+  SDL_RenderClear(renderer);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
+                   nullptr, viewport, 2.0f, 2.0f);
+#pragma clang diagnostic pop
+  SDL_RenderPresent(renderer);
+
+  SDL_LockSurface(surface);
+  // Old 640px boundary (x == 480) and [480..639] must remain completely white
+  assert(checkWhite(480, 640, 0, 400));
+  // Above menu line at x == 640 (y = 0..13) remains white
+  assert(checkWhite(640, 641, 0, 14));
+  // Vertical divider at x == 640 (y = 14..399) is black
+  {
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    for (int y = 14; y < 400; ++y) {
+      SDL_Color c;
+      SDL_GetRGB(pixels[y * pitch + 640], surface->format, &c.r, &c.g, &c.b);
+      assert(c.r == 0 && c.g == 0 && c.b == 0);
+    }
+    // Horizontal bar across x = 640..799 at y == 98 is black
+    for (int x = 640; x < 800; ++x) {
+      SDL_Color c;
+      SDL_GetRGB(pixels[98 * pitch + x], surface->format, &c.r, &c.g, &c.b);
+      assert(c.r == 0 && c.g == 0 && c.b == 0);
+    }
+  }
+  // Content drawn strictly inside right-anchored panel (x >= 640)
+  assert(countNonWhite(642, 798, 120, 390) > 0);
+  SDL_UnlockSurface(surface);
+
+  // Colony tile render pass on fresh white backdrop
+  result.gameState->setActiveUnitIndex(-1);
+  viewport.setSelectedTile(47, 35);
+  SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+  SDL_RenderClear(renderer);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
+                   nullptr, viewport, 2.0f, 2.0f);
+#pragma clang diagnostic pop
+  SDL_RenderPresent(renderer);
+
+  SDL_LockSurface(surface);
+  assert(checkWhite(480, 640, 0, 400));
+  assert(countNonWhite(642, 798, 130, 350) > 0);
+  SDL_UnlockSurface(surface);
+
+  // 3. Interactive hit-testing at 800x400 (2.0x uniform scale)
+  SDL_Event oldPosClick{};
+  oldPosClick.type = SDL_MOUSEBUTTONDOWN;
+  oldPosClick.button.button = SDL_BUTTON_LEFT;
+  oldPosClick.button.x = 510;
+  oldPosClick.button.y = 25;
+  assert(sidePanel.handleEvent(oldPosClick, 800, 400, 2.0f, 2.0f, viewport) == false);
+
+  SDL_Event anchoredPosClick{};
+  anchoredPosClick.type = SDL_MOUSEBUTTONDOWN;
+  anchoredPosClick.button.button = SDL_BUTTON_LEFT;
+  anchoredPosClick.button.x = 670;
+  anchoredPosClick.button.y = 25;
+  assert(sidePanel.handleEvent(anchoredPosClick, 800, 400, 2.0f, 2.0f, viewport) == true);
+
+  const auto layout = Viceroy::SidePanelWidget::computeLayout(800, 400, 2.0f, 2.0f);
+  assert(Viceroy::SidePanelWidget::isPointInSettlementArea(485, 180, layout) == false);
+  assert(Viceroy::SidePanelWidget::isPointInSettlementArea(650, 180, layout) == true);
+
+  sidePanel.clearTextureCaches();
+  viewport.clearTextureCaches();
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -4688,4 +5020,5 @@ void run_save_game_loader_tests() {
   test_colony07_indian_villages_render_runner r_col07;
   test_jamestown_colony07_runner r_jamestown;
   test_plymouth_colony07_runner r_plymouth;
+  test_side_panel_relative_layout_and_aspect_ratios_runner r_side_rel;
 }

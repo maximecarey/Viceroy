@@ -19,7 +19,8 @@ void SettlementRenderer::renderColony(SDL_Renderer* renderer,
     EntityRenderer::renderColony(renderer, icons, stockadeLevel, nation,
                                  targetX, targetY, options.zoomFactor,
                                  options.scaleX, options.scaleY,
-                                 options.centerOverCell, options.cellW, options.cellH);
+                                 options.centerOverCell, options.cellW, options.cellH,
+                                 options.targetInScreenPixels);
 }
 
 void SettlementRenderer::renderIndianVillage(SDL_Renderer* renderer,
@@ -33,7 +34,8 @@ void SettlementRenderer::renderIndianVillage(SDL_Renderer* renderer,
                                         options.centerOverCell, options.palette,
                                         options.gameData, options.exclamCount,
                                         options.exclamColor, options.rivalNationBg,
-                                        options.exclamThreatValue);
+                                        options.exclamThreatValue,
+                                        options.targetInScreenPixels);
 }
 
 } // namespace Viceroy

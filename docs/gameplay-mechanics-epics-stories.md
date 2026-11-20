@@ -90,7 +90,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
     - `F8` Foreign Affairs Adviser (`ForeignAffairsScreen`): Rival European nations, portraits, peace/war status, colonies, population, and military strength (disclosed via Jan de Witt).
     - `F9` Indian Adviser (`IndianAdviserScreen`): 8 native tribes, chieftain portraits, alarm levels, settlements discovered, active missions, and skills taught.
     - `F10` Colonization Score (`ScoreScreen`): Breakdown across population, congress, gold, rebel sentiment, and historical epitaph title with rank badges (`SCORE01.SS`..`SCORE24.SS`).
-  - Interactive Colonizopedia (`ColonizopediaScreen`): Full in-game reference covering Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, and Game Concepts from `PEDIA.TXT` with topic browsing, paginated lists, and formatted article rendering with sprites.
+  - Interactive Colonizopedia (`ColonizopediaScreen`): Full in-game reference covering Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, Miscellaneous Concepts, and a sorted Complete index from `PEDIA.TXT` and `MENU.TXT @PEDIA`, featuring 2-column paginated icon-card topic lists with sunken wooden bevel buttons (`(More)` / `(Exit)` from `LABELS.TXT`) and DOS-authentic `WOODPANL.PIK` article pages (`PediaGold` two-line tiny header and multi-line `{...}` emphasis, `TextGreen` body text, Cargo production chain rows with profession icons and 1+6 resource icons, and Unit showcases displaying all unframed icon variations plus single-line `Combat`/`Moves`/`Cargo Holds` stats from `NAMES.TXT` and `LABELS.TXT` directly above the unit title), returning directly to the caller on Escape or `(Exit)`.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
@@ -1430,6 +1430,66 @@ flowchart TD
 
 ---
 
+### Epic 13 (Post-1.0): Centralized Display Scaling, Smooth Map Zoom & Sub-Screen Windowing
+
+**Objective:** Decouple UI scaling from map zoom, unify pixel-multiplier math across screens and widgets, add aspect-corrected smooth mouse-wheel zooming on the world map, and support floating windowed in-game sub-screens. See [display-scaling-and-zoom-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/display-scaling-and-zoom-roadmap.md).
+
+#### Stories
+
+##### Story 13.1: Centralized Pixel Multiplier & Independent UI Scaling `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** a single centralized display scaling configuration that controls UI pixel multipliers independently from the world-map zoom and screen aspect ratio,
+- **So that** the HUD, menus, dialogs, and right-edge sidebar render cleanly without stretching across arbitrary window sizes.
+- **Acceptance Criteria:**
+  - Single authoritative display scaling metrics owned by `ScreenManager` and exposed via `Screen`, replacing scattered `/ 320.0f` and `/ 200.0f` calculations in `Screen.cpp`, `DialogRenderer.cpp`, `MapViewportWidget.cpp`, `MapCameraController.cpp`, and overlay screens.
+  - Right-edge-anchored full-height `SidePanelWidget` (`PanelLayout` groundwork already completed) paired with right-anchored `GameMenu` (`COLONIZOPEDIA`) and dynamic `MapViewportWidget` client bounds.
+
+##### Story 13.2: Aspect-Corrected Max Zoom & Smooth Mouse-Wheel Map Zooming `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** smooth mouse-wheel zooming on the overworld map with classic DOS-equivalent blockiness at maximum zoom-in and aspect-corrected tiles across zoom-out levels,
+- **So that** I can inspect local terrain with crisp retro pixels or smoothly pan out for strategic oversight without losing classic `View` menu zoom presets.
+- **Acceptance Criteria:**
+  - Maximum zoom-in matches classic `320x200` DOS density uniformly aspect-corrected to the output resolution with nearest-neighbor pixel crispness and zero anisotropic stretching.
+  - Mouse wheel smoothly adjusts continuous floating-point zoom anchored to the world tile under the cursor, updating `MiniMapWidget`'s viewport box dynamically.
+  - Classic `View` menu zoom presets (`15 x 12`, `30 x 24`, `60 x 48`, `120 x 96`) and `Z` / `X` hotkeys snap to canonical tile densities and persist the nearest discrete `zoomLevel` (`0..3`) in `GameState`.
+
+##### Story 13.3: Fullscreen vs. Windowed (Floating Overlay) In-Game Sub-Screens `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** a setting to toggle between fullscreen and floating-window presentation for screens opened during active gameplay (Colony view, Europe screen, Adviser reports, Colonizopedia, Score screen),
+- **So that** I can inspect colonies and reports inside a UI-scaled floating window over the live map or fill the entire display.
+- **Acceptance Criteria:**
+  - Fullscreen mode scales the `320x200` sub-screen uniformly with aspect-correct framing.
+  - Windowed mode renders the sub-screen centered over the live `GameScreen` map at `320 * uiScale` $\times$ `200 * uiScale` (clamped to window bounds) framed with `VICEROY.PAL` palette borders and drop shadow.
+  - Shared `Screen` origin-offset transform ensures all sub-screens and child dialogs route rendering and mouse input accurately in both modes.
+
+---
+
+### Epic 14 (Post-1.0): Non-Destructive Asset & Savegame Extension Framework
+
+**Objective:** Allow Viceroy to override or extend original Colonization text assets without modifying original game files, and persist extended campaign options safely inside binary savegames using an identifiable magic-tagged format. See [asset-and-save-extension-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/asset-and-save-extension-roadmap.md).
+
+#### Stories
+
+##### Story 14.1: Companion Text Asset Overlays (`*.EXT` with `@OVERRIDE` / `@INHERIT`) `[PLANNED - Post-1.0]`
+- **As a** Developer,
+- **I want** `TextParser` and `GameData` to load companion extension files (e.g., `GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`) using `@OVERRIDE` and `@INHERIT` directives,
+- **So that** Viceroy can add new UI options, menus, labels, and tables without altering original DOS asset files.
+- **Acceptance Criteria:**
+  - Base game assets remain unmodified on disk; `.EXT` companion files merge seamlessly after mandatory base loads.
+  - `@OVERRIDE` replaces a matching base `@ENTRY`; `@INHERIT` preserves and augments the base entry; unmatched entries register cleanly via `TextFile::addEntry`.
+  - Classic option indices remain stable alongside extended options cleanly bound to Viceroy handlers.
+
+##### Story 14.2: Magic-Tagged Savegame Extension Storage & Config Split `[PLANNED - Post-1.0]`
+- **As a** Developer,
+- **I want** a clear split between local UI/display preferences and magic-tagged per-campaign savegame extensions inside `.SAV` files,
+- **So that** extended gameplay flags persist reliably across saves without breaking vanilla `.SAV` compatibility.
+- **Acceptance Criteria:**
+  - Global UI/display preferences (`uiScale`, sub-screen fullscreen vs. windowed mode) persist in local configuration outside `.SAV`.
+  - Extended campaign options persist in `.SAV` using an explicitly identified magic-tagged block (evaluating `TailData::reservedPadding` vs. an appended post-`TradeRouteData` trailer chunk verified against classic `VICEROY.EXE`).
+  - Vanilla `.SAV` files lacking the extension magic tag load cleanly with default rules.
+
+---
+
 ## 5. Implementation Phasing & Roadmap Schedule
 
 | Phase | Epic(s) | Scope | Status |
@@ -1443,6 +1503,8 @@ flowchart TD
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
 | **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia Completed) |
+| **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
+| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split & Magic-Tagged `.SAV` Extension Storage | **Planned (Post-1.0)** |
 
 ---
 
@@ -1452,6 +1514,8 @@ flowchart TD
 - **Runtime Game State & Save Mapping:** [game-state.md](file:///Users/maxime/Projects/Viceroy/docs/game-state.md)
 - **Text Constants & Data Dictionary:** [game-data-reference.md](file:///Users/maxime/Projects/Viceroy/docs/game-data-reference.md)
 - **Architecture & Module Decompositions:** [architecture-overview.md](file:///Users/maxime/Projects/Viceroy/docs/architecture-overview.md)
+- **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0):** [display-scaling-and-zoom-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/display-scaling-and-zoom-roadmap.md)
+- **Non-Destructive Asset & Savegame Extension Framework (Post-1.0):** [asset-and-save-extension-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/asset-and-save-extension-roadmap.md)
 - **Development & Build Guidelines:** [dev-guide.md](file:///Users/maxime/Projects/Viceroy/docs/dev-guide.md)
 - **Terrain Rendering Specification:** [terrain-rendering-spec.md](file:///Users/maxime/Projects/Viceroy/docs/terrain-rendering-spec.md)
 - **Audio Driver Internals:** [gsound-driver-architecture.md](file:///Users/maxime/Projects/Viceroy/docs/gsound-driver-architecture.md)

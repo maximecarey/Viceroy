@@ -518,7 +518,8 @@ void EntityRenderer::renderColony(SDL_Renderer* renderer,
                                  int targetX, int targetY,
                                  float zoomFactor, float scaleX, float scaleY,
                                  bool centerOverCell,
-                                 int cellW, int cellH) {
+                                 int cellW, int cellH,
+                                 bool targetInScreenPixels) {
     const int spriteIdx = getColonySpriteIndex(stockadeLevel);
     SDL_Texture* tex = icons.getSprite(static_cast<size_t>(spriteIdx));
     if (!tex) return;
@@ -558,9 +559,9 @@ void EntityRenderer::renderColony(SDL_Renderer* renderer,
             flagH = static_cast<int>(std::lround(5.0f * zoomFactor * scaleY));
         }
     } else {
-        // Direct virtual coordinates (e.g. sidebar)
-        dstX = static_cast<int>(std::lround(targetX * scaleX));
-        dstY = static_cast<int>(std::lround(targetY * scaleY));
+        // Direct screen-pixel or virtual coordinates (e.g. sidebar)
+        dstX = targetInScreenPixels ? targetX : static_cast<int>(std::lround(targetX * scaleX));
+        dstY = targetInScreenPixels ? targetY : static_cast<int>(std::lround(targetY * scaleY));
         dstW = static_cast<int>(std::lround(spriteW * scaleX));
         dstH = static_cast<int>(std::lround(spriteH * scaleY));
 
@@ -661,7 +662,8 @@ void EntityRenderer::renderIndianVillage(SDL_Renderer* renderer,
                                         int exclamCount,
                                         uint8_t exclamColor,
                                         int rivalNationBg,
-                                        int exclamThreatValue) {
+                                        int exclamThreatValue,
+                                        bool targetInScreenPixels) {
     const int spriteIdx = getIndianVillageSpriteIndex(nation);
     SDL_Texture* tex = icons.getSprite(static_cast<size_t>(spriteIdx));
     if (!tex) return;
@@ -685,8 +687,8 @@ void EntityRenderer::renderIndianVillage(SDL_Renderer* renderer,
         dstX = targetX + static_cast<int>(std::lround(nativeOffX * effScaleX));
         dstY = targetY + static_cast<int>(std::lround(nativeOffY * effScaleY));
     } else {
-        dstX = static_cast<int>(std::lround(targetX * scaleX));
-        dstY = static_cast<int>(std::lround(targetY * scaleY));
+        dstX = targetInScreenPixels ? targetX : static_cast<int>(std::lround(targetX * scaleX));
+        dstY = targetInScreenPixels ? targetY : static_cast<int>(std::lround(targetY * scaleY));
     }
     dstW = static_cast<int>(std::lround(spriteW * effScaleX));
     dstH = static_cast<int>(std::lround(spriteH * effScaleY));

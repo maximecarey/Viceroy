@@ -94,7 +94,22 @@ ScreenResult TerrainInfoScreen::handleEvent(const SDL_Event& event) {
         if (key == SDLK_F1) {
             // Jump to Colonizopedia Terrain Category
             const uint8_t l0 = _gameState.getTile(0, _tileX, _tileY).full;
-            int terrainTypeIdx = l0 & 0x1F;
+            const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+            const bool isMountain = (l0 & 0xA0) == 0xA0;
+            const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+            const bool isForest = !isWater && ((l0 & 0x18) != 0);
+
+            int terrainTypeIdx = l0 & 0x07;
+            if (isWater) {
+                terrainTypeIdx = 24 + std::min(2, l0 & 0x07);
+            } else if (isMountain) {
+                terrainTypeIdx = 27;
+            } else if (isHill) {
+                terrainTypeIdx = 28;
+            } else if (isForest) {
+                terrainTypeIdx = 8 + (l0 & 0x07);
+            }
+
             pushScreen(std::make_unique<ColonizopediaScreen>(
                 _gameState, _gameData, ColonizopediaCategory::Terrain, terrainTypeIdx
             ));
@@ -200,7 +215,7 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
     }
 
     // 1. Title & Subtitle in FontType::Tiny, PediaGold (centered at 160, y=5 and y=13 per DOS ground truth)
-    drawTextVirtual("ENCYCLOPEDIA OF COLONIZATION", 160, 5, pediaGold, FontType::Tiny, TextAlign::Center);
+    drawTextVirtual(getLabel(108, "ENCYCLOPEDIA OF COLONIZATION"), 160, 5, pediaGold, FontType::Tiny, TextAlign::Center);
     std::string subTitle = "(" + fullTerrainName + ": Terrain Type)";
     drawTextVirtual(subTitle, 160, 13, pediaGold, FontType::Tiny, TextAlign::Center);
 

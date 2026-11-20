@@ -21,6 +21,7 @@ struct VillageRenderOptions {
     uint8_t exclamColor = PaletteIndex::SelectionGreen;
     int rivalNationBg = -1;
     int exclamThreatValue = -1;
+    bool targetInScreenPixels = false;
 };
 
 struct ColonyRenderOptions {
@@ -30,6 +31,7 @@ struct ColonyRenderOptions {
     bool centerOverCell = true;
     int cellW = 16;
     int cellH = 16;
+    bool targetInScreenPixels = false;
 };
 
 /**

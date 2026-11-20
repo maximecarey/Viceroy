@@ -190,9 +190,11 @@ private:
         TextEntry* currentEntry = nullptr;
         bool inOptions = false;
         bool sawEmptyLine = false;  // Track if we've seen an empty line after content
+        bool inEmphasis = false;    // Carry {} emphasis across continuation lines
         bool terminated = false;
     };
     
+    static FormattedText parseFormattedLine(const std::string& line, bool& inEmphasis);
     void parseLine(const std::string& line, ParseState& state, TextFile& file) const;
     void parseDirective(const std::string& directive, ParseState& state) const;
 };

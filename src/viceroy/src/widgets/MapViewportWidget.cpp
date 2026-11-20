@@ -145,6 +145,10 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
                     playerUnitsAtTile.push_back(i);
                 }
             }
+            std::stable_partition(playerUnitsAtTile.begin(), playerUnitsAtTile.end(), [&](int idx) {
+                const auto* unit = gameState().getUnit(idx);
+                return unit != nullptr && unit->order == UnitActionSystem::kOrderNone;
+            });
             if (!playerUnitsAtTile.empty()) {
                 int nextUnit = playerUnitsAtTile[0];
                 const int currentActive = gameState().getActiveUnitIndex();

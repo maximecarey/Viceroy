@@ -81,42 +81,44 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Create font manager (shared across components)
-    auto fontManager = std::make_shared<Viceroy::FontManager>();
-    fontManager->setAssetsPath(assetsPath);
-    if (!fontManager->loadStandardFonts()) {
-        std::cerr << "Warning: Could not load fonts from " << assetsPath << std::endl;
-    }
-    if (!fontManager->loadDefaultPalette()) {
-        std::cerr << "Error: Could not load default palette from " << assetsPath << std::endl;
+    auto failStartup = [&](const std::string& message) {
+        std::cerr << "Error: " << message << std::endl;
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
+    };
+
+    // Create font manager (shared across components)
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsPath);
+    if (!fontManager->loadStandardFonts()) {
+        return failStartup("Could not load standard fonts from " + assetsPath);
+    }
+    if (!fontManager->loadDefaultPalette()) {
+        return failStartup("Could not load default palette from " + assetsPath);
     }
 
     // Load structured game data once and share it with all screens.
     // Dialogs and labels are now sourced from this parsed data.
     auto gameData = std::make_shared<Colonize::GameData>();
     if (!gameData->load(assetsPath)) {
-        std::cerr << "Warning: Could not load structured game data from " << assetsPath << std::endl;
+        return failStartup("Could not load required game data from " + assetsPath);
     }
 
     Viceroy::DialogManager dialogManager;
     dialogManager.loadFromTextFile(gameData->getGameText());
     if (dialogManager.getDialogNames().empty()) {
-        std::cerr << "Warning: Could not initialize dialogs from parsed GAME.TXT data" << std::endl;
-    } else {
-        std::cout << "Loaded " << dialogManager.getDialogNames().size() << " dialogs from GAME.TXT" << std::endl;
+        return failStartup("Could not initialize dialogs from parsed GAME.TXT data");
     }
+    std::cout << "Loaded " << dialogManager.getDialogNames().size() << " dialogs from GAME.TXT" << std::endl;
 
     Viceroy::LabelManager labelManager;
     labelManager.loadFromTextFile(gameData->getLabels());
     if (labelManager.getSectionNames().empty()) {
-        std::cerr << "Warning: Could not initialize labels from parsed LABELS.TXT data" << std::endl;
-    } else {
-        std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
+        return failStartup("Could not initialize labels from parsed LABELS.TXT data");
     }
+    std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
 
     // Create dialog renderer
     Viceroy::DialogRenderer dialogRenderer(renderer, windowWidth, windowHeight);

@@ -137,6 +137,22 @@ Impact:
 
 The roadmap from visual presentation to complete, interactive Colonization gameplay has been fully inventoried across 12 Epics and 60+ User Stories with detailed acceptance criteria covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, and AI.
 
+### 11. Decentralized pixel multipliers (`320x200` scale calculations)
+
+Pixel scaling factors are currently computed independently in multiple subsystems rather than coming from one centralized display scaling configuration.
+
+Evidence:
+
+- `src/viceroy/src/Screen.cpp` (`getScaleX()`, `getScaleY()`, `getScaleFactors()` dividing renderer output by `320.0f` / `200.0f`)
+- `src/viceroy/src/rendering/DialogRenderer.cpp` (independent `_scaleX` / `_scaleY` cached on `setScreenSize`)
+- `src/viceroy/src/widgets/MapViewportWidget.cpp` and `src/viceroy/src/widgets/MapCameraController.cpp` (local `/ 320.0f` and `/ 200.0f` math, plus mixed `SDL_GetWindowSize` and `SDL_GetRendererOutputSize` calls)
+- `src/viceroy/src/screens/OpeningCinematicScreen.cpp`, `KingAudienceScreen.cpp`, `WoodcutScreen.cpp`, and `DeclarationSignatureScreen.cpp` (local letterbox scaling vs stretched scaling in standard sub-screens)
+
+Impact & Planned Resolution:
+
+- Non-16:10 window sizes stretch UI/map pixels horizontally or vertically (aside from `SidePanelWidget`, which now anchors to the right edge with panel-relative offsets).
+- Planned for Post-1.0 unification in [`docs/display-scaling-and-zoom-roadmap.md`](display-scaling-and-zoom-roadmap.md) (centralized `DisplayMetrics`, independent `uiScale`, aspect-corrected smooth map zoom, and fullscreen/windowed sub-screen presentation).
+
 ## Priority Order (Updated)
 
 Completed items:
@@ -156,6 +172,7 @@ Completed items:
 Remaining areas:
 1. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
 2. Execute Phase 7+ of Master Gameplay Roadmap: War of Independence (Epic 7), AI Simulation (Epic 8), and remaining Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12).
+3. Unify pixel multipliers (`320x200` scaling), smooth map zoom, and windowed sub-screen presentation for Post-1.0 (Item 11; [`docs/display-scaling-and-zoom-roadmap.md`](display-scaling-and-zoom-roadmap.md)).
 
 ## Diagnostics Snapshot
 

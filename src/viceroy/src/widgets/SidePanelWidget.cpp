@@ -7,6 +7,7 @@
 #include "rendering/SettlementRenderer.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#include "game/UnitSelectionDialog.h"
 #include "models/Colony.h"
 
 #include <cmath>
@@ -19,6 +20,53 @@ namespace {
 
 SDL_Color getPaletteColor(const AssetManager* assetManager, const FontManager* fontManager, uint8_t index) {
     return EntityRenderer::getPaletteColor(assetManager, fontManager, index);
+}
+
+std::string trimRight(std::string s) {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) {
+        s.pop_back();
+    }
+    return s;
+}
+
+std::string resolveSectionLabel(const LabelManager* labels, const Colonize::GameData* gameData,
+                                const std::string& section, size_t index, const std::string& fallback) {
+    if (labels) {
+        std::string val = labels->getLabel(section, index);
+        if (!val.empty()) {
+            return trimRight(std::move(val));
+        }
+    }
+    if (gameData && gameData->hasLabelSection(section)) {
+        auto lines = gameData->getLabelSectionLines(section);
+        if (index < lines.size() && !lines[index].empty()) {
+            return trimRight(lines[index]);
+        }
+    }
+    return fallback;
+}
+
+void drawSpriteAtBaseline(SDL_Renderer* renderer, const CachedSpriteSheet& icons, size_t spriteIdx,
+                          const SidePanelWidget::PanelLayout& layout, int& localCursorX, int localBaselineY) {
+    SDL_Texture* tex = icons.getSprite(spriteIdx);
+    if (!tex) {
+        return;
+    }
+    int w = 10;
+    int h = 8;
+    if (icons.data && spriteIdx < icons.data->getSpriteCount()) {
+        w = icons.data->getSprite(spriteIdx).getWidth();
+        h = icons.data->getSprite(spriteIdx).getHeight();
+    }
+    const int iconLocalY = localBaselineY - h;
+    const SDL_Rect dst{
+        layout.toScreenX(localCursorX),
+        layout.toScreenY(iconLocalY),
+        static_cast<int>(std::lround(w * layout.scaleX)),
+        static_cast<int>(std::lround(h * layout.scaleY))
+    };
+    SDL_RenderCopy(renderer, tex, nullptr, &dst);
+    localCursorX += w + 1;
 }
 
 std::string singularizeTitle(std::string title) {
@@ -64,12 +112,86 @@ void SidePanelWidget::clearTextureCaches() {
     _textTextureCache.clear();
 }
 
+SidePanelWidget::PanelLayout SidePanelWidget::computeLayout(int screenWidth, int screenHeight,
+                                                          float scaleX, float scaleY) {
+    PanelLayout layout;
+    layout.scaleX = (scaleX > 0.0f) ? scaleX : (static_cast<float>(screenWidth) / 320.0f);
+    layout.scaleY = (scaleY > 0.0f) ? scaleY : (static_cast<float>(screenHeight) / 200.0f);
+    const int desiredW = std::max(1, static_cast<int>(std::lround(kVirtualWidth * layout.scaleX)));
+    layout.screenX = std::max(0, screenWidth - desiredW);
+    layout.screenW = std::max(0, screenWidth - layout.screenX);
+    layout.screenY = static_cast<int>(std::lround(kVirtualY * layout.scaleY));
+    layout.screenH = std::max(0, screenHeight - layout.screenY);
+    layout.virtualHeight = (layout.scaleY > 0.0f)
+        ? std::max(0, static_cast<int>(std::lround(static_cast<float>(layout.screenH) / layout.scaleY)))
+        : layout.screenH;
+    return layout;
+}
+
+SidePanelWidget::PanelLayout SidePanelWidget::getPanelLayout(SDL_Renderer* renderer) const {
+    SDL_Renderer* targetRenderer = renderer ? renderer : _screen.getRenderer();
+    int screenWidth = 320;
+    int screenHeight = 200;
+    _screen.getScreenSize(targetRenderer, screenWidth, screenHeight);
+    float sx = 1.0f;
+    float sy = 1.0f;
+    if (_screen.getRenderer() != nullptr) {
+        _screen.getScaleFactors(sx, sy);
+    } else {
+        _screen.getScaleFactors(targetRenderer, sx, sy);
+    }
+    return computeLayout(screenWidth, screenHeight, sx, sy);
+}
+
+bool SidePanelWidget::isPointInPanel(int screenX, int screenY, const PanelLayout& layout) {
+    return screenX >= layout.screenX && screenX < (layout.screenX + layout.screenW) &&
+           screenY >= layout.screenY && screenY < (layout.screenY + layout.screenH);
+}
+
+bool SidePanelWidget::isPointInPanel(int screenX, int screenY) const {
+    return isPointInPanel(screenX, screenY, getPanelLayout());
+}
+
+bool SidePanelWidget::isPointInSettlementArea(int screenX, int screenY, const PanelLayout& layout) {
+    if (!isPointInPanel(screenX, screenY, layout)) {
+        return false;
+    }
+    const int localY = layout.screenToLocalY(screenY);
+    return localY >= kSettlementClickTopOffsetY && localY <= kSettlementClickBottomOffsetY;
+}
+
+bool SidePanelWidget::isPointInSettlementArea(int screenX, int screenY) const {
+    return isPointInSettlementArea(screenX, screenY, getPanelLayout());
+}
+
 bool SidePanelWidget::handleEvent(const SDL_Event& event) {
-    return _miniMap.handleEvent(event);
+    const PanelLayout layout = getPanelLayout();
+    return _miniMap.handleEventAt(event,
+                                  layout.toScreenX(kMiniMapOffsetX),
+                                  layout.toScreenY(kMiniMapOffsetY),
+                                  layout.scaleX,
+                                  layout.scaleY,
+                                  _viewport);
+}
+
+bool SidePanelWidget::handleEvent(const SDL_Event& event, int screenWidth, int screenHeight,
+                                  float scaleX, float scaleY, MapViewportWidget& viewport) {
+    const PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
+    return _miniMap.handleEventAt(event,
+                                  layout.toScreenX(kMiniMapOffsetX),
+                                  layout.toScreenY(kMiniMapOffsetY),
+                                  layout.scaleX,
+                                  layout.scaleY,
+                                  viewport);
 }
 
 bool SidePanelWidget::handleEvent(const SDL_Event& event, float scaleX, float scaleY, MapViewportWidget& viewport) {
-    return _miniMap.handleEvent(event, scaleX, scaleY, viewport);
+    int screenWidth = std::max(1, static_cast<int>(std::lround(320.0f * ((scaleX > 0.0f) ? scaleX : 1.0f))));
+    int screenHeight = std::max(1, static_cast<int>(std::lround(200.0f * ((scaleY > 0.0f) ? scaleY : 1.0f))));
+    if (_screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(screenWidth, screenHeight);
+    }
+    return handleEvent(event, screenWidth, screenHeight, scaleX, scaleY, viewport);
 }
 
 // ============================================================================
@@ -385,20 +507,22 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
     std::string mtnStr = "Mountains";
     std::string hillStr = "Hills";
     std::string majRiverStr = "Major River";
-    std::string riverStr = "River";
-    std::string roadStr = "Road";
-    std::string plowedStr = "Plowed";
+    std::string minorRiverStr = "Minor River";
+    std::string roadStr = resolveSectionLabel(labels, gameData, "MISC", 31, "Road");
+    std::string plowedStr = resolveSectionLabel(labels, gameData, "MISC", 83, "Plowed");
 
-    if (labels) {
-        std::string lRoad = labels->getLabel("MISC", 31);
-        if (!lRoad.empty()) roadStr = lRoad;
-        std::string lPlowed = labels->getLabel("MISC", 83);
-        if (!lPlowed.empty()) plowedStr = lPlowed;
-    }
-    if (gameData && gameData->getOtherTerrainNames().size() >= 4) {
-        // @OTHER_NAMES: Forest (0), River (1), Major River (2), Minor River (3)
-        riverStr = gameData->getOtherTerrainNames()[1];
-        majRiverStr = gameData->getOtherTerrainNames()[2];
+    if (gameData) {
+        if (gameData->getOtherTerrain().size() > 3) {
+            mtnStr = gameData->getOtherTerrain()[3].name;
+        }
+        if (gameData->getOtherTerrain().size() > 4) {
+            hillStr = gameData->getOtherTerrain()[4].name;
+        }
+        if (gameData->getOtherTerrainNames().size() >= 4) {
+            // @OTHER_NAMES: Forest (0), River (1), Major River (2), Minor River (3)
+            majRiverStr = gameData->getOtherTerrainNames()[2];
+            minorRiverStr = gameData->getOtherTerrainNames()[3];
+        }
     }
 
     if (includeElevation) {
@@ -407,10 +531,10 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
     }
 
     if (isMajorRiver) features.push_back("(" + majRiverStr + ")");
-    else if (isRiver) features.push_back("(" + riverStr + ")");
+    else if (isRiver) features.push_back("(" + minorRiverStr + ")");
 
     if (!isWater) {
-        const bool isRoad = (l1 & 0x08) != 0;
+        const bool isRoad = ((l1 & 0x08) != 0) || (state.getColonyAt(tileX, tileY) != nullptr);
         if (isRoad) features.push_back("(" + roadStr + ")");
 
         const bool isImproved = (l1 & 0x40) != 0;
@@ -630,12 +754,12 @@ std::string SidePanelWidget::getNativeHabitationType(uint8_t nation, bool isCapi
 // ============================================================================
 
 void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font,
-                                    const std::string& text, int virtualX, int virtualY,
-                                    SDL_Color color, float scaleX, float scaleY) {
+                                    const std::string& text, const PanelLayout& layout,
+                                    int localX, int localY, SDL_Color color) {
     if (!font || text.empty()) return;
 
     const std::string cacheKey = text + "_" + std::to_string(color.r) + "_" + std::to_string(color.g) + "_" +
-                                 std::to_string(color.b) + "_" + std::to_string(scaleX) + "_" + std::to_string(scaleY);
+                                 std::to_string(color.b) + "_" + std::to_string(layout.scaleX) + "_" + std::to_string(layout.scaleY);
 
     SDL_Texture* texture = nullptr;
     auto it = _textTextureCache.find(cacheKey);
@@ -653,8 +777,8 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
         opts.shadowColor = Colonize::RGBA{0, 0, 0, 255};       // PaletteIndex::Black
 
         Colonize::RenderedText rt = font->renderText(text, opts);
-        texW = static_cast<int>(std::lround(rt.width * scaleX));
-        texH = static_cast<int>(std::lround(rt.height * scaleY));
+        texW = static_cast<int>(std::lround(rt.width * layout.scaleX));
+        texH = static_cast<int>(std::lround(rt.height * layout.scaleY));
         if (texW <= 0 || texH <= 0) return;
 
         texture = SDLUtil::createTextureFromRenderedText(renderer, rt);
@@ -664,8 +788,8 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
     }
 
     const SDL_Rect dstRect{
-        static_cast<int>(std::lround(virtualX * scaleX)),
-        static_cast<int>(std::lround(virtualY * scaleY)),
+        layout.toScreenX(localX),
+        layout.toScreenY(localY),
         texW,
         texH
     };
@@ -674,18 +798,20 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
 
 void SidePanelWidget::renderUnitCompositeIcon(SDL_Renderer* renderer, const CachedSpriteSheet& icons,
                                              const Colonize::Font* tinyFont, const Colonize::UnitData& unit,
-                                             int virtualX, int virtualY, float scaleX, float scaleY,
+                                             const PanelLayout& layout, int localX, int localY,
                                              const Colonize::Palette* palette, const Colonize::GameData* gameData) {
     const int humanNation = _gameState ? _gameState->getHumanPlayerIndex() : -1;
-    _unitRenderer.renderVirtual(renderer, icons, tinyFont, unit,
-                                virtualX, virtualY, scaleX, scaleY, false, palette, gameData, humanNation);
+    _unitRenderer.render(renderer, icons, tinyFont, unit,
+                         layout.toScreenX(localX), layout.toScreenY(localY),
+                         1.0f, layout.scaleX, layout.scaleY,
+                         false, palette, gameData, humanNation);
 }
 
 void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager* assetManager,
                                            const Colonize::Font* tinyFont, FontManager* fontManager,
                                            LabelManager* labelManager,
                                            const Colonize::GameData* gameData, int tileX, int tileY,
-                                           int panelX, int& curY, float scaleX, float scaleY,
+                                           const PanelLayout& layout, int& curLocalY,
                                            bool activeUnitOnColony) {
     if (!_gameState) return;
 
@@ -700,72 +826,47 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
     const Colonize::ColonyData* colony = _gameState->getColonyAt(tileX, tileY);
 
     if (colony) {
-        // Settlement icon at panelX + 1, curY
-        const int iconVirtualX = panelX + 1;
-        const int iconVirtualY = curY;
+        // Settlement icon at (kContentLeftPad, curLocalY)
+        const int iconLocalX = kContentLeftPad;
+        const int iconLocalY = curLocalY;
         if (icons) {
             ColonyRenderOptions opts;
             opts.zoomFactor = 1.0f;
-            opts.scaleX = scaleX;
-            opts.scaleY = scaleY;
+            opts.scaleX = layout.scaleX;
+            opts.scaleY = layout.scaleY;
             opts.centerOverCell = false;
+            opts.targetInScreenPixels = true;
             SettlementRenderer::renderColony(renderer, *icons, colony->buildings.stockade, colony->nation,
-                                             iconVirtualX, iconVirtualY, opts);
+                                             layout.toScreenX(iconLocalX), layout.toScreenY(iconLocalY), opts);
         }
 
-        // Colony name at panelX + 23, bottom-aligned with icon (icon height 16, font height 6 -> Y = curY + 10)
-        drawPanelText(renderer, tinyFont, colony->name, panelX + 23, iconVirtualY + 10, greenCol, scaleX, scaleY);
+        // Colony name at kSettlementTextOffsetX, bottom-aligned with icon (icon height 16, font height 6 -> Y = curLocalY + 10)
+        drawPanelText(renderer, tinyFont, colony->name, layout, kSettlementTextOffsetX, iconLocalY + 10, greenCol);
 
-        curY = iconVirtualY + 16 + 8;
+        curLocalY = iconLocalY + 16 + 8;
 
         // Player's colony: "With:" + goods icons
         const bool isPlayerColony = (colony->nation == static_cast<uint8_t>(_gameState->getHumanNation()));
         if (isPlayerColony) {
-            std::string withLabel = "With:";
-            if (labelManager) {
-                std::string l = labelManager->getLabel("INFO", 2);
-                if (!l.empty()) withLabel = l;
-            } else if (gameData && gameData->hasLabelSection("INFO")) {
-                auto lines = gameData->getLabelSectionLines("INFO");
-                if (lines.size() > 2 && !lines[2].empty()) withLabel = lines[2];
-            }
-            while (!withLabel.empty() && std::isspace(static_cast<unsigned char>(withLabel.back()))) {
-                withLabel.pop_back();
-            }
+            const std::string withLabel = resolveSectionLabel(labelManager, gameData, "INFO", 2, "With:");
 
             auto validCargos = selectTopColonyCargos(colony->stock);
             if (!validCargos.empty()) {
-                drawPanelText(renderer, tinyFont, withLabel, panelX + 2, curY, greenCol, scaleX, scaleY);
+                drawPanelText(renderer, tinyFont, withLabel, layout, kContentLeftPad, curLocalY, greenCol);
 
-                // Measure "With:" width
-                int withW = 20;
-                if (tinyFont) {
-                    withW = tinyFont->measureTextWidth(withLabel);
-                }
-
-                int goodsX = panelX + 2 + withW + 2;
-                for (const auto& item : validCargos) {
-                    // Use normal icon if quantity >= 100 (sprites 22..37), grayed out if < 100 (sprites 38..53)
-                    const int cargoSpriteIdx = getCargoSpriteIndex(item.first, item.second);
-                    SDL_Texture* cargoTex = icons ? icons->getSprite(static_cast<size_t>(cargoSpriteIdx)) : nullptr;
-                    if (cargoTex) {
-                        int cW = 10, cH = 8;
-                        if (icons->data && static_cast<size_t>(cargoSpriteIdx) < icons->data->getSpriteCount()) {
-                            cW = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getWidth();
-                            cH = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getHeight();
+                int withW = tinyFont ? tinyFont->measureTextWidth(withLabel) : 20;
+                int goodsLocalX = kContentLeftPad + withW + 2;
+                if (icons) {
+                    for (const auto& item : validCargos) {
+                        // Normal icon if quantity >= 100 (22..37), grayed out if < 100 (38..53)
+                        const int cargoSpriteIdx = getCargoSpriteIndex(item.first, item.second);
+                        if (cargoSpriteIdx >= 0) {
+                            drawSpriteAtBaseline(renderer, *icons, static_cast<size_t>(cargoSpriteIdx),
+                                                 layout, goodsLocalX, curLocalY + 10);
                         }
-                        const int iconY = (curY + 6) - cH;
-                        const SDL_Rect cDst{
-                            static_cast<int>(std::lround(goodsX * scaleX)),
-                            static_cast<int>(std::lround(iconY * scaleY)),
-                            static_cast<int>(std::lround(cW * scaleX)),
-                            static_cast<int>(std::lround(cH * scaleY))
-                        };
-                        SDL_RenderCopy(renderer, cargoTex, nullptr, &cDst);
-                        goodsX += cW + 1;
                     }
                 }
-                curY += 7;
+                curLocalY += 12;
             }
         }
 
@@ -785,8 +886,8 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
     }
 
     if (tribe) {
-        const int iconVirtualX = panelX + 1;
-        const int iconVirtualY = curY;
+        const int iconLocalX = kContentLeftPad;
+        const int iconLocalY = curLocalY;
         if (icons) {
             int exclamCount = 0;
             uint8_t exclamColor = PaletteIndex::SelectionGreen;
@@ -806,9 +907,10 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
             }
             VillageRenderOptions opts;
             opts.zoomFactor = 1.0f;
-            opts.scaleX = scaleX;
-            opts.scaleY = scaleY;
+            opts.scaleX = layout.scaleX;
+            opts.scaleY = layout.scaleY;
             opts.centerOverCell = false;
+            opts.targetInScreenPixels = true;
             opts.palette = palette;
             opts.gameData = gameData;
             opts.exclamCount = exclamCount;
@@ -816,10 +918,10 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
             opts.rivalNationBg = rivalNation;
             opts.exclamThreatValue = threatVal;
             SettlementRenderer::renderIndianVillage(renderer, *icons, tribe->nation, tribe->mission, tribe->state.capital != 0,
-                                                    iconVirtualX, iconVirtualY, opts);
+                                                    layout.toScreenX(iconLocalX), layout.toScreenY(iconLocalY), opts);
         }
 
-        // Text at panelX + 23: Line 1 = {Nation}, Line 2 = {Type of habitation}
+        // Text at kSettlementTextOffsetX: Line 1 = {Nation}, Line 2 = {Type of habitation}
         const int normNat = (tribe->nation >= 4) ? (tribe->nation - 4) : tribe->nation;
         std::string tribeNation = "Indian";
         if (gameData && normNat < static_cast<int>(gameData->getTribes().size())) {
@@ -831,10 +933,10 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
 
         const std::string habitation = getNativeHabitationType(tribe->nation, tribe->state.capital != 0, gameData);
 
-        drawPanelText(renderer, tinyFont, tribeNation, panelX + 23, iconVirtualY + 4, greenCol, scaleX, scaleY);
-        drawPanelText(renderer, tinyFont, habitation, panelX + 23, iconVirtualY + 10, greenCol, scaleX, scaleY);
+        drawPanelText(renderer, tinyFont, tribeNation, layout, kSettlementTextOffsetX, iconLocalY + 4, greenCol);
+        drawPanelText(renderer, tinyFont, habitation, layout, kSettlementTextOffsetX, iconLocalY + 10, greenCol);
 
-        curY = iconVirtualY + 16 + 8;
+        curLocalY = iconLocalY + 16 + 8;
 
         // Mission notice (e.g. "Dutch Mission")
         if (tribe->mission >= 0 && tribe->mission != -1 && static_cast<uint8_t>(tribe->mission) != 0xFF) {
@@ -858,8 +960,8 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
             }
 
             const std::string missionStr = euroNat + " " + missionWord;
-            drawPanelText(renderer, tinyFont, missionStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-            curY += 7;
+            drawPanelText(renderer, tinyFont, missionStr, layout, kContentLeftPad, curLocalY, greenCol);
+            curLocalY += 7;
         }
 
         // Alarmed notice (e.g. "Alarmed by English")
@@ -908,8 +1010,8 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
             }
 
             const std::string alarmedStr = alarmedLabel + " " + nat;
-            drawPanelText(renderer, tinyFont, alarmedStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-            curY += 7;
+            drawPanelText(renderer, tinyFont, alarmedStr, layout, kContentLeftPad, curLocalY, greenCol);
+            curLocalY += 7;
         }
     }
 }
@@ -918,7 +1020,7 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
                                              const Colonize::Font* tinyFont, FontManager* fontManager,
                                              LabelManager* labelManager,
                                              const Colonize::GameData* gameData, const Colonize::UnitData& unit,
-                                             int panelX, int& curY, float scaleX, float scaleY) {
+                                             const PanelLayout& layout, int& curLocalY) {
     auto icons = assetManager ? assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
 
     const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);
@@ -927,30 +1029,30 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     const Colonize::Palette* palette = (fontManager && fontManager->getPalette()) ? fontManager->getPalette().get() :
         (assetManager && assetManager->getDefaultPalette() ? assetManager->getDefaultPalette().get() : nullptr);
 
-    // 1. Unit icon at panelX + 1, curY (virtual 16x16)
+    // 1. Unit icon at (kContentLeftPad, curLocalY) (virtual 16x16)
     if (icons) {
-        renderUnitCompositeIcon(renderer, *icons, tinyFont, unit, panelX + 1, curY, scaleX, scaleY, palette, gameData);
+        renderUnitCompositeIcon(renderer, *icons, tinyFont, unit, layout, kContentLeftPad, curLocalY, palette, gameData);
     }
 
-    // 2. Moves and Locat at panelX + 20, centered vertically on the 16px icon
+    // 2. Moves and Locat at kActiveUnitTextOffsetX, centered vertically on the 16px icon
     const std::string movesStr = formatUnitMovesString(unit, labelManager, gameData);
     const std::string locatStr = formatLocationString(unit.x, unit.y, labelManager, gameData);
 
-    drawPanelText(renderer, tinyFont, movesStr, panelX + 18, curY + 2, greenCol, scaleX, scaleY);
-    drawPanelText(renderer, tinyFont, locatStr, panelX + 18, curY + 9, greenCol, scaleX, scaleY);
+    drawPanelText(renderer, tinyFont, movesStr, layout, kActiveUnitTextOffsetX, curLocalY + 2, greenCol);
+    drawPanelText(renderer, tinyFont, locatStr, layout, kActiveUnitTextOffsetX, curLocalY + 9, greenCol);
 
-    curY += 16 + 2; // 2px underneath the unit icon
+    curLocalY += 16 + 2; // 2px underneath the unit icon
 
     // 3. {Nation} {Type of unit}
     const std::string nationTypeStr = formatUnitNationAndType(unit, gameData);
-    drawPanelText(renderer, tinyFont, nationTypeStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-    curY += 7;
+    drawPanelText(renderer, tinyFont, nationTypeStr, layout, kContentLeftPad, curLocalY, greenCol);
+    curLocalY += 7;
 
     // 4. Profession / Veteran status
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
         const std::string profStr = formatColonistProfession(unit, gameData);
-        drawPanelText(renderer, tinyFont, profStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
+        drawPanelText(renderer, tinyFont, profStr, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
     } else if ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Soldier) && unit.profession == 21) ||
                (unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon) && unit.profession == 24)) {
         std::string veteranStr = "Veteran";
@@ -964,21 +1066,40 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
         while (!veteranStr.empty() && std::isspace(static_cast<unsigned char>(veteranStr.back()))) {
             veteranStr.pop_back();
         }
-        drawPanelText(renderer, tinyFont, veteranStr, panelX + 2, curY, goldCol, scaleX, scaleY);
-        curY += 7;
+        drawPanelText(renderer, tinyFont, veteranStr, layout, kContentLeftPad, curLocalY, goldCol);
+        curLocalY += 7;
     }
 
     // 5. Orders line (written in gold)
     const std::string orderStr = formatUnitOrderString(unit.order, gameData);
-    drawPanelText(renderer, tinyFont, orderStr, panelX + 2, curY, goldCol, scaleX, scaleY);
-    curY += 7;
+    drawPanelText(renderer, tinyFont, orderStr, layout, kContentLeftPad, curLocalY, goldCol);
+    curLocalY += 7;
 
-    // 5b. Carrier Cargo & Passengers
-    int carrierCap = Colony::getCarrierCargoCapacity(unit, gameData);
-    if (carrierCap > 0 && _gameState) {
-        int unitIdx = _gameState->getActiveUnitIndex();
-        auto contained = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, unitIdx)
-                                  : MovementSystem::getContainedUnits(*_gameState, unitIdx);
+    // 6. Terrain type, features, and resources
+    const std::string terrainTypeStr = "(" + getTerrainTypeName(unit.x, unit.y, *_gameState, gameData) + ")";
+    drawPanelText(renderer, tinyFont, terrainTypeStr, layout, kContentLeftPad, curLocalY, greenCol);
+    curLocalY += 7;
+
+    const auto features = getTerrainFeatureStrings(unit.x, unit.y, *_gameState, gameData, labelManager, false);
+    for (const auto& feat : features) {
+        drawPanelText(renderer, tinyFont, feat, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
+    }
+
+    const auto resources = getTerrainResourceStrings(unit.x, unit.y, *_gameState, gameData, labelManager);
+    for (const auto& res : resources) {
+        drawPanelText(renderer, tinyFont, res, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
+    }
+
+    // 7. Carrier Cargo & Passengers ("With:")
+    std::unordered_set<int> carrierPassengerSet;
+    bool drewCarrierWith = false;
+    const int activeUnitIdx = _gameState ? _gameState->getActiveUnitIndex() : -1;
+    const int carrierCap = Colony::getCarrierCargoCapacity(unit, gameData);
+    if (carrierCap > 0 && _gameState && activeUnitIdx >= 0) {
+        auto contained = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, activeUnitIdx)
+                                  : MovementSystem::getContainedUnits(*_gameState, activeUnitIdx);
         bool hasCargo = false;
         for (int s = 0; s < carrierCap; ++s) {
             if (unit.cargoHold[s] > 0) {
@@ -987,101 +1108,112 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
             }
         }
         if (hasCargo || !contained.empty()) {
-            std::string withLabel = "With:";
-            if (labelManager) {
-                std::string l = labelManager->getLabel("INFO", 2);
-                if (!l.empty()) withLabel = l;
-            } else if (gameData && gameData->hasLabelSection("INFO")) {
-                auto lines = gameData->getLabelSectionLines("INFO");
-                if (lines.size() > 2 && !lines[2].empty()) withLabel = lines[2];
-            }
-            while (!withLabel.empty() && std::isspace(static_cast<unsigned char>(withLabel.back()))) {
-                withLabel.pop_back();
-            }
+            curLocalY += contained.empty() ? 5 : 8;
+            const std::string withLabel = resolveSectionLabel(labelManager, gameData, "INFO", 2, "With:");
 
-            drawPanelText(renderer, tinyFont, withLabel, panelX + 2, curY, greenCol, scaleX, scaleY);
-            int withW = 20;
-            if (tinyFont) {
-                withW = tinyFont->measureTextWidth(withLabel);
-            }
-
-            int goodsX = panelX + 2 + withW + 2;
+            drawPanelText(renderer, tinyFont, withLabel, layout, kContentLeftPad, curLocalY, greenCol);
+            const int withW = tinyFont ? tinyFont->measureTextWidth(withLabel) : 20;
+            int goodsLocalX = kContentLeftPad + withW + 2;
 
             for (int pIdx : contained) {
-                if (pIdx >= 0 && pIdx < static_cast<int>(_gameState->getUnits().size())) {
+                carrierPassengerSet.insert(pIdx);
+                if (pIdx >= 0 && pIdx < static_cast<int>(_gameState->getUnits().size()) && icons) {
                     const auto& pu = _gameState->getUnits()[pIdx];
-                    int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);
-                    if (spriteIdx >= 0 && icons) {
-                        SDL_Texture* pTex = icons->getSprite(static_cast<size_t>(spriteIdx));
-                        if (pTex) {
-                            int pW = 10, pH = 8;
-                            if (icons->data && static_cast<size_t>(spriteIdx) < icons->data->getSpriteCount()) {
-                                pW = icons->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
-                                pH = icons->data->getSprite(static_cast<size_t>(spriteIdx)).getHeight();
-                            }
-                            const int iconY = (curY + 6) - pH;
-                            const SDL_Rect pDst{
-                                static_cast<int>(std::lround(goodsX * scaleX)),
-                                static_cast<int>(std::lround(iconY * scaleY)),
-                                static_cast<int>(std::lround(pW * scaleX)),
-                                static_cast<int>(std::lround(pH * scaleY))
-                            };
-                            SDL_RenderCopy(renderer, pTex, nullptr, &pDst);
-                            goodsX += pW + 1;
+                    const int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);
+                    if (spriteIdx >= 0) {
+                        drawSpriteAtBaseline(renderer, *icons, static_cast<size_t>(spriteIdx),
+                                             layout, goodsLocalX, curLocalY + 10);
+                    }
+                }
+            }
+
+            if (icons) {
+                for (int s = 0; s < carrierCap; ++s) {
+                    if (unit.cargoHold[s] > 0) {
+                        const uint8_t cType = unit.getCargoItem(s);
+                        const uint8_t qty = unit.cargoHold[s];
+                        const int cargoSpriteIdx = getCargoSpriteIndex(cType, qty);
+                        if (cargoSpriteIdx >= 0) {
+                            drawSpriteAtBaseline(renderer, *icons, static_cast<size_t>(cargoSpriteIdx),
+                                                 layout, goodsLocalX, curLocalY + 10);
                         }
                     }
                 }
             }
 
-            for (int s = 0; s < carrierCap; ++s) {
-                if (unit.cargoHold[s] > 0) {
-                    uint8_t cType = unit.getCargoItem(s);
-                    uint8_t qty = unit.cargoHold[s];
-                    int cargoSpriteIdx = getCargoSpriteIndex(cType, qty);
-                    SDL_Texture* cargoTex = icons ? icons->getSprite(static_cast<size_t>(cargoSpriteIdx)) : nullptr;
-                    if (cargoTex) {
-                        int cW = 10, cH = 8;
-                        if (icons->data && static_cast<size_t>(cargoSpriteIdx) < icons->data->getSpriteCount()) {
-                            cW = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getWidth();
-                            cH = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getHeight();
-                        }
-                        const int iconY = (curY + 6) - cH;
-                        const SDL_Rect cDst{
-                            static_cast<int>(std::lround(goodsX * scaleX)),
-                            static_cast<int>(std::lround(iconY * scaleY)),
-                            static_cast<int>(std::lround(cW * scaleX)),
-                            static_cast<int>(std::lround(cH * scaleY))
-                        };
-                        SDL_RenderCopy(renderer, cargoTex, nullptr, &cDst);
-                        goodsX += cW + 1;
-                    }
-                }
-            }
-
-            curY += 7;
+            curLocalY += 12;
+            drewCarrierWith = true;
         }
     }
 
-    // 6. Terrain features and resources
-    const auto features = getTerrainFeatureStrings(unit.x, unit.y, *_gameState, gameData, labelManager);
-    for (const auto& feat : features) {
-        drawPanelText(renderer, tinyFont, feat, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
-    }
-
-    const auto resources = getTerrainResourceStrings(unit.x, unit.y, *_gameState, gameData, labelManager);
-    for (const auto& res : resources) {
-        drawPanelText(renderer, tinyFont, res, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
-    }
-
-    // 7. If active unit is on a colony or native village tile, render remainder of settlement display
+    // 8. If active unit is on a colony or native village tile, render settlement display
     const bool onSettlement = (_gameState->getColonyAt(unit.x, unit.y) != nullptr) ||
                               (_gameState->getTribeAt(unit.x, unit.y) != nullptr);
     if (onSettlement) {
-        curY += 4;
+        if (!drewCarrierWith) {
+            curLocalY += 4;
+        }
         renderSettlementBlock(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
-                              unit.x, unit.y, panelX, curY, scaleX, scaleY, true);
+                              unit.x, unit.y, layout, curLocalY, true);
+        curLocalY += 1;
+    } else if (!drewCarrierWith) {
+        curLocalY += 4;
+    }
+
+    // 9. Other units on the same tile
+    renderTileUnitList(renderer, assetManager, tinyFont, palette, labelManager, gameData,
+                       unit.x, unit.y, layout, curLocalY, activeUnitIdx, &carrierPassengerSet);
+}
+
+void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* assetManager,
+                                         const Colonize::Font* tinyFont, const Colonize::Palette* palette,
+                                         LabelManager* labelManager, const Colonize::GameData* gameData,
+                                         int tileX, int tileY, const PanelLayout& layout, int& curLocalY,
+                                         int excludeUnitIdx, const std::unordered_set<int>* excludeSet) {
+    if (!_gameState) return;
+
+    auto icons = assetManager ? assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
+    const SDL_Color goldCol = getPaletteColor(assetManager, nullptr, PaletteIndex::GoldEmphasis);
+    const auto& units = _gameState->getUnits();
+    const int humanNation = _gameState->getHumanPlayerIndex();
+    const int maxLocalY = layout.virtualHeight - kUnitListBottomMargin;
+
+    std::vector<int> tileUnitIndices;
+    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+        if (i == excludeUnitIdx) continue;
+        if (excludeSet && excludeSet->count(i) > 0) continue;
+        const auto& u = units[i];
+        if (u.type != 0xFF && u.x == tileX && u.y == tileY) {
+            tileUnitIndices.push_back(i);
+        }
+    }
+    const auto sortedIndices = sortUnitsForTileSelection(*_gameState, gameData, tileUnitIndices);
+
+    for (int idx : sortedIndices) {
+        if (curLocalY >= maxLocalY) {
+            break;
+        }
+        const auto& u = units[idx];
+        if (u.type == 0xFF) {
+            continue;
+        }
+
+        if (icons) {
+            renderUnitCompositeIcon(renderer, *icons, tinyFont, u, layout, kContentLeftPad, curLocalY, palette, gameData);
+        }
+
+        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
+        if (isPlayerUnit) {
+            const std::string uName = getUnitDisplayName(u, gameData, labelManager);
+            const std::string oName = formatUnitOrderString(u.order, gameData);
+            drawPanelText(renderer, tinyFont, uName, layout, kUnitListTextOffsetX, curLocalY + 2, goldCol);
+            drawPanelText(renderer, tinyFont, oName, layout, kUnitListTextOffsetX, curLocalY + 8, goldCol);
+        } else {
+            const std::string enemyStr = formatUnitNationAndType(u, gameData);
+            drawPanelText(renderer, tinyFont, enemyStr, layout, kUnitListTextOffsetX, curLocalY + 5, goldCol);
+        }
+
+        curLocalY += 16 + 2; // 2px vertical spacing between units
     }
 }
 
@@ -1089,46 +1221,45 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
                                        const Colonize::Font* tinyFont, FontManager* fontManager,
                                        LabelManager* labelManager,
                                        const Colonize::GameData* gameData, int tileX, int tileY,
-                                       int panelX, int& curY, float scaleX, float scaleY) {
+                                       const PanelLayout& layout, int& curLocalY) {
     const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);
-    const SDL_Color goldCol = getPaletteColor(assetManager, fontManager, PaletteIndex::GoldEmphasis);
     const Colonize::Palette* palette = (fontManager && fontManager->getPalette()) ? fontManager->getPalette().get() :
         (assetManager && assetManager->getDefaultPalette() ? assetManager->getDefaultPalette().get() : nullptr);
 
     // 1. Line 1: Locat:   (x, y) continent
     uint8_t continent = _gameState ? (_gameState->getTile(2, tileX, tileY).full & 0x0F) : 0;
     const std::string locatStr = formatLocationString(tileX, tileY, labelManager, gameData) + " " + std::to_string(continent);
-    drawPanelText(renderer, tinyFont, locatStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-    curY += 7;
+    drawPanelText(renderer, tinyFont, locatStr, layout, kContentLeftPad, curLocalY, greenCol);
+    curLocalY += 7;
 
     // 2. Line 2: Territory Owner Name (if present)
     const std::string ownerStr = getTerrainOwnerName(tileX, tileY, *_gameState, gameData);
     if (!ownerStr.empty()) {
-        drawPanelText(renderer, tinyFont, ownerStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
+        drawPanelText(renderer, tinyFont, ownerStr, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
     }
 
     // 3. Line 3: (Terrain Type)
     const std::string terrainTypeStr = "(" + getTerrainTypeName(tileX, tileY, *_gameState, gameData) + ")";
-    drawPanelText(renderer, tinyFont, terrainTypeStr, panelX + 2, curY, greenCol, scaleX, scaleY);
-    curY += 7;
+    drawPanelText(renderer, tinyFont, terrainTypeStr, layout, kContentLeftPad, curLocalY, greenCol);
+    curLocalY += 7;
 
     // 4. Terrain features (one per line, without duplicate elevation which is already in terrainTypeStr)
     const auto features = getTerrainFeatureStrings(tileX, tileY, *_gameState, gameData, labelManager, false);
     for (const auto& feat : features) {
-        drawPanelText(renderer, tinyFont, feat, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
+        drawPanelText(renderer, tinyFont, feat, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
     }
 
     // 5. Resources (one per line)
     const auto resources = getTerrainResourceStrings(tileX, tileY, *_gameState, gameData, labelManager);
     for (const auto& res : resources) {
-        drawPanelText(renderer, tinyFont, res, panelX + 2, curY, greenCol, scaleX, scaleY);
-        curY += 7;
+        drawPanelText(renderer, tinyFont, res, layout, kContentLeftPad, curLocalY, greenCol);
+        curLocalY += 7;
     }
 
     // 4px space before settlement
-    curY += 4;
+    curLocalY += 4;
 
     // 6. Settlement block (if colony or native village present)
     const bool hasSettlement = (_gameState->getColonyAt(tileX, tileY) != nullptr) ||
@@ -1136,38 +1267,13 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
 
     if (hasSettlement) {
         renderSettlementBlock(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
-                              tileX, tileY, panelX, curY, scaleX, scaleY, false);
-        curY += 4;
+                              tileX, tileY, layout, curLocalY, false);
+        curLocalY += 2;
     }
 
-    // 7. Unit listing on cell
-    auto icons = assetManager ? assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
-
-    const auto& units = _gameState->getUnits();
-    const int humanNation = _gameState->getHumanPlayerIndex();
-
-    for (const auto& u : units) {
-        if (u.type == 0xFF || u.x != tileX || u.y != tileY) {
-            continue;
-        }
-
-        if (icons) {
-            renderUnitCompositeIcon(renderer, *icons, tinyFont, u, panelX + 1, curY, scaleX, scaleY, palette, gameData);
-        }
-
-        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
-        if (isPlayerUnit) {
-            const std::string uName = getUnitDisplayName(u, gameData, labelManager);
-            const std::string oName = formatUnitOrderString(u.order, gameData);
-            drawPanelText(renderer, tinyFont, uName, panelX + 20, curY + 2, goldCol, scaleX, scaleY);
-            drawPanelText(renderer, tinyFont, oName, panelX + 20, curY + 8, goldCol, scaleX, scaleY);
-        } else {
-            const std::string enemyStr = formatUnitNationAndType(u, gameData);
-            drawPanelText(renderer, tinyFont, enemyStr, panelX + 20, curY + 5, goldCol, scaleX, scaleY);
-        }
-
-        curY += 16 + 2; // 2px vertical spacing between units
-    }
+    // 7. Unit listing on cell (units without orders first, ordered units at the end)
+    renderTileUnitList(renderer, assetManager, tinyFont, palette, labelManager, gameData,
+                       tileX, tileY, layout, curLocalY, -1, nullptr);
 }
 
 void SidePanelWidget::render(SDL_Renderer* renderer) {
@@ -1177,70 +1283,78 @@ void SidePanelWidget::render(SDL_Renderer* renderer) {
     if (!renderer) {
         return;
     }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    render(renderer,
-           _screen.getAssetManager(),
-           _screen.getFontManager().get(),
-           _screen.getLabelManager(),
-           _screen.getGameData().get(),
-           _viewport,
-           _screen.getScaleX(),
-           _screen.getScaleY());
-#pragma clang diagnostic pop
+    float sx = 1.0f;
+    float sy = 1.0f;
+    if (_screen.getRenderer() != nullptr) {
+        _screen.getScaleFactors(sx, sy);
+    } else {
+        _screen.getScaleFactors(renderer, sx, sy);
+    }
+    renderImpl(renderer,
+               _screen.getAssetManager(),
+               _screen.getFontManager().get(),
+               _screen.getLabelManager(),
+               _screen.getGameData().get(),
+               _viewport,
+               sx,
+               sy);
 }
 
 void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
                              LabelManager* labelManager, const Colonize::GameData* gameData,
                              const MapViewportWidget& viewport,
                              float scaleX, float scaleY) {
-    if (!_gameState) return;
+    renderImpl(renderer, assetManager, fontManager, labelManager, gameData, viewport, scaleX, scaleY);
+}
+
+void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
+                                 LabelManager* labelManager, const Colonize::GameData* gameData,
+                                 const MapViewportWidget& viewport,
+                                 float scaleX, float scaleY) {
+    if (!_gameState || !renderer) return;
 
     int screenWidth = 320;
     int screenHeight = 200;
     SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
 
-    // Compute scale factors directly from renderer output size (matching MapViewportWidget)
-    scaleX = static_cast<float>(screenWidth) / 320.0f;
-    scaleY = static_cast<float>(screenHeight) / 200.0f;
+    const PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
 
-    const int panelX = static_cast<int>(std::lround(kVirtualX * scaleX));
-    const int panelWidth = screenWidth - panelX;
-
-    // 1px black vertical divider (starts at horizontal menu line kVirtualY, not 0)
-    const int dividerStartY = static_cast<int>(std::lround(kVirtualY * scaleY));
-    const int dividerHeight = screenHeight - dividerStartY;
+    // 1px black vertical divider along the panel's left edge (starts at panel top screenY)
     SDL_Rect dividerRect{
-        panelX,
-        dividerStartY,
-        std::max(1, static_cast<int>(std::lround(scaleX))),
-        dividerHeight
+        layout.toScreenX(0),
+        layout.toScreenY(0),
+        std::max(1, static_cast<int>(std::lround(layout.scaleX))),
+        layout.screenH
     };
     const SDL_Color blackCol = getPaletteColor(assetManager, fontManager, PaletteIndex::Black);
     drawFilledRect(renderer, blackCol, dividerRect);
 
-    // MiniMap Widget
-    _miniMap.render(renderer, scaleX, scaleY, viewport);
+    // MiniMap Widget positioned relative to side panel origin
+    _miniMap.renderAt(renderer,
+                      layout.toScreenX(kMiniMapOffsetX),
+                      layout.toScreenY(kMiniMapOffsetY),
+                      layout.scaleX,
+                      layout.scaleY,
+                      viewport);
 
     // 1px horizontal black bar below mini-map
-    const int barY = static_cast<int>(std::lround((MiniMapWidget::kVirtualY + MiniMapWidget::kVirtualHeight) * scaleY));
-    const int barThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
-    const SDL_Rect barRect{panelX, barY, panelWidth, barThickness};
+    const int barThickness = std::max(1, static_cast<int>(std::lround(layout.scaleY)));
+    const SDL_Rect barRect{layout.toScreenX(0), layout.toScreenY(kHorizontalBarOffsetY), layout.screenW, barThickness};
     drawFilledRect(renderer, blackCol, barRect);
 
     const Colonize::Font* tinyFont = fontManager ? fontManager->getFont(FontType::Tiny) : nullptr;
     const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);
 
-    // Season & Year at panelTextX = 242, Y = 51
+    // Season & Year at (kContentLeftPad, kSeasonOffsetY)
     std::string seasonName = _gameState->isAutumn() ? "Autumn" : "Spring";
     if (gameData) {
         std::string s = gameData->getSeasonName(_gameState->isAutumn() ? 1 : 0);
         if (!s.empty()) seasonName = s;
     }
     const std::string seasonYear = seasonName + " " + std::to_string(_gameState->getYear());
-    drawPanelText(renderer, tinyFont, seasonYear, 242, 51, greenCol, scaleX, scaleY);
+    drawPanelText(renderer, tinyFont, seasonYear, layout, kContentLeftPad, kSeasonOffsetY, greenCol);
 
-    // Gold & Tax at panelTextX = 242, Y = 58
+    // Gold & Tax at (kContentLeftPad, kGoldOffsetY)
     std::string goldLabel = "Gold:";
     std::string taxLabel = "Tax:";
     if (labelManager) {
@@ -1263,27 +1377,27 @@ void SidePanelWidget::render(SDL_Renderer* renderer, AssetManager* assetManager,
     char row2Buffer[128];
     std::snprintf(row2Buffer, sizeof(row2Buffer), "%s %u  %s %u%%",
                   goldLabel.c_str(), gold, taxLabel.c_str(), taxRate);
-    if (tinyFont && tinyFont->measureTextWidth(row2Buffer) > 75) {
+    if (tinyFont && tinyFont->measureTextWidth(row2Buffer) > kHeaderMaxTextWidth) {
         std::snprintf(row2Buffer, sizeof(row2Buffer), "%s %u %s %u%%",
                       goldLabel.c_str(), gold, taxLabel.c_str(), taxRate);
     }
-    drawPanelText(renderer, tinyFont, row2Buffer, 242, 58, greenCol, scaleX, scaleY);
+    drawPanelText(renderer, tinyFont, row2Buffer, layout, kContentLeftPad, kGoldOffsetY, greenCol);
 
-    // 4px space between Gold text and contextual section -> Y = 68
-    int curY = 68;
+    // 4px space between Gold text and contextual section -> panel-relative Y = kContextStartOffsetY
+    int curLocalY = kContextStartOffsetY;
 
     const int activeUnitIdx = _gameState->getActiveUnitIndex();
     if (activeUnitIdx >= 0 && activeUnitIdx < static_cast<int>(_gameState->getUnits().size()) &&
         _gameState->getUnits()[activeUnitIdx].type != 0xFF) {
         const auto& unit = _gameState->getUnits()[activeUnitIdx];
         renderActiveUnitContext(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
-                                unit, kVirtualX, curY, scaleX, scaleY);
+                                unit, layout, curLocalY);
     } else {
         const SDL_Point selectedTile = viewport.getSelectedTile();
         if (selectedTile.x >= 0 && selectedTile.x < Colonize::MAP_WIDTH &&
             selectedTile.y >= 0 && selectedTile.y < Colonize::MAP_HEIGHT) {
             renderTileContext(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
-                              selectedTile.x, selectedTile.y, kVirtualX, curY, scaleX, scaleY);
+                              selectedTile.x, selectedTile.y, layout, curLocalY);
         }
     }
 }

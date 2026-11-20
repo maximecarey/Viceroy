@@ -173,6 +173,7 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
     
     // Empty line
     if (trimmedLine.empty()) {
+        state.inEmphasis = false;
         if (state.currentEntry && !state.inOptions) {
             // If we already have content lines, mark that we saw an empty line
             // This signals that subsequent lines should be treated as options
@@ -208,6 +209,7 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             state.currentEntry = nullptr;
             state.inOptions = false;
             state.sawEmptyLine = false;
+            state.inEmphasis = false;
             state.terminated = true;
             return;
         }
@@ -236,6 +238,7 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             state.currentEntry = file.getEntry(directive);
             state.inOptions = false;
             state.sawEmptyLine = false;
+            state.inEmphasis = false;
         }
         return;
     }
@@ -269,7 +272,7 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             state.currentEntry->tableRows.push_back(row);
         } else {
             // Regular formatted text
-            state.currentEntry->lines.push_back(parseFormattedLine(line));
+            state.currentEntry->lines.push_back(parseFormattedLine(line, state.inEmphasis));
         }
     }
 }
@@ -313,6 +316,11 @@ void TextParser::parseDirective(const std::string& directive, ParseState& state)
 }
 
 FormattedText TextParser::parseFormattedLine(const std::string& line) {
+    bool inEmphasis = false;
+    return parseFormattedLine(line, inEmphasis);
+}
+
+FormattedText TextParser::parseFormattedLine(const std::string& line, bool& inEmphasis) {
     FormattedText result;
     std::string content = line;
     
@@ -336,14 +344,18 @@ FormattedText TextParser::parseFormattedLine(const std::string& line) {
     std::string trimmed = trim(content);
     if (trimmed == "_") {
         result.underscore = true;
+        inEmphasis = false;
         return result;
     }
     
     content = content.substr(contentStart);
+    if (content.empty()) {
+        inEmphasis = false;
+        return result;
+    }
     
     // Parse text spans, preserving inline hotkey markers for render-time handling.
     std::string currentText;
-    bool inEmphasis = false;
 
     auto flushCurrentText = [&]() {
         if (currentText.empty()) {

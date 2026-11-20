@@ -9,9 +9,12 @@
 #include "EntityRenderer.h"
 #include "rendering/UnitRenderer.h"
 #include <SDL2/SDL.h>
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Colonize {
 class GameData;
@@ -29,25 +32,76 @@ class Screen;
 class MapViewportWidget;
 
 /**
- * SidePanelWidget encapsulates all rendering and interaction for the right-hand sidebar
- * (virtual coordinates X=240 to 320, width 80):
- * - 1px vertical black divider
+ * SidePanelWidget encapsulates all rendering and interaction for the right-hand sidebar.
+ * The sidebar anchors to the right edge of the screen with a fixed virtual width of 80px
+ * (at 320x200 virtual resolution: X=240..320, Y=7..200). All internal layout coordinates
+ * are expressed relative to the side panel's dynamic origin (PanelLayout::screenX, screenY).
+ * - 1px vertical black divider along the left edge
  * - Embedded MiniMapWidget
  * - 1px horizontal black bar
  * - Season & Year header
  * - Gold & Tax header
  * - Contextual Information:
- *     Case 1: Active Unit Selected (icon, moves, location, unit type, profession/veteran, orders, terrain features/resources, colony info if on colony)
+ *     Case 1: Active Unit Selected (icon, moves, location, unit type, profession/veteran, orders, terrain type/features/resources, carrier With: cargo/passengers, settlement info if on settlement, and other units on tile)
  *     Case 2: No Unit Selected & Cell Selected (location, territory owner, terrain type, features, resources, settlements, unit listing)
  */
 class SidePanelWidget {
 public:
-    // Virtual 320x200 layout coordinates
+    // Virtual reference dimensions (width 80px anchored to right edge; starts below 7px menu bar)
     static constexpr int kVirtualX = 240;
     static constexpr int kVirtualY = 7;
     static constexpr int kVirtualWidth = 80;
     static constexpr int kVirtualHeight = 193;
     static constexpr int kVirtualDividerThickness = 1;
+
+    // Panel-relative virtual offsets (relative to panel origin (0, 0))
+    static constexpr int kMiniMapOffsetX = MiniMapWidget::kPanelOffsetX;
+    static constexpr int kMiniMapOffsetY = MiniMapWidget::kPanelOffsetY;
+    static constexpr int kHorizontalBarOffsetY = kMiniMapOffsetY + MiniMapWidget::kVirtualHeight;
+    static constexpr int kContentLeftPad = 2;
+    static constexpr int kSeasonOffsetY = 44;
+    static constexpr int kGoldOffsetY = 51;
+    static constexpr int kContextStartOffsetY = 61;
+    static constexpr int kHeaderMaxTextWidth = kVirtualWidth - 5;
+    static constexpr int kActiveUnitTextOffsetX = 19;
+    static constexpr int kUnitListTextOffsetX = 21;
+    static constexpr int kSettlementTextOffsetX = 24;
+    static constexpr int kUnitListBottomMargin = 6;
+    static constexpr int kSettlementClickTopOffsetY = 63;
+    static constexpr int kSettlementClickBottomOffsetY = 153;
+
+    struct PanelLayout {
+        int screenX = kVirtualX;
+        int screenY = kVirtualY;
+        int screenW = kVirtualWidth;
+        int screenH = kVirtualHeight;
+        int virtualHeight = kVirtualHeight;
+        float scaleX = 1.0f;
+        float scaleY = 1.0f;
+
+        int toScreenX(int localX) const {
+            return screenX + static_cast<int>(std::lround(localX * scaleX));
+        }
+
+        int toScreenY(int localY) const {
+            return screenY + static_cast<int>(std::lround(localY * scaleY));
+        }
+
+        int screenToLocalX(int sx) const {
+            return (scaleX > 0.0f) ? static_cast<int>(std::floor((sx - screenX) / scaleX)) : 0;
+        }
+
+        int screenToLocalY(int sy) const {
+            return (scaleY > 0.0f) ? static_cast<int>(std::floor((sy - screenY) / scaleY)) : 0;
+        }
+    };
+
+    static PanelLayout computeLayout(int screenWidth, int screenHeight, float scaleX, float scaleY);
+    PanelLayout getPanelLayout(SDL_Renderer* renderer = nullptr) const;
+    static bool isPointInPanel(int screenX, int screenY, const PanelLayout& layout);
+    bool isPointInPanel(int screenX, int screenY) const;
+    static bool isPointInSettlementArea(int screenX, int screenY, const PanelLayout& layout);
+    bool isPointInSettlementArea(int screenX, int screenY) const;
 
     SidePanelWidget(Screen& screen, MapViewportWidget& viewport);
     SidePanelWidget();
@@ -68,6 +122,8 @@ public:
     const MiniMapWidget& getMiniMap() const { return _miniMap; }
 
     bool handleEvent(const SDL_Event& event);
+    bool handleEvent(const SDL_Event& event, int screenWidth, int screenHeight,
+                     float scaleX, float scaleY, MapViewportWidget& viewport);
     void render(SDL_Renderer* renderer = nullptr);
 
     // Compatibility overloads
@@ -100,25 +156,35 @@ public:
     static std::vector<std::pair<int, int16_t>> selectTopColonyCargos(const int16_t stock[16]);
 
 private:
+    void renderImpl(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
+                    LabelManager* labelManager, const Colonize::GameData* gameData,
+                    const MapViewportWidget& viewport, float scaleX, float scaleY);
+
     void renderActiveUnitContext(SDL_Renderer* renderer, AssetManager* assetManager, const Colonize::Font* tinyFont,
                                  FontManager* fontManager, LabelManager* labelManager, const Colonize::GameData* gameData,
-                                 const Colonize::UnitData& unit, int panelX, int& curY, float scaleX, float scaleY);
+                                 const Colonize::UnitData& unit, const PanelLayout& layout, int& curLocalY);
 
     void renderTileContext(SDL_Renderer* renderer, AssetManager* assetManager, const Colonize::Font* tinyFont,
                            FontManager* fontManager, LabelManager* labelManager, const Colonize::GameData* gameData,
-                           int tileX, int tileY, int panelX, int& curY, float scaleX, float scaleY);
+                           int tileX, int tileY, const PanelLayout& layout, int& curLocalY);
 
     void renderSettlementBlock(SDL_Renderer* renderer, AssetManager* assetManager, const Colonize::Font* tinyFont,
                                FontManager* fontManager, LabelManager* labelManager, const Colonize::GameData* gameData,
-                               int tileX, int tileY, int panelX, int& curY, float scaleX, float scaleY,
+                               int tileX, int tileY, const PanelLayout& layout, int& curLocalY,
                                bool activeUnitOnColony = false);
 
+    void renderTileUnitList(SDL_Renderer* renderer, AssetManager* assetManager, const Colonize::Font* tinyFont,
+                            const Colonize::Palette* palette, LabelManager* labelManager,
+                            const Colonize::GameData* gameData, int tileX, int tileY,
+                            const PanelLayout& layout, int& curLocalY,
+                            int excludeUnitIdx = -1, const std::unordered_set<int>* excludeSet = nullptr);
+
     void renderUnitCompositeIcon(SDL_Renderer* renderer, const CachedSpriteSheet& icons, const Colonize::Font* tinyFont,
-                                 const Colonize::UnitData& unit, int virtualX, int virtualY, float scaleX, float scaleY,
+                                 const Colonize::UnitData& unit, const PanelLayout& layout, int localX, int localY,
                                  const Colonize::Palette* palette = nullptr, const Colonize::GameData* gameData = nullptr);
 
     void drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font, const std::string& text,
-                       int virtualX, int virtualY, SDL_Color color, float scaleX, float scaleY);
+                       const PanelLayout& layout, int localX, int localY, SDL_Color color);
 
     Screen& _screen;
     MapViewportWidget& _viewport;

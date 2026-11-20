@@ -263,7 +263,7 @@ Transports maintain an intrusive doubly-linked list of passengers and cargo (`tr
   - **Tile-Sized Icons**: Each entry displays a 16x16 native tile-sized unit icon on the left, complete with drop shadow, nationality badge, and orders glyph ('S', 'F', '-', etc.).
   - **Text Formatting**: Formatted dynamically as `{Country} {Unit type} ({Colonist profession})` (e.g., `Spanish Dragoons (Soldier)`, `Spanish Soldier (Fisherman)`, or `Spanish Caravel`).
   - **Active Unit Indicator**: The active unit's tile icon is framed by a 1-pixel border in palette white (`PaletteIndex::White`).
-  - **Hierarchical Ordering**: Transports are sorted first, immediately followed by the passenger units aboard them, followed by ground units.
+  - **Hierarchical Ordering**: Units without active orders (`kOrderNone`) are listed first (unordered transports followed immediately by their carried units, then unordered ground units), and units with active orders are pushed to the end (ordered transports with their carried units, then ordered ground units). Both the tile unit selection modal and the side panel tile unit list follow this ordering.
   - **Clearing Active Orders**: Clicking on a unit that has an active order (e.g. Sentry 'S', Fortify 'F', Plow 'P', Road 'R', GoTo 'G') clears the order to `kOrderNone`, resets its moves to 0 (so it will be played and active), and updates its displayed orders badge to '-' while keeping the message box open.
   - **Unit Activation**: Clicking on a unit that has no active order activates it, closes the message box, and centers the viewport if required.
 - **Save Game State Lifecycle**: When loading saves via `GameScreenDialogs`, `GameState::setGameData` is bound immediately upon transfer to ensure carrier lookups, unit movement rules, and viewport rendering have full access to unit definitions.
@@ -448,7 +448,8 @@ The `cargoItem[0-5]` and `cargoHold[6]` arrays track what's in each slot:
 - **Cargo Unloading (`Colony::unloadCargoFromCarrier`)**:
   - Clicking on an occupied cargo bay on the pier or dragging it back to the warehouse bar unloads the commodity into the colony stock and frees the carrier's cargo hold.
 - **Side Panel Transport Unit Display (`SidePanelWidget::renderActiveUnitContext`)**:
-  - When an active carrier unit on the map possesses commodity cargo (`cargoHold[s] > 0`) or embarked passengers, `With:` is displayed directly under the unit order line, followed by the respective commodity icons (sprites 22..37 for full 100t loads, 38..53 for partial loads) and passenger unit icons.
+  - Directly below the unit order line, `renderActiveUnitContext` renders the tile terrain type (e.g. `(Grassland)`), terrain features (`(Minor River)`/`(Major River)`, `(Road)` including colonies, `(Plowed)`), and prime resources/rumors.
+  - When an active carrier unit possesses commodity cargo (`cargoHold[s] > 0`) or embarked passengers, `With:` is rendered after the terrain lines with vertical padding, followed by passenger icons and commodity icons (sprites 22..37 for full 100t loads, 38..53 for partial loads), then the settlement block (if on a colony/village) and the sorted list of other units present on the tile (excluding the active unit and its displayed passengers).
 
 #### TransportChain
 
