@@ -76,6 +76,15 @@ add_library(viceroy_lib STATIC
     src/screens/EuropeScreen.cpp
     src/screens/CongressScreen.cpp
     src/screens/LaborAdviserScreen.cpp
+    src/screens/TerrainInfoScreen.cpp
+    src/screens/ReligiousAdviserScreen.cpp
+    src/screens/EconomicAdviserScreen.cpp
+    src/screens/ColonyAdviserScreen.cpp
+    src/screens/NavalAdviserScreen.cpp
+    src/screens/ForeignAffairsScreen.cpp
+    src/screens/IndianAdviserScreen.cpp
+    src/screens/ScoreScreen.cpp
+    src/screens/ColonizopediaScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp
     src/rendering/AnimationCompositor.cpp

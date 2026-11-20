@@ -699,6 +699,15 @@ When rendered in the side panel (`SidePanelWidget`):
 - If $0 < S_{\text{rem}} < 3$: formatted as fractional thirds $(S_{\text{rem}} \pmod 3)/3$ (e.g. `Moves: 2/3`).
 - If $S_{\text{rem}} = 0$: formatted as `Moves: 0`.
 
+#### Side Panel Location & Context Formatting
+- **Tile Inspection Context (`SidePanelWidget::renderTileContext`)**:
+  - **Line 1 (`Locat:`)**: `Locat: (x, y) <continent>` where `<continent>` is the landmass/sea zone ID extracted from `Layer 2 & 0x0F` (e.g. `Locat: (39, 39) 5`), matching MS-DOS Colonization ground truth.
+  - **Line 2 (Allegiance)**: Formatted with the colony territory / New World discovery name (`state.getNewWorldName(owner)`, e.g. `New England`, `New France`, `New Spain`, `New Netherlands`) for European-claimed tiles, or the tribe singular name for Indian territory.
+  - **Line 3 (Base Terrain)**: `(<Terrain>)` where Hills (`Layer 0` bit `0x20` without `0x80`) and Mountains (`Layer 0` bit `0x20` with `0x80`) are recognized as base terrain types rather than secondary overlays over underlying swamp/land.
+  - **Line 4+ (Secondary Features & Improvements)**: Features (`(River)`, `(Major River)`, `(Road)`, `(Plowed)`), excluding duplicate elevation designations already rendered on line 3.
+- **Active Unit Context (`SidePanelWidget::renderActiveUnitContext`)**:
+  - Carrier units possessing commodity cargo or embarked units display `With:` directly under the orders line, followed by commodity sprites (`ICONS.SS:22..37` for full 100t loads, `38..53` for partial) and passenger unit icons.
+
 #### Dynamic Terrain Costs
 Movement costs in sub-points are dynamically queried from `GameData` (`NAMES.TXT @UNFORESTED`, `@FORESTED`, `@OTHER`):
 
@@ -1209,6 +1218,11 @@ Individual village threat and exclamation markers follow the original `VICEROY.E
 3. **Inline Mission Cross**:
    - After advancing `curX` past any exclamation marks (leaving a $1\text{px}$ gap), an active mission draws a $5 \times 6$ black box at `(dstX + curX, dstY + 5)` with a $1 \times 4$ stem and $3 \times 1$ crossbar in bright nation color (`mission & 0x10` set) or dark (`colorIdx - 8`) when non-Jesuit.
 
+4. **Side Panel Village Alarm Status (`Alarmed by {Nation}`)**:
+   - When inspecting an Indian village, the side panel displays an alarmed banner (`@MISC` line 39: `Alarmed by {Nation}`).
+   - The alarmed nation is determined directly by `NativeSystem::calculateVillageThreat` (`threatNation >= 0` with `threatVal > 0`), reflecting local military unit proximity and colony pressure against that specific village (e.g. English pressure on the Iroquois village at `(41, 37)`).
+   - If no localized colony/unit threat exists but the village is alarmed due to artillery (`state.artillery != 0`) or panic (`panic > 0`), it falls back to the European nation with the highest global tension in `IndianRelations`.
+
 ---
 
 ### Treasure Caravans & Royal Galleon Transport
@@ -1572,6 +1586,11 @@ When a native village acquires weapons or horses through trade or raiding:
 - $\text{Village Muskets} \ge 50 \to$ Spawns **Armed Brave** (Strength $2 \to 3$).
 - $\text{Village Horses} \ge 50 \to$ Spawns **Mounted Brave** (Strength $2 \to 4$, Movement $1 \to 4$).
 - Both Muskets $\ge 50$ and Horses $\ge 50 \to$ Spawns **Mounted & Armed Brave** (Strength $5$, Movement $4$).
+
+#### 5. Native Village Movement & Trade Interaction Rules
+- **Adjacent Stationing Rule:** Units (wagon trains, scouts, colonists, missionaries) interacting with an Indian settlement (trading, skill learning, establishing missions, or chieftain audiences) never move onto or occupy the settlement tile. They remain stationed on the adjacent tile from which the move originated (`fromX, fromY`), consuming all remaining movement points for that turn. Pathfinding treats native settlement tiles as impassable for traversal (`canTraverse = false`), preventing routes from traversing through intermediate villages.
+- **Side-by-Side Indian Leader Dialog Layout:** Indian leader portrait sprite sheets (`IND%dA%d.SS`, height $142..181\text{px}$) are full-body figures. In dialogs, they render anchored on the left side of the screen (`portraitX = 10`, `portraitY = max(6, (200 - ph)/2)`). The accompanying speech dialog box (`origWidth = 216`) is positioned to the right (`dialogX = portraitX + pw - 9`) overlapping behind the leader's right arm, vertically centered at `dialogY = (200 - origHeight)/2`, matching MS-DOS Colonization ground truth.
+- **Consecutive Trade Rejection (`@BADCARGO`):** When attempting to sell a commodity that the tribe does not currently desire or has recently purchased, the `%STRING0` placeholder in `@BADCARGO` is dynamically populated with the offered commodity name (`cargoName`), and `%STRING1..3` with alternative commodities demanded by the tribe.
 
 ---
 

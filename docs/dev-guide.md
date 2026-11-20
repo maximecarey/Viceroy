@@ -129,7 +129,7 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests` — Automated unit test suites
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors` — Diagnostic tools
 
 ### CMake Build Options
@@ -172,11 +172,12 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/native_tests
 ./build/bin/combat_tests
 ./build/bin/revolution_tests
+./build/bin/reports_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute all 9 test suites via CMake's test driver:
+Alternatively, execute all 10 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -243,6 +244,16 @@ The test suite in `tests/` is split across nine test executables:
   - Custom House automated export and 50% tariff/smuggling penalty during revolution
   - French foreign intervention threshold accumulation ($100 \times (\text{diff} + 1)$), `@CONSIDER` alert, `@INTERVENTION` and `@INTERVENE` alerts, and donated fleet generation
   - Victory and defeat conditions (`@WINNING`, `@LOSING1`..`@LOSING3`), full score calculation with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE`
+- **`reports_tests` (`test_reports_system.cpp`)**: Epic 10 In-Game Reports, Advisers & Colonizopedia:
+  - F1 Terrain Information Screen (`TerrainInfoScreen`): tile coordinates, movement cost, ambush bonus, yield extraction, and Colonizopedia deep-linking
+  - F2 Religious Adviser Screen (`ReligiousAdviserScreen`): cross accumulation, dock recruit status, church/preacher aggregation, and colony zoom navigation
+  - F5 Economic Adviser Screen (`EconomicAdviserScreen`): 16 commodities, trade volumes, prices, boycotted goods, and building upkeep summation
+  - F6 Colony Adviser Screen (`ColonyAdviserScreen`): colony overview, food stock and net delta, building production progress, SoL%, and click-to-zoom
+  - F7 Naval Adviser Screen (`NavalAdviserScreen`): fleet enumeration, high seas transit status, port docking, cargo hold summaries, and unit/Europe deep-links
+  - F8 Foreign Affairs Adviser Screen (`ForeignAffairsScreen`): rival European nations, diplomatic war/peace states, colony census, and Jan de Witt intelligence toggle
+  - F9 Indian Adviser Screen (`IndianAdviserScreen`): 8 native tribes, attitude resolution, discovered settlements, active missions, and teachable skills
+  - F10 Colonization Score Screen (`ScoreScreen`): score contribution breakdown, rank index calculation, and epitaph resolution
+  - Colonizopedia Screen (`ColonizopediaScreen`): 7 categories (Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, Concepts) from `PEDIA.TXT`, paginated topic browsing, formatted article rendering with sprites, and contextual deep-linking
 
 ---
 

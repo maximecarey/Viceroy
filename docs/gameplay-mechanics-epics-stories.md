@@ -78,16 +78,27 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Custom House automated export during revolution with 50% tariff/smuggling penalty.
   - French Foreign Intervention Alliance summoned at $100 \times (\text{difficulty} + 1)$ post-declaration bells (`@CONSIDER`, `@INTERVENTION`, `@INTERVENE`, `WoodcutEvent::ForeignIntervention`, spawning 2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry).
   - Victory and defeat evaluators (`@WINNING`, `@LOSING1`..`@LOSING3`, `@WARN1`..`@WARN3`), `ClosingCelebrationScreen`, official scoring formula with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE` (`@EXPLOITS`, `@SCORED`).
-- **In-Game Reports & Advisers (Epic 10 — `[IN PROGRESS]`):**
-  - Continental Congress Screen (`F3` / `CongressScreen`): Multi-screen assembly chamber, liberty bell tracking, candidate presentation, and Founding Father compositing.
-  - Labor Adviser Screen (`F4` / `LaborAdviserScreen`): Full empire-wide colonist census across 26 professions over `REPORT4.PIK` with 3-column layout, zoom-to-location dialog, and direct colony/map navigation.
+- **In-Game Reports, Advisers & Colonizopedia (Epic 10 — `[IMPLEMENTED & VERIFIED]`):**
+  - Full suite of 10 interactive in-game advisers (`F1` through `F10`):
+    - `F1` Terrain Information (`TerrainInfoScreen`): Tile yields, movement costs, ambush bonuses, improvement potential, deep-linking to Colonizopedia.
+    - `F2` Religious Adviser (`ReligiousAdviserScreen`): Cross accumulation, European immigrant progress bar, docks recruit queue, and colony church/preacher census with click-to-zoom.
+    - `F3` Continental Congress (`CongressScreen`): Multi-screen assembly chamber, liberty bell tracking, candidate presentation, and Founding Father compositing.
+    - `F4` Labor Adviser (`LaborAdviserScreen`): Full empire-wide colonist census across 26 professions over `REPORT4.PIK` with 3-column layout, zoom-to-location dialog, and direct colony/map navigation.
+    - `F5` Economic Adviser (`EconomicAdviserScreen`): 16 commodities, trade volumes, prices, net yields, boycotted goods, building upkeep, and treasury balances.
+    - `F6` Colony Adviser (`ColonyAdviserScreen`): Tabulated overview of colonies, populations, food balances, construction projects, turns remaining, and SoL percentages with click-to-zoom.
+    - `F7` Naval Adviser (`NavalAdviserScreen`): Fleet enumeration, locations (colonies, high seas with voyage turns, European port), destinations, and cargo holds summary. Deep-links to unit or opens Europe screen.
+    - `F8` Foreign Affairs Adviser (`ForeignAffairsScreen`): Rival European nations, portraits, peace/war status, colonies, population, and military strength (disclosed via Jan de Witt).
+    - `F9` Indian Adviser (`IndianAdviserScreen`): 8 native tribes, chieftain portraits, alarm levels, settlements discovered, active missions, and skills taught.
+    - `F10` Colonization Score (`ScoreScreen`): Breakdown across population, congress, gold, rebel sentiment, and historical epitaph title with rank badges (`SCORE01.SS`..`SCORE24.SS`).
+  - Interactive Colonizopedia (`ColonizopediaScreen`): Full in-game reference covering Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, and Game Concepts from `PEDIA.TXT` with topic browsing, paginated lists, and formatted article rendering with sprites.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, 3, 4, 5, 6, 7, and 9 completed, and Epic 10 in progress, the remaining gameplay implementation spans Epics 8 and 10–12:
+With Epics 1, 2, 3, 4, 5, 6, 7, 9, and 10 completed, the remaining gameplay implementation spans Epics 8, 11, and 12:
 
 1. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
-2. **Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12):** Remaining 8 adviser screens (`F1`, `F2`, `F5`–`F10`), hyperlinked Colonizopedia (`PEDIA.TXT`), automated wagon/ship trade routes, and Custom House auto-exports.
+2. **Trade Routes & Automated Logistics (Epic 11):** Automated wagon/ship trade orders, itinerary editing, and Custom House auto-exports.
+3. **Save/Load & Audio Polish (Epic 12):** Sound effect triggers and user preference persistence.
 
 ---
 
@@ -970,8 +981,10 @@ flowchart TD
 - **So that** I can sell trade goods and acquire furs and silver.
 - **Acceptance Criteria & Implementation Status:**
   - Bringing wagon/ship into village initiates trading: haggle, accept gold, or make cargo a gift (to assuage anger) (`@TRADE0`, `@TRADE1`). `[DONE - NativeSystem::evaluateTradeOffer & executeTrade]`
+  - **Adjacent Stationing Rule:** Trading units stay on the adjacent tile from which the move originated (`fromX, fromY`), consuming their movement points without occupying the settlement tile. Pathfinding never paths through intermediate Indian villages. `[DONE - MovementSystem::executeMove & MovementSystem::findPath]`
+  - **Native Leader Dialog Layout:** Indian Chief portraits (`IND%dA%d.SS`, full-body figures) render anchored to the left of the screen (`x = 10`), while the speech dialog box sits to the right (`dialogX = portraitX + pw - 9`) vertically centered, matching MS-DOS ground truth. `[DONE - DialogRenderer::calculateDialogLayout]`
   - Natives offer 3 goods/commodities to sell back to the player. `[DONE - NativeSystem::getGoodsForSale & calculateBuyPrice & executeBuy]`
-  - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row (`@BADCARGO`), with the sole exception of muskets (which they almost always accept). `[DONE - NativeSystem::evaluateTradeOffer]`
+  - **Consecutive Trade Rule:** Indians refuse to buy the same commodity twice in a row (`@BADCARGO`), with the sole exception of muskets (which they almost always accept). `%STRING0` dynamically receives the offered commodity name (`cargoName`), and `%STRING1..3` receive alternate demands. `[DONE - NativeSystem::evaluateTradeOffer & GameScreenDialogs]`
   - Trading muskets or horses upgrades braves to Armed Braves or Mounted Warriors. `[DONE - NativeSystem::executeTrade]`
   - Ship trade restrictions: Indians will not trade with ships unless introduced by land units first, and will not trade with ships if yellow/restless. `[DONE - NativeSystem::evaluateTradeOffer]`
   - **Jan de Witt Founding Father Trait:**
@@ -1307,42 +1320,53 @@ flowchart TD
 
 ---
 
-### Epic 10: In-Game Reports, Advisers & Colonizopedia
+### Epic 10: In-Game Reports, Advisers & Colonizopedia [STATUS: IMPLEMENTED & VERIFIED]
 
 **Objective:** Implement the full suite of 10 interactive adviser screens (`F1` through `F10`) and the hyperlinked Colonizopedia encyclopedia system.
 
 #### Stories
 
-##### Story 10.1: Full Suite of 10 Interactive Adviser Screens
+##### Story 10.1: Full Suite of 10 Interactive Adviser Screens `[COMPLETED]`
 - **As a** Player,
 - **I want** interactive reports for all 10 in-game advisers,
 - **So that** I have full strategic oversight of my colonial empire.
-- **Acceptance Criteria:**
-  - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT` and `GAME.TXT` via [`GameData::getLabels()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L385) and [`GameData::getGameText()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L384) with zero hardcoded string literals.
-  - **F1 Terrain Information:** Inspect selected tile yields, river, defense bonus, road/plow potential.
-  - **F2 Religious Adviser:** National crosses, immigrant progress, preacher roster.
-  - **F3 Continental Congress `[COMPLETED]`:** Multi-screen report and assembly chamber over `REPORT3.PIK` and `CCBKGD.PIK`, candidate options, liberty bell progress, rebel/tory sentiment, and Founding Father Z-index compositing. (Implemented in Story 4.5 via `CongressScreen`, bound to `F3` hotkey and `REPORTS/F3 Continental Congress` menu action).
+- **Acceptance Criteria & Implementation Details:**
+  - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT`, `GAME.TXT`, and `NAMES.TXT` via [`GameData::getLabels()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L385) and [`GameData::getGameText()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L384) with zero hardcoded string literals. `[DONE - Screen::getLabel]`
+  - **F1 Terrain Information (`TerrainInfoScreen`):** Acts as the Colonizopedia page for the current selected tile / unit tile over `WOODPANL.PIK`: tile preview box at $(16, 32, 54, 54)$, harvest yields by profession (Farmer, Planters, Fur Trapper, Lumberjack, Ore Miner with $+1/+2/+3$ river/road/plow bonuses and $\times 2$ expert multipliers), movement cost, defense or ambush bonus percentage, uppercase terrain name, historical description from `PEDIA.TXT`, and transformation/clearing notes. Deep-links directly to Colonizopedia Terrain article via `F1`. `[DONE - TerrainInfoScreen]`
+  - **F2 Religious Adviser (`ReligiousAdviserScreen`):** Over `REPORT2.PIK`: displays total crosses generated across the player's empire as an authentic row of Cross icons (`ICONS.SS` sprite 56) across the upper region, national cross accumulation, religious status, and OK button at $\{286, 184, 30, 14\}$ with click-to-zoom navigation callback. `[DONE - ReligiousAdviserScreen]`
+  - **F3 Continental Congress `[COMPLETED]`:** Multi-screen report and assembly chamber over `REPORT3.PIK` and `CCBKGD.PIK`, candidate options, liberty bell progress, rebel/tory sentiment, and Founding Father Z-index compositing. (Implemented in Story 4.5 via `CongressScreen`, bound to `F3` hotkey and `REPORTS/F3 Continental Congress` menu action). `[DONE - CongressScreen]`
   - **F4 Labor Adviser `[COMPLETED]`:** Full census of all player colonists across 26 professions over `REPORT4.PIK`:
     - Authentic 3-column layout ($105\text{px}$ separation: $x = 14, 119, 224$), $18\text{px}$ row height from $y = 26 \dots 170$.
     - Text titles in `BrightYellow` (146), count numbers centered below in `LightBeige` (144), citizen sprites via `EntityRenderer::getCitizenSpriteIndex(prof)`.
     - Zero hardcoded text: Title `LABOR ADVISER REPORT` (`LABELS.TXT @MISC 49`), `(Click on item to zoom)` (`@MISC 56`), `OK` (`@MISC 46`), and profession titles from `NAMES.TXT @JOB expertTitle`.
     - Interactive zoom-to-location dialog displaying colonist locations (`In Colonies`, `On Mapboard`, `Off Mapboard (Europe)`) with deep-link navigation to open the colony or focus the world map unit.
-    - Bound to `F4` hotkey and `REPORTS/F4 Labor Adviser` menu item.
-  - **F5 Economic Adviser:** Traded volume, profits (green) / losses (red), European price trends, active boycotts.
-  - **F6 Colony Adviser:** Tabulated overview of all colonies, food balance, current construction, turns remaining, SoL %.
-  - **F7 Naval Adviser:** List of all ships, coordinates, cargo hold contents, voyage progress.
-  - **F8 Foreign Affairs Adviser:** Relations with European powers, peace/war status, military comparison (enhanced by Jan de Witt).
-  - **F9 Indian Adviser:** Relations with 8 tribes, alarm levels, mission status, taught specialty skills.
-  - **F10 Colonization Score:** Current provisional score breakdown and rank.
+    - Bound to `F4` hotkey and `REPORTS/F4 Labor Adviser` menu item. `[DONE - LaborAdviserScreen]`
+  - **F5 Economic Adviser (`EconomicAdviserScreen`):** Authentic 2-page system over `REPORT5.PIK` with red grid lines (`PaletteIndex::DarkRed` 117):
+    - *Page 1 (European Trade):* 16 commodity rows listing Tons, Gold, Bid Price, and Ask Price. Boycotted goods are highlighted in `DeficitRed`.
+    - *Page 2 (Cargo in Port):* Colony warehouse inventory matrix with colonies as rows and 16 commodity icons (`ICONS.SS` 22..37) as column headers. Clicking or pressing Space/Arrow keys toggles pages. `[DONE - EconomicAdviserScreen]`
+  - **F6 Colony Adviser (`ColonyAdviserScreen`):** Authentic 2-page system over `REPORT6.PIK`:
+    - *Page 1 (Military Garrisons):* Stationed military units (Soldiers, Dragoons, Artillery, Cavalry) with national flags and 'F' fortification letters beside each colony name, population count, and colony tier sprite (`ICONS.SS` 0..3).
+    - *Page 2 (Sons of Liberty):* Rebel sentiment flag (`ICONS.SS` 130), SoL %, Press/Newspaper name, liberty bells per turn with bell icon (`ICONS.SS` 62), and assigned Town Hall citizen worker sprites. Click-to-zoom opens the target colony. `[DONE - ColonyAdviserScreen]`
+  - **F7 Naval Adviser (`NavalAdviserScreen`):** Over `REPORT7.PIK` with 7-ship pagination and red grid lines (`PaletteIndex::DarkRed`): Ship column (national flag + ship icon + name), Cargo column (side-by-side cargo hold sprites), Location coordinates/colony/port, and Destination. Click-to-zoom centers unit or opens Europe. `[DONE - NavalAdviserScreen]`
+  - **F8 Foreign Affairs Adviser (`ForeignAffairsScreen`):** Over `REPORT8.PIK`: 4 European nation blocks separated by dark red grid lines displaying explorer/leader name, colonies, average colony population, total population, military power score, naval power score, merchant marine count, foreign diplomatic relations (Peace/War), and Rebel/Tory colonist breakdown. `[DONE - ForeignAffairsScreen]`
+  - **F9 Indian Adviser (`IndianAdviserScreen`):** Over `REPORT1.PIK`: 8 native tribes with authentic chieftain mood face sprites (`ICONS.SS` 113–117), settlement counts with type names (Cities, Villages, Camps), active missions count, horse herds (and muskets), and right-aligned tech levels (Civilized, Agrarian, Semi-Nomadic). `[DONE - IndianAdviserScreen]`
+  - **F10 Colonization Score (`ScoreScreen`):** Authentic in-game score report over `WOODPAN2.PIK`:
+    - Header: Discoverer/leader, nationality, season, and year.
+    - Citizens: Point bonus and dense horizontal sequence of citizen sprites (`ICONS.SS` 81..107) for every colonist in all player colonies and land units.
+    - Continental Congress: Point bonus and 4-column layout of Founding Fathers in green text.
+    - Treasury, Rebel Sentiment, Total Score breakdown, and bottom score progress bar inside a recessed track. `[DONE - ScoreScreen]`
 
-##### Story 10.2: Interactive Colonizopedia
+##### Story 10.2: Interactive Colonizopedia `[COMPLETED]`
 - **As a** Player,
 - **I want** a fully browsable in-game Colonizopedia covering Terrain, Units, Professions, Buildings, Cargo, and Founding Fathers,
 - **So that** I can reference complete game mechanics at any time.
-- **Acceptance Criteria:**
-  - Parsed directly from `PEDIA.TXT`.
-  - Category index: Terrain, Units, Skills, Buildings, Cargo, Founding Fathers, Concepts.
-  - Article pages show illustrative graphics (`ICONS.SS`, `BUILDING.SS`, `PHYS0.SS`), game formulas, and hyperlinked references to related entries.
+- **Acceptance Criteria & Implementation Details:**
+  - **Parsed directly from `PEDIA.TXT`:** Text formatting parser extracts sections (`@TERRAIN*`, `@UNIT*`, `@JOB*`, `@BUILDING*`, `@CARGO*`, `@FATHER*`, `@CONCEPT*`) with font styles and tags. `[DONE - GameData::getPedia]`
+  - **Interactive 3-Mode Architecture (`ColonizopediaScreen`):**
+    - *Main Categories:* 7 categories from `@PEDIA` (Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, Concepts) rendered over `PEDIA.PIK`.
+    - *Topic List:* Paginated 12-topic grid with category icons, title strings from game data, and Next/Previous navigation.
+    - *Article Viewer:* Top header banner, left-hand illustrative sprite (`ICONS.SS`, `BUILDING.SS`, `TERRAIN.SS`, or `CC-*.SS`), parsed word-wrapped text with special game rules, formulas, and escape back-stacking to previous level. `[DONE - ColonizopediaScreen]`
+  - **Deep-Linking Support:** Constructible with category and topic index for context-sensitive help from other screens (e.g. F1 key on TerrainInfoScreen). `[DONE - ColonizopediaScreen constructor]`
 
 ---
 
@@ -1416,9 +1440,9 @@ flowchart TD
 | **Phase 4: Continental Congress** | Epic 4 | National Liberty Bell Accumulation, Election Threshold Engine, Candidate Selection Dialogs, 25 Founding Father Traits, Interactive `CongressScreen` | **Completed** |
 | **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering, Consecutive Trade Rule & Heresy Trials | **Completed** |
 | **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | **Completed** |
-| **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | Planned |
+| **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
-| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Continental Congress F3 & Labor Adviser F4 Completed) |
+| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia Completed) |
 
 ---
 

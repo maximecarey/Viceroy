@@ -593,15 +593,15 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
         uint8_t landTerrain = 0;
         int landY = y;
         if (landN && landW) {
-            sprite = Colonize::PhysShoreline::InnerSE;
-            landTerrain = terrainN;
-            landY = y - 1;
+            sprite = landNW ? Colonize::PhysShoreline::Corner2SE : Colonize::PhysShoreline::InnerSE;
+            landTerrain = landNW ? terrainW : terrainN;
+            landY = landNW ? y : y - 1;
         } else if (landN) {
-            sprite = Colonize::PhysShoreline::ExtendSouth;
+            sprite = landNW ? Colonize::PhysShoreline::EW_SeaSouth : Colonize::PhysShoreline::ExtendSouth;
             landTerrain = terrainN;
             landY = y - 1;
         } else if (landW) {
-            sprite = Colonize::PhysShoreline::ExtendEast;
+            sprite = landNW ? Colonize::PhysShoreline::NS_SeaEast : Colonize::PhysShoreline::ExtendEast;
             landTerrain = terrainW;
             landY = y;
         } else if (landNW) {
@@ -618,15 +618,15 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
         uint8_t landTerrain = 0;
         int landY = y;
         if (landN && landE) {
-            sprite = Colonize::PhysShoreline::InnerSW;
-            landTerrain = terrainN;
-            landY = y - 1;
+            sprite = landNE ? Colonize::PhysShoreline::Corner2SW : Colonize::PhysShoreline::InnerSW;
+            landTerrain = landNE ? terrainE : terrainN;
+            landY = landNE ? y : y - 1;
         } else if (landN) {
-            sprite = Colonize::PhysShoreline::ExtendSouth;
+            sprite = landNE ? Colonize::PhysShoreline::EW_SeaSouth3 : Colonize::PhysShoreline::EW_SeaSouth2;
             landTerrain = terrainN;
             landY = y - 1;
         } else if (landE) {
-            sprite = Colonize::PhysShoreline::ExtendWest;
+            sprite = landNE ? Colonize::PhysShoreline::NS_SeaWestBend : Colonize::PhysShoreline::NS_SeaWest2;
             landTerrain = terrainE;
             landY = y;
         } else if (landNE) {
@@ -643,15 +643,15 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
         uint8_t landTerrain = 0;
         int landY = y;
         if (landS && landW) {
-            sprite = Colonize::PhysShoreline::InnerNE;
-            landTerrain = terrainS;
-            landY = y + 1;
+            sprite = landSW ? Colonize::PhysShoreline::Corner2NE : Colonize::PhysShoreline::InnerNE;
+            landTerrain = landSW ? terrainW : terrainS;
+            landY = landSW ? y : y + 1;
         } else if (landS) {
-            sprite = Colonize::PhysShoreline::ExtendNorth;
+            sprite = landSW ? Colonize::PhysShoreline::EW_SeaNorth : Colonize::PhysShoreline::ExtendNorth;
             landTerrain = terrainS;
             landY = y + 1;
         } else if (landW) {
-            sprite = Colonize::PhysShoreline::ExtendEast;
+            sprite = landSW ? Colonize::PhysShoreline::NS_SeaEast2 : Colonize::PhysShoreline::ExtendEast;
             landTerrain = terrainW;
             landY = y;
         } else if (landSW) {
@@ -668,15 +668,15 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
         uint8_t landTerrain = 0;
         int landY = y;
         if (landS && landE) {
-            sprite = Colonize::PhysShoreline::InnerNW;
-            landTerrain = terrainS;
-            landY = y + 1;
+            sprite = landSE ? Colonize::PhysShoreline::Corner2NW : Colonize::PhysShoreline::InnerNW;
+            landTerrain = landSE ? terrainE : terrainS;
+            landY = landSE ? y : y + 1;
         } else if (landS) {
-            sprite = Colonize::PhysShoreline::ExtendNorth;
+            sprite = landSE ? Colonize::PhysShoreline::EW_SeaNorth3 : Colonize::PhysShoreline::EW_SeaNorth2;
             landTerrain = terrainS;
             landY = y + 1;
         } else if (landE) {
-            sprite = Colonize::PhysShoreline::ExtendWest;
+            sprite = landSE ? Colonize::PhysShoreline::NS_SeaWest2 : Colonize::PhysShoreline::ExtendWest;
             landTerrain = terrainE;
             landY = y;
         } else if (landSE) {

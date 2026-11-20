@@ -1718,7 +1718,7 @@ TEST(test_indian_village_movement_entry) {
     assert(res.status == Viceroy::MoveResultStatus::EnteredIndianVillage);
     assert(res.villageIndex == 0);
     assert(res.toX == 20 && res.toY == 20);
-    assert(state.getUnits()[0].x == 20 && state.getUnits()[0].y == 20);
+    assert(state.getUnits()[0].x == 19 && state.getUnits()[0].y == 20);
 }
 
 int main() {

@@ -4,6 +4,15 @@
 #include "screens/ColonyScreen.h"
 #include "screens/CongressScreen.h"
 #include "screens/LaborAdviserScreen.h"
+#include "screens/TerrainInfoScreen.h"
+#include "screens/ReligiousAdviserScreen.h"
+#include "screens/EconomicAdviserScreen.h"
+#include "screens/ColonyAdviserScreen.h"
+#include "screens/NavalAdviserScreen.h"
+#include "screens/ForeignAffairsScreen.h"
+#include "screens/IndianAdviserScreen.h"
+#include "screens/ScoreScreen.h"
+#include "screens/ColonizopediaScreen.h"
 #include "screens/StaticBackgroundScreen.h"
 #include "screens/StubScreen.h"
 #include "screens/ClosingCelebrationScreen.h"
@@ -521,8 +530,20 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
         case SDLK_b:
             openBuildColonyDialog();
             break;
-        case SDLK_F1:
-            openRuntimeToolsDialog();
+        case SDLK_F1: {
+            if (event.key.keysym.mod & KMOD_SHIFT) {
+                openRuntimeToolsDialog();
+            } else {
+                SDL_Point selTile = _mapViewport.getSelectedTile();
+                pushScreen(std::make_unique<TerrainInfoScreen>(gameState(), getGameData().get(), selTile.x, selTile.y));
+            }
+            break;
+        }
+        case SDLK_F2:
+            pushScreen(std::make_unique<ReligiousAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int colIdx) { openColonyScreen(colIdx); }
+            ));
             break;
         case SDLK_F3:
             pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
@@ -542,6 +563,40 @@ ScreenResult GameScreen::handleEvent(const SDL_Event& event) {
                     }
                 }
             ));
+            break;
+        case SDLK_F5:
+            pushScreen(std::make_unique<EconomicAdviserScreen>(gameState(), getGameData().get()));
+            break;
+        case SDLK_F6:
+            pushScreen(std::make_unique<ColonyAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int colIdx) { openColonyScreen(colIdx); }
+            ));
+            break;
+        case SDLK_F7:
+            pushScreen(std::make_unique<NavalAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int unitIdx) {
+                    if (unitIdx >= 0 && unitIdx < static_cast<int>(gameState().getUnits().size())) {
+                        const auto& u = gameState().getUnits()[unitIdx];
+                        _mapViewport.centerOnTile(u.x, u.y);
+                        gameState().setActiveUnitIndex(unitIdx);
+                    }
+                },
+                [this]() { pushScreen(std::make_unique<EuropeScreen>(&gameState())); }
+            ));
+            break;
+        case SDLK_F8:
+            pushScreen(std::make_unique<ForeignAffairsScreen>(gameState(), getGameData().get()));
+            break;
+        case SDLK_F9:
+            pushScreen(std::make_unique<IndianAdviserScreen>(gameState(), getGameData().get()));
+            break;
+        case SDLK_F10:
+            pushScreen(std::make_unique<ScoreScreen>(gameState(), getGameData().get()));
+            break;
+        case SDLK_F12:
+            openRuntimeToolsDialog();
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
@@ -751,11 +806,16 @@ void GameScreen::reduce(const Action& action) {
             }
             break;
         }
-        case ActionId::OpenTerrainInfoScreen:
-            pushScreen(std::make_unique<TerrainInfoScreen>());
+        case ActionId::OpenTerrainInfoScreen: {
+            SDL_Point selTile = _mapViewport.getSelectedTile();
+            pushScreen(std::make_unique<TerrainInfoScreen>(gameState(), getGameData().get(), selTile.x, selTile.y));
             break;
+        }
         case ActionId::OpenReligiousAdviserScreen:
-            pushScreen(std::make_unique<ReligiousAdviserScreen>());
+            pushScreen(std::make_unique<ReligiousAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int colIdx) { openColonyScreen(colIdx); }
+            ));
             break;
         case ActionId::OpenCongressScreen:
             pushScreen(std::make_unique<CongressScreen>(gameState(), getGameData().get()));
@@ -777,22 +837,35 @@ void GameScreen::reduce(const Action& action) {
             ));
             break;
         case ActionId::OpenEconomicAdviserScreen:
-            pushScreen(std::make_unique<EconomicAdviserScreen>());
+            pushScreen(std::make_unique<EconomicAdviserScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::OpenColonyAdviserScreen:
-            pushScreen(std::make_unique<ColonyAdviserScreen>());
+            pushScreen(std::make_unique<ColonyAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int colIdx) { openColonyScreen(colIdx); }
+            ));
             break;
         case ActionId::OpenNavalAdviserScreen:
-            pushScreen(std::make_unique<NavalAdviserScreen>());
+            pushScreen(std::make_unique<NavalAdviserScreen>(
+                gameState(), getGameData().get(),
+                [this](int unitIdx) {
+                    if (unitIdx >= 0 && unitIdx < static_cast<int>(gameState().getUnits().size())) {
+                        const auto& u = gameState().getUnits()[unitIdx];
+                        _mapViewport.centerOnTile(u.x, u.y);
+                        gameState().setActiveUnitIndex(unitIdx);
+                    }
+                },
+                [this]() { pushScreen(std::make_unique<EuropeScreen>(&gameState())); }
+            ));
             break;
         case ActionId::OpenForeignAffairsScreen:
-            pushScreen(std::make_unique<ForeignAffairsScreen>());
+            pushScreen(std::make_unique<ForeignAffairsScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::OpenIndianAdviserScreen:
-            pushScreen(std::make_unique<IndianAdviserScreen>());
+            pushScreen(std::make_unique<IndianAdviserScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::OpenScoreScreen:
-            pushScreen(std::make_unique<ScoreScreen>());
+            pushScreen(std::make_unique<ScoreScreen>(gameState(), getGameData().get()));
             break;
         case ActionId::CheatCreateUnit: pushStubScreen("Create Unit"); break;
         case ActionId::CheatDebugInfoFlags: pushStubScreen("Debug Info Flags"); break;
@@ -804,14 +877,30 @@ void GameScreen::reduce(const Action& action) {
         case ActionId::CheatShowStrategy: pushStubScreen("Show Strategy"); break;
         case ActionId::CheatShowColonySites: pushStubScreen("Show Colony Sites"); break;
         case ActionId::CheatTestRoutine: pushStubScreen("Test Routine"); break;
-        case ActionId::OpenCargoPediaScreen: pushStubScreen("Cargo Types"); break;
-        case ActionId::OpenUnitPediaScreen: pushStubScreen("Unit Types"); break;
-        case ActionId::OpenTerrainPediaScreen: pushStubScreen("Terrain Types"); break;
-        case ActionId::OpenSkillPediaScreen: pushStubScreen("Colonist Skills"); break;
-        case ActionId::OpenBuildingPediaScreen: pushStubScreen("Colony Buildings"); break;
-        case ActionId::OpenFatherPediaScreen: pushStubScreen("Founding Fathers"); break;
-        case ActionId::OpenMiscPediaScreen: pushStubScreen("Miscellaneous"); break;
-        case ActionId::OpenCompletePediaScreen: pushStubScreen("Complete Colonizopedia"); break;
+        case ActionId::OpenCargoPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Cargo));
+            break;
+        case ActionId::OpenUnitPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Units));
+            break;
+        case ActionId::OpenTerrainPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Terrain));
+            break;
+        case ActionId::OpenSkillPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Skills));
+            break;
+        case ActionId::OpenBuildingPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Buildings));
+            break;
+        case ActionId::OpenFatherPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::FoundingFathers));
+            break;
+        case ActionId::OpenMiscPediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::Concepts));
+            break;
+        case ActionId::OpenCompletePediaScreen:
+            pushScreen(std::make_unique<ColonizopediaScreen>(gameState(), getGameData().get(), ColonizopediaCategory::MainCategories));
+            break;
         case ActionId::CheatRevealMap: {
             const int humanNation = gameState().getHumanPlayerIndex();
             if (humanNation >= 0) {
@@ -1084,6 +1173,15 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                 if (res.status == MoveResultStatus::EnteredIndianVillage) {
                     _moveAnim.pendingVillageIndex = res.villageIndex;
                     _moveAnim.villageUnitIndex = _moveAnim.unitIndex;
+                    const auto* u = gameState().getUnit(_moveAnim.unitIndex);
+                    if (u) {
+                        _moveAnim.toX = u->x;
+                        _moveAnim.toY = u->y;
+                        _mapViewport.setSelectedTile(u->x, u->y);
+                        _mapViewport.setAnimatingUnit(_moveAnim.unitIndex,
+                                                      static_cast<float>(u->x),
+                                                      static_cast<float>(u->y));
+                    }
                 }
                 if (res.status == MoveResultStatus::LostCityDiscovered) {
                     _moveAnim.pendingRumor = res.rumor;

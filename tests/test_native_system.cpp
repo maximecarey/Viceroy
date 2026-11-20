@@ -1,13 +1,34 @@
 #include "game/NativeSystem.h"
+#include "game/MovementSystem.h"
 #include "game/TurnSystem.h"
 #include "game/GameState.h"
 #include "game/SaveGameLoader.h"
 #include "rendering/EntityRenderer.h"
+#include "rendering/DialogRenderer.h"
+#include "rendering/LabelManager.h"
+#include "screens/GameScreen.h"
+#include "Screen.h"
+#include "AssetManager.h"
+#include "FontManager.h"
 #include "PaletteConstants.h"
 #include "colonize/GameData.h"
+#include "colonize/TextParser.h"
 #include <cassert>
 #include <iostream>
 #include <vector>
+
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../src/viewer/src/stb_image_write.h"
+
+static bool saveSurfaceToPng(SDL_Surface* surface, const std::string& path) {
+    if (!surface) return false;
+    SDL_Surface* converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
+    if (!converted) return false;
+    int res = stbi_write_png(path.c_str(), converted->w, converted->h, 4, converted->pixels, converted->pitch);
+    SDL_FreeSurface(converted);
+    return res != 0;
+}
 
 using namespace Viceroy;
 
@@ -621,11 +642,130 @@ void testVillageSpritesAndColony07Exclams() {
     };
 
     checkVillage(3, 4, 2, PaletteIndex::SelectionGreen);
+    checkVillage(33, 3, 1, PaletteIndex::SelectionGreen); // Village at (41, 37) alarmed by English (hatedNation = 0)
     checkVillage(45, 3, 1, PaletteIndex::SelectionGreen);
     checkVillage(21, 2, 1, PaletteIndex::SelectionGreenDark);
     checkVillage(34, 1, 1, PaletteIndex::SelectionGreenDark);
 
     std::cout << "[PASS] testVillageSpritesAndColony07Exclams\n";
+}
+
+void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
+    GameState state;
+    auto gameData = std::make_shared<Colonize::GameData>();
+    assert(gameData->load("assets"));
+
+    // Add Indian village at (20, 20)
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 3; // Iroquois
+    state.getTribes().push_back(village);
+
+    // Add Wagon Train at (19, 20)
+    Colonize::UnitData wagon{};
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    wagon.owner = 0; // English
+    wagon.x = 19;
+    wagon.y = 20;
+    wagon.moves = 0;
+    state.addUnit(wagon);
+
+    // Moving onto village (20, 20) should trigger EnteredIndianVillage
+    // and unit MUST stay stationed on adjacent tile (19, 20)
+    auto res = Viceroy::MovementSystem::executeMove(state, *gameData, 0, 20, 20);
+    assert(res.status == Viceroy::MoveResultStatus::EnteredIndianVillage);
+    assert(res.villageIndex == 0);
+    assert(state.getUnits()[0].x == 19 && state.getUnits()[0].y == 20);
+    assert(Viceroy::MovementSystem::getRemainingSubPoints(*gameData, state.getUnits()[0]) == 0); // All move points consumed
+
+    // Check Indian Chief dialog layout
+    AssetManager assetMgr;
+    auto fontManager = std::make_shared<FontManager>();
+    fontManager->setAssetsPath("assets/");
+    fontManager->loadStandardFonts();
+    fontManager->loadDefaultPalette();
+    auto palette = fontManager->getPalette();
+    assert(palette != nullptr);
+
+    DialogRenderer renderer(nullptr, 320, 200);
+    renderer.setAssetManager(&assetMgr);
+    renderer.setFontManager(fontManager);
+
+    Colonize::TextParser parser;
+    auto gameText = parser.parseFile("assets/GAME.TXT");
+    DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameText);
+
+    auto dlg = dialogManager.createDialog("BADCARGO");
+    assert(dlg != nullptr);
+    dlg->setPortraitAsset("IND3A0.SS");
+    const auto* normalFont = fontManager->getNormalFont();
+    assert(normalFont != nullptr);
+    auto layout = renderer.calculateDialogLayout(*dlg, *normalFont);
+
+    assert(layout.hasPortrait == true);
+    // Portrait must be anchored on the left side of the screen
+    assert(layout.portraitX == 10);
+    // Dialog must be to the right of the Indian chief
+    assert(layout.dialogX > layout.portraitX);
+    // Dialog must be vertically centered, not pushed down off screen
+    assert(layout.dialogY >= 50 && layout.dialogY <= 80);
+
+    dlg->setPlaceholder("%STRING0", "Tobacco");
+    dlg->setPlaceholder("%STRING1", "Tools");
+    dlg->setPlaceholder("%STRING2", "Trade Goods");
+    dlg->setPlaceholder("%STRING3", "Rum");
+
+    // Render to 640x400 surface with GameScreen in background
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer* sdlRenderer = SDL_CreateSoftwareRenderer(surface);
+    assert(sdlRenderer != nullptr);
+
+    auto saveRes = loadSaveGameFromFile("assets/COLONY07.SAV");
+    assert(saveRes.gameState != nullptr);
+
+    Viceroy::AssetManager screenAssets;
+    screenAssets.initialize(sdlRenderer, "assets/");
+    screenAssets.setDefaultPalette(palette);
+
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromFile("assets/LABELS.TXT");
+
+    Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(sdlRenderer);
+    screenManager.setAssetManager(&screenAssets);
+    screenManager.setFontManager(fontManager);
+    screenManager.setLabelManager(&labelManager);
+    screenManager.setGameData(gameData);
+    screenManager.setPalette(palette);
+    screenManager.setAssetsPath("assets/");
+
+    auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(saveRes.gameState));
+    screenManager.pushScreen(std::move(gameScreen));
+    screenManager.applyPendingTransitions();
+
+    SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, 255);
+    SDL_RenderClear(sdlRenderer);
+    screenManager.render(sdlRenderer);
+
+    // Now render dialog on top
+    DialogRenderer screenDialogRenderer(sdlRenderer, 640, 400);
+    screenDialogRenderer.setAssetManager(&screenAssets);
+    screenDialogRenderer.setFontManager(fontManager);
+    screenDialogRenderer.setPalette(palette);
+    screenDialogRenderer.renderDialog(*dlg, true);
+
+    SDL_RenderPresent(sdlRenderer);
+
+    bool saved = saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity/brain/75a4ed53-5406-4a51-98d3-790d2591d9a9/indian_chief_badcargo_fixed.png");
+    assert(saved);
+
+    SDL_DestroyRenderer(sdlRenderer);
+    SDL_FreeSurface(surface);
+
+    std::cout << "[PASS] testWagonTrainMoveAdjacentAndChiefDialogLayout\n";
 }
 
 int main() {
@@ -641,6 +781,7 @@ int main() {
     testInciteIndians();
     testMissionConvertsLossOfFaithTurn();
     testVillageSpritesAndColony07Exclams();
+    testWagonTrainMoveAdjacentAndChiefDialogLayout();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

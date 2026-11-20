@@ -916,6 +916,20 @@ MoveResult MovementSystem::executeMove(
     if (vIdx >= 0) {
         result.status = MoveResultStatus::EnteredIndianVillage;
         result.villageIndex = vIdx;
+        // Units interacting with a native settlement (e.g. trading, chief audience, missionary work)
+        // do NOT occupy the village tile; they remain stationed on the originating adjacent tile.
+        unit->x = static_cast<uint8_t>(result.fromX);
+        unit->y = static_cast<uint8_t>(result.fromY);
+        for (int cargoIdx : contained) {
+            auto* cargo = state.getUnit(cargoIdx);
+            if (cargo && cargo->type != 0xFF) {
+                cargo->x = static_cast<uint8_t>(result.fromX);
+                cargo->y = static_cast<uint8_t>(result.fromY);
+            }
+        }
+        // Interacting with a native settlement consumes all remaining movement points for the turn
+        result.subPointsConsumed = remSubPoints;
+        unit->moves = static_cast<uint8_t>(maxSubPoints);
     } else if (ExplorationSystem::hasRumorAt(state, toX, toY)) {
         result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
         result.status = MoveResultStatus::LostCityDiscovered;
@@ -1002,6 +1016,11 @@ std::vector<SDL_Point> MovementSystem::findPath(
             }
 
             if (!canTraverse(state, gameData, unit, nx, ny)) {
+                continue;
+            }
+
+            // A unit cannot path THROUGH an intermediate Indian village to reach a destination beyond it
+            if ((nx != targetX || ny != targetY) && state.getTribeAt(nx, ny) != nullptr) {
                 continue;
             }
 

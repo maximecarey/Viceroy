@@ -846,7 +846,7 @@ void ColonyScreen::promptHowMuchUnloadDialog(int carrierUnitIndex, int slot) {
     if (carrierUnitIndex < 0 || carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) return;
     auto* carrier = _gameState->getUnit(carrierUnitIndex);
     if (!carrier || carrier->type == 0xFF || slot < 0 || slot >= 6) return;
-    if (slot >= carrier->holdsOccupied || carrier->cargoHold[slot] == 0) return;
+    if (carrier->cargoHold[slot] == 0) return;
 
     int maxUnloadable = carrier->cargoHold[slot];
     uint8_t item = carrier->getCargoItem(slot);
@@ -2037,7 +2037,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
                     if (slot >= 0 && slot < 6) {
                         _selectedCarrierSlot = slot;
                         auto* ship = _gameState->getUnit(shipIdx);
-                        if (ship && slot < ship->holdsOccupied && ship->cargoHold[slot] > 0) {
+                        if (ship && ship->cargoHold[slot] > 0) {
                             _isDragging = true;
                             _draggedCarrierSlot = slot;
                             _draggedCarrierUnitIdx = shipIdx;
@@ -2482,7 +2482,7 @@ void ColonyScreen::render(SDL_Renderer* renderer) {
             spriteIdx = 22 + _draggedCargoBin;
         } else if (_draggedCarrierSlot >= 0 && _draggedCarrierUnitIdx >= 0 && _gameState) {
             const auto* carrier = _gameState->getUnit(_draggedCarrierUnitIdx);
-            if (carrier && _draggedCarrierSlot < carrier->holdsOccupied && carrier->cargoHold[_draggedCarrierSlot] > 0) {
+            if (carrier && carrier->cargoHold[_draggedCarrierSlot] > 0) {
                 int cType = carrier->getCargoItem(_draggedCarrierSlot);
                 int qty = carrier->cargoHold[_draggedCarrierSlot];
                 spriteIdx = (qty >= 100) ? (22 + cType) : (38 + cType);

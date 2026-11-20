@@ -7,6 +7,7 @@
 #include "rendering/SettlementRenderer.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#include "models/Colony.h"
 
 #include <cmath>
 #include <algorithm>
@@ -293,6 +294,20 @@ std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const Game
         return "Ocean";
     }
 
+    if ((l0 & 0x20) != 0) {
+        if ((l0 & 0x80) != 0) {
+            if (gameData && gameData->getOtherTerrain().size() > 3) {
+                return gameData->getOtherTerrain()[3].name;
+            }
+            return "Mountains";
+        } else {
+            if (gameData && gameData->getOtherTerrain().size() > 4) {
+                return gameData->getOtherTerrain()[4].name;
+            }
+            return "Hills";
+        }
+    }
+
     const int baseType = (l0 & Colonize::TerrainFeature::TerrainTypeMask);
     const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
 
@@ -331,11 +346,16 @@ std::string SidePanelWidget::getTerrainOwnerName(int tileX, int tileY, const Gam
     const int owner = (l2 >> 4) & 0x0F;
 
     if (owner < 4) {
-        if (gameData && owner < static_cast<int>(gameData->getCountries().size())) {
-            return gameData->getCountries()[owner].nationality;
+        std::string newWorld = state.getNewWorldName(owner);
+        if (!newWorld.empty()) {
+            return newWorld;
         }
-        static const char* kEuropeanNations[] = {"English", "French", "Spanish", "Dutch"};
-        return kEuropeanNations[owner];
+        if (gameData && owner < static_cast<int>(gameData->getCountries().size())) {
+            const std::string& cName = gameData->getCountries()[owner].colonyName;
+            if (!cName.empty()) return cName;
+        }
+        static const char* kColonyNames[] = {"New England", "New France", "New Spain", "New Netherlands"};
+        return kColonyNames[owner];
     } else if (owner <= 11) {
         const int tribeIdx = owner - 4;
         if (gameData && tribeIdx < static_cast<int>(gameData->getTribes().size())) {
@@ -350,7 +370,8 @@ std::string SidePanelWidget::getTerrainOwnerName(int tileX, int tileY, const Gam
 
 std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, int tileY, const GameState& state,
                                                                    const Colonize::GameData* gameData,
-                                                                   const LabelManager* labels) {
+                                                                   const LabelManager* labels,
+                                                                   bool includeElevation) {
     std::vector<std::string> features;
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
     const uint8_t l1 = state.getTile(1, tileX, tileY).full;
@@ -380,8 +401,10 @@ std::vector<std::string> SidePanelWidget::getTerrainFeatureStrings(int tileX, in
         majRiverStr = gameData->getOtherTerrainNames()[2];
     }
 
-    if (isMountain) features.push_back("(" + mtnStr + ")");
-    else if (isHill) features.push_back("(" + hillStr + ")");
+    if (includeElevation) {
+        if (isMountain) features.push_back("(" + mtnStr + ")");
+        else if (isHill) features.push_back("(" + hillStr + ")");
+    }
 
     if (isMajorRiver) features.push_back("(" + majRiverStr + ")");
     else if (isRiver) features.push_back("(" + riverStr + ")");
@@ -841,14 +864,27 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
 
         // Alarmed notice (e.g. "Alarmed by English")
         int alarmedNation = -1;
-        if (tribe->state.artillery != 0 || tribe->panic > 0) {
-            // Find threatening nation (nearby units or highest aggression)
-            int maxAggr = -1;
-            const auto& rel = _gameState->getIndianRelations()[std::clamp(normNat, 0, 7)];
-            for (int p = 0; p < 4; ++p) {
-                if (rel.aggr[p].aggr > maxAggr) {
-                    maxAggr = rel.aggr[p].aggr;
-                    alarmedNation = p;
+        Colonize::GameData fallbackData;
+        const auto* threatGd = gameData ? gameData : &fallbackData;
+        int threatVal = 0;
+        int threatNation = (villageIdx >= 0)
+            ? NativeSystem::calculateVillageThreat(*_gameState, *threatGd, villageIdx, &threatVal)
+            : -1;
+
+        if (threatNation >= 0 && threatVal > 0) {
+            alarmedNation = threatNation;
+        } else if (tribe->state.artillery != 0 || tribe->panic > 0) {
+            if (threatNation >= 0) {
+                alarmedNation = threatNation;
+            } else {
+                // Find threatening nation from highest aggression
+                int maxAggr = -1;
+                const auto& rel = _gameState->getIndianRelations()[std::clamp(normNat, 0, 7)];
+                for (int p = 0; p < 4; ++p) {
+                    if (rel.aggr[p].aggr > maxAggr && rel.aggr[p].aggr > 0) {
+                        maxAggr = rel.aggr[p].aggr;
+                        alarmedNation = p;
+                    }
                 }
             }
         }
@@ -937,6 +973,95 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     drawPanelText(renderer, tinyFont, orderStr, panelX + 2, curY, goldCol, scaleX, scaleY);
     curY += 7;
 
+    // 5b. Carrier Cargo & Passengers
+    int carrierCap = Colony::getCarrierCargoCapacity(unit, gameData);
+    if (carrierCap > 0 && _gameState) {
+        int unitIdx = _gameState->getActiveUnitIndex();
+        auto contained = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, unitIdx)
+                                  : MovementSystem::getContainedUnits(*_gameState, unitIdx);
+        bool hasCargo = false;
+        for (int s = 0; s < carrierCap; ++s) {
+            if (unit.cargoHold[s] > 0) {
+                hasCargo = true;
+                break;
+            }
+        }
+        if (hasCargo || !contained.empty()) {
+            std::string withLabel = "With:";
+            if (labelManager) {
+                std::string l = labelManager->getLabel("INFO", 2);
+                if (!l.empty()) withLabel = l;
+            } else if (gameData && gameData->hasLabelSection("INFO")) {
+                auto lines = gameData->getLabelSectionLines("INFO");
+                if (lines.size() > 2 && !lines[2].empty()) withLabel = lines[2];
+            }
+            while (!withLabel.empty() && std::isspace(static_cast<unsigned char>(withLabel.back()))) {
+                withLabel.pop_back();
+            }
+
+            drawPanelText(renderer, tinyFont, withLabel, panelX + 2, curY, greenCol, scaleX, scaleY);
+            int withW = 20;
+            if (tinyFont) {
+                withW = tinyFont->measureTextWidth(withLabel);
+            }
+
+            int goodsX = panelX + 2 + withW + 2;
+
+            for (int pIdx : contained) {
+                if (pIdx >= 0 && pIdx < static_cast<int>(_gameState->getUnits().size())) {
+                    const auto& pu = _gameState->getUnits()[pIdx];
+                    int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);
+                    if (spriteIdx >= 0 && icons) {
+                        SDL_Texture* pTex = icons->getSprite(static_cast<size_t>(spriteIdx));
+                        if (pTex) {
+                            int pW = 10, pH = 8;
+                            if (icons->data && static_cast<size_t>(spriteIdx) < icons->data->getSpriteCount()) {
+                                pW = icons->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
+                                pH = icons->data->getSprite(static_cast<size_t>(spriteIdx)).getHeight();
+                            }
+                            const int iconY = (curY + 6) - pH;
+                            const SDL_Rect pDst{
+                                static_cast<int>(std::lround(goodsX * scaleX)),
+                                static_cast<int>(std::lround(iconY * scaleY)),
+                                static_cast<int>(std::lround(pW * scaleX)),
+                                static_cast<int>(std::lround(pH * scaleY))
+                            };
+                            SDL_RenderCopy(renderer, pTex, nullptr, &pDst);
+                            goodsX += pW + 1;
+                        }
+                    }
+                }
+            }
+
+            for (int s = 0; s < carrierCap; ++s) {
+                if (unit.cargoHold[s] > 0) {
+                    uint8_t cType = unit.getCargoItem(s);
+                    uint8_t qty = unit.cargoHold[s];
+                    int cargoSpriteIdx = getCargoSpriteIndex(cType, qty);
+                    SDL_Texture* cargoTex = icons ? icons->getSprite(static_cast<size_t>(cargoSpriteIdx)) : nullptr;
+                    if (cargoTex) {
+                        int cW = 10, cH = 8;
+                        if (icons->data && static_cast<size_t>(cargoSpriteIdx) < icons->data->getSpriteCount()) {
+                            cW = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getWidth();
+                            cH = icons->data->getSprite(static_cast<size_t>(cargoSpriteIdx)).getHeight();
+                        }
+                        const int iconY = (curY + 6) - cH;
+                        const SDL_Rect cDst{
+                            static_cast<int>(std::lround(goodsX * scaleX)),
+                            static_cast<int>(std::lround(iconY * scaleY)),
+                            static_cast<int>(std::lround(cW * scaleX)),
+                            static_cast<int>(std::lround(cH * scaleY))
+                        };
+                        SDL_RenderCopy(renderer, cargoTex, nullptr, &cDst);
+                        goodsX += cW + 1;
+                    }
+                }
+            }
+
+            curY += 7;
+        }
+    }
+
     // 6. Terrain features and resources
     const auto features = getTerrainFeatureStrings(unit.x, unit.y, *_gameState, gameData, labelManager);
     for (const auto& feat : features) {
@@ -970,8 +1095,9 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
     const Colonize::Palette* palette = (fontManager && fontManager->getPalette()) ? fontManager->getPalette().get() :
         (assetManager && assetManager->getDefaultPalette() ? assetManager->getDefaultPalette().get() : nullptr);
 
-    // 1. Line 1: Locat:   (x, y)
-    const std::string locatStr = formatLocationString(tileX, tileY, labelManager, gameData);
+    // 1. Line 1: Locat:   (x, y) continent
+    uint8_t continent = _gameState ? (_gameState->getTile(2, tileX, tileY).full & 0x0F) : 0;
+    const std::string locatStr = formatLocationString(tileX, tileY, labelManager, gameData) + " " + std::to_string(continent);
     drawPanelText(renderer, tinyFont, locatStr, panelX + 2, curY, greenCol, scaleX, scaleY);
     curY += 7;
 
@@ -987,8 +1113,8 @@ void SidePanelWidget::renderTileContext(SDL_Renderer* renderer, AssetManager* as
     drawPanelText(renderer, tinyFont, terrainTypeStr, panelX + 2, curY, greenCol, scaleX, scaleY);
     curY += 7;
 
-    // 4. Terrain features (one per line)
-    const auto features = getTerrainFeatureStrings(tileX, tileY, *_gameState, gameData, labelManager);
+    // 4. Terrain features (one per line, without duplicate elevation which is already in terrainTypeStr)
+    const auto features = getTerrainFeatureStrings(tileX, tileY, *_gameState, gameData, labelManager, false);
     for (const auto& feat : features) {
         drawPanelText(renderer, tinyFont, feat, panelX + 2, curY, greenCol, scaleX, scaleY);
         curY += 7;

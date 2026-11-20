@@ -136,8 +136,15 @@ private:
     void renderIndianVillagesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
     void renderColoniesToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures);
     void renderColonyLabels(SDL_Renderer* renderer, FontManager* fontManager, const SDL_Rect& viewportRect, float scaleX, float scaleY);
+    enum class UnitRenderPass {
+        All,
+        InactiveOnly,
+        ActiveOnly
+    };
+
     void renderUnits(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager,
-                     const SDL_Rect& viewportRect, float scaleX, float scaleY);
+                     const SDL_Rect& viewportRect, float scaleX, float scaleY,
+                     UnitRenderPass pass = UnitRenderPass::All);
 
     Screen& _screen;
     GameState* _gameState = nullptr;

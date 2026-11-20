@@ -83,7 +83,7 @@ public:
     static std::string formatLocationString(int x, int y, const LabelManager* labels, const Colonize::GameData* gameData);
     static std::string getTerrainTypeName(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData);
     static std::string getTerrainOwnerName(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData);
-    static std::vector<std::string> getTerrainFeatureStrings(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData, const LabelManager* labels);
+    static std::vector<std::string> getTerrainFeatureStrings(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData, const LabelManager* labels, bool includeElevation = true);
     static std::vector<std::string> getTerrainResourceStrings(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData, const LabelManager* labels);
     static std::string formatUnitNationAndType(const Colonize::UnitData& unit, const Colonize::GameData* gameData);
     static std::string formatUnitMovesString(const Colonize::UnitData& unit, const LabelManager* labels, const Colonize::GameData* gameData);

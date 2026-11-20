@@ -285,36 +285,48 @@ Each 16x16 water tile is divided into four 8x8 quadrants:
 For each quadrant, check cardinal and diagonal neighbors:
 
 #### NW Quadrant
-| Condition           | Sprite | Description              |
-|---------------------|--------|--------------------------|
-| landN && landW      | 128    | Inner corner (InnerSE)   |
-| landN only          | 113    | Extend from north        |
-| landW only          | 112    | Extend from west         |
-| landNW only         | 116    | Diagonal corner (CornerSE)|
+| Condition                     | Sprite | Description                         |
+|-------------------------------|--------|-------------------------------------|
+| landN && landW (landNW)       | 136    | Diagonal land corner (Corner2SE)    |
+| landN && landW (!landNW)      | 128    | Inner sea inlet corner (InnerSE)    |
+| landN (landNW)                | 121    | E-W shore (EW_SeaSouth)             |
+| landN (isolated)              | 113    | Extend from north                   |
+| landW (landNW)                | 120    | N-S shore (NS_SeaEast)              |
+| landW (isolated)              | 112    | Extend from west                    |
+| landNW only                   | 116    | Diagonal corner (CornerSE)          |
 
 #### NE Quadrant
-| Condition           | Sprite | Description              |
-|---------------------|--------|--------------------------|
-| landN && landE      | 129    | Inner corner (InnerSW)   |
-| landN only          | 113    | Extend from north        |
-| landE only          | 114    | Extend from east         |
-| landNE only         | 117    | Diagonal corner (CornerSW)|
+| Condition                     | Sprite | Description                         |
+|-------------------------------|--------|-------------------------------------|
+| landN && landE (landNE)       | 137    | Diagonal land corner (Corner2SW)    |
+| landN && landE (!landNE)      | 129    | Inner sea inlet corner (InnerSW)    |
+| landN (landNE)                | 132    | E-W shore (EW_SeaSouth3)            |
+| landN (isolated)              | 124    | E-W shore end (EW_SeaSouth2)        |
+| landE (landNE)                | 133    | N-S shore (NS_SeaWestBend)          |
+| landE (isolated)              | 125    | N-S shore (NS_SeaWest2)             |
+| landNE only                   | 117    | Diagonal corner (CornerSW)          |
 
 #### SW Quadrant
-| Condition           | Sprite | Description              |
-|---------------------|--------|--------------------------|
-| landS && landW      | 131    | Inner corner (InnerNE)   |
-| landS only          | 115    | Extend from south        |
-| landW only          | 112    | Extend from west         |
-| landSW only         | 119    | Diagonal corner (CornerNE)|
+| Condition                     | Sprite | Description                         |
+|-------------------------------|--------|-------------------------------------|
+| landS && landW (landSW)       | 139    | Diagonal land corner (Corner2NE)    |
+| landS && landW (!landSW)      | 131    | Inner sea inlet corner (InnerNE)    |
+| landS (landSW)                | 123    | E-W shore (EW_SeaNorth)             |
+| landS (isolated)              | 115    | Extend from south                   |
+| landW (landSW)                | 127    | N-S shore (NS_SeaEast2)             |
+| landW (isolated)              | 112    | Extend from west                    |
+| landSW only                   | 119    | Diagonal corner (CornerNE)          |
 
 #### SE Quadrant
-| Condition           | Sprite | Description              |
-|---------------------|--------|--------------------------|
-| landS && landE      | 130    | Inner corner (InnerNW)   |
-| landS only          | 115    | Extend from south        |
-| landE only          | 114    | Extend from east         |
-| landSE only         | 118    | Diagonal corner (CornerNW)|
+| Condition                     | Sprite | Description                         |
+|-------------------------------|--------|-------------------------------------|
+| landS && landE (landSE)       | 138    | Diagonal land corner (Corner2NW)    |
+| landS && landE (!landSE)      | 130    | Inner sea inlet corner (InnerNW)    |
+| landS (landSE)                | 134    | E-W shore (EW_SeaNorth3)            |
+| landS (isolated)              | 126    | E-W shore end (EW_SeaNorth2)        |
+| landE (landSE)                | 125    | N-S shore (NS_SeaWest2)             |
+| landE (isolated)              | 114    | Extend from east                    |
+| landSE only                   | 118    | Diagonal corner (CornerNW)          |
 
 ### Shoreline Masking & Pixel Sampling
 Shoreline sprites use palette index 255 (gray: RGB 129,129,129) as a mask:

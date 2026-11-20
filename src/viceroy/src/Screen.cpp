@@ -419,6 +419,29 @@ void Screen::drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thicknes
     Viceroy::drawStrokedRect(_renderer, color, thickness, rect, sx, sy);
 }
 
+void Screen::drawLineVirtual(int x1, int y1, int x2, int y2, SDL_Color color) {
+    assert(_renderer != nullptr && "Screen::drawLineVirtual called without an active renderer");
+    if (!_renderer) return;
+    if (x1 == x2) {
+        int minY = std::min(y1, y2);
+        int h = std::abs(y2 - y1);
+        drawFilledRect(SDL_Rect{ x1, minY, 1, std::max(1, h) }, color, true);
+    } else if (y1 == y2) {
+        int minX = std::min(x1, x2);
+        int w = std::abs(x2 - x1);
+        drawFilledRect(SDL_Rect{ minX, y1, std::max(1, w), 1 }, color, true);
+    } else {
+        const float sx = getScaleX();
+        const float sy = getScaleY();
+        SDL_SetRenderDrawColor(_renderer, color.r, color.g, color.b, color.a);
+        SDL_RenderDrawLine(_renderer,
+                           static_cast<int>(std::lround(x1 * sx)),
+                           static_cast<int>(std::lround(y1 * sy)),
+                           static_cast<int>(std::lround(x2 * sx)),
+                           static_cast<int>(std::lround(y2 * sy)));
+    }
+}
+
 void Screen::drawSprite(SDL_Renderer* renderer, const std::string& sheetName, size_t spriteIdx,
                         int vx, int vy, float scaleX, float scaleY) {
     SDL_Renderer* targetRenderer = renderer ? renderer : _renderer;

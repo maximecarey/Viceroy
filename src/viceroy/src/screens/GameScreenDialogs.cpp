@@ -1578,6 +1578,7 @@ void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
     dialog->setPlaceholder("%NUMBER1", std::to_string(tradeRes.counterOffer));
 
     if (tradeRes.consecutiveTradeViolation) {
+        dialog->setPlaceholder("%STRING0", cargoName);
         static const char* kCargoNames[] = {
             "Food", "Sugar", "Tobacco", "Cotton", "Furs", "Lumber", "Ore", "Silver",
             "Horses", "Rum", "Cigars", "Cloth", "Coats", "Trade Goods", "Tools", "Muskets"

@@ -108,40 +108,13 @@ int TerrainBlender::getNeighborBlendTerrainType(const GameState& gameState, int 
     const bool isNeighborArctic = (neighborTileY == 0 || neighborTileY == Colonize::MAP_HEIGHT - 1);
     const bool isNeighborWater = !isNeighborArctic && ((neighborTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
 
-    if (!isNeighborWater) {
-        // Direct land neighbor
-        const int neighborType = getBaseTerrainType(neighborTerrain, neighborTileY);
-        return (neighborType != centerType) ? neighborType : -1;
+    if (isNeighborWater) {
+        return -1;
     }
 
-    // Neighbor is a water tile (shoreline): check if this shoreline touches another land type
-    static constexpr int s_dx[8] = {0, 1, 0, -1, 1, -1, 1, -1};
-    static constexpr int s_dy[8] = {-1, 0, 1, 0, -1, -1, 1, 1};
-
-    for (int i = 0; i < 8; ++i) {
-        const int adjX = neighborTileX + s_dx[i];
-        const int adjY = neighborTileY + s_dy[i];
-        if (adjX == fromTileX && adjY == fromTileY) {
-            continue; // Skip the origin land tile itself
-        }
-        if (adjX < 0 || adjX >= Colonize::MAP_WIDTH || adjY < 0 || adjY >= Colonize::MAP_HEIGHT) {
-            if (adjY < 0 || adjY >= Colonize::MAP_HEIGHT) {
-                if (centerType != 9) return 9; // Arctic
-            }
-            continue;
-        }
-        const uint8_t adjTerrain = getTerrainByte(adjX, adjY);
-        const bool isAdjArctic = (adjY == 0 || adjY == Colonize::MAP_HEIGHT - 1);
-        const bool isAdjLand = isAdjArctic || ((adjTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea);
-        if (isAdjLand) {
-            const int adjType = getBaseTerrainType(adjTerrain, adjY);
-            if (adjType >= 0 && adjType != centerType) {
-                return adjType;
-            }
-        }
-    }
-
-    return -1;
+    // Direct land neighbor
+    const int neighborType = getBaseTerrainType(neighborTerrain, neighborTileY);
+    return (neighborType != centerType) ? neighborType : -1;
 }
 
 void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
@@ -590,21 +563,21 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         int landTerrainY = tileY;
         int sampleOffX = 0, sampleOffY = 0;
         if (landN && landW) {
-            spriteIndex = Colonize::PhysShoreline::InnerSE;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
+            spriteIndex = landNW ? Colonize::PhysShoreline::Corner2SE : Colonize::PhysShoreline::InnerSE;
+            landTerrain = landNW ? terrainW : terrainN;
+            landTerrainY = landNW ? tileY : tileY - 1;
             sampleOffX = 0;
-            sampleOffY = 8;
+            sampleOffY = landNW ? 0 : 8;
         } else if (landN) {
-            spriteIndex = Colonize::PhysShoreline::ExtendSouth;
+            spriteIndex = landNW ? Colonize::PhysShoreline::EW_SeaSouth : Colonize::PhysShoreline::ExtendSouth;
             landTerrain = terrainN;
             landTerrainY = tileY - 1;
             sampleOffX = 0;
             sampleOffY = 8;
         } else if (landW) {
-            spriteIndex = Colonize::PhysShoreline::ExtendEast;
+            spriteIndex = landNW ? Colonize::PhysShoreline::NS_SeaEast : Colonize::PhysShoreline::ExtendEast;
             landTerrain = terrainW;
-            sampleOffX = 8;
+            sampleOffX = 0;
             sampleOffY = 0;
         } else if (landNW) {
             spriteIndex = Colonize::PhysShoreline::CornerSE;
@@ -625,21 +598,21 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         int landTerrainY = tileY;
         int sampleOffX = 0, sampleOffY = 0;
         if (landN && landE) {
-            spriteIndex = Colonize::PhysShoreline::InnerSW;
-            landTerrain = terrainN;
-            landTerrainY = tileY - 1;
+            spriteIndex = landNE ? Colonize::PhysShoreline::Corner2SW : Colonize::PhysShoreline::InnerSW;
+            landTerrain = landNE ? terrainE : terrainN;
+            landTerrainY = landNE ? tileY : tileY - 1;
             sampleOffX = 8;
-            sampleOffY = 8;
+            sampleOffY = 0;
         } else if (landN) {
-            spriteIndex = Colonize::PhysShoreline::ExtendSouth;
+            spriteIndex = landNE ? Colonize::PhysShoreline::EW_SeaSouth3 : Colonize::PhysShoreline::EW_SeaSouth2;
             landTerrain = terrainN;
             landTerrainY = tileY - 1;
             sampleOffX = 8;
             sampleOffY = 8;
         } else if (landE) {
-            spriteIndex = Colonize::PhysShoreline::ExtendWest;
+            spriteIndex = landNE ? Colonize::PhysShoreline::NS_SeaWestBend : Colonize::PhysShoreline::NS_SeaWest2;
             landTerrain = terrainE;
-            sampleOffX = 0;
+            sampleOffX = 8;
             sampleOffY = 0;
         } else if (landNE) {
             spriteIndex = Colonize::PhysShoreline::CornerSW;
@@ -660,21 +633,21 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         int landTerrainY = tileY;
         int sampleOffX = 0, sampleOffY = 0;
         if (landS && landW) {
-            spriteIndex = Colonize::PhysShoreline::InnerNE;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
+            spriteIndex = landSW ? Colonize::PhysShoreline::Corner2NE : Colonize::PhysShoreline::InnerNE;
+            landTerrain = landSW ? terrainW : terrainS;
+            landTerrainY = landSW ? tileY : tileY + 1;
             sampleOffX = 0;
-            sampleOffY = 0;
+            sampleOffY = landSW ? 8 : 0;
         } else if (landS) {
-            spriteIndex = Colonize::PhysShoreline::ExtendNorth;
+            spriteIndex = landSW ? Colonize::PhysShoreline::EW_SeaNorth : Colonize::PhysShoreline::ExtendNorth;
             landTerrain = terrainS;
             landTerrainY = tileY + 1;
             sampleOffX = 0;
             sampleOffY = 0;
         } else if (landW) {
-            spriteIndex = Colonize::PhysShoreline::ExtendEast;
+            spriteIndex = landSW ? Colonize::PhysShoreline::NS_SeaEast2 : Colonize::PhysShoreline::ExtendEast;
             landTerrain = terrainW;
-            sampleOffX = 8;
+            sampleOffX = 0;
             sampleOffY = 8;
         } else if (landSW) {
             spriteIndex = Colonize::PhysShoreline::CornerNE;
@@ -695,21 +668,21 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         int landTerrainY = tileY;
         int sampleOffX = 0, sampleOffY = 0;
         if (landS && landE) {
-            spriteIndex = Colonize::PhysShoreline::InnerNW;
-            landTerrain = terrainS;
-            landTerrainY = tileY + 1;
+            spriteIndex = landSE ? Colonize::PhysShoreline::Corner2NW : Colonize::PhysShoreline::InnerNW;
+            landTerrain = landSE ? terrainE : terrainS;
+            landTerrainY = landSE ? tileY : tileY + 1;
             sampleOffX = 8;
-            sampleOffY = 0;
+            sampleOffY = 8;
         } else if (landS) {
-            spriteIndex = Colonize::PhysShoreline::ExtendNorth;
+            spriteIndex = landSE ? Colonize::PhysShoreline::EW_SeaNorth3 : Colonize::PhysShoreline::EW_SeaNorth2;
             landTerrain = terrainS;
             landTerrainY = tileY + 1;
             sampleOffX = 8;
             sampleOffY = 0;
         } else if (landE) {
-            spriteIndex = Colonize::PhysShoreline::ExtendWest;
+            spriteIndex = landSE ? Colonize::PhysShoreline::NS_SeaWest2 : Colonize::PhysShoreline::ExtendWest;
             landTerrain = terrainE;
-            sampleOffX = 0;
+            sampleOffX = 8;
             sampleOffY = 8;
         } else if (landSE) {
             spriteIndex = Colonize::PhysShoreline::CornerNW;

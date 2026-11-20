@@ -349,6 +349,11 @@ public:
     void drawStrokedRect(const SDL_Rect& rect, SDL_Color color, int thickness = 1, bool scaled = true);
 
     /**
+     * Draw a 1-pixel line between two virtual 320x200 points.
+     */
+    void drawLineVirtual(int x1, int y1, int x2, int y2, SDL_Color color);
+
+    /**
      * Draw a sprite from a sprite sheet at virtual 320x200 coordinates.
      */
     void drawSprite(const std::string& sheetName, size_t spriteIdx, int vx, int vy);

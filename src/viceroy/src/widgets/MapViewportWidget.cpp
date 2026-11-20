@@ -468,8 +468,21 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
         // 1. Draw Population number centered in the middle of the colony (pure unhinted glyph, no highlight, no shadow)
         if (tinyFont) {
             std::string popStr = std::to_string(col.population);
+            const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+            const bool majorityRebels = (solPct >= 50);
+
+            Colonize::RGBA numColor{255, 255, 255, 255};
+            if (majorityRebels) {
+                if (fontManager->getPalette()) {
+                    auto c = fontManager->getPalette()->getColor(PaletteIndex::SelectionGreen);
+                    numColor = Colonize::RGBA{c.r, c.g, c.b, 255};
+                } else {
+                    numColor = Colonize::RGBA{85, 255, 85, 255};
+                }
+            }
+
             Colonize::TextRenderOptions popOptions;
-            popOptions.textColor = Colonize::RGBA{255, 255, 255, 255};
+            popOptions.textColor = numColor;
             popOptions.highlightColor = Colonize::RGBA{0, 0, 0, 0}; // No highlights
             popOptions.shadowColor = Colonize::RGBA{0, 0, 0, 0};    // No shadows
             Colonize::RenderedText renderedPop = tinyFont->renderText(popStr, popOptions);
@@ -502,7 +515,6 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             const int texW = static_cast<int>(std::lround(renderedPop.width * scaleX));
                             const int texH = static_cast<int>(std::lround(renderedPop.height * scaleY));
 
-                            // Pure white text without shadow
                             SDL_Rect popDst{posX, posY, texW, texH};
                             SDL_RenderCopy(renderer, popTex, nullptr, &popDst);
 
@@ -514,7 +526,7 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
             }
         }
 
-        // 2. Draw Colony Name below tile using regular font (pure unhinted glyph, no highlight, 1px black drop shadow)
+        // 2. Draw Colony Name below tile aligned from the left side of the colony icon (1px black drop shadow)
         if (regularFont) {
             std::string nameStr(col.name);
             if (!nameStr.empty()) {
@@ -542,9 +554,9 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             SDL_Texture* nameTex = SDL_CreateTextureFromSurface(renderer, surf);
                             if (nameTex) {
                                 SDL_SetTextureBlendMode(nameTex, SDL_BLENDMODE_BLEND);
-                                const float visualCenterX = (minX + maxX + 1) / 2.0f;
-                                const int posX = screenCenterX - static_cast<int>(std::lround(visualCenterX * scaleX));
-                                const int posY = screenBottomY + static_cast<int>(std::lround(1.0f * scaleY));
+                                const int screenTileLeft = viewportRect.x + static_cast<int>(std::lround((col.x * 16 - srcX) * scaleX));
+                                const int posX = screenTileLeft + static_cast<int>(std::lround(2.0f * scaleX));
+                                const int posY = screenBottomY;
                                 const int texW = static_cast<int>(std::lround(renderedName.width * scaleX));
                                 const int texH = static_cast<int>(std::lround(renderedName.height * scaleY));
                                 const int shadowOffX = std::max(1, static_cast<int>(std::lround(1.0f * scaleX)));
@@ -585,7 +597,8 @@ char MapViewportWidget::getUnitOrderShortcut(uint8_t order) const {
 }
 
 void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager,
-                                   const SDL_Rect& viewportRect, float scaleX, float scaleY) {
+                                   const SDL_Rect& viewportRect, float scaleX, float scaleY,
+                                   UnitRenderPass pass) {
     auto icons = assetManager.loadSpriteSheet("ICONS.SS");
     if (!icons) {
         return;
@@ -610,82 +623,86 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)) - 1);
     const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
     const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
-    _colonyTileIndices.clear();
-    for (const auto& col : gameState().getColonies()) {
-        if (col.x >= 0 && col.x < Colonize::MAP_WIDTH && col.y >= 0 && col.y < Colonize::MAP_HEIGHT) {
-            _colonyTileIndices.insert(col.y * Colonize::MAP_WIDTH + col.x);
-        }
-    }
 
-    _tileGroups.clear();
-
-    const auto& units = gameState().getUnits();
-    const int activeUnitIdx = gameState().getActiveUnitIndex();
-
-    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
-        const auto& u = units[i];
-        if (u.type == 0xFF || u.x >= Colonize::MAP_WIDTH || u.y >= Colonize::MAP_HEIGHT) {
-            continue;
-        }
-        if (i == _animatingUnitIdx) {
-            continue; // Rendered separately below at animated float tile coordinates
-        }
-        if (u.x < startTileX || u.x >= endTileX || u.y < startTileY || u.y >= endTileY) {
-            continue;
-        }
-
-        // Units carried inside transports are not rendered as standalone map pieces, unless active
-        if (i != activeUnitIdx) {
-            const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
-            if (gd) {
-                if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
-                    continue;
-                }
-            } else {
-                if (MovementSystem::getCarrierUnitIndex(gameState(), i) >= 0) {
-                    continue;
-                }
+    if (pass != UnitRenderPass::ActiveOnly) {
+        _colonyTileIndices.clear();
+        for (const auto& col : gameState().getColonies()) {
+            if (col.x >= 0 && col.x < Colonize::MAP_WIDTH && col.y >= 0 && col.y < Colonize::MAP_HEIGHT) {
+                _colonyTileIndices.insert(col.y * Colonize::MAP_WIDTH + col.x);
             }
         }
 
-        const int humanNation = gameState().getHumanPlayerIndex();
-        if (!_showHiddenTerrain && humanNation >= 0 && u.owner != humanNation &&
-            !FogOfWarSystem::isTileVisible(gameState(), humanNation, u.x, u.y)) {
-            continue;
-        }
+        _tileGroups.clear();
 
-        const int tileIdx = u.y * Colonize::MAP_WIDTH + u.x;
-        auto& group = _tileGroups[tileIdx];
-        group.unitCount++;
+        const auto& units = gameState().getUnits();
+        const int activeUnitIdx = gameState().getActiveUnitIndex();
 
-        if (i == activeUnitIdx) {
-            group.hasActiveUnit = true;
-            group.topUnitIdx = i;
-        } else if (!group.hasActiveUnit) {
-            if (group.topUnitIdx == -1) {
-                group.topUnitIdx = i;
-            } else {
-                const auto& curTop = units[group.topUnitIdx];
-                const uint8_t tileTerrain = getTerrainByte(u.x, u.y);
-                const bool isWater = (tileTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+        for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+            const auto& u = units[i];
+            if (u.type == 0xFF || u.x >= Colonize::MAP_WIDTH || u.y >= Colonize::MAP_HEIGHT) {
+                continue;
+            }
+            if (i == _animatingUnitIdx) {
+                continue; // Rendered separately below at animated float tile coordinates
+            }
+            if (u.x < startTileX || u.x >= endTileX || u.y < startTileY || u.y >= endTileY) {
+                continue;
+            }
 
-                if (isWater) {
-                    const bool curIsNaval = (curTop.type >= 13 && curTop.type <= 18);
-                    const bool newIsNaval = (u.type >= 13 && u.type <= 18);
-                    if (!curIsNaval && newIsNaval) {
-                        group.topUnitIdx = i;
+            // Units carried inside transports are not rendered as standalone map pieces, unless active
+            if (i != activeUnitIdx) {
+                const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
+                if (gd) {
+                    if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
+                        continue;
                     }
                 } else {
-                    const bool curFortified = (curTop.order == 5 || curTop.order == 6);
-                    const bool newFortified = (u.order == 5 || u.order == 6);
-                    if (!curFortified && newFortified) {
-                        group.topUnitIdx = i;
+                    if (MovementSystem::getCarrierUnitIndex(gameState(), i) >= 0) {
+                        continue;
+                    }
+                }
+            }
+
+            const int humanNation = gameState().getHumanPlayerIndex();
+            if (!_showHiddenTerrain && humanNation >= 0 && u.owner != humanNation &&
+                !FogOfWarSystem::isTileVisible(gameState(), humanNation, u.x, u.y)) {
+                continue;
+            }
+
+            const int tileIdx = u.y * Colonize::MAP_WIDTH + u.x;
+            auto& group = _tileGroups[tileIdx];
+            group.unitCount++;
+
+            if (i == activeUnitIdx) {
+                group.hasActiveUnit = true;
+                group.topUnitIdx = i;
+            } else if (!group.hasActiveUnit) {
+                if (group.topUnitIdx == -1) {
+                    group.topUnitIdx = i;
+                } else {
+                    const auto& curTop = units[group.topUnitIdx];
+                    const uint8_t tileTerrain = getTerrainByte(u.x, u.y);
+                    const bool isWater = (tileTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+
+                    if (isWater) {
+                        const bool curIsNaval = (curTop.type >= 13 && curTop.type <= 18);
+                        const bool newIsNaval = (u.type >= 13 && u.type <= 18);
+                        if (!curIsNaval && newIsNaval) {
+                            group.topUnitIdx = i;
+                        }
+                    } else {
+                        const bool curFortified = (curTop.order == 5 || curTop.order == 6);
+                        const bool newFortified = (u.order == 5 || u.order == 6);
+                        if (!curFortified && newFortified) {
+                            group.topUnitIdx = i;
+                        }
                     }
                 }
             }
         }
     }
 
+    const auto& units = gameState().getUnits();
     const bool blinkVisible = isSelectionBlinkVisible();
 
     auto getScreenX = [&](float tileCoord) {
@@ -701,6 +718,13 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
     for (const auto& [tileIdx, group] : _tileGroups) {
         if (group.topUnitIdx < 0) continue;
+
+        if (pass == UnitRenderPass::InactiveOnly && group.hasActiveUnit) {
+            continue;
+        }
+        if (pass == UnitRenderPass::ActiveOnly && !group.hasActiveUnit) {
+            continue;
+        }
 
         const bool hasColony = (_colonyTileIndices.find(tileIdx) != _colonyTileIndices.end());
         // Units in colonies are garrisoned and represented by the colony icon, unless active
@@ -740,7 +764,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     }
 
     // Render smooth animating unit at floating interpolated tile coordinates
-    if (_animatingUnitIdx >= 0 && _animatingUnitIdx < static_cast<int>(units.size())) {
+    if (pass != UnitRenderPass::InactiveOnly && _animatingUnitIdx >= 0 && _animatingUnitIdx < static_cast<int>(units.size())) {
         const auto& animUnit = units[_animatingUnitIdx];
         if (animUnit.type != 0xFF) {
             const int screenX0 = getScreenX(_animatingUnitTileX);
@@ -835,11 +859,11 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
 
-    // Draw units on the map
-    renderUnits(renderer, assetManager, fontManager, viewportRect, scaleX, scaleY);
-
-    // Draw dynamic colony labels
+    // Draw dynamic colony labels (population count + colony name)
     renderColonyLabels(renderer, fontManager, viewportRect, scaleX, scaleY);
+
+    // Draw all units (inactive and active flashing units) above colony labels
+    renderUnits(renderer, assetManager, fontManager, viewportRect, scaleX, scaleY, UnitRenderPass::All);
 
     // Draw selection frame on top
     const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)));

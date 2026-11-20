@@ -457,13 +457,13 @@ void ColonyMiddleSectionWidget::renderHarborPier(
         // Unavailable cargo hold: Sprite 122 (wooden crate with diagonal X)
         _screen.drawSprite(renderer, "ICONS.SS", 122, slotX, slotY, scaleX, scaleY);
       } else {
-        if (s < activeUnit.holdsOccupied && activeUnit.cargoHold[s] > 0) {
+        if (activeUnit.cargoHold[s] > 0) {
           uint8_t qty = activeUnit.cargoHold[s];
           uint8_t cargoType = activeUnit.getCargoItem(s);
           size_t resSprite = (qty >= 100) ? (22 + cargoType) : (38 + cargoType);
           _screen.drawSprite(renderer, "ICONS.SS", resSprite, slotX + 1, slotY,
                              scaleX, scaleY);
-        } else if (s < activeUnit.holdsOccupied && passengerIdx < contained.size()) {
+        } else if (passengerIdx < contained.size()) {
           int pUnitIdx = contained[passengerIdx++];
           const auto &pu = _screen._gameState->getUnits()[pUnitIdx];
           int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);

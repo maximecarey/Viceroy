@@ -31,28 +31,4 @@ void StaticBackgroundScreen::render(SDL_Renderer* renderer) {
     drawTextVirtual("Press Enter or Escape to return", 160, 182, getColor(PaletteIndex::TextGreen), FontType::Tiny, TextAlign::Center);
 }
 
-TerrainInfoScreen::TerrainInfoScreen()
-    : StaticBackgroundScreen("Terrain Information", "WOODPANL.PIK") {}
-
-ReligiousAdviserScreen::ReligiousAdviserScreen()
-    : StaticBackgroundScreen("Religious Adviser", "REPORT2.PIK") {}
-
-EconomicAdviserScreen::EconomicAdviserScreen()
-    : StaticBackgroundScreen("Economic Adviser", "REPORT5.PIK") {}
-
-ColonyAdviserScreen::ColonyAdviserScreen()
-    : StaticBackgroundScreen("Colony Adviser", "REPORT6.PIK") {}
-
-NavalAdviserScreen::NavalAdviserScreen()
-    : StaticBackgroundScreen("Naval Adviser", "REPORT7.PIK") {}
-
-ForeignAffairsScreen::ForeignAffairsScreen()
-    : StaticBackgroundScreen("Foreign Affairs Adviser", "REPORT8.PIK") {}
-
-IndianAdviserScreen::IndianAdviserScreen()
-    : StaticBackgroundScreen("Indian Adviser", "REPORT1.PIK") {}
-
-ScoreScreen::ScoreScreen()
-    : StaticBackgroundScreen("Colonization Score", "WOODPAN2.PIK") {}
-
 } // namespace Viceroy

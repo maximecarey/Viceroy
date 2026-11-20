@@ -162,37 +162,62 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
       }
     }
 
-    // Standard dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
-    // with portrait anchored above it overlapping by overlapY pixels
-    int portraitY = dialogY - (ph - overlapY);
-    if (portraitY < 2) {
-      int shift = 2 - portraitY;
-      portraitY += shift;
-      dialogY += shift;
-    }
-
-        // Center portrait horizontally above the dialog box
-        int portraitX = dialogX + (origWidth - pw) / 2;
-        if (portraitX < 2) {
-            int shift = 2 - portraitX;
-            portraitX += shift;
-            dialogX += shift;
-        } else if (portraitX + pw > ORIGINAL_WIDTH - 2) {
-            int shift = (portraitX + pw) - (ORIGINAL_WIDTH - 2);
-            portraitX -= shift;
-            dialogX -= shift;
+    bool isIndianLeader = (dialog.getPortraitAsset().rfind("IND", 0) == 0) || (ph > 140);
+    if (isIndianLeader) {
+      // Indian chiefs stand full-figure on the left side of the screen
+      // with speech dialog positioned on the right side overlapping behind chief arm
+      int portraitX = 10;
+      int portraitY = std::max(6, (ORIGINAL_HEIGHT - ph) / 2);
+      if (!dialog.getX().has_value()) {
+        dialogX = portraitX + pw - 9;
+        if (dialogX + origWidth > ORIGINAL_WIDTH - 4) {
+          dialogX = ORIGINAL_WIDTH - 4 - origWidth;
         }
+      }
+      if (!dialog.getY().has_value()) {
+        dialogY = (ORIGINAL_HEIGHT - origHeight) / 2;
+      }
 
-        layout.dialogX = scaleX(dialogX);
-        layout.dialogY = scaleY(dialogY);
-        layout.portraitX = scaleX(portraitX);
-        layout.portraitY = scaleY(portraitY);
-        layout.portraitWidth = scaleX(pw);
-        layout.portraitHeight = scaleY(ph);
-        layout.hasPortrait = true;
+      layout.dialogX = scaleX(dialogX);
+      layout.dialogY = scaleY(dialogY);
+      layout.portraitX = scaleX(portraitX);
+      layout.portraitY = scaleY(portraitY);
+      layout.portraitWidth = scaleX(pw);
+      layout.portraitHeight = scaleY(ph);
+      layout.hasPortrait = true;
     } else {
-        layout.hasPortrait = false;
+      // Standard advisor dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
+      // with bust portrait anchored above it overlapping by overlapY pixels
+      int portraitY = dialogY - (ph - overlapY);
+      if (portraitY < 2) {
+        int shift = 2 - portraitY;
+        portraitY += shift;
+        dialogY += shift;
+      }
+
+      // Center portrait horizontally above the dialog box
+      int portraitX = dialogX + (origWidth - pw) / 2;
+      if (portraitX < 2) {
+        int shift = 2 - portraitX;
+        portraitX += shift;
+        dialogX += shift;
+      } else if (portraitX + pw > ORIGINAL_WIDTH - 2) {
+        int shift = (portraitX + pw) - (ORIGINAL_WIDTH - 2);
+        portraitX -= shift;
+        dialogX -= shift;
+      }
+
+      layout.dialogX = scaleX(dialogX);
+      layout.dialogY = scaleY(dialogY);
+      layout.portraitX = scaleX(portraitX);
+      layout.portraitY = scaleY(portraitY);
+      layout.portraitWidth = scaleX(pw);
+      layout.portraitHeight = scaleY(ph);
+      layout.hasPortrait = true;
     }
+  } else {
+    layout.hasPortrait = false;
+  }
 
   int scaledTextPadding = scaleX(TEXT_PADDING);
   int scaledMenuPadding = scaleX(MENU_PADDING);

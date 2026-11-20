@@ -23,44 +23,4 @@ private:
     std::string _backgroundAsset;
 };
 
-class TerrainInfoScreen : public StaticBackgroundScreen {
-public:
-    TerrainInfoScreen();
-};
-
-class ReligiousAdviserScreen : public StaticBackgroundScreen {
-public:
-    ReligiousAdviserScreen();
-};
-
-class EconomicAdviserScreen : public StaticBackgroundScreen {
-public:
-    EconomicAdviserScreen();
-};
-
-class ColonyAdviserScreen : public StaticBackgroundScreen {
-public:
-    ColonyAdviserScreen();
-};
-
-class NavalAdviserScreen : public StaticBackgroundScreen {
-public:
-    NavalAdviserScreen();
-};
-
-class ForeignAffairsScreen : public StaticBackgroundScreen {
-public:
-    ForeignAffairsScreen();
-};
-
-class IndianAdviserScreen : public StaticBackgroundScreen {
-public:
-    IndianAdviserScreen();
-};
-
-class ScoreScreen : public StaticBackgroundScreen {
-public:
-    ScoreScreen();
-};
-
 } // namespace Viceroy
