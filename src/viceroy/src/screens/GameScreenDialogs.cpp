@@ -1,15 +1,21 @@
 #include "screens/GameScreen.h"
 #include "screens/DeclarationSignatureScreen.h"
+#include "screens/EditTradeRouteScreen.h"
 #include "managers/SoundManager.h"
 #include "UnitActionSystem.h"
 #include "game/MovementSystem.h"
+#include "game/TradeRouteSystem.h"
 #include "game/UnitSelectionDialog.h"
+#include "models/Colony.h"
+#include "rendering/LabelManager.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/WindowFrameRenderer.h"
 #include "rendering/TileRenderer.h"
 #include "PaletteConstants.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
 #include <iostream>
 
@@ -544,16 +550,560 @@ void GameScreen::openTravelPlaceDialog() {
     openDialogByName(kTravelPlaceDialog);
 }
 
+void GameScreen::enqueueStatusMessages(const std::vector<std::string>& msgs) {
+    for (const auto& msg : msgs) {
+        if (!msg.empty()) {
+            _statusMessageQueue.push_back(msg);
+        }
+    }
+    if (_activeStatusMessage.empty() && !_statusMessageQueue.empty()) {
+        _activeStatusMessage = std::move(_statusMessageQueue.front());
+        _statusMessageQueue.pop_front();
+        _statusMessageTimer = 2.5f;
+    }
+}
+
+void GameScreen::showStatusMessage(const std::string& msg) {
+    if (msg.empty()) return;
+    _activeStatusMessage = msg;
+    _statusMessageTimer = 2.5f;
+}
+
+void GameScreen::openPaginatedTradeColonyDialog(
+    const std::string& dialogName,
+    int number0,
+    const std::vector<uint16_t>& dests,
+    size_t pageStart,
+    std::function<void(uint16_t)> onPicked
+) {
+    if (!getDialogManager() || dests.empty()) return;
+
+    DialogSpec spec;
+    spec.name = dialogName;
+    spec.width = 190;
+    spec.smallFont = true;
+    spec.compactOptionSpacing = true;
+    if (const auto* entry = getDialogManager()->getEntry(dialogName)) {
+        for (const auto& line : entry->lines) {
+            spec.lines.push_back(line.getFormattedText());
+        }
+        if (entry->ui.width.has_value()) {
+            spec.width = entry->ui.width;
+        }
+    }
+
+    constexpr size_t kPageSize = 10;
+    const size_t total = dests.size();
+    const size_t safeStart = (pageStart < total) ? pageStart : 0;
+    const size_t endIdx = std::min(total, safeStart + kPageSize);
+    const int humanNation = std::max(0, gameState().getHumanPlayerIndex());
+    const Colonize::GameData emptyGd;
+    const Colonize::GameData& refGd = getGameData() ? *getGameData() : emptyGd;
+
+    std::vector<uint16_t> optDests;
+    for (size_t i = safeStart; i < endIdx; ++i) {
+        DialogSpec::Option opt;
+        opt.text = TradeRouteSystem::formatDestinationName(
+            gameState(), refGd, static_cast<uint8_t>(humanNation), dests[i]);
+        opt.enabled = true;
+        spec.options.push_back(std::move(opt));
+        optDests.push_back(dests[i]);
+    }
+
+    bool hasMore = false;
+    size_t nextStart = 0;
+    if (total > kPageSize) {
+        hasMore = true;
+        nextStart = (endIdx < total) ? endIdx : 0;
+        std::string moreLabel = "+ More +";
+        if (getLabelManager()) {
+            std::string s = getLabelManager()->getLabel("MISC", 105);
+            if (!s.empty()) moreLabel = s;
+        } else if (getGameData()) {
+            const auto lines = getGameData()->getLabelSectionLines("MISC");
+            if (105 < lines.size() && !lines[105].empty()) moreLabel = lines[105];
+        }
+        DialogSpec::Option moreOpt;
+        moreOpt.text = moreLabel;
+        moreOpt.enabled = true;
+        spec.options.push_back(std::move(moreOpt));
+    }
+
+    spec.optionActivatedCallback = [this, dialogName, number0, dests, optDests, hasMore, nextStart, onPicked](Dialog&, int optIdx) {
+        if (optIdx < 0) return;
+        if (optIdx < static_cast<int>(optDests.size())) {
+            onPicked(optDests[static_cast<size_t>(optIdx)]);
+        } else if (hasMore && optIdx == static_cast<int>(optDests.size())) {
+            openPaginatedTradeColonyDialog(dialogName, number0, dests, nextStart, onPicked);
+        }
+    };
+
+    auto dlg = getDialogManager()->createDialog(spec);
+    if (!dlg) return;
+    if (number0 > 0) {
+        dlg->setPlaceholder("%NUMBER0", std::to_string(number0));
+    }
+    if (_activeDialog) {
+        _pendingDialog = std::move(dlg);
+    } else {
+        _activeDialog = std::move(dlg);
+    }
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::openTradeRouteCreateStop1Dialog(
+    uint16_t stop0Dest,
+    uint8_t routeType,
+    const std::string& routeName,
+    size_t /*pageStart*/
+) {
+    const int human = std::max(0, gameState().getHumanPlayerIndex());
+    auto validDests = TradeRouteSystem::getValidDestinations(
+        gameState(), static_cast<uint8_t>(human), routeType, static_cast<int>(stop0Dest));
+    if (validDests.empty()) {
+        return;
+    }
+
+    openPaginatedTradeColonyDialog(
+        kTradeStartDialog,
+        2,
+        validDests,
+        0,
+        [this, stop0Dest, routeType, routeName](uint16_t stop1Dest) {
+            const int newIdx = TradeRouteSystem::createTradeRoute(
+                gameState(), routeName, routeType, stop0Dest, stop1Dest);
+            if (newIdx >= 0) {
+                pushScreen(std::make_unique<EditTradeRouteScreen>(
+                    gameState(), getGameData().get(), newIdx));
+            }
+        }
+    );
+}
+
 void GameScreen::openTradeStartDialog() {
-    openDialogByName(kTradeStartDialog);
+    if (!getDialogManager()) return;
+
+    if (gameState().getTradeRouteCount() >= Colonize::MAX_TRADE_ROUTES) {
+        auto dlg = getDialogManager()->createDialog("TRADEMANY");
+        if (dlg) {
+            dlg->setPlaceholder("%NUMBER0", std::to_string(Colonize::MAX_TRADE_ROUTES));
+            dlg->setOptionActivatedCallback([this](Dialog&, int) {
+                closeActiveDialog();
+            });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    const int humanNation = std::max(0, gameState().getHumanPlayerIndex());
+    std::vector<uint16_t> colonies;
+    for (size_t i = 0; i < gameState().getColonies().size(); ++i) {
+        if (gameState().getColonies()[i].nation == static_cast<uint8_t>(humanNation)) {
+            colonies.push_back(static_cast<uint16_t>(i));
+        }
+    }
+    if (colonies.empty()) {
+        auto dlg = getDialogManager()->createDialog("TRADENONE");
+        if (dlg) {
+            dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    openPaginatedTradeColonyDialog(
+        kTradeStartDialog,
+        1,
+        colonies,
+        0,
+        [this](uint16_t stop0Dest) {
+            auto promptRouteName = [this, stop0Dest](uint8_t routeType) {
+                const Colonize::GameData emptyGd;
+                const Colonize::GameData& refGd = getGameData() ? *getGameData() : emptyGd;
+                const std::string suggestedName = TradeRouteSystem::generateDefaultRouteName(
+                    gameState(), refGd, stop0Dest);
+                auto nameDlg = getDialogManager()->createDialog("TRADENAME");
+                if (!nameDlg) return;
+                nameDlg->setInputText(suggestedName);
+                nameDlg->setOptionActivatedCallback([this, stop0Dest, routeType, suggestedName](Dialog& d, int) {
+                    std::string chosen = d.getInputText();
+                    while (!chosen.empty() && chosen.back() == ' ') chosen.pop_back();
+                    if (chosen.empty()) chosen = suggestedName;
+                    openTradeRouteCreateStop1Dialog(stop0Dest, routeType, chosen, 0);
+                });
+                _pendingDialog = std::move(nameDlg);
+            };
+
+            if (TradeRouteSystem::isColonyCoastal(gameState(), static_cast<int>(stop0Dest))) {
+                auto typeDlg = getDialogManager()->createDialog("TRADETYPE");
+                if (typeDlg) {
+                    typeDlg->setOptionActivatedCallback([promptRouteName](Dialog&, int opt) {
+                        const uint8_t rType = (opt == 0) ? 1 : 0; // 0 = Sea route, 1 = Land route
+                        promptRouteName(rType);
+                    });
+                    _pendingDialog = std::move(typeDlg);
+                    return;
+                }
+            }
+            promptRouteName(0);
+        }
+    );
 }
 
 void GameScreen::openTradeSelectDialog() {
-    openDialogByName(kTradeSelectDialog);
+    if (!getDialogManager()) return;
+    const uint16_t count = gameState().getTradeRouteCount();
+    if (count == 0) {
+        auto dlg = getDialogManager()->createDialog("TRADENONE");
+        if (dlg) {
+            dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    DialogSpec spec;
+    spec.name = kTradeSelectDialog;
+    spec.width = 190;
+    spec.smallFont = true;
+    spec.compactOptionSpacing = true;
+    if (const auto* entry = getDialogManager()->getEntry(kTradeSelectDialog)) {
+        for (const auto& line : entry->lines) {
+            spec.lines.push_back(line.getFormattedText());
+        }
+        if (entry->ui.width.has_value()) spec.width = entry->ui.width;
+    }
+    for (uint16_t i = 0; i < count; ++i) {
+        if (const auto* r = gameState().getTradeRoute(i)) {
+            DialogSpec::Option opt;
+            opt.text = r->name;
+            opt.enabled = true;
+            spec.options.push_back(std::move(opt));
+        }
+    }
+    spec.optionActivatedCallback = [this](Dialog&, int opt) {
+        if (opt >= 0 && opt < static_cast<int>(gameState().getTradeRouteCount())) {
+            pushScreen(std::make_unique<EditTradeRouteScreen>(
+                gameState(), getGameData().get(), opt));
+        }
+    };
+    _activeDialog = getDialogManager()->createDialog(spec);
+    _mapViewport.markMapDirty();
 }
 
 void GameScreen::openTradeDeleteDialog() {
-    openDialogByName(kTradeDeleteDialog);
+    if (!getDialogManager()) return;
+    const uint16_t count = gameState().getTradeRouteCount();
+    if (count == 0) {
+        auto dlg = getDialogManager()->createDialog("TRADENONE");
+        if (dlg) {
+            dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    DialogSpec spec;
+    spec.name = kTradeDeleteDialog;
+    spec.width = 190;
+    spec.smallFont = true;
+    spec.compactOptionSpacing = true;
+    if (const auto* entry = getDialogManager()->getEntry(kTradeDeleteDialog)) {
+        for (const auto& line : entry->lines) {
+            spec.lines.push_back(line.getFormattedText());
+        }
+        if (entry->ui.width.has_value()) spec.width = entry->ui.width;
+    }
+    for (uint16_t i = 0; i < count; ++i) {
+        if (const auto* r = gameState().getTradeRoute(i)) {
+            DialogSpec::Option opt;
+            opt.text = r->name;
+            opt.enabled = true;
+            spec.options.push_back(std::move(opt));
+        }
+    }
+    spec.optionActivatedCallback = [this](Dialog&, int routeIdx) {
+        const auto* route = gameState().getTradeRoute(routeIdx);
+        if (!route) return;
+        auto sureDlg = getDialogManager()->createDialog("SUREDELETE");
+        if (!sureDlg) return;
+        sureDlg->setPlaceholder("%STRING0", route->name);
+        sureDlg->setOptionActivatedCallback([this, routeIdx](Dialog&, int confirmOpt) {
+            if (confirmOpt == 0) {
+                const Colonize::GameData emptyGd;
+                const Colonize::GameData& refGd = getGameData() ? *getGameData() : emptyGd;
+                TradeRouteSystem::deleteTradeRoute(gameState(), refGd, routeIdx);
+                _mapViewport.markMapDirty();
+            }
+        });
+        _pendingDialog = std::move(sureDlg);
+    };
+    _activeDialog = getDialogManager()->createDialog(spec);
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::openBeginTradeRouteDialog() {
+    if (!getDialogManager() || !getGameData()) return;
+    const int active = gameState().getActiveUnitIndex();
+    const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) {
+        return;
+    }
+
+    const uint16_t count = gameState().getTradeRouteCount();
+    if (count == 0) {
+        auto dlg = getDialogManager()->createDialog("TRADENONE");
+        if (dlg) {
+            dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    const uint8_t wantType = TradeRouteSystem::isSeaUnit(*getGameData(), u->type) ? 1 : 0;
+    std::vector<int> matchingIndices;
+    for (uint16_t i = 0; i < count; ++i) {
+        if (const auto* r = gameState().getTradeRoute(i)) {
+            if (r->type == wantType) {
+                matchingIndices.push_back(static_cast<int>(i));
+            }
+        }
+    }
+
+    if (matchingIndices.empty()) {
+        auto dlg = getDialogManager()->createDialog("TRADENONE2");
+        if (dlg) {
+            std::string typeWord = wantType ? "sea" : "land";
+            const size_t labelIdx = wantType ? 3 : 4;
+            if (getLabelManager()) {
+                std::string s = getLabelManager()->getLabel("ROUTE", labelIdx);
+                if (!s.empty()) typeWord = s;
+            } else {
+                const auto lines = getGameData()->getLabelSectionLines("ROUTE");
+                if (labelIdx < lines.size() && !lines[labelIdx].empty()) typeWord = lines[labelIdx];
+            }
+            std::transform(typeWord.begin(), typeWord.end(), typeWord.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            dlg->setPlaceholder("%STRING0", typeWord);
+            dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+        }
+        return;
+    }
+
+    DialogSpec spec;
+    spec.name = kTradeSelectDialog;
+    spec.width = 190;
+    spec.smallFont = true;
+    spec.compactOptionSpacing = true;
+    if (const auto* entry = getDialogManager()->getEntry(kTradeSelectDialog)) {
+        for (const auto& line : entry->lines) {
+            spec.lines.push_back(line.getFormattedText());
+        }
+        if (entry->ui.width.has_value()) spec.width = entry->ui.width;
+    }
+    for (int rIdx : matchingIndices) {
+        if (const auto* r = gameState().getTradeRoute(rIdx)) {
+            DialogSpec::Option opt;
+            opt.text = r->name;
+            opt.enabled = true;
+            spec.options.push_back(std::move(opt));
+        }
+    }
+
+    spec.optionActivatedCallback = [this, active, wantType, matchingIndices](Dialog&, int opt) {
+        if (opt < 0 || opt >= static_cast<int>(matchingIndices.size())) return;
+        const int chosenRouteIdx = matchingIndices[static_cast<size_t>(opt)];
+        const auto* route = gameState().getTradeRoute(chosenRouteIdx);
+        if (!route || route->entries == 0) return;
+
+        const std::string stopDlgName = wantType ? kSailPortDialog : kTravelPlaceDialog;
+        DialogSpec stopSpec;
+        stopSpec.name = stopDlgName;
+        stopSpec.width = 190;
+        if (const auto* entry = getDialogManager()->getEntry(stopDlgName)) {
+            for (const auto& line : entry->lines) {
+                stopSpec.lines.push_back(line.getFormattedText());
+            }
+            if (entry->ui.width.has_value()) stopSpec.width = entry->ui.width;
+        }
+        const uint8_t nation = gameState().getUnit(active) ? gameState().getUnit(active)->owner : 0;
+        for (uint8_t s = 0; s < route->entries; ++s) {
+            DialogSpec::Option sOpt;
+            sOpt.text = TradeRouteSystem::formatDestinationName(
+                gameState(), *getGameData(), nation, route->entry[s].destination);
+            sOpt.enabled = true;
+            stopSpec.options.push_back(std::move(sOpt));
+        }
+        stopSpec.optionActivatedCallback = [this, active, chosenRouteIdx](Dialog&, int stopIdx) {
+            if (!getGameData()) return;
+            if (!TradeRouteSystem::assignUnitToTradeRoute(gameState(), active, chosenRouteIdx, stopIdx)) {
+                return;
+            }
+            const auto execRes = TradeRouteSystem::executeUnitTradeRoute(gameState(), *getGameData(), active, true);
+            if (execRes.routeLoopTriggered) {
+                auto loopDlg = getDialogManager()->createDialog("ROUTELOOP");
+                if (loopDlg) {
+                    loopDlg->setPlaceholder("%STRING0", execRes.routeName);
+                    loopDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        closeActiveDialog();
+                        focusNextMovableUnit();
+                    });
+                    _pendingDialog = std::move(loopDlg);
+                }
+            } else if (execRes.revolutionBlockedEurope) {
+                auto revDlg = getDialogManager()->createDialog("EUROPENOTLEAVE");
+                if (revDlg) {
+                    revDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                        closeActiveDialog();
+                        focusNextMovableUnit();
+                    });
+                    _pendingDialog = std::move(revDlg);
+                }
+            } else {
+                focusNextMovableUnit();
+                _mapViewport.markMapDirty();
+            }
+        };
+        _pendingDialog = getDialogManager()->createDialog(stopSpec);
+    };
+
+    _activeDialog = getDialogManager()->createDialog(spec);
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::openOverboardDialog() {
+    if (!getDialogManager() || !getGameData()) return;
+    const int active = gameState().getActiveUnitIndex();
+    const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
+
+    std::vector<int> holdSlots;
+    DialogSpec spec;
+    spec.name = "OVERBOARD";
+    spec.width = 190;
+    if (const auto* entry = getDialogManager()->getEntry("OVERBOARD")) {
+        for (const auto& line : entry->lines) {
+            spec.lines.push_back(line.getFormattedText());
+        }
+        if (entry->ui.width.has_value()) spec.width = entry->ui.width;
+    }
+
+    for (int s = 0; s < 6; ++s) {
+        if (u->cargoHold[s] == 0) continue;
+        const uint8_t cargoIdx = u->getCargoItem(s);
+        std::string cName = (cargoIdx < getGameData()->getCargos().size())
+            ? getGameData()->getCargos()[cargoIdx].name : "";
+        DialogSpec::Option opt;
+        opt.text = std::to_string(u->cargoHold[s]) + " " + cName;
+        opt.enabled = true;
+        spec.options.push_back(std::move(opt));
+        holdSlots.push_back(s);
+    }
+
+    if (holdSlots.empty()) return;
+
+    spec.optionActivatedCallback = [this, active, holdSlots](Dialog&, int optIdx) {
+        if (!getGameData() || optIdx < 0 || optIdx >= static_cast<int>(holdSlots.size())) return;
+        TradeRouteSystem::dumpCargoHoldOverboard(
+            gameState(), *getGameData(), active, holdSlots[static_cast<size_t>(optIdx)]);
+        _mapViewport.markMapDirty();
+    };
+    _activeDialog = getDialogManager()->createDialog(spec);
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::handleLoadCargoAction() {
+    if (!getGameData()) return;
+    const int active = gameState().getActiveUnitIndex();
+    const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
+
+    int colIdx = -1;
+    const auto& colonies = gameState().getColonies();
+    for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+        if (colonies[i].x == u->x && colonies[i].y == u->y && colonies[i].nation == u->owner) {
+            colIdx = i;
+            break;
+        }
+    }
+    if (colIdx < 0) return;
+
+    const int loaded = TradeRouteSystem::autoLoadBestCargoAtColony(gameState(), *getGameData(), active, colIdx);
+    if (loaded < 0) {
+        std::string msg = "No cargo ready for transport!";
+        if (getLabelManager()) {
+            std::string s = getLabelManager()->getLabel("MISC", 20);
+            if (!s.empty()) msg = s;
+        } else {
+            const auto lines = getGameData()->getLabelSectionLines("MISC");
+            if (20 < lines.size() && !lines[20].empty()) msg = lines[20];
+        }
+        showStatusMessage(msg);
+    }
+    _mapViewport.markMapDirty();
+}
+
+void GameScreen::handleUnloadCargoAction() {
+    if (!getGameData()) return;
+    const int active = gameState().getActiveUnitIndex();
+    const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
+
+    int colIdx = -1;
+    const auto& colonies = gameState().getColonies();
+    for (int i = 0; i < static_cast<int>(colonies.size()); ++i) {
+        if (colonies[i].x == u->x && colonies[i].y == u->y && colonies[i].nation == u->owner) {
+            colIdx = i;
+            break;
+        }
+    }
+    if (colIdx < 0) return;
+
+    const int bestSlot = TradeRouteSystem::findBestHoldToUnloadAtColony(gameState(), *getGameData(), active);
+    if (bestSlot < 0) return;
+
+    auto* col = gameState().getColony(colIdx);
+    if (!col) return;
+
+    const uint8_t cargoIdx = u->getCargoItem(bestSlot);
+    const uint8_t qty = u->cargoHold[bestSlot];
+    const int cap = Colony::getWarehouseCapacity(*col);
+
+    if (cargoIdx != 0 && col->stock[cargoIdx] + qty > cap && col->buildings.customHouse == 0 && getDialogManager()) {
+        auto dlg = getDialogManager()->createDialog("WAREHOUSEFULL");
+        if (dlg) {
+            const std::string cName = (cargoIdx < getGameData()->getCargos().size())
+                ? getGameData()->getCargos()[cargoIdx].name : "";
+            dlg->setPortraitAsset(getAdvisorAsset(AdvisorType::Colony));
+            dlg->setPlaceholder("%STRING0", std::string(col->name));
+            dlg->setPlaceholder("%NUMBER0", std::to_string(col->stock[cargoIdx]));
+            dlg->setPlaceholder("%STRING1", cName);
+            dlg->setPlaceholder("%NUMBER1", std::to_string(cap));
+            dlg->setPlaceholder("%NUMBER2", std::to_string(qty));
+            dlg->setOptionActivatedCallback([this, colIdx, active, bestSlot](Dialog&, int optIdx) {
+                if (optIdx == 1 && getGameData()) {
+                    if (auto* targetCol = gameState().getColony(colIdx)) {
+                        Colony::unloadCargoFromCarrier(*targetCol, gameState(), active, bestSlot, getGameData().get());
+                        _mapViewport.markMapDirty();
+                    }
+                }
+            });
+            _activeDialog = std::move(dlg);
+            _mapViewport.markMapDirty();
+            return;
+        }
+    }
+
+    Colony::unloadCargoFromCarrier(*col, gameState(), active, bestSlot, getGameData().get());
+    _mapViewport.markMapDirty();
 }
 
 void GameScreen::openSureDisbandDialog() {
@@ -1496,7 +2046,7 @@ void GameScreen::presentEstablishMissionDialog(int unitIndex, int villageIndex) 
     auto dialog = getDialogManager()->createDialog(res.dialogName);
     if (!dialog) return;
 
-    dialog->setPortraitAsset("MSS0.SS"); // Religious Advisor portrait
+    dialog->setPortraitAsset(getAdvisorAsset(AdvisorType::Religious)); // Religious Advisor portrait
     const auto& tribes = gameState().getTribes();
     if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
         const auto& v = tribes[villageIndex];
@@ -1531,7 +2081,7 @@ void GameScreen::presentDenounceHeresyDialog(int unitIndex, int villageIndex) {
     auto dialog = getDialogManager()->createDialog(res.dialogName);
     if (!dialog) return;
 
-    dialog->setPortraitAsset("MSS0.SS"); // Religious Advisor portrait
+    dialog->setPortraitAsset(getAdvisorAsset(AdvisorType::Religious)); // Religious Advisor portrait
     dialog->setOptionActivatedCallback([this](Dialog&, int) {
         closeActiveDialog();
         focusNextMovableUnit();

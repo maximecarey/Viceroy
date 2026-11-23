@@ -96,6 +96,7 @@ add_library(viceroy_lib STATIC
     src/screens/DeclarationSignatureScreen.cpp
     src/screens/KingAudienceScreen.cpp
     src/screens/ColonyScreen.cpp
+    src/screens/EditTradeRouteScreen.cpp
     src/models/Colony.cpp
     src/game/MovementSystem.cpp
     src/game/FogOfWarSystem.cpp
@@ -106,6 +107,7 @@ add_library(viceroy_lib STATIC
     src/game/CongressSystem.cpp
     src/game/NativeSystem.cpp
     src/game/CombatSystem.cpp
+    src/game/TradeRouteSystem.cpp
 )
 
 add_dependencies(viceroy_lib viceroy_version)

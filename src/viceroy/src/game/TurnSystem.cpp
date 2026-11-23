@@ -4,8 +4,10 @@
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/FogOfWarSystem.h"
+#include "game/TradeRouteSystem.h"
 #include "models/Colony.h"
 #include <algorithm>
+#include <cstring>
 
 namespace Viceroy {
 
@@ -72,7 +74,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
         int toriesPre = static_cast<int>(col.population) - (static_cast<int>(col.population) * solPctPre / 100);
         bool inefficientPre = (col.population >= 6 && toriesPre >= 6);
 
-        // Save pre-turn deltas for food warning checks
+        // Save pre-turn stock and deltas for food & cargo-ready checks
+        int16_t prevStock[16];
+        std::memcpy(prevStock, col.stock, sizeof(prevStock));
         auto deltas = Colony::calculateTurnProduction(col, state, &gameData);
 
         // Apply turn production to cargo stocks, hammers, and bell accumulation
@@ -154,6 +158,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             int toolsReq = Colony::getProjectToolsRequired(prodIdx, &gameData);
             if (col.hammers >= cost) {
                 if (prodIdx < 42 && Colony::hasBuilding(col.buildings, prodIdx)) {
+                    Colony::setFlashChangeButton(col, true);
                     if (isHumanColony) {
                         TurnAlert alert;
                         alert.kind = TurnAlertKind::AlreadyHave;
@@ -184,35 +189,70 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             result.alerts.push_back(alert);
                         }
                     } else {
-                        if (toolsReq > 0) {
-                            col.stock[toolsIdx] -= static_cast<int16_t>(toolsReq);
+                        bool blockedByWagonCap = false;
+                        int colonyCount = 0;
+                        if (prodIdx >= 42 &&
+                            Colony::getProjectUnitType(prodIdx) == Colonize::UnitType::WagonTrain) {
+                            int wagonCount = 0;
+                            for (const auto& c : state.getColonies()) {
+                                if (c.nation == col.nation) colonyCount++;
+                            }
+                            for (const auto& u : state.getUnits()) {
+                                if (u.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain) &&
+                                    u.owner == col.nation) {
+                                    wagonCount++;
+                                }
+                            }
+                            if (wagonCount >= colonyCount) {
+                                blockedByWagonCap = true;
+                            }
                         }
-                        col.hammers = 0;
-                        std::string projName = Colony::getProjectName(prodIdx, &gameData);
-                        if (prodIdx < 42) {
-                            Colony::applyBuildingUpgrade(col.buildings, prodIdx);
-                        } else {
-                            Colonize::UnitData unit{};
-                            unit.x = col.x;
-                            unit.y = col.y;
-                            unit.owner = col.nation;
-                            unit.moves = 0;
-                            unit.order = 0;
-                            unit.type = static_cast<uint8_t>(Colony::getProjectUnitType(prodIdx));
-                            state.addUnit(unit);
-                        }
-                        col.buildingInProduction = 255;
 
-                        if (isHumanColony) {
-                            TurnAlert alert;
-                            alert.kind = TurnAlertKind::BuildingCompleted;
-                            alert.dialogName = "BUILT";
-                            alert.placeholderString0 = std::string(col.name);
-                            alert.placeholderString1 = projName;
-                            alert.colonyIndex = static_cast<int>(cIdx);
-                            alert.tileX = col.x;
-                            alert.tileY = col.y;
-                            result.alerts.push_back(alert);
+                        if (blockedByWagonCap) {
+                            Colony::setFlashChangeButton(col, true);
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::NoMoreWagons;
+                                alert.dialogName = "NOMOREWAGONS";
+                                alert.placeholderString0 = std::string(col.name);
+                                alert.placeholderNumber0 = static_cast<uint32_t>(colonyCount);
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
+                        } else {
+                            if (toolsReq > 0) {
+                                col.stock[toolsIdx] -= static_cast<int16_t>(toolsReq);
+                            }
+                            col.hammers = 0;
+                            std::string projName = Colony::getProjectName(prodIdx, &gameData);
+                            if (prodIdx < 42) {
+                                Colony::applyBuildingUpgrade(col.buildings, prodIdx);
+                            } else {
+                                Colonize::UnitData unit{};
+                                unit.x = col.x;
+                                unit.y = col.y;
+                                unit.owner = col.nation;
+                                unit.moves = 0;
+                                unit.order = 0;
+                                unit.type = static_cast<uint8_t>(Colony::getProjectUnitType(prodIdx));
+                                state.addUnit(unit);
+                            }
+                            col.buildingInProduction = 255;
+                            Colony::setFlashChangeButton(col, true);
+
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::BuildingCompleted;
+                                alert.dialogName = "BUILT";
+                                alert.placeholderString0 = std::string(col.name);
+                                alert.placeholderString1 = projName;
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
                         }
                     }
                 }
@@ -375,31 +415,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             result.alerts.push_back(alert);
         }
 
-        // D. Warehouse capacity & Cargo spoilage (exempt if Custom House built; Cargo 0 / Food exempt per FUN_2810_0000:0x2E727)
-        if (col.buildings.customHouse == 0) {
-            const int cap = Colony::getWarehouseCapacity(col);
-            for (int s = 1; s < 16; ++s) {
-                if (col.stock[s] > cap) {
-                    int excess = col.stock[s] - cap;
-                    col.stock[s] = static_cast<int16_t>(cap);
-                    if (isHumanColony) {
-                        TurnAlert alert;
-                        alert.kind = TurnAlertKind::WarehouseExceeded;
-                        alert.dialogName = (col.buildings.warehouse >= 2) ? "SPOIL3" : "SPOIL1";
-                        alert.placeholderString0 = std::string(col.name);
-                        alert.placeholderNumber0 = excess;
-                        alert.placeholderString1 = (s < static_cast<int>(gameData.getCargos().size()))
-                            ? gameData.getCargos()[s].name : "Goods";
-                        alert.colonyIndex = static_cast<int>(cIdx);
-                        alert.tileX = col.x;
-                        alert.tileY = col.y;
-                        result.alerts.push_back(alert);
-                    }
-                }
-            }
-        }
-
-        // E. Custom House automated export (Story 7.4 & manual pp. 58, 87)
+        // D. Custom House automated export (runs BEFORE spoilage; bypasses boycotts; 0% rev tax)
         if (col.buildings.customHouse > 0 && col.nation < 4) {
             uint16_t customHouseBits = 0;
             std::memcpy(&customHouseBits, &col.customHouse, sizeof(uint16_t));
@@ -408,24 +424,97 @@ TurnExecutionResult TurnSystem::advanceTurn(
             const int taxRate = isRev ? 0 : state.getTaxRate(nat);
 
             for (int s = 1; s < 16; ++s) {
-                if (((customHouseBits >> s) & 1) != 0 && col.stock[s] > 0) {
-                    const int exportAmount = std::min<int>(col.stock[s], 100);
-                    const int unitPrice = state.getEuroPrice(nat, static_cast<Colonize::CargoType>(s));
+                if (((customHouseBits >> s) & 1) != 0 && col.stock[s] >= 100) {
+                    const int exportAmount = col.stock[s] - 50;
+                    const auto cargoType = static_cast<Colonize::CargoType>(s);
+                    const int unitPrice = TradeRouteSystem::getEuroBidPrice(state, nat, cargoType);
                     if (unitPrice > 0) {
-                        int grossRevenue = (exportAmount * unitPrice);
-                        int netRevenue = 0;
-                        if (isRev) {
-                            // Story 7.4: Net income reduced to 50% during revolution due to smuggling/tariffs
-                            netRevenue = grossRevenue / 2;
-                        } else {
-                            netRevenue = (grossRevenue * (100 - taxRate)) / 100;
+                        const int grossRevenue = exportAmount * unitPrice;
+                        const int tax = (grossRevenue * taxRate) / 100;
+                        const int netRevenue = grossRevenue - tax;
+                        col.stock[s] = 50;
+                        state.setGold(nat, state.getGold(nat) + static_cast<uint32_t>(netRevenue));
+                        state.setTradeGold(nat, cargoType, state.getTradeGold(nat, cargoType) + grossRevenue);
+                        TradeRouteSystem::applyMarketVolumeDrift(state, gameData, nat, cargoType, exportAmount);
+
+                        if (isHumanColony) {
+                            const auto& misc = gameData.getLabelSectionLines("MISC");
+                            const auto& cmsg = gameData.getLabelSectionLines("CMESSAGE");
+                            const std::string sellsWord = (47 < misc.size()) ? misc[47] : "sells";
+                            const std::string forWord = (48 < misc.size()) ? misc[48] : "for";
+                            const std::string taxWord = (17 < cmsg.size()) ? cmsg[17] : "% Tax:";
+                            const std::string netWord = (18 < cmsg.size()) ? cmsg[18] : ". Net:";
+                            const std::string cargoName = (s < static_cast<int>(gameData.getCargos().size()))
+                                ? gameData.getCargos()[s].name : "Goods";
+                            std::string msg = std::string(col.name) + " " + sellsWord + " " +
+                                              std::to_string(exportAmount) + " " + cargoName + " " +
+                                              forWord + " " + std::to_string(grossRevenue);
+                            if (taxRate > 0) {
+                                msg += " (" + std::to_string(taxRate) + taxWord + " " +
+                                       std::to_string(tax) + netWord + " " +
+                                       std::to_string(netRevenue) + ")";
+                            }
+                            result.statusMessages.push_back(std::move(msg));
                         }
-                        col.stock[s] = static_cast<int16_t>(col.stock[s] - exportAmount);
-                        state.setGold(nat, state.getGold(nat) + netRevenue);
-                        state.setTradeTons(nat, static_cast<Colonize::CargoType>(s),
-                            state.getTradeTons(nat, static_cast<Colonize::CargoType>(s)) + exportAmount);
                     }
                 }
+            }
+        }
+
+        // E. Warehouse capacity & Cargo spoilage (runs unconditionally on unexported stock; Food 0 exempt)
+        const int cap = Colony::getWarehouseCapacity(col);
+        int spoiledCount = 0;
+        int lastSpoiledCargo = -1;
+        int lastSpoiledExcess = 0;
+        for (int s = 1; s < 16; ++s) {
+            if (col.stock[s] > cap) {
+                lastSpoiledExcess = col.stock[s] - cap;
+                lastSpoiledCargo = s;
+                col.stock[s] = static_cast<int16_t>(cap);
+                spoiledCount++;
+            }
+        }
+        if (spoiledCount > 0 && isHumanColony) {
+            const bool hasExpansion = (col.buildings.warehouse >= 2);
+            TurnAlert alert;
+            alert.kind = TurnAlertKind::WarehouseExceeded;
+            alert.placeholderString0 = std::string(col.name);
+            alert.colonyIndex = static_cast<int>(cIdx);
+            alert.tileX = col.x;
+            alert.tileY = col.y;
+            if (spoiledCount == 1) {
+                alert.dialogName = hasExpansion ? "SPOIL3" : "SPOIL1";
+                alert.placeholderNumber0 = static_cast<uint32_t>(lastSpoiledExcess);
+                alert.placeholderString1 = (lastSpoiledCargo >= 0 && lastSpoiledCargo < static_cast<int>(gameData.getCargos().size()))
+                    ? gameData.getCargos()[lastSpoiledCargo].name : "Goods";
+            } else {
+                alert.dialogName = hasExpansion ? "SPOIL4" : "SPOIL2";
+            }
+            result.alerts.push_back(alert);
+        }
+
+        // F. New Cargo Ready notifications (@CARGOREADY0..2)
+        if (isHumanColony && state.isReportNewCargosAvailableEnabled()) {
+            for (int s = 1; s < 16; ++s) {
+                const bool hitCap = (col.stock[s] >= cap && prevStock[s] < cap);
+                const bool hitHold = (col.stock[s] >= 100 && prevStock[s] < 100);
+                if (!hitCap && !hitHold) continue;
+
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::CargoReady;
+                alert.placeholderString0 = std::string(col.name);
+                alert.placeholderString1 = (s < static_cast<int>(gameData.getCargos().size()))
+                    ? gameData.getCargos()[s].name : "Goods";
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                if (hitCap) {
+                    alert.dialogName = (col.buildings.warehouse >= 2) ? "CARGOREADY2" : "CARGOREADY1";
+                    alert.placeholderNumber0 = static_cast<uint32_t>(cap);
+                } else {
+                    alert.dialogName = "CARGOREADY0";
+                }
+                result.alerts.push_back(alert);
             }
         }
     }
@@ -473,27 +562,47 @@ TurnExecutionResult TurnSystem::advanceTurn(
         const auto transitState = u.getEuropeTransitState();
         const int turns = u.getTransitTurns();
 
-        if (transitState == Colonize::EuropeTransitState::BoundForEurope) {
-            if (turns > 1) {
-                u.setTransitTurns(turns - 1);
+        if (transitState == Colonize::EuropeTransitState::BoundForEurope ||
+            transitState == Colonize::EuropeTransitState::ExpectedSoonInEurope) {
+            if (transitState == Colonize::EuropeTransitState::BoundForEurope) {
+                if (turns > 2) {
+                    u.setTransitTurns(turns - 1);
+                } else {
+                    // One turn remaining before arriving in Europe ("Expected Soon")
+                    auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                    u.setTransitTurns(1);
+                    u.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, u.owner);
+                    for (int cargoIdx : contained) {
+                        if (auto* c = state.getUnit(cargoIdx)) {
+                            c->setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, u.owner);
+                        }
+                    }
+                }
             } else {
-                // Arrives in European port harbor basin!
+                // ExpectedSoonInEurope -> Arrives in European harbor basin!
                 u.setTransitTurns(0);
-                u.setEuropeTransitState(Colonize::EuropeTransitState::InPort, u.owner);
                 auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
                 for (int cargoIdx : contained) {
                     if (auto* c = state.getUnit(cargoIdx)) {
-                        c->setEuropeTransitState(Colonize::EuropeTransitState::InPort, u.owner);
+                        c->setEuropeTransitState(Colonize::EuropeTransitState::Docks, u.owner);
+                        c->transportChain.prevUnitIdx = -1;
+                        c->transportChain.nextUnitIdx = -1;
                     }
                 }
+                u.transportChain.prevUnitIdx = -1;
+                u.transportChain.nextUnitIdx = -1;
+                u.setEuropeTransitState(Colonize::EuropeTransitState::InPort, u.owner);
+                MovementSystem::recalculateHoldsOccupied(state, gameData, static_cast<int>(i));
             }
         } else if (transitState == Colonize::EuropeTransitState::BoundForAmerica ||
                    transitState == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
-            if (turns > 1) {
-                u.setTransitTurns(turns - 1);
-                if (turns - 1 == 1) {
-                    u.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, u.owner);
+            if (transitState == Colonize::EuropeTransitState::BoundForAmerica) {
+                if (turns > 2) {
+                    u.setTransitTurns(turns - 1);
+                } else {
                     auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                    u.setTransitTurns(1);
+                    u.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, u.owner);
                     for (int cargoIdx : contained) {
                         if (auto* c = state.getUnit(cargoIdx)) {
                             c->setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, u.owner);
@@ -502,27 +611,58 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 }
             } else {
                 // Arrives back in the New World!
-                int destX = u.getGotoX();
-                int destY = u.getGotoY();
-                if (destX < 0 || destX >= Colonize::MAP_WIDTH || destY < 0 || destY >= Colonize::MAP_HEIGHT ||
-                    (destX == 0 && destY == 0)) {
-                    destX = Colonize::MAP_WIDTH - 2;
-                    destY = Colonize::MAP_HEIGHT / 2;
+                int prefX = u.getGotoX();
+                int prefY = u.getGotoY();
+                if (prefX == 0 && prefY == 0 && u.owner < Colonize::NUM_NATIONS) {
+                    const auto nation = static_cast<Colonize::Nation>(u.owner);
+                    prefX = state.getLastSeaLaneX(nation);
+                    prefY = state.getLastSeaLaneY(nation);
                 }
-                u.x = static_cast<uint8_t>(destX);
-                u.y = static_cast<uint8_t>(destY);
+                if (prefX < 0 || prefX >= Colonize::MAP_WIDTH || prefY < 0 || prefY >= Colonize::MAP_HEIGHT ||
+                    (prefX == 0 && prefY == 0)) {
+                    prefX = Colonize::MAP_WIDTH - 2;
+                    prefY = Colonize::MAP_HEIGHT / 2;
+                }
+                const SDL_Point arrival = MovementSystem::findHighSeasArrivalTile(state, u.owner, prefX, prefY);
+                auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
+                u.x = static_cast<uint8_t>(arrival.x);
+                u.y = static_cast<uint8_t>(arrival.y);
                 u.moves = 0;
                 u.setTransitTurns(0);
 
-                auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
                 for (int cargoIdx : contained) {
                     if (auto* c = state.getUnit(cargoIdx)) {
-                        c->x = static_cast<uint8_t>(destX);
-                        c->y = static_cast<uint8_t>(destY);
+                        c->x = static_cast<uint8_t>(arrival.x);
+                        c->y = static_cast<uint8_t>(arrival.y);
                     }
                 }
                 FogOfWarSystem::revealTilesAround(state, gameData, static_cast<int>(i));
             }
+        }
+    }
+
+    // Automated Trade Route execution (runs after unit move refresh and transatlantic arrivals)
+    auto routeResults = TradeRouteSystem::advanceTradeRouteUnits(state, gameData);
+    for (const auto& r : routeResults) {
+        const auto* u = state.getUnit(r.unitIndex);
+        if (!u || static_cast<int>(u->owner) != humanNation) continue;
+        if (r.routeLoopTriggered) {
+            TurnAlert alert;
+            alert.kind = TurnAlertKind::TradeRouteLoop;
+            alert.dialogName = "ROUTELOOP";
+            alert.placeholderString0 = r.routeName;
+            alert.targetUnitIndex = r.unitIndex;
+            alert.tileX = r.tileX;
+            alert.tileY = r.tileY;
+            result.alerts.push_back(alert);
+        } else if (r.revolutionBlockedEurope) {
+            TurnAlert alert;
+            alert.kind = TurnAlertKind::TradeRouteEuropeBlocked;
+            alert.dialogName = "EUROPENOTLEAVE";
+            alert.targetUnitIndex = r.unitIndex;
+            alert.tileX = r.tileX;
+            alert.tileY = r.tileY;
+            result.alerts.push_back(alert);
         }
     }
 

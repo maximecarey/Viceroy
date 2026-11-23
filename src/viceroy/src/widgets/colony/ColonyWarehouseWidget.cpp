@@ -4,6 +4,7 @@
 #include "AssetManager.h"
 #include "PaletteConstants.h"
 #include <cmath>
+#include <cstring>
 
 namespace Viceroy {
 
@@ -62,9 +63,16 @@ void ColonyWarehouseWidget::render(SDL_Renderer* renderer, const Colonize::Colon
         const int textY = 194;
 
         const int binCapacity = (i == 0) ? 200 : capacity;
+        uint16_t customHouseBits = 0;
+        std::memcpy(&customHouseBits, &colony.customHouse, sizeof(uint16_t));
+        const bool customExported = (colony.buildings.customHouse > 0) && (i >= 1) && (((customHouseBits >> i) & 1) != 0);
+
         if (stockQty > binCapacity) {
             // Above stocking capability: entire number is dark red
             _screen.drawTextVirtual(s, textX, textY, darkRedCol, FontType::Tiny, TextAlign::Left);
+        } else if (customExported) {
+            // Custom House auto-export enabled for this commodity: green number
+            _screen.drawTextVirtual(s, textX, textY, greenBorder, FontType::Tiny, TextAlign::Left);
         } else if (stockQty >= 100) {
             // Multiple of 100: first digit is yellow, remainder is dark blue
             std::string firstDigit = s.substr(0, 1);

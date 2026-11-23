@@ -223,6 +223,13 @@ public:
     static bool isSeaLane(const GameState& state, int x, int y);
 
     /**
+     * Find the nearest valid High Seas (SeaLane) arrival tile around (prefX, prefY)
+     * that is not occupied by an enemy unit (MS-DOS VICEROY.EXE 0x41a06..0x41bb5).
+     * Falls back to open water if the map has no SeaLane tiles (e.g. synthetic test maps).
+     */
+    static SDL_Point findHighSeasArrivalTile(const GameState& state, int owner, int prefX, int prefY);
+
+    /**
      * Calculate transit turns between American high seas and Europe.
      */
     static int calculateTransatlanticTransitTurns(
@@ -236,6 +243,16 @@ public:
      * Dispatch a ship to Europe (sets state to BoundForEurope and initializes voyage transit timer).
      */
     static void sendShipToEurope(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex,
+        bool preserveTradeRoute = false
+    );
+
+    /**
+     * Recalculate holdsOccupied from cargo holds and boarded passengers.
+     */
+    static void recalculateHoldsOccupied(
         GameState& state,
         const Colonize::GameData& gameData,
         int unitIndex

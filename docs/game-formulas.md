@@ -100,7 +100,7 @@ $$\Delta \text{Food} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
    - When $\text{Warehouse Food} \ge 200$ (evaluated at turn start in `TurnSystem`):
      - Warehouse Food decreases by $200$: $\text{Food} \leftarrow \text{Food} - 200$.
      - A new `Free Colonist` unit (`type = 0`) is spawned on the map at the colony tile `(col.x, col.y)` with full movement allowance (`unit.moves = 0`).
-     - A turn notification alert (`@NEWCOLONIST`) is enqueued, presenting the colony Domestic / Colony Advisor portrait (`MSS4.SS`) and dialog message: *"Population increase in %STRING0. New colonist now available."*
+     - A turn notification alert (`@NEWCOLONIST`) is enqueued, presenting the Religious Advisor portrait (`MSS4.SS`) and dialog message: *"Population increase in %STRING0. New colonist now available."*
      - Upon dismissing or activating the alert dialog, the player is automatically transitioned into the `ColonyScreen` for that colony.
      - The newly born colonist is positioned outside at the fort/fence opening (the gate), with `_activeUnitType = ActiveUnitType::MilitaryUnit`, `_focusTarget = FocusTarget::SettlementSentry`, and highlighted by a blinking green selection border, waiting to be dragged and assigned to an indoor building or outdoor resource tile.
 2. **Starvation:**
@@ -120,7 +120,7 @@ $$\Delta \text{Food} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 3. **Carrier Cargo Transfers & Warehouse Capacity Check (`ColonyScreen`):**
    - Unloading a cargo hold into colony warehouse checks: $\text{Current Stock} + \text{Unload Amount} > \text{Capacity}$.
    - Food is exempt from warehouse capacity warning checks.
-   - For non-food commodities, triggers `@WAREHOUSEFULL` confirmation dialog with Domestic Advisor portrait (`MSS4.SS`):
+   - For non-food commodities, triggers `@WAREHOUSEFULL` confirmation dialog with Colony Advisor portrait (`MSS5.SS`):
      - Option 0 (*"Never mind."*): Cancels unloading.
      - Option 1 (*"Unload the %STRING1 anyway."*): Completes unload despite exceeding capacity.
 4. **Colony Screen Keyboard Shortcuts & Dialog Actions:**
@@ -336,13 +336,16 @@ $$\text{Warehouse Capacity} = (\text{level} + 1) \times 100 = \begin{cases} 100 
   - **Draw Order & Level Indicator:** If Stables are constructed (`colony.buildings.stables > 0`), the `horseCap` icon strip is drawn first at `(layout.stables.x, layout.stables.y + 10)`. Effective warehouse level (`std::max(colony.unkb[0], (buildings.warehouse >= 2) ? 2 : buildings.warehouse)`) is evaluated after; when $> 1$ (Warehouse Expansion), white numeral `"2"` (`PaletteIndex::White`) is rendered **on top** at `(layout.warehouse.x + 21, layout.warehouse.y + 8)` (`TextAlign::Left`, `FontType::Tiny`).
 - **Warehouse Bar Rendering**:
   - If a commodity's stored quantity $\text{stock}[s] > \text{Capacity}$, the entire quantity string is displayed in `PaletteIndex::DarkRed` to warn the player of upcoming spoilage.
-  - If $100 \le \text{stock}[s] \le \text{Capacity}$, the hundreds digit is rendered in `PaletteIndex::StockYellow` and the remainder in `PaletteIndex::StockBlue`.
-  - If $\text{stock}[s] < 100$, the quantity is rendered in `PaletteIndex::StockBlue`.
-- **Turn Spoilage (`TurnSystem::advanceTurn`)**:
-  - During turn advancement, for colonies without a Custom House (`colony.buildings.customHouse == 0`), any cargo exceeding warehouse capacity spoils:
+  - Otherwise, if a Custom House is built and commodity $s$ is checked in `colony.customHouse`, the quantity is displayed in `PaletteIndex::SelectionGreen`.
+  - Otherwise, if $100 \le \text{stock}[s] \le \text{Capacity}$, the hundreds digit is rendered in `PaletteIndex::StockYellow` and the remainder in `PaletteIndex::StockBlue`; if $\text{stock}[s] < 100$, in `PaletteIndex::StockBlue`.
+- **Turn Spoilage & Logistics Alerts (`TurnSystem::advanceTurn`)**:
+  - **Custom House Auto-Export** executes **first** (before spoilage) so exported goods clear out before overflow checks.
+  - **Unconditional Spoilage (Food 0 exempt):** All remaining commodities $s \in [1, 15]$ (including unchecked goods in Custom House colonies) exceeding warehouse capacity spoil down to `Warehouse Capacity`:
     $$\text{Spoiled Units} = \max(0, \text{stock}[s] - \text{Warehouse Capacity})$$
     $$\text{stock}[s] \leftarrow \min(\text{stock}[s], \text{Warehouse Capacity})$$
-  - Triggers the `@SPOIL1` notification alert for human players with the colony name, spoiled tonnage, and cargo name.
+  - Emits `@SPOIL1` (or `@SPOIL3` with Warehouse Expansion) when $1$ commodity spoils, and `@SPOIL2` (or `@SPOIL4` with Warehouse Expansion) when $2+$ commodities spoil.
+  - **Cargo Ready (`@CARGOREADY0..2`):** When `reportNewCargosAvailable` is enabled, notifies when a commodity crosses $100$ tons (`@CARGOREADY0`) or hits warehouse capacity (`@CARGOREADY1` / `@CARGOREADY2`).
+  - **Wagon Train Colony Cap (`@NOMOREWAGONS`):** If a colony finishes constructing a `WagonTrain` when friendly `wagonCount >= colonyCount`, spawning is blocked and production remains queued while emitting `@NOMOREWAGONS`.
 
 ### Horse Breeding Formula
 Surplus food is automatically converted into horses (`Colony::calculateHorseBreeding`) when the colony holds at least $2$ horses and food surplus ($\text{Gross Food} - 2 \times \text{Population}$) is positive:
@@ -361,23 +364,27 @@ Upon purchasing:
 - The project is **not completed immediately**; instead, it finishes on the **next turn** during the standard colony turn processing (`TurnSystem::advanceTurn`), triggering the standard `@BUILT` notification and lumberyard completion flow.
 
 ### Construction Hammer Display & Dynamic Stacking Formula
-In the construction view (View Mode 2), accumulated hammers are rendered using sprite 54 in `ICONS.SS`:
+In the construction view (View Mode 2), accumulated hammers are rendered using sprite 54 in `ICONS.SS` whenever `colony.hammers > 0` (including when `buildingInProduction == 255`, so excess/continued lumberyard hammers remain visible and apply directly toward the next selected project):
 - **Rows**: Up to 3 rows ($y = 149, 155, 161$), starting at $x = 212$.
-- **Hammers per Row**: $N = \lceil \text{Project Cost} / 3.0 \rceil$.
+- **Hammers per Row**: When a project is active, $N = \lceil \text{Project Cost} / 3.0 \rceil$ (displaying $\min(\text{hammers}, \text{Project Cost})$); when `buildingInProduction == 255`, $N = \max(10, \lceil \text{hammers} / 3.0 \rceil)$.
 - **Dynamic Horizontal Spacing**:
   $$\text{spacing} = \operatorname{clamp}\left(\frac{88.0 - \text{spriteW}}{N - 1}, 1.0, \text{spriteW}\right)$$
   where $\text{spriteW} = 8$. Hammers stack from left to right down to a single visible pixel per hammer when $N$ is large.
+- **BUY Button Visibility & Flashing CHANGE Button**:
+  - When `buildingInProduction == 255`, the `BUY` button is hidden.
+  - When `ColonyData::unk0[1] & 0x80` (`Colony::kColonyFlagFlashChange`) is set (upon building/unit completion, `ALREADYHAVE`, or `NOMOREWAGONS`), the `CHANGE` button alternates every $\frac{1}{3}$ second (`kChangeButtonFlashInterval = 1.0f / 3.0f`, matching MS-DOS 20-tick cadence) between an inverted state (`PaletteIndex::White` fill and top/left bevel, `PaletteIndex::LightBlue` text and bottom/right bevel) and its normal state (`PaletteIndex::White` text). Selecting a construction option clears bit `0x80`.
 - **Tools Requirement Display**:
-  If $\text{Tools Required} > 0$, displays `(Requires <Tools Required> Tools)` centered at $x = 256, y = 170$ in `FontType::Tiny`.
+  When a project is selected and $\text{Tools Required} > 0$, displays `(Requires <Tools Required> Tools)` centered at $x = 256, y = 170$ in `FontType::Tiny`.
   Color is `PaletteIndex::LightGray` (7) if $\text{Warehouse Tools} \ge \text{Tools Required}$, or `PaletteIndex::White` (15) if missing tools.
 
 ### Turn-Start Construction Alerts
-- **`@NEEDTOOLS` / `@NEEDTOOLS0`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and $\text{Warehouse Tools} < \text{Tools Required}$.
+- **`@BUILT`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and all requirements are met (with Colony Advisor portrait `MSS5.SS`). Resets project (`buildingInProduction = 255`), clears `hammers` to `0`, and sets `ColonyData::unk0[1] |= 0x80` so `CHANGE` flashes until a new project is picked (hammers continue piling up on subsequent turns while idle).
+- **`@NEEDTOOLS` / `@NEEDTOOLS0`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and $\text{Warehouse Tools} < \text{Tools Required}$ (portrait `MSS5.SS`).
   - `@NEEDTOOLS0`: $\text{Warehouse Tools} == 0$.
   - `@NEEDTOOLS`: $\text{Warehouse Tools} > 0$.
   - Placeholders: `%STRING0` = Colony Name, `%STRING1` = Building Name, `%NUMBER0` = Missing Tools ($\text{Tools Required} - \text{Warehouse Tools}$), `%NUMBER1` = Available Warehouse Tools.
-- **`@ALREADYHAVE`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and the colony already contains that building tier (`Colony::hasBuilding`).
-- **Interaction**: Dismissing or activating any of these 3 dialogs opens `ColonyScreen` focused on the colony with View Mode 2 (Construction tab) active.
+- **`@ALREADYHAVE`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and the colony already contains that building tier (`Colony::hasBuilding`; portrait `MSS5.SS`, sets `unk0[1] |= 0x80`).
+- **Interaction**: Dismissing any optionless turn-start construction alert (click or any non-modifier key) opens `ColonyScreen` focused on the colony with View Mode 2 (Construction tab) active.
 
 ---
 
@@ -853,12 +860,12 @@ When *Hernando de Soto* is elected to the Continental Congress:
 - Explorations always resolve to positive discoveries (Fountain of Youth, Cibola treasure, ruins gold, friendly gifts, or colony survivors).
 #### Advisor & Portrait Dialog Layout Positioning Math
 In `VICEROY.EXE` (`0x6D1AE`–`0x6D320`), advisor associations are resolved from an internal lookup table mapping dialog entry names to advisor IDs (`0`..`5`) and assets (`MSS0.SS`..`MSS5.SS`):
-- **`AdvisorType::Religious` (`MSS0.SS`, ID 0):** High seas navigation, naval combat, disbanding, routing (`SAILHOME`, `SHIPCOMBAT`, `DISBANDSHIP`, `ROUTELOOP`, etc.).
-- **`AdvisorType::Economic` (`MSS1.SS`, ID 1):** Taxation, trade boycotts, continental congress, embargoes, revolts (`TEAPARTY`, `INDEPENDENCE`, `KINGBUY`, `KINGMOBILIZE`, etc.).
-- **`AdvisorType::Political` (`MSS2.SS`, ID 2):** Court, European dock recruitment, royal purchases, treaties, wars (`RECRUIT`, `PURCHASE`, `SUCCESSION`, `DECLAREWAR`, `SIGNTREATY`, etc.).
+- **`AdvisorType::Naval` (`MSS0.SS`, ID 0):** High seas navigation, naval combat, disbanding, routing, cargo overboard (`SAILHOME`, `SAILAWAY`, `SHIPCOMBAT`, `DISBANDSHIP`, `ROUTELOOP`, `OVERBOARD`, etc.).
+- **`AdvisorType::Military` (`MSS1.SS`, ID 1):** Taxation, trade boycotts, continental congress, warfare, revolts, rebel majority (`TEAPARTY`, `INDEPENDENCE`, `KINGBUY`, `KINGMOBILIZE`, `REBELMAJORITY`, `REBELUNANIMOUS`, etc.).
+- **`AdvisorType::Economic` (`MSS2.SS`, ID 2):** Court, European dock recruitment/training, treasury purchases, treaties, wars (`RECRUIT`, `PURCHASE`, `SUCCESSION`, `DECLAREWAR`, `SIGNTREATY`, `TRAINPROFESSION`, `NOTENOUGH`, etc.).
 - **`AdvisorType::Exploration` (`MSS3.SS`, ID 3):** Landfalls, discovery, terrain improvements, rumors (`LANDHO`, `LANDFALL`, `LANDFALL2`, `NOPLOW`, `NOROAD`, `LOSTCITY0..9`, `BURIAL1..3`, etc.).
-- **`AdvisorType::Military` (`MSS4.SS`, ID 4):** Combat losses, colony unrest, dead converts, heresy (`UNREST`, `DEADCONVERTS`, `HERESY0..1`, `NEWCOLONIST`, etc.).
-- **`AdvisorType::IndianAffairs` (`MSS5.SS`, ID 5):** Native diplomacy, clear-cutting complaints, warehouse overflows, raids (`CLEARCUT`, `WAREHOUSEFULL`, `KEEPSTOCKADE`, `RAIDSTORES..GOLD`, etc.).
+- **`AdvisorType::Religious` (`MSS4.SS`, ID 4):** Colony unrest, dead converts, missionary work, heresy, new colonist (`UNREST`, `DEADCONVERTS`, `MISSION0..3`, `HERESY0..1`, `NEWCOLONIST`, etc.).
+- **`AdvisorType::Colony` (`MSS5.SS`, ID 5):** Colony construction & domestic alerts, warehouse overflows, spoilage, starvation, education, clear-cutting, raids (`BUILT`, `ALREADYHAVE`, `NEEDTOOLS`, `WAREHOUSEFULL`, `SPOIL1..4`, `CARGOREADY0..2`, `NOMOREWAGONS`, `CLEARCUT`, `KEEPSTOCKADE`, `RAIDSTORES..GOLD`, etc.).
 
 Dialog layouts are determined by metadata stored in the sprite asset header (`animHeader` / MadsPack Item 0, words 7–9: `overlapY`, `alignment`, `overlapX`). Dialog frames are rendered first, and portraits are rendered on top, overlapping the upper boundary of the message box.
 
@@ -1336,10 +1343,12 @@ In colonies where Sons of Liberty sentiment is weak ($\le 70\%$, meaning loyalis
 
 ---
 
-### Trade During Rebellion & Custom House Smuggling
-- Custom Houses continue automated turn export of selected commodities (bitmask `col.customHouse`).
-- Smuggling and foreign blockade tariffs inflict a **50% penalty** on all sales:
-  $$\text{Net Revenue} = \left\lfloor \frac{\text{Gross Revenue}}{2} \right\rfloor$$
+### Custom House Export & Trade During Rebellion
+- Custom Houses evaluate checked commodities $s \in [1, 15]$ in `col.customHouse` (initialized on colony founding to `CUSTOM_HOUSE_DEFAULT_MASK = 0x1ED6`) **before** warehouse spoilage:
+  - **Trigger & Retention:** Exports whenever $\text{stock}[s] \ge 100$, selling $\text{Export Amount} = \text{stock}[s] - 50$ and retaining $50$ tons in the warehouse.
+  - **Pricing & Boycott Bypass:** Uses the European bid price $\max(0, \text{euroPrice}[s] - 1)$ and **bypasses parliamentary boycotts**. (By contrast, automated Trade Routes still skip boycotted cargo in Europe unless *Jakob Fugger* is in Congress.)
+  - **Taxation:** Pre-Revolution sales pay standard national `taxRate`; during the War of Independence, Custom Houses pay **$0\%$ King tax** ($\text{Net Revenue} = \text{Gross Revenue}$).
+  - **Market Accounting:** Updates national treasury, `trade.gold`, European market drift ($200$ tons / $400$ tons Dutch), and queues top-bar status messages (`LABELS.TXT @MISC` / `@CMESSAGE`).
 - Direct trade with foreign European colonies remains possible if Jan de Witt is in Congress.
 
 ---

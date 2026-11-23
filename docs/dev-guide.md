@@ -252,7 +252,7 @@ The test suite in `tests/` is split across nine test executables:
   - Continental Army (`ContinentalArmy` type 9) and Continental Cavalry (`ContinentalCavalry` type 7) promotion/hardening from victorious veterans, and Washington non-veteran promotion
   - King's Expeditionary Force (REF) baseline difficulty initialization and dynamic bell scaling (+1 unit per 100 bells, `@KINGBUY`)
   - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, REF and French allied bombardment (+50%), and Royal Regular battle elimination
-  - Custom House automated export and 50% tariff/smuggling penalty during revolution
+  - Custom House automated export (`stock >= 100`, keep 50, bid `euroPrice - 1`, boycott bypass, and 0% tax during revolution)
   - French foreign intervention threshold accumulation ($100 \times (\text{diff} + 1)$), `@CONSIDER` alert, `@INTERVENTION` and `@INTERVENE` alerts, and donated fleet generation
   - Victory and defeat conditions (`@WINNING`, `@LOSING1`..`@LOSING3`), full score calculation with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE`
 - **`reports_tests` (`test_reports_system.cpp`)**: Epic 10 In-Game Reports, Advisers & Colonizopedia:
@@ -265,6 +265,12 @@ The test suite in `tests/` is split across nine test executables:
   - F9 Indian Adviser Screen (`IndianAdviserScreen`): 8 native tribes, attitude resolution, discovered settlements, active missions, and teachable skills
   - F10 Colonization Score Screen (`ScoreScreen`): score contribution breakdown, rank index calculation, and epitaph resolution
   - Colonizopedia Screen (`ColonizopediaScreen`): 7 categories (Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, Concepts) from `PEDIA.TXT`, paginated topic browsing, formatted article rendering with sprites, and contextual deep-linking
+- **`trade_route_tests` (`test_trade_route_system.cpp`)**: Epic 11 Trade Routes, Automated Logistics & Custom House Sales:
+  - `SaveGame` trade route & unit route/stop nibble packing and `.SAV` round-trip serialization
+  - 12-route / 4-stop / 6-cargo CRUD, `deleteTradeRoute` index shifting, and `onColonyRemoved` destination updates
+  - Land and sea BFS reachability validation (`TRADE_ROUTE_DEST_EUROPE = 999`, inland vs coastal ports)
+  - Autonomous Wagon Train execution (partial-hold top-ups, delivery, `@ROUTELOOP`), transatlantic sea route to Europe (boycott skip, *Jakob Fugger* lift, `@EUROPENOTLEAVE`)
+  - Custom House defaults (`0x1ED6`), threshold/retention/bid pricing, boycott bypass, market drift, unconditional spoilage (`@SPOIL1..4`), `@CARGOREADY0..2`, `@NOMOREWAGONS`, and mapboard `L`/`U`/`O` helpers
 
 ---
 

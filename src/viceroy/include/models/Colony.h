@@ -38,6 +38,18 @@ public:
         _data.hammers = static_cast<uint16_t>(std::clamp(next, 0, 65535));
     }
 
+    static constexpr uint8_t kColonyFlagFlashChange = 0x80;
+    static bool shouldFlashChangeButton(const Colonize::ColonyData& colony) {
+        return (colony.unk0[1] & kColonyFlagFlashChange) != 0;
+    }
+    static void setFlashChangeButton(Colonize::ColonyData& colony, bool flash) {
+        if (flash) {
+            colony.unk0[1] |= kColonyFlagFlashChange;
+        } else {
+            colony.unk0[1] &= static_cast<uint8_t>(~kColonyFlagFlashChange);
+        }
+    }
+
     // --- Tile Index & Offset Mapping ---
     static int getTileIndexFromOffset(int dx, int dy);
     static void getOffsetFromTileIndex(int index, int& outDx, int& outDy);

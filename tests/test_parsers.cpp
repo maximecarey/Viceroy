@@ -1217,23 +1217,34 @@ TEST(test_dialog_layout_positioning) {
 
     auto rumorLayout = dialogRenderer.calculateDialogLayout(*lostCityDialog, *normalFont);
     assert(rumorLayout.hasPortrait);
-    // Dialog box is centered (with portrait anchored above it)
-    assert(rumorLayout.dialogY >= 160 && rumorLayout.dialogY <= 200);
+    // Combined (portrait + dialog) height is centered vertically
+    int rumorTotalH = (rumorLayout.dialogY + rumorLayout.dialogHeight) - rumorLayout.portraitY;
+    assert(std::abs(rumorLayout.portraitY - (400 - rumorTotalH) / 2) <= 2);
     // Portrait is above dialog
     assert(rumorLayout.portraitY < rumorLayout.dialogY);
     // Portrait overlaps dialog by overlapY (8 unscaled -> 16 scaled)
     assert(rumorLayout.portraitY + rumorLayout.portraitHeight - rumorLayout.dialogY == 16);
+    int rumorDialogCenter = rumorLayout.dialogX + rumorLayout.dialogWidth / 2;
+    int rumorPortraitCenter = rumorLayout.portraitX + rumorLayout.portraitWidth / 2;
+    assert(std::abs(rumorDialogCenter - rumorPortraitCenter) <= 2);
 
-    // 3. Check Naval Advisor MSS0.SS (centered with dialog)
+    // 3. Check Naval Advisor MSS0.SS (left-aligned: 75 - 71 = 4 unscaled px -> 8 scaled left of dialog)
     auto navalDialog = dialogManager.createDialog("LOSTCITY1");
     assert(navalDialog != nullptr);
     navalDialog->setPortraitAsset("MSS0.SS");
     auto navalLayout = dialogRenderer.calculateDialogLayout(*navalDialog, *normalFont);
     assert(navalLayout.hasPortrait);
-    // Naval advisor is centered relative to dialog box
-    int dialogCenter = navalLayout.dialogX + navalLayout.dialogWidth / 2;
-    int portraitCenter = navalLayout.portraitX + navalLayout.portraitWidth / 2;
-    assert(std::abs(dialogCenter - portraitCenter) <= 2);
+    assert(navalLayout.dialogX - navalLayout.portraitX == 8);
+    assert(navalLayout.portraitY + navalLayout.portraitHeight - navalLayout.dialogY == 40);
+
+    // 4. Check Right-aligned Advisor MSS1.SS (overlapX=55 -> 110 scaled, overlapY=62 -> 124 scaled)
+    auto rightAdvisorDialog = dialogManager.createDialog("LOSTCITY1");
+    assert(rightAdvisorDialog != nullptr);
+    rightAdvisorDialog->setPortraitAsset("MSS1.SS");
+    auto rightLayout = dialogRenderer.calculateDialogLayout(*rightAdvisorDialog, *normalFont);
+    assert(rightLayout.hasPortrait);
+    assert(rightLayout.portraitX == rightLayout.dialogX + rightLayout.dialogWidth - 110);
+    assert(rightLayout.portraitY + rightLayout.portraitHeight - rightLayout.dialogY == 124);
 
     // 4. Check paragraph reflow wrapping on Recruit dialog
     Viceroy::DialogSpec recruitSpec;
@@ -1278,22 +1289,24 @@ TEST(test_dialog_layout_positioning) {
 
 TEST(test_advisor_dialog_association_table) {
     // 1. Check enum mapping and sprite asset resolution
-    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Religious) == "MSS0.SS");
-    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Economic) == "MSS1.SS");
-    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Political) == "MSS2.SS");
+    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Naval) == "MSS0.SS");
+    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Military) == "MSS1.SS");
+    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Economic) == "MSS2.SS");
     assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Exploration) == "MSS3.SS");
-    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Military) == "MSS4.SS");
-    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::IndianAffairs) == "MSS5.SS");
+    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Religious) == "MSS4.SS");
+    assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::Colony) == "MSS5.SS");
     assert(Viceroy::getAdvisorAsset(Viceroy::AdvisorType::None).empty());
 
     // 2. Check dialog name lookup for each advisor type
-    assert(Viceroy::getAdvisorTypeForDialog("SAILHOME") == Viceroy::AdvisorType::Religious);
+    assert(Viceroy::getAdvisorTypeForDialog("SAILHOME") == Viceroy::AdvisorType::Naval);
     assert(Viceroy::getAdvisorAssetForDialog("SAILHOME") == "MSS0.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("OVERBOARD") == Viceroy::AdvisorType::Naval);
+    assert(Viceroy::getAdvisorAssetForDialog("OVERBOARD") == "MSS0.SS");
 
-    assert(Viceroy::getAdvisorTypeForDialog("TEAPARTY") == Viceroy::AdvisorType::Economic);
+    assert(Viceroy::getAdvisorTypeForDialog("TEAPARTY") == Viceroy::AdvisorType::Military);
     assert(Viceroy::getAdvisorAssetForDialog("TEAPARTY") == "MSS1.SS");
 
-    assert(Viceroy::getAdvisorTypeForDialog("RECRUIT") == Viceroy::AdvisorType::Political);
+    assert(Viceroy::getAdvisorTypeForDialog("RECRUIT") == Viceroy::AdvisorType::Economic);
     assert(Viceroy::getAdvisorAssetForDialog("PURCHASE") == "MSS2.SS");
 
     assert(Viceroy::getAdvisorTypeForDialog("LANDFALL") == Viceroy::AdvisorType::Exploration);
@@ -1302,18 +1315,35 @@ TEST(test_advisor_dialog_association_table) {
     assert(Viceroy::getAdvisorAssetForDialog("LANDHO") == "MSS3.SS");
     assert(Viceroy::getAdvisorAssetForDialog("LOSTCITY0") == "MSS3.SS");
 
-    assert(Viceroy::getAdvisorTypeForDialog("UNREST") == Viceroy::AdvisorType::Military);
+    assert(Viceroy::getAdvisorTypeForDialog("UNREST") == Viceroy::AdvisorType::Religious);
     assert(Viceroy::getAdvisorAssetForDialog("UNREST") == "MSS4.SS");
     assert(Viceroy::getAdvisorAssetForDialog("DEADCONVERTS") == "MSS4.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("MISSION0") == Viceroy::AdvisorType::Religious);
+    assert(Viceroy::getAdvisorAssetForDialog("MISSION0") == "MSS4.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("HERESY0") == Viceroy::AdvisorType::Religious);
+    assert(Viceroy::getAdvisorAssetForDialog("HERESY0") == "MSS4.SS");
 
-    assert(Viceroy::getAdvisorTypeForDialog("CLEARCUT") == Viceroy::AdvisorType::IndianAffairs);
+    assert(Viceroy::getAdvisorTypeForDialog("CLEARCUT") == Viceroy::AdvisorType::Colony);
     assert(Viceroy::getAdvisorAssetForDialog("CLEARCUT") == "MSS5.SS");
     assert(Viceroy::getAdvisorAssetForDialog("WAREHOUSEFULL") == "MSS5.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("BUILT") == Viceroy::AdvisorType::Colony);
+    assert(Viceroy::getAdvisorAssetForDialog("BUILT") == "MSS5.SS");
+    assert(Viceroy::getAdvisorAssetForDialog("ALREADYHAVE") == "MSS5.SS");
+    assert(Viceroy::getAdvisorAssetForDialog("NEEDTOOLS") == "MSS5.SS");
+    assert(Viceroy::getAdvisorAssetForDialog("NEEDTOOLS0") == "MSS5.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("SPOIL1") == Viceroy::AdvisorType::Colony);
+    assert(Viceroy::getAdvisorAssetForDialog("SPOIL1") == "MSS5.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("CARGOREADY0") == Viceroy::AdvisorType::Colony);
+    assert(Viceroy::getAdvisorAssetForDialog("CARGOREADY0") == "MSS5.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("NOMOREWAGONS") == Viceroy::AdvisorType::Colony);
+    assert(Viceroy::getAdvisorAssetForDialog("NOMOREWAGONS") == "MSS5.SS");
+    assert(Viceroy::getAdvisorTypeForDialog("VANISH") == Viceroy::AdvisorType::Colony);
+    assert(Viceroy::getAdvisorAssetForDialog("VANISH") == "MSS5.SS");
 
     // 3. Test leading '@' prefix tolerance
     assert(Viceroy::getAdvisorTypeForDialog("@LANDFALL") == Viceroy::AdvisorType::Exploration);
     assert(Viceroy::getAdvisorAssetForDialog("@LANDFALL") == "MSS3.SS");
-    assert(Viceroy::getAdvisorTypeForDialog("@SAILHOME") == Viceroy::AdvisorType::Religious);
+    assert(Viceroy::getAdvisorTypeForDialog("@SAILHOME") == Viceroy::AdvisorType::Naval);
 
     // 4. Test dialog without advisor
     assert(Viceroy::getAdvisorTypeForDialog("TRAIN") == Viceroy::AdvisorType::None);
@@ -1333,17 +1363,22 @@ TEST(test_advisor_dialog_association_table) {
     auto sailHomeDlg = dialogManager.createDialog("SAILHOME");
     assert(sailHomeDlg != nullptr);
     assert(sailHomeDlg->getPortraitAsset() == "MSS0.SS");
-    assert(sailHomeDlg->getAdvisorType() == Viceroy::AdvisorType::Religious);
+    assert(sailHomeDlg->getAdvisorType() == Viceroy::AdvisorType::Naval);
 
     auto unrestDlg = dialogManager.createDialog("UNREST");
     assert(unrestDlg != nullptr);
     assert(unrestDlg->getPortraitAsset() == "MSS4.SS");
-    assert(unrestDlg->getAdvisorType() == Viceroy::AdvisorType::Military);
+    assert(unrestDlg->getAdvisorType() == Viceroy::AdvisorType::Religious);
 
     auto clearcutDlg = dialogManager.createDialog("CLEARCUT");
     assert(clearcutDlg != nullptr);
     assert(clearcutDlg->getPortraitAsset() == "MSS5.SS");
-    assert(clearcutDlg->getAdvisorType() == Viceroy::AdvisorType::IndianAffairs);
+    assert(clearcutDlg->getAdvisorType() == Viceroy::AdvisorType::Colony);
+
+    auto builtDlg = dialogManager.createDialog("BUILT");
+    assert(builtDlg != nullptr);
+    assert(builtDlg->getPortraitAsset() == "MSS5.SS");
+    assert(builtDlg->getAdvisorType() == Viceroy::AdvisorType::Colony);
 }
 
 void run_save_game_loader_tests();

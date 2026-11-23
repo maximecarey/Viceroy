@@ -40,6 +40,7 @@ enum class ActionId {
     OpenSailToPortDialog,
     OpenTravelPlaceDialog,
     OpenTradeStartDialog,
+    BeginTradeRoute,
     ReturnToEurope,
     NoOrders,
     DumpCargoOverboard,

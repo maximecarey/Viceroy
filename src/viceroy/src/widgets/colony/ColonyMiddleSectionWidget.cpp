@@ -85,7 +85,8 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     rebelColonists = 1;
   }
 
-  _screen.drawSprite(renderer, "ICONS.SS", 123, 2, 132, scaleX, scaleY); // Rebel Flag at x=2
+  _screen.drawSprite(renderer, "ICONS.SS", 123, 2, 132, scaleX,
+                     scaleY); // Rebel Flag at x=2
   std::string rebelStr =
       std::to_string(solPct) + "% (" + std::to_string(rebelColonists) + ")";
   _screen.drawTextVirtual(rebelStr, 19, 133, whiteCol, FontType::Tiny,
@@ -99,7 +100,8 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
       std::to_string(loyalPct) + "% (" + std::to_string(loyalCount) + ")";
   _screen.drawTextVirtual(crownStr, 100, 133, whiteCol, FontType::Tiny,
                           TextAlign::Right);
-  _screen.drawSprite(renderer, "ICONS.SS", 124, 104, 132, scaleX, scaleY); // Crown at x=104
+  _screen.drawSprite(renderer, "ICONS.SS", 124, 104, 132, scaleX,
+                     scaleY); // Crown at x=104
 
   // Working Colonists on grass
   int citizenSlot = 0;
@@ -119,8 +121,10 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     int sW = 6, sH = 16;
     if (iconsSS && iconsSS->data && colonistSprite >= 0 &&
         static_cast<size_t>(colonistSprite) < iconsSS->data->getSpriteCount()) {
-      sW = iconsSS->data->getSprite(static_cast<size_t>(colonistSprite)).getWidth();
-      sH = iconsSS->data->getSprite(static_cast<size_t>(colonistSprite)).getHeight();
+      sW = iconsSS->data->getSprite(static_cast<size_t>(colonistSprite))
+               .getWidth();
+      sH = iconsSS->data->getSprite(static_cast<size_t>(colonistSprite))
+               .getHeight();
     }
 
     if (_screen._focusTarget != ColonyScreen::FocusTarget::None &&
@@ -136,7 +140,8 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
     citizenSlot++;
   }
 
-  // Per-turn colony production icons at y = 163 (fitting within left section x: 3..116 inclusive)
+  // Per-turn colony production icons at y = 163 (fitting within left section
+  // x: 3..116 inclusive)
   int requiredFood = static_cast<int>(colony.population) * 2;
   int totalFood = colonyModel.calculateGrossFoodProduction();
   int totalFish = colonyModel.calculateGrossFishProduction();
@@ -156,9 +161,12 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   int surplusFish = totalFish - consumedFish;
 
   const size_t cornSprite = static_cast<size_t>(Colonize::Icons::Cargo::Food);
-  const size_t fishSprite = static_cast<size_t>(Colonize::Icons::Production::Fish);
-  const size_t crossSprite = static_cast<size_t>(Colonize::Icons::Production::Cross);
-  const size_t bellSprite = static_cast<size_t>(Colonize::Icons::Production::Bell);
+  const size_t fishSprite =
+      static_cast<size_t>(Colonize::Icons::Production::Fish);
+  const size_t crossSprite =
+      static_cast<size_t>(Colonize::Icons::Production::Cross);
+  const size_t bellSprite =
+      static_cast<size_t>(Colonize::Icons::Production::Bell);
 
   struct ResourceGroup {
     std::vector<size_t> spriteIndices;
@@ -169,8 +177,10 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   if (consumedFood > 0) {
     ResourceGroup g;
     g.spriteIndices.reserve(consumedFood);
-    for (int i = 0; i < consumedCorn; ++i) g.spriteIndices.push_back(cornSprite);
-    for (int i = 0; i < consumedFish; ++i) g.spriteIndices.push_back(fishSprite);
+    for (int i = 0; i < consumedCorn; ++i)
+      g.spriteIndices.push_back(cornSprite);
+    for (int i = 0; i < consumedFish; ++i)
+      g.spriteIndices.push_back(fishSprite);
     groups.push_back(std::move(g));
   }
 
@@ -182,8 +192,10 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
   } else if (surplusFood > 0) {
     ResourceGroup g;
     g.spriteIndices.reserve(surplusFood);
-    for (int i = 0; i < surplusCorn; ++i) g.spriteIndices.push_back(cornSprite);
-    for (int i = 0; i < surplusFish; ++i) g.spriteIndices.push_back(fishSprite);
+    for (int i = 0; i < surplusCorn; ++i)
+      g.spriteIndices.push_back(cornSprite);
+    for (int i = 0; i < surplusFish; ++i)
+      g.spriteIndices.push_back(fishSprite);
     groups.push_back(std::move(g));
   }
 
@@ -210,8 +222,10 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
 
   int numGroups = static_cast<int>(groups.size());
   int gap = (numGroups > 1) ? 4 : 0;
-  if (numGroups > 1 && numGroups * baseGroupW + (numGroups - 1) * gap > totalAvailable) {
-    gap = std::max(1, (totalAvailable - numGroups * baseGroupW) / (numGroups - 1));
+  if (numGroups > 1 &&
+      numGroups * baseGroupW + (numGroups - 1) * gap > totalAvailable) {
+    gap = std::max(1,
+                   (totalAvailable - numGroups * baseGroupW) / (numGroups - 1));
   }
   int totalGaps = (numGroups - 1) * gap;
   int availForIcons = totalAvailable - totalGaps;
@@ -313,7 +327,8 @@ void ColonyMiddleSectionWidget::renderHarborPier(
     std::string noShipsText = _screen.getLabel("MISC", 11, "No Ships In Port");
     _screen.drawTextVirtual(noShipsText, 163, 132, lightBlueCol, FontType::Tiny,
                             TextAlign::Center);
-    // All 6 cargo bays on the pier are unavailable (wooden crates with diagonal X, Sprite 122)
+    // All 6 cargo bays on the pier are unavailable (wooden crates with diagonal
+    // X, Sprite 122)
     for (int s = 0; s < 6; ++s) {
       _screen.drawSprite(renderer, "ICONS.SS", 122,
                          kCargoSlotStartX + s * kCargoSlotSpacing, kCargoSlotY,
@@ -353,8 +368,10 @@ void ColonyMiddleSectionWidget::renderHarborPier(
       int spriteH = 16;
       if (iconsSS && iconsSS->data && spriteIdx >= 0 &&
           static_cast<size_t>(spriteIdx) < iconsSS->data->getSpriteCount()) {
-        spriteW = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
-        spriteH = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getHeight();
+        spriteW =
+            iconsSS->data->getSprite(static_cast<size_t>(spriteIdx)).getWidth();
+        spriteH = iconsSS->data->getSprite(static_cast<size_t>(spriteIdx))
+                      .getHeight();
       }
 
       const auto uType = static_cast<Colonize::UnitType>(u.type);
@@ -412,7 +429,8 @@ void ColonyMiddleSectionWidget::renderHarborPier(
       // 4. Flashing selection border if selected
       if (i == _screen._selectedDockUnitIndex) {
         SDL_Rect unitRect = _screen.calculateUnitBoundingBox(
-            unitSpriteX, unitSpriteY, spriteW, spriteH, true, 2, &badgeRect, 1, 1);
+            unitSpriteX, unitSpriteY, spriteW, spriteH, true, 2, &badgeRect, 1,
+            1);
         _screen.drawStrokedRect(unitRect, flashColor, 1, true);
       }
 
@@ -455,7 +473,8 @@ void ColonyMiddleSectionWidget::renderHarborPier(
       int slotY = kCargoSlotY;
       if (s >= capacity) {
         // Unavailable cargo hold: Sprite 122 (wooden crate with diagonal X)
-        _screen.drawSprite(renderer, "ICONS.SS", 122, slotX, slotY, scaleX, scaleY);
+        _screen.drawSprite(renderer, "ICONS.SS", 122, slotX, slotY, scaleX,
+                           scaleY);
       } else {
         if (activeUnit.cargoHold[s] > 0) {
           uint8_t qty = activeUnit.cargoHold[s];
@@ -520,23 +539,31 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
                     : 11;
 
     int occ = -1;
-    if (c == static_cast<int>(Colonize::CargoType::Sugar)) occ = 9;
-    else if (c == static_cast<int>(Colonize::CargoType::Tobacco)) occ = 10;
-    else if (c == static_cast<int>(Colonize::CargoType::Cotton)) occ = 11;
-    else if (c == static_cast<int>(Colonize::CargoType::Furs)) occ = 12;
-    else if (c == static_cast<int>(Colonize::CargoType::Ore)) occ = 14;
+    if (c == static_cast<int>(Colonize::CargoType::Sugar))
+      occ = 9;
+    else if (c == static_cast<int>(Colonize::CargoType::Tobacco))
+      occ = 10;
+    else if (c == static_cast<int>(Colonize::CargoType::Cotton))
+      occ = 11;
+    else if (c == static_cast<int>(Colonize::CargoType::Furs))
+      occ = 12;
+    else if (c == static_cast<int>(Colonize::CargoType::Ore))
+      occ = 14;
 
     int workshopCap = (occ >= 0) ? colonyModel.getBuildingProduction(occ) : 0;
     int rawNeeded = workshopCap;
     if (occ == 14 && colony.buildings.blacksmithsHouse >= 4) {
-      rawNeeded = (workshopCap * 2 + 2) / 3; // Iron Works uses 2 Ore per 3 Tools
+      rawNeeded =
+          (workshopCap * 2 + 2) / 3; // Iron Works uses 2 Ore per 3 Tools
     }
     int deficit = std::max(0, rawNeeded - prod);
     if (prod > 0) {
-      activeRow1.push_back({22 + static_cast<size_t>(c), prod, dStep, -1, deficit > 0, false});
+      activeRow1.push_back(
+          {22 + static_cast<size_t>(c), prod, dStep, -1, deficit > 0, false});
     }
     if (deficit > 0) {
-      activeRow1.push_back({22 + static_cast<size_t>(c), deficit, dStep, 55, false, false});
+      activeRow1.push_back(
+          {22 + static_cast<size_t>(c), deficit, dStep, 55, false, false});
     }
   }
 
@@ -563,8 +590,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     for (size_t i = 0; i < activeRow1.size(); ++i) {
       const auto &g = activeRow1[i];
       int sW = (g.defaultStep > 10) ? 8 : 10;
-      int naturalW =
-          (g.count == 1) ? sW : (sW + (g.count - 1) * g.defaultStep);
+      int naturalW = (g.count == 1) ? sW : (sW + (g.count - 1) * g.defaultStep);
       int groupAvail = naturalW;
       if (totalNaturalWidth > availForIcons) {
         groupAvail = (availForIcons * naturalW) / totalNaturalWidth;
@@ -584,8 +610,8 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       opts.center = false;
       opts.defaultStep = g.defaultStep;
       opts.minStep = 2;
-      int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", g.spriteIdx, g.count, curX1, 136, opts);
+      int used = _screen.drawResourceIcons(renderer, "ICONS.SS", g.spriteIdx,
+                                           g.count, curX1, 136, opts);
       if (g.noGapAfter) {
         curX1 += std::max(3, used - sW + 3);
       } else {
@@ -594,7 +620,8 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     }
   }
 
-  // Row 2 (y = 150): Horses (Cargo 8) and manufactured goods (Rum, Cigars, Cloth, Coats, Tools, Muskets)
+  // Row 2 (y = 150): Horses (Cargo 8) and manufactured goods (Rum, Cigars,
+  // Cloth, Coats, Tools, Muskets)
   std::vector<ProductionGroup> activeRow2;
 
   // 1. Horses
@@ -631,19 +658,20 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       continue;
     int rawIdx = static_cast<int>(w.rawCargo);
     int finIdx = static_cast<int>(w.finCargo);
-    int availableRaw = tileProd[rawIdx] + static_cast<int>(colony.stock[rawIdx]) +
+    int availableRaw = tileProd[rawIdx] +
+                       static_cast<int>(colony.stock[rawIdx]) +
                        ((w.occ == 15) ? toolsProduced : 0);
-    int maxOutput =
-        (w.occ == 14 && colony.buildings.blacksmithsHouse >= 4)
-            ? ((availableRaw * 3) / 2)
-            : availableRaw;
+    int maxOutput = (w.occ == 14 && colony.buildings.blacksmithsHouse >= 4)
+                        ? ((availableRaw * 3) / 2)
+                        : availableRaw;
     int prod = std::min(workshopCap, maxOutput);
     int deficit = std::max(0, workshopCap - prod);
     if (w.occ == 14) {
       toolsProduced = prod;
     }
     if (prod > 0) {
-      activeRow2.push_back({22 + static_cast<size_t>(finIdx), prod, 11, -1, deficit > 0, false});
+      activeRow2.push_back(
+          {22 + static_cast<size_t>(finIdx), prod, 11, -1, deficit > 0, false});
     }
     if (deficit > 0) {
       activeRow2.push_back(
@@ -698,8 +726,8 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       opts.center = false;
       opts.defaultStep = g.defaultStep;
       opts.minStep = 2;
-      int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", g.spriteIdx, g.count, curX2, 150, opts);
+      int used = _screen.drawResourceIcons(renderer, "ICONS.SS", g.spriteIdx,
+                                           g.count, curX2, 150, opts);
       if (g.noGapAfter) {
         curX2 += std::max(3, used - sW + 3);
       } else {
@@ -731,20 +759,24 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     int surplusLumber = std::max(0, lumberProd - hammerCapacity);
 
     if (consumedLumber > 0) {
-      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), consumedLumber, 164, 11, -1, true, false});
+      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), consumedLumber,
+                            164, 11, -1, true, false});
     }
     if (deficitLumber > 0) {
-      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), deficitLumber, 164, 11, 55, true, false});
+      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), deficitLumber,
+                            164, 11, 55, true, false});
     }
     if (surplusLumber > 0) {
-      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), surplusLumber, 164, 11, -1, true, false});
+      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), surplusLumber,
+                            164, 11, -1, true, false});
     }
     if (hammers > 0) {
       activeRow3.push_back({54, hammers, 164, 9, -1, false, true});
     }
   } else {
     if (lumberProd > 0) {
-      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), lumberProd, 164, 11, -1, true, false});
+      activeRow3.push_back({22 + static_cast<size_t>(lumberIdx), lumberProd,
+                            164, 11, -1, true, false});
     }
   }
 
@@ -767,8 +799,10 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       bool hasWood = false;
       bool hasHammer = false;
       for (const auto &item : activeRow3) {
-        if (item.isWood) hasWood = true;
-        if (item.isHammer) hasHammer = true;
+        if (item.isWood)
+          hasWood = true;
+        if (item.isHammer)
+          hasHammer = true;
       }
       if (hasWood && hasHammer) {
         extraWoodHammerGap = std::min(4, slack);
@@ -800,11 +834,12 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
       opts.center = false;
       opts.defaultStep = item.defaultStep;
       opts.minStep = 3;
-      int used = _screen.drawResourceIcons(
-          renderer, "ICONS.SS", item.spriteIdx, item.count, curX3, item.yPos, opts);
+      int used = _screen.drawResourceIcons(renderer, "ICONS.SS", item.spriteIdx,
+                                           item.count, curX3, item.yPos, opts);
 
       int currentGap = baseGap;
-      if (item.isWood && i + 1 < activeRow3.size() && activeRow3[i + 1].isHammer) {
+      if (item.isWood && i + 1 < activeRow3.size() &&
+          activeRow3[i + 1].isHammer) {
         currentGap += extraWoodHammerGap;
       }
       curX3 += used + currentGap;
@@ -852,7 +887,8 @@ void ColonyMiddleSectionWidget::renderUnitsPresentTab(
     int unitSpriteX = isWide ? (curX + 2) : (curX + 3);
     int unitSpriteY = 174 - sH;
 
-    // Draw unit order badge (black outer border + nation color background + order glyph)
+    // Draw unit order badge (black outer border + nation color background +
+    // order glyph)
     const int humanNation =
         (_screen._gameState && _screen._gameState->getHumanPlayerIndex() >= 0)
             ? _screen._gameState->getHumanPlayerIndex()
@@ -874,37 +910,34 @@ void ColonyMiddleSectionWidget::renderUnitsPresentTab(
       break;
     }
 
-    // Draw unit sprite with authentic 2px drop-shadow, order badge behind, and unit sprite on top
+    // Draw unit sprite with authentic 2px drop-shadow, order badge behind, and
+    // unit sprite on top
     _screen.drawSpriteShadow(renderer, "ICONS.SS", spriteIdx, unitSpriteX,
                              unitSpriteY, 2, scaleX, scaleY);
 
     _screen.drawFilledRect(badgeRect, blackCol);
     _screen.drawFilledRect(
-        SDL_Rect{badgeX + 1, badgeY + 1, badgeW - 2, badgeH - 2},
-        nationColor);
+        SDL_Rect{badgeX + 1, badgeY + 1, badgeW - 2, badgeH - 2}, nationColor);
 
     const bool isForeignPrivateer =
         (static_cast<Colonize::UnitType>(u.type) ==
              Colonize::UnitType::Privateer &&
          u.owner != static_cast<uint8_t>(humanNation));
-    char orderChar = isForeignPrivateer
-                         ? 'X'
-                         : EntityRenderer::getUnitOrderShortcut(
-                               u.order, _screen._gameData.get());
+    char orderChar = isForeignPrivateer ? 'X'
+                                        : EntityRenderer::getUnitOrderShortcut(
+                                              u.order, _screen._gameData.get());
     if (orderChar == '\0' || orderChar == ' ')
       orderChar = '-';
     const SDL_Color orderTextColor = EntityRenderer::getUnitOrderTextColor(
         u, pal, _screen._gameData.get(), humanNation);
     _screen.drawTextVirtual(std::string(1, orderChar), badgeX + 4, badgeY + 2,
-                            orderTextColor, FontType::Tiny,
-                            TextAlign::Center);
+                            orderTextColor, FontType::Tiny, TextAlign::Center);
 
     _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, unitSpriteX,
                        unitSpriteY, scaleX, scaleY);
 
     // Selection rectangle encompassing sprite, shadow, and order badge
-    if (_screen._activeUnitType ==
-            ColonyScreen::ActiveUnitType::MilitaryUnit &&
+    if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::MilitaryUnit &&
         static_cast<int>(m) == _screen._selectedMilitaryUnitIndex) {
       SDL_Color rectColor =
           (_screen._focusTarget == ColonyScreen::FocusTarget::MilitaryTabUnit)
@@ -917,7 +950,8 @@ void ColonyMiddleSectionWidget::renderUnitsPresentTab(
     curX = unitRect.x + unitRect.w + 1;
   }
 
-  // Second row of overflow units scaled down 2.5x without orders, bottom-aligned to y = 156
+  // Second row of overflow units scaled down 2.5x without orders,
+  // bottom-aligned to y = 156
   int overflowX = 212;
   for (; m < milUnits.size(); ++m) {
     const auto &u = _screen._gameState->getUnits()[milUnits[m]];
@@ -936,11 +970,10 @@ void ColonyMiddleSectionWidget::renderUnitsPresentTab(
     if (overflowX + miniW > 303)
       break;
 
-    _screen.drawSpriteScaled(renderer, "ICONS.SS", spriteIdx, overflowX,
-                             miniY, miniW, miniH, scaleX, scaleY);
+    _screen.drawSpriteScaled(renderer, "ICONS.SS", spriteIdx, overflowX, miniY,
+                             miniW, miniH, scaleX, scaleY);
 
-    if (_screen._activeUnitType ==
-            ColonyScreen::ActiveUnitType::MilitaryUnit &&
+    if (_screen._activeUnitType == ColonyScreen::ActiveUnitType::MilitaryUnit &&
         static_cast<int>(m) == _screen._selectedMilitaryUnitIndex) {
       SDL_Color rectColor =
           (_screen._focusTarget == ColonyScreen::FocusTarget::MilitaryTabUnit)
@@ -981,95 +1014,114 @@ void ColonyMiddleSectionWidget::renderBuildingTab(
   std::string buyText = _screen.getLabel("CTITLE", 2, "BUY");
   std::string changeText = _screen.getLabel("CTITLE", 3, "CHANGE");
 
-  // Inset 3D BUY button at (216, 138, 17, 9)
-  int buyX = 216, buyY = 138, buyW = 17, buyH = 9;
-  _screen.drawFilledRect(SDL_Rect{buyX, buyY, buyW, 1}, lightBlueCol);
-  _screen.drawFilledRect(SDL_Rect{buyX, buyY, 1, buyH}, lightBlueCol);
-  _screen.drawFilledRect(SDL_Rect{buyX + 1, buyY + buyH - 1, buyW - 1, 1},
-                         whiteCol);
-  _screen.drawFilledRect(SDL_Rect{buyX + buyW - 1, buyY + 1, 1, buyH - 1},
-                         whiteCol);
-  _screen.drawTextVirtual(buyText, buyX + buyW / 2 + 1, buyY + 2, whiteCol,
-                          FontType::Tiny, TextAlign::Center);
+  // Inset 3D BUY button at (216, 138, 17, 9) - hidden when no project is selected
+  if (colony.buildingInProduction != 255) {
+    int buyX = 216, buyY = 138, buyW = 17, buyH = 9;
+    _screen.drawFilledRect(SDL_Rect{buyX, buyY, buyW, 1}, lightBlueCol);
+    _screen.drawFilledRect(SDL_Rect{buyX, buyY, 1, buyH}, lightBlueCol);
+    _screen.drawFilledRect(SDL_Rect{buyX + 1, buyY + buyH - 1, buyW - 1, 1},
+                           whiteCol);
+    _screen.drawFilledRect(SDL_Rect{buyX + buyW - 1, buyY + 1, 1, buyH - 1},
+                           whiteCol);
+    _screen.drawTextVirtual(buyText, buyX + buyW / 2 + 1, buyY + 2, whiteCol,
+                            FontType::Tiny, TextAlign::Center);
+  }
 
-  // Inset 3D CHANGE button at (270, 138, 29, 9)
+  // Inset 3D CHANGE button at (270, 138, 29, 9) - flashes inverted when completion flag is set
   int changeX = 270, changeY = 138, changeW = 29, changeH = 9;
-  _screen.drawFilledRect(SDL_Rect{changeX, changeY, changeW, 1},
-                         lightBlueCol);
-  _screen.drawFilledRect(SDL_Rect{changeX, changeY, 1, changeH},
-                         lightBlueCol);
-  _screen.drawFilledRect(
-      SDL_Rect{changeX + 1, changeY + changeH - 1, changeW - 1, 1}, whiteCol);
-  _screen.drawFilledRect(
-      SDL_Rect{changeX + changeW - 1, changeY + 1, 1, changeH - 1}, whiteCol);
-  _screen.drawTextVirtual(changeText, changeX + changeW / 2, changeY + 2,
-                          whiteCol, FontType::Tiny, TextAlign::Center);
+  const bool invertChange = _screen.isChangeButtonFlashInverted();
+  const SDL_Color topLeftEdge = invertChange ? whiteCol : lightBlueCol;
+  const SDL_Color bottomRightEdge = invertChange ? lightBlueCol : whiteCol;
+  const SDL_Color changeTextCol = invertChange ? lightBlueCol : whiteCol;
 
-  // Render accumulated hammers and tool requirement (Story 2.5)
+  if (invertChange) {
+    _screen.drawFilledRect(
+        SDL_Rect{changeX + 1, changeY + 1, changeW - 2, changeH - 2}, whiteCol);
+  }
+  _screen.drawFilledRect(SDL_Rect{changeX, changeY, changeW, 1}, topLeftEdge);
+  _screen.drawFilledRect(SDL_Rect{changeX, changeY, 1, changeH}, topLeftEdge);
+  _screen.drawFilledRect(
+      SDL_Rect{changeX + 1, changeY + changeH - 1, changeW - 1, 1},
+      bottomRightEdge);
+  _screen.drawFilledRect(
+      SDL_Rect{changeX + changeW - 1, changeY + 1, 1, changeH - 1},
+      bottomRightEdge);
+  _screen.drawTextVirtual(changeText, changeX + changeW / 2, changeY + 2,
+                          changeTextCol, FontType::Tiny, TextAlign::Center);
+
+  // Render accumulated hammers (including while buildingInProduction == 255)
+  // and tool requirement when an active project is selected (Story 2.5)
+  int hammersProduced = 0;
+  int hammersPerRow = 0;
+  int toolsReq = 0;
   if (colony.buildingInProduction != 255) {
     int prodCost = Colony::getProjectCost(colony.buildingInProduction,
                                           _screen._gameData.get());
-    int toolsReq = Colony::getProjectToolsRequired(
+    toolsReq = Colony::getProjectToolsRequired(
         colony.buildingInProduction, _screen._gameData.get());
-    int hammersProduced = std::min<int>(colony.hammers, prodCost);
-
+    hammersProduced = std::min<int>(colony.hammers, prodCost);
     if (prodCost > 0) {
-      int hammersPerRow = (prodCost + 2) / 3;
-      float spriteW = 8.0f;
-      if (iconsSS && iconsSS->data && 54 < iconsSS->data->getSpriteCount()) {
-        spriteW = static_cast<float>(iconsSS->data->getSprite(54).getWidth());
-      }
+      hammersPerRow = (prodCost + 2) / 3;
+    }
+  } else if (colony.hammers > 0) {
+    hammersProduced = static_cast<int>(colony.hammers);
+    hammersPerRow = std::max(10, (hammersProduced + 2) / 3);
+  }
 
-      float dynamicSpacing =
-          (hammersPerRow > 1)
-              ? ((88.0f - spriteW) / static_cast<float>(hammersPerRow - 1))
-              : spriteW;
-      float spacing = std::clamp(dynamicSpacing, 1.0f, spriteW);
-
-      for (int r = 0; r < 3; ++r) {
-        int rowHammers = 0;
-        if (r == 0) {
-          rowHammers = std::min(hammersProduced, hammersPerRow);
-        } else if (r == 1) {
-          rowHammers = std::min(std::max(0, hammersProduced - hammersPerRow),
-                                hammersPerRow);
-        } else {
-          rowHammers =
-              std::min(std::max(0, hammersProduced - 2 * hammersPerRow),
-                       hammersPerRow);
-        }
-
-        int hy = 149 + r * 6;
-        for (int k = 0; k < rowHammers; ++k) {
-          int hx = 212 + static_cast<int>(std::round(k * spacing));
-          _screen.drawSprite(renderer, "ICONS.SS", 54, hx, hy, scaleX,
-                             scaleY);
-        }
-      }
+  if (hammersProduced > 0 && hammersPerRow > 0) {
+    float spriteW = 8.0f;
+    if (iconsSS && iconsSS->data && 54 < iconsSS->data->getSpriteCount()) {
+      spriteW = static_cast<float>(iconsSS->data->getSprite(54).getWidth());
     }
 
-    if (toolsReq > 0) {
-      std::string reqWord = _screen.getLabel("MISC", 43, "Requires");
-      std::string toolsName =
-          (_screen._gameData && _screen._gameData->getCargoByIndex(14))
-              ? _screen._gameData->getCargoByIndex(14)->name
-              : "Tools";
-      std::string reqMsg = "(" + reqWord + " " + std::to_string(toolsReq) +
-                           " " + toolsName + ")";
-      const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
-      bool hasEnoughTools = (colony.stock[toolsIdx] >= toolsReq);
-      SDL_Color reqColor = hasEnoughTools
-                               ? _screen.getColor(PaletteIndex::LightGray)
-                               : whiteCol;
-      _screen.drawTextVirtual(reqMsg, 256, 170, reqColor, FontType::Tiny,
-                              TextAlign::Center);
+    float dynamicSpacing =
+        (hammersPerRow > 1)
+            ? ((88.0f - spriteW) / static_cast<float>(hammersPerRow - 1))
+            : spriteW;
+    float spacing = std::clamp(dynamicSpacing, 1.0f, spriteW);
+
+    for (int r = 0; r < 3; ++r) {
+      int rowHammers = 0;
+      if (r == 0) {
+        rowHammers = std::min(hammersProduced, hammersPerRow);
+      } else if (r == 1) {
+        rowHammers = std::min(std::max(0, hammersProduced - hammersPerRow),
+                              hammersPerRow);
+      } else {
+        rowHammers = std::min(
+            std::max(0, hammersProduced - 2 * hammersPerRow), hammersPerRow);
+      }
+
+      int hy = 149 + r * 6;
+      for (int k = 0; k < rowHammers; ++k) {
+        int hx = 212 + static_cast<int>(std::round(k * spacing));
+        _screen.drawSprite(renderer, "ICONS.SS", 54, hx, hy, scaleX, scaleY);
+      }
     }
+  }
+
+  if (colony.buildingInProduction != 255 && toolsReq > 0) {
+    std::string reqWord = _screen.getLabel("MISC", 43, "Requires");
+    std::string toolsName =
+        (_screen._gameData && _screen._gameData->getCargoByIndex(14))
+            ? _screen._gameData->getCargoByIndex(14)->name
+            : "Tools";
+    std::string reqMsg = "(" + reqWord + " " + std::to_string(toolsReq) +
+                         " " + toolsName + ")";
+    const int toolsIdx = static_cast<int>(Colonize::CargoType::Tools);
+    bool hasEnoughTools = (colony.stock[toolsIdx] >= toolsReq);
+    SDL_Color reqColor = hasEnoughTools
+                             ? _screen.getColor(PaletteIndex::LightGray)
+                             : whiteCol;
+    _screen.drawTextVirtual(reqMsg, 256, 170, reqColor, FontType::Tiny,
+                            TextAlign::Center);
   }
 }
 
 void ColonyMiddleSectionWidget::renderModeSwitcherButtons(
     SDL_Renderer *renderer, float scaleX, float scaleY) {
-  const SDL_Color inactiveBorder = _screen.getColor(PaletteIndex::InactiveBorder);
+  const SDL_Color inactiveBorder =
+      _screen.getColor(PaletteIndex::InactiveBorder);
   const SDL_Color shadowCol = _screen.getColor(PaletteIndex::StockBlue);
 
   auto drawModeButton = [&](int btnY, size_t iconIdx, bool isActive) {

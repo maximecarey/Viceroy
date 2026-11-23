@@ -117,14 +117,58 @@ void DialogRenderer::updateScreenDimensions() const {
   }
 }
 
+DialogRenderer::SidebarMetrics
+DialogRenderer::calculateSidebarMetrics(const Dialog &dialog) const {
+  SidebarMetrics metrics;
+  const auto &icons = dialog.getSidebarIcons();
+  if (icons.empty() || !_assetManager) {
+    return metrics;
+  }
+
+  auto sheet = _assetManager->loadSpriteSheet("ICONS.SS");
+  if (!sheet || sheet->getSpriteCount() == 0) {
+    return metrics;
+  }
+
+  int count = 0;
+  for (int spriteIdx : icons) {
+    if (spriteIdx < 0 ||
+        static_cast<size_t>(spriteIdx) >= sheet->getSpriteCount()) {
+      continue;
+    }
+    int sw = sheet->sprites[spriteIdx].width;
+    int sh = sheet->sprites[spriteIdx].height;
+    if (sw <= 0 || sh <= 0) {
+      continue;
+    }
+    if (sw > metrics.maxIconWidth) {
+      metrics.maxIconWidth = sw;
+    }
+    if (count > 0) {
+      metrics.iconColHeight += SIDEBAR_ICON_SPACING;
+    }
+    metrics.iconColHeight += sh;
+    count++;
+  }
+
+  if (count > 0) {
+    metrics.hasIcons = true;
+    metrics.iconColShift = metrics.maxIconWidth + SIDEBAR_ICON_GAP;
+  }
+  return metrics;
+}
+
 DialogRenderer::DialogLayout
 DialogRenderer::calculateDialogLayout(const Dialog &dialog,
                                       const Colonize::Font &font) const {
   updateScreenDimensions();
   DialogLayout layout;
 
+  SidebarMetrics sidebar = calculateSidebarMetrics(dialog);
+
   layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
-  int origWidth = layout.contentOrigWidth + 2 * TEXT_PADDING;
+  int origWidth =
+      layout.contentOrigWidth + 2 * TEXT_PADDING + sidebar.iconColShift;
   int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
 
   layout.dialogWidth = scaleX(origWidth);
@@ -151,6 +195,8 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
     int pw = 149;
     int ph = 95;
     int overlapY = 8;
+    int alignment = 1;
+    int overlapX = 0;
     if (_assetManager) {
       auto sheet = _assetManager->loadSpriteSheet(dialog.getPortraitAsset());
       if (sheet && sheet->getSpriteCount() > 0) {
@@ -159,6 +205,8 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
         if (sheet->sprites[0].height > 0)
           ph = sheet->sprites[0].height;
         overlapY = sheet->getOverlapY();
+        alignment = sheet->getAlignment();
+        overlapX = sheet->getOverlapX();
       }
     }
 
@@ -186,17 +234,29 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
       layout.portraitHeight = scaleY(ph);
       layout.hasPortrait = true;
     } else {
-      // Standard advisor dialog centered at dialogY = (ORIGINAL_HEIGHT - origHeight) / 2
-      // with bust portrait anchored above it overlapping by overlapY pixels
-      int portraitY = dialogY - (ph - overlapY);
+      // Standard advisor dialog: center (portrait + dialog) vertically together
+      // when dialogY is not explicitly fixed, overlapping vertically by overlapY
+      int portraitY = 0;
+      if (dialog.getY().has_value()) {
+        portraitY = dialogY - (ph - overlapY);
+      } else {
+        int totalH = (ph - overlapY) + origHeight;
+        portraitY = (ORIGINAL_HEIGHT - totalH) / 2;
+        dialogY = portraitY + (ph - overlapY);
+      }
       if (portraitY < 2) {
         int shift = 2 - portraitY;
         portraitY += shift;
         dialogY += shift;
       }
 
-      // Center portrait horizontally above the dialog box
+      // Position portrait horizontally per MadsPack alignment (0=Left, 1=Center, 2=Right)
       int portraitX = dialogX + (origWidth - pw) / 2;
+      if (alignment == 0) {
+        portraitX = dialogX - (pw - overlapX);
+      } else if (alignment == 2) {
+        portraitX = dialogX + origWidth - overlapX;
+      }
       if (portraitX < 2) {
         int shift = 2 - portraitX;
         portraitX += shift;
@@ -221,12 +281,20 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
 
   int scaledTextPadding = scaleX(TEXT_PADDING);
   int scaledMenuPadding = scaleX(MENU_PADDING);
+  int scaledSidebarShift = scaleX(sidebar.iconColShift);
 
-  layout.contentX = layout.dialogX + scaledTextPadding;
+  layout.sidebarOrigWidth = sidebar.iconColShift;
+  layout.sidebarIconX =
+      sidebar.hasIcons
+          ? (layout.dialogX + scaleX(BORDER_SIZE + SIDEBAR_ICON_LEFT_OFFSET))
+          : 0;
+  layout.contentX = layout.dialogX + scaledTextPadding + scaledSidebarShift;
   layout.contentY = layout.dialogY + scaleY(TEXT_PADDING);
-  layout.contentWidth = layout.dialogWidth - 2 * scaledTextPadding;
-  layout.menuX = layout.dialogX + scaledMenuPadding;
-  layout.menuWidth = layout.dialogWidth - 2 * scaledMenuPadding;
+  layout.contentWidth =
+      layout.dialogWidth - 2 * scaledTextPadding - scaledSidebarShift;
+  layout.menuX = layout.dialogX + scaledMenuPadding + scaledSidebarShift;
+  layout.menuWidth =
+      layout.dialogWidth - 2 * scaledMenuPadding - scaledSidebarShift;
   layout.scaledFontHeight = scaleY(font.getMaxHeight());
   layout.scaledLineSpacing = scaleY(LINE_SPACING);
   layout.scaledOptionSpacing =
@@ -362,6 +430,42 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
         SDL_Rect dest = {layout.portraitX, layout.portraitY,
                          layout.portraitWidth, layout.portraitHeight};
         SDL_RenderCopy(_renderer, tex, nullptr, &dest);
+      }
+    }
+  }
+
+  // Render left sidebar icons if specified (departing ship, passengers, cargo)
+  if (layout.sidebarOrigWidth > 0 && !dialog.getSidebarIcons().empty() &&
+      _assetManager) {
+    auto iconSheet = _assetManager->loadSpriteSheet("ICONS.SS");
+    if (iconSheet && iconSheet->getSpriteCount() > 0) {
+      int maxIconW = layout.sidebarOrigWidth - SIDEBAR_ICON_GAP;
+      int curIconYOrig = 0;
+      bool firstIcon = true;
+      for (int spriteIdx : dialog.getSidebarIcons()) {
+        if (spriteIdx < 0 ||
+            static_cast<size_t>(spriteIdx) >= iconSheet->getSpriteCount()) {
+          continue;
+        }
+        int sw = iconSheet->sprites[spriteIdx].width;
+        int sh = iconSheet->sprites[spriteIdx].height;
+        if (sw <= 0 || sh <= 0) {
+          continue;
+        }
+        if (!firstIcon) {
+          curIconYOrig += SIDEBAR_ICON_SPACING;
+        }
+        SDL_Texture *iconTex =
+            iconSheet->getSprite(static_cast<size_t>(spriteIdx));
+        if (iconTex) {
+          int xOffsetOrig = (maxIconW > sw) ? (maxIconW - sw) / 2 : 0;
+          SDL_Rect dest = {layout.sidebarIconX + scaleX(xOffsetOrig),
+                           layout.contentY + scaleY(curIconYOrig),
+                           scaleX(sw), scaleY(sh)};
+          SDL_RenderCopy(_renderer, iconTex, nullptr, &dest);
+        }
+        curIconYOrig += sh;
+        firstIcon = false;
       }
     }
   }
@@ -1115,6 +1219,14 @@ int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
 
   // Bottom padding (menu uses smaller margin)
   height += MENU_PADDING;
+
+  SidebarMetrics sidebar = calculateSidebarMetrics(dialog);
+  if (sidebar.hasIcons) {
+    int minIconHeight = 2 * TEXT_PADDING + sidebar.iconColHeight;
+    if (height < minIconHeight) {
+      height = minIconHeight;
+    }
+  }
 
   return height;
 }

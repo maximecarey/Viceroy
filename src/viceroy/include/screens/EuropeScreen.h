@@ -79,6 +79,7 @@ public:
     void openArmColonistDialog(int colonistUnitIndex);
     void openShipOptionsDialog(int shipUnitIndex);
     void openSailToAmericaDialog(int shipUnitIndex);
+    std::vector<int> getPendingBoardingUnits(int shipUnitIndex) const;
     void boardSentryUnitsOntoDepartingShip(int shipUnitIndex);
     const Colonize::GameData& resolveGameData() const;
     void openBoycottBackTaxesDialog(Colonize::CargoType cargo);

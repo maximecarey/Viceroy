@@ -1,5 +1,7 @@
 #include "screens/NavalAdviserScreen.h"
 #include "game/MovementSystem.h"
+#include "game/TradeRouteSystem.h"
+#include "game/UnitActionSystem.h"
 #include "managers/AssetManager.h"
 #include <algorithm>
 #include <cstdio>
@@ -71,17 +73,26 @@ void NavalAdviserScreen::onEnter() {
 
     // Location & destination
     auto transit = u.getEuropeTransitState();
-    if (transit == Colonize::EuropeTransitState::BoundForEurope) {
+    if (transit == Colonize::EuropeTransitState::BoundForEurope ||
+        transit == Colonize::EuropeTransitState::ExpectedSoonInEurope) {
       row.location = getLabel(60, "High Seas");
       row.destination = "Europe";
     } else if (transit == Colonize::EuropeTransitState::BoundForAmerica ||
                transit == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
       row.location = getLabel(60, "High Seas");
       row.destination = "New World";
-    } else if (transit == Colonize::EuropeTransitState::Docks ||
-               transit == Colonize::EuropeTransitState::InPort) {
-      row.location = "London";
-      row.destination = "In Port";
+    } else if (transit == Colonize::EuropeTransitState::InPort) {
+      std::string homePort = "London";
+      if (_gameData) {
+        if (const auto *country = _gameData->getCountryByIndex(
+                static_cast<int>(_gameState.getHumanNation()))) {
+          if (!country->homePort.empty()) {
+            homePort = country->homePort;
+          }
+        }
+      }
+      row.location = homePort;
+      row.destination = u.isDamaged() ? "Repairing" : "In Port";
       row.isInEurope = true;
     } else {
       // Check if in colony
@@ -99,6 +110,21 @@ void NavalAdviserScreen::onEnter() {
         row.location = locBuf;
       }
       row.destination = "";
+    }
+
+    if (u.order == UnitActionSystem::kOrderTradeRoute) {
+      const int routeIdx = u.getTradeRouteIndex();
+      if (const auto *route = _gameState.getTradeRoute(routeIdx)) {
+        if (route->entries > 0) {
+          const int stopIdx = std::min<int>(
+              u.getTradeRouteStopIndex(), static_cast<int>(route->entries) - 1);
+          const Colonize::GameData emptyGd;
+          const Colonize::GameData &refGd = _gameData ? *_gameData : emptyGd;
+          const std::string destName = TradeRouteSystem::formatDestinationName(
+              _gameState, refGd, u.owner, route->entry[stopIdx].destination);
+          row.destination = std::to_string(routeIdx + 1) + " (" + destName + ")";
+        }
+      }
     }
 
     // Cargo contents

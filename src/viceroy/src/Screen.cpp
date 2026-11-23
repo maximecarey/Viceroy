@@ -14,6 +14,26 @@ class DefaultNullScreen : public Screen {
 public:
     ScreenResult handleEvent(const SDL_Event&) override { return ScreenResult::Continue; }
 };
+
+bool isModifierKey(SDL_Keycode sym) {
+    switch (sym) {
+        case SDLK_LSHIFT:
+        case SDLK_RSHIFT:
+        case SDLK_LCTRL:
+        case SDLK_RCTRL:
+        case SDLK_LALT:
+        case SDLK_RALT:
+        case SDLK_LGUI:
+        case SDLK_RGUI:
+        case SDLK_CAPSLOCK:
+        case SDLK_NUMLOCKCLEAR:
+        case SDLK_SCROLLLOCK:
+        case SDLK_MODE:
+            return true;
+        default:
+            return false;
+    }
+}
 } // namespace
 
 Screen& Screen::getDefaultScreen() {
@@ -140,9 +160,29 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     }
 
     if (!_dialogRenderer) {
+        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+            _modalMouseDownReceived = true;
+            return true;
+        }
+        if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+            if (!_modalMouseDownReceived) {
+                return true;
+            }
+            _modalMouseDownReceived = false;
+            if (dialog.getOptions().empty() && onDismiss) {
+                onDismiss();
+            }
+            return true;
+        }
         if (event.type == SDL_KEYDOWN) {
             if (event.key.keysym.sym == SDLK_ESCAPE) {
                 if (onDismiss) {
+                    onDismiss();
+                }
+                return true;
+            }
+            if (dialog.getOptions().empty() && !dialog.hasInputField()) {
+                if (!isModifierKey(event.key.keysym.sym) && onDismiss) {
                     onDismiss();
                 }
                 return true;
@@ -232,6 +272,12 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     }
 
     if (event.type == SDL_KEYDOWN) {
+        if (dialog.getOptions().empty() && !dialog.hasInputField()) {
+            if (!isModifierKey(event.key.keysym.sym) && onDismiss) {
+                onDismiss();
+            }
+            return true;
+        }
         switch (event.key.keysym.sym) {
             case SDLK_ESCAPE:
                 if (onDismiss) {

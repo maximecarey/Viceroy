@@ -261,7 +261,7 @@ void testMissionsHeresyAndLasCasas() {
 
     auto mRes = NativeSystem::establishMission(state, gameData, 0, 0);
     assert(mRes.success);
-    assert(mRes.advisorAsset == "MSS0.SS");
+    assert(mRes.advisorAsset == "MSS4.SS");
     assert((state.getTribes()[0].mission & 0x0F) == 1);
     assert((state.getTribes()[0].mission & 0x10) != 0);
     assert(state.getUnits().empty()); // Consumed into mission
@@ -278,6 +278,7 @@ void testMissionsHeresyAndLasCasas() {
     state.setFoundingFatherOwner(Colonize::FoundingFatherId::JeanDeBrebeuf, 2);
     auto hRes = NativeSystem::resolveHeresyTrial(state, gameData, 0, 0);
     assert(hRes.success);
+    assert(hRes.advisorAsset == "MSS4.SS");
     assert(!hRes.missionaryMartyred);
     assert((state.getTribes()[0].mission & 0x0F) == 2); // Spanish overtook mission!
     assert((state.getTribes()[0].mission & 0x10) != 0);

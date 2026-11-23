@@ -72,6 +72,7 @@ public:
     static constexpr int kCargoSlotStartX = 128;
     static constexpr int kCargoSlotY = 165;
     static constexpr int kCargoSlotSpacing = 12;
+    static constexpr float kChangeButtonFlashInterval = 1.0f / 3.0f;
 
     ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialGateUnitGlobalIndex = -1);
     ~ColonyScreen() override {
@@ -141,6 +142,7 @@ public:
     std::vector<int> getColonyDockUnitIndices(const Colonize::ColonyData& colony) const;
     SDL_Rect getBuildingRectForOccupation(uint8_t occupation, const BuildingLayout& layout) const;
     SDL_Color getFlashColor() const;
+    bool isChangeButtonFlashInverted() const;
 
     static SDL_Rect calculateUnitBoundingBox(int spriteX, int spriteY, int spriteW, int spriteH,
                                              bool hasShadow = true, int shadowOffset = 2,
@@ -273,6 +275,7 @@ private:
     int _activeViewMode = 0; // 0=Resource Output, 1=Units Present, 2=Building (Make)
     int _layoutOverride = -1;
     bool _alwaysShowNumbers = false; // Toggled by 'N' key in colony screen
+    float _changeFlashElapsed = 0.0f;
     TerrainBlender _terrainBlender;
     std::shared_ptr<const CachedSpriteSheet> _iconsSheet;
     std::shared_ptr<Dialog> _activeDialog;

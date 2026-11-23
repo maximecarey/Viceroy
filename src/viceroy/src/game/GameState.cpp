@@ -2,6 +2,7 @@
 #include "models/Colony.h"
 #include "UnitActionSystem.h"
 #include "game/TurnSystem.h"
+#include "game/TradeRouteSystem.h"
 #include "colonize/Map.h"
 #include <cstring>
 
@@ -568,6 +569,7 @@ void GameState::removeColony(int index) {
     }
     _colonies.erase(_colonies.begin() + index);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
+    TradeRouteSystem::onColonyRemoved(*this, index);
 }
 
 void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {

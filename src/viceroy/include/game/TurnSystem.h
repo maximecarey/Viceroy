@@ -48,7 +48,11 @@ enum class TurnAlertKind {
     RevolutionWarningColonies,
     RevolutionWarningPopulation,
     RevolutionVictory,
-    GameOver
+    GameOver,
+    CargoReady,
+    NoMoreWagons,
+    TradeRouteLoop,
+    TradeRouteEuropeBlocked
 };
 
 struct TurnAlert {
@@ -80,6 +84,7 @@ struct TurnExecutionResult {
     bool isGameOver = false;
     std::vector<TurnAlert> alerts;
     std::vector<WoodcutEvent> woodcutEvents;
+    std::vector<std::string> statusMessages;
 };
 
 class TurnSystem {

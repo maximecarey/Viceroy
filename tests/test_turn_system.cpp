@@ -1,6 +1,7 @@
 #include "SaveGameLoader.h"
 #include "colonize/GameData.h"
 #include "colonize/MadsPack.h"
+#include "colonize/SpriteIndex.h"
 #include "colonize/SpriteSheet.h"
 #include "game/FogOfWarSystem.h"
 #include "game/GameState.h"
@@ -8,6 +9,7 @@
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
 #include "models/Colony.h"
+#include "rendering/DialogRenderer.h"
 #include "screens/ColonyScreen.h"
 #include "screens/EuropeScreen.h"
 #include "screens/GameScreen.h"
@@ -952,19 +954,20 @@ static void test_transatlantic_voyage_and_immigration() {
   assert(u->getTransitTurns() == 2);
   assert(u->x == 244); // 228 + 4 * 4 + 0
 
-  // Turn 1: Advance turn -> transit turns decrements to 1
+  // Turn 1: Advance turn -> ExpectedSoonInEurope (1 turn remaining)
   TurnSystem::advanceTurn(state, gameData);
   u = state.getUnit(shipIdx);
   assert(u->getEuropeTransitState() ==
-         Colonize::EuropeTransitState::BoundForEurope);
+         Colonize::EuropeTransitState::ExpectedSoonInEurope);
   assert(u->getTransitTurns() == 1);
+  assert(u->x == 240); // 228 + 4 * 3 + 0
 
   // Turn 2: Advance turn -> arrives in Europe harbor basin!
   TurnSystem::advanceTurn(state, gameData);
   u = state.getUnit(shipIdx);
   assert(u->getEuropeTransitState() == Colonize::EuropeTransitState::InPort);
   assert(u->getTransitTurns() == 0);
-  assert(u->x == 240); // 228 + 4 * 3 + 0
+  assert(u->x == 236); // 228 + 4 * 2 + 0
 
   // Reversing voyage test:
   // Dispatch ship to America
@@ -1280,9 +1283,13 @@ static void test_dock_recruitment_and_purchases() {
     assert(merchIdx >= 0);
     assert(state.getUnit(merchIdx)->getEuropeTransitState() == Colonize::EuropeTransitState::InPort);
 
-    // Open departure dialog / depart for America
+    // Open departure dialog / confirm sailing for the New World (@SAILAWAY)
     screen.openSailToAmericaDialog(merchIdx);
-    // In state (empty colonies), openSailToAmericaDialog departs immediately
+    auto *sailDlg = screen.getActiveDialog();
+    assert(sailDlg != nullptr);
+    assert(sailDlg->getName() == "SAILAWAY");
+    sailDlg->activateOption(0); // "Yes, steady as she goes."
+    assert(screen.getActiveDialog() == nullptr);
     assert(state.getUnit(merchIdx)->getEuropeTransitState() == Colonize::EuropeTransitState::BoundForAmerica);
     // Check that units boarded: each unit (artillery or colonist) took 1 hold up to Merchantman capacity (4)
     auto contained = MovementSystem::getContainedUnits(state, merchIdx);
@@ -1775,6 +1782,572 @@ static void test_europe_arm_options_dialog() {
   std::cout << "[PASS] test_europe_arm_options_dialog" << std::endl;
 }
 
+static void test_save07_europe_galleon_and_ore_miner() {
+  std::cout << "Testing Save 7 (COLONY07.SAV) Europe Galleon Harbor & Ore Miner Docks..."
+            << std::endl;
+
+  std::string assetsDir = "assets/";
+  if (!std::filesystem::exists(assetsDir)) {
+    assetsDir = "../assets/";
+  }
+
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+
+  auto configureScreen = [&](EuropeScreen &screen) {
+    screen.setRenderer(renderer);
+    screen.setDialogManager(&dialogManager);
+    screen.setDialogRenderer(&dialogRenderer);
+    screen.setLabelManager(&labelManager);
+    screen.setAssetManager(&assetManager);
+    screen.setSoundManager(&soundManager);
+    screen.setGameData(gameData);
+    screen.setFontManager(fontManager);
+    screen.setPalette(fontManager->getPalette());
+    screen.setAssetsPath(assetsDir);
+    screen.onEnter();
+  };
+
+  // Part A: Initial Save 7 state & off-map non-movability + order=0 Dock preservation
+  {
+    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    assert(res.gameState != nullptr);
+    auto state = std::move(res.gameState);
+    state->setGameData(gameData.get());
+
+    EuropeScreen screen(state.get());
+    configureScreen(screen);
+
+    // Verify authentic EuropeScreen selection borders against palette colors:
+    // 1) No NationSpain yellow highlight on cargo hold slot 0
+    // 2) SelectionGreen border on inactive selected commodity bin 0
+    // 3) Docked Galleon active border flashes White <-> SelectionGreen (never yellow)
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screen.render(renderer);
+    SDL_RenderPresent(renderer);
+
+    auto samplePixel = [&](int px, int py) -> SDL_Color {
+      if (SDL_MUSTLOCK(surface)) {
+        SDL_LockSurface(surface);
+      }
+      const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+      uint32_t pxVal = pixels[py * (surface->pitch / 4) + px];
+      if (SDL_MUSTLOCK(surface)) {
+        SDL_UnlockSurface(surface);
+      }
+      SDL_Color out{};
+      SDL_GetRGBA(pxVal, surface->format, &out.r, &out.g, &out.b, &out.a);
+      return out;
+    };
+    auto colorsEqual = [](const SDL_Color &a, const SDL_Color &b) {
+      return a.r == b.r && a.g == b.g && a.b == b.b;
+    };
+
+    const SDL_Color yellowCol = screen.getColor(Viceroy::PaletteIndex::NationSpain);
+    const SDL_Color greenCol = screen.getColor(Viceroy::PaletteIndex::SelectionGreen);
+    const SDL_Color whiteCol = screen.getColor(Viceroy::PaletteIndex::White);
+
+    const SDL_Color holdTopLeft = samplePixel(294, 330);
+    const SDL_Color holdTopMid = samplePixel(304, 330);
+    const SDL_Color holdBottomLeft = samplePixel(294, 353);
+    assert(!colorsEqual(holdTopLeft, yellowCol) && !colorsEqual(holdTopLeft, greenCol));
+    assert(!colorsEqual(holdTopMid, yellowCol) && !colorsEqual(holdTopMid, greenCol));
+    assert(!colorsEqual(holdBottomLeft, yellowCol) && !colorsEqual(holdBottomLeft, greenCol));
+
+    const SDL_Color binTopLeft = samplePixel(0, 358);
+    assert(colorsEqual(binTopLeft, greenCol));
+    assert(!colorsEqual(binTopLeft, yellowCol));
+
+    const SDL_Color shipBorder = samplePixel(290, 290);
+    assert(colorsEqual(shipBorder, whiteCol) || colorsEqual(shipBorder, greenCol));
+    assert(!colorsEqual(shipBorder, yellowCol));
+
+    auto docked = screen.getDockedShipIndices();
+    assert(docked.size() == 1 && docked[0] == 90);
+    auto docks = screen.getDockColonistIndices();
+    assert(docks.size() == 1 && docks[0] == 118);
+    assert(state->getUnit(118)->profession == 6); // Master Ore Miner
+    assert(MovementSystem::getContainedUnits(*state, *gameData, 90).empty());
+
+    assert(!UnitActionSystem::isUnitMovable(*state, 90));
+    assert(!UnitActionSystem::isUnitMovable(*state, 118));
+    state->getUnit(118)->order = 0; // "Don't get on next ship."
+    assert(!UnitActionSystem::isUnitMovable(*state, 118));
+
+    // Advance turn still keeps off-map dock colonist order=0 (does not force Sentry)
+    TurnSystem::advanceTurn(*state, *gameData);
+    assert(!UnitActionSystem::isUnitMovable(*state, 118));
+    assert(state->getUnit(118)->order == 0);
+    for (size_t k = 0; k < state->getUnits().size() + 2; ++k) {
+      int idx = UnitActionSystem::focusNextMovableUnit(*state);
+      if (idx < 0) break;
+      assert(!state->getUnit(idx)->isInEuropeOrTransit());
+    }
+
+    // Drag Galleon (90) from Harbor Basin (150, 150) to Bound For New England (100, 150)
+    SDL_Event down{};
+    down.type = SDL_MOUSEBUTTONDOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.x = 150 * 2;
+    down.button.y = 150 * 2;
+    screen.handleEvent(down);
+    assert(screen.isDragging());
+    assert(screen.getDragSource() == Viceroy::EuropeDragSource::DockedShip);
+    assert(screen.getDragSourceIndex() == 90);
+
+    SDL_Event up{};
+    up.type = SDL_MOUSEBUTTONUP;
+    up.button.button = SDL_BUTTON_LEFT;
+    up.button.x = 100 * 2;
+    up.button.y = 150 * 2;
+    screen.handleEvent(up);
+    assert(!screen.isDragging());
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "SAILAWAY");
+
+    // Option 1 ("No, let us remain in port.") leaves ship docked in port
+    screen.getActiveDialog()->activateOption(1);
+    assert(screen.getActiveDialog() == nullptr);
+    assert(state->getUnit(90)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::InPort);
+    assert(state->getUnit(90)->x == 236);
+
+    // Drag Galleon (90) again and confirm sailing (@SAILAWAY option 0)
+    screen.handleEvent(down);
+    screen.handleEvent(up);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "SAILAWAY");
+
+    const auto *sailDlg = screen.getActiveDialog();
+    assert(sailDlg->getPortraitAsset() == "MSS0.SS");
+    const std::vector<int> expectedSidebar = {7};
+    assert(sailDlg->getSidebarIcons() == expectedSidebar);
+
+    const auto *normalFont = fontManager->getNormalFont();
+    assert(normalFont != nullptr);
+    auto sailLayout = dialogRenderer.calculateDialogLayout(*sailDlg, *normalFont);
+    auto plainSailDlg = dialogManager.createDialog("SAILAWAY");
+    assert(plainSailDlg != nullptr);
+    auto plainLayout = dialogRenderer.calculateDialogLayout(*plainSailDlg, *normalFont);
+
+    assert(sailLayout.hasPortrait);
+    assert(sailLayout.dialogX - sailLayout.portraitX == 8);
+    assert(sailLayout.sidebarOrigWidth == 19);
+    assert(sailLayout.sidebarIconX == sailLayout.dialogX + 10);
+    assert(sailLayout.dialogWidth == plainLayout.dialogWidth + 38);
+    assert((sailLayout.contentX - sailLayout.dialogX) ==
+           (plainLayout.contentX - plainLayout.dialogX) + 38);
+    assert((sailLayout.menuX - sailLayout.dialogX) ==
+           (plainLayout.menuX - plainLayout.dialogX) + 38);
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screen.render(renderer);
+    SDL_RenderPresent(renderer);
+
+    screen.getActiveDialog()->activateOption(0);
+    assert(state->getUnit(90)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::BoundForAmerica);
+    assert(state->getUnit(90)->x == 232);
+    assert(state->getUnit(90)->getTransitTurns() == 2);
+    assert(state->getUnit(90)->getGotoX() == 43 &&
+           state->getUnit(90)->getGotoY() == 43);
+    // Order=0 Ore Miner stays on the dock and non-movable
+    assert(state->getUnit(118)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::Docks);
+    assert(state->getUnit(118)->x == 236);
+    assert(!UnitActionSystem::isUnitMovable(*state, 118));
+  }
+
+  // Part B: Fresh Save 7 (Ore Miner order=1 "Board next ship") boards departing Galleon & returns to High Seas over 2 turns
+  {
+    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    assert(res.gameState != nullptr);
+    auto state = std::move(res.gameState);
+    state->setGameData(gameData.get());
+
+    EuropeScreen screen(state.get());
+    configureScreen(screen);
+
+    assert(state->getUnit(118)->order == 1);
+    SDL_Event down{};
+    down.type = SDL_MOUSEBUTTONDOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.x = 150 * 2;
+    down.button.y = 150 * 2;
+    screen.handleEvent(down);
+
+    SDL_Event up{};
+    up.type = SDL_MOUSEBUTTONUP;
+    up.button.button = SDL_BUTTON_LEFT;
+    up.button.x = 100 * 2;
+    up.button.y = 150 * 2;
+    screen.handleEvent(up);
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "SAILAWAY");
+
+    const auto *sailDlg = screen.getActiveDialog();
+    assert(sailDlg->getPortraitAsset() == "MSS0.SS");
+    const std::vector<int> expectedSidebar = {
+        7, Colonize::Icons::toInt(Colonize::Icons::Unit::ExpertOreMiner)};
+    assert(sailDlg->getSidebarIcons() == expectedSidebar);
+
+    const auto *normalFont = fontManager->getNormalFont();
+    assert(normalFont != nullptr);
+    auto sailLayout = dialogRenderer.calculateDialogLayout(*sailDlg, *normalFont);
+    auto plainSailDlg = dialogManager.createDialog("SAILAWAY");
+    assert(plainSailDlg != nullptr);
+    auto plainLayout = dialogRenderer.calculateDialogLayout(*plainSailDlg, *normalFont);
+
+    assert(sailLayout.hasPortrait);
+    assert(sailLayout.dialogX - sailLayout.portraitX == 8);
+    assert(sailLayout.sidebarOrigWidth == 19);
+    assert(sailLayout.sidebarIconX == sailLayout.dialogX + 10);
+    assert(sailLayout.dialogWidth == plainLayout.dialogWidth + 38);
+    assert((sailLayout.contentX - sailLayout.dialogX) ==
+           (plainLayout.contentX - plainLayout.dialogX) + 38);
+    assert((sailLayout.menuX - sailLayout.dialogX) ==
+           (plainLayout.menuX - plainLayout.dialogX) + 38);
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    screen.render(renderer);
+    SDL_RenderPresent(renderer);
+
+    screen.getActiveDialog()->activateOption(0);
+    assert(state->getUnit(90)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::BoundForAmerica);
+    assert(state->getUnit(90)->x == 232);
+    assert(state->getUnit(90)->getGotoX() == 43 &&
+           state->getUnit(90)->getGotoY() == 43);
+    assert(state->getUnit(118)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::BoundForAmerica);
+    assert(state->getUnit(118)->x == 232);
+    assert(screen.getBoundForAmericaShipIndices() == std::vector<int>({90}));
+    assert(screen.getDockedShipIndices().empty());
+    assert(screen.getDockColonistIndices().empty());
+    auto contained = MovementSystem::getContainedUnits(*state, *gameData, 90);
+    assert(contained.size() == 1 && contained[0] == 118);
+
+    // Advance Turn 1: still in transit (1 turn away in ExpectedSoonInAmerica)
+    TurnSystem::advanceTurn(*state, *gameData);
+    assert(state->getUnit(90) != nullptr && state->getUnit(118) != nullptr);
+    assert(state->getUnit(90)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::ExpectedSoonInAmerica);
+    assert(state->getUnit(90)->x == 228);
+    assert(state->getUnit(90)->getTransitTurns() == 1);
+    assert(state->getUnit(118)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::ExpectedSoonInAmerica);
+    assert(screen.getBoundForAmericaShipIndices() == std::vector<int>({90}));
+
+    // Advance Turn 2: Galleon arrives back at High Seas departure square (43, 43) with Ore Miner aboard
+    TurnSystem::advanceTurn(*state, *gameData);
+    const auto *arrivedShip = state->getUnit(90);
+    const auto *arrivedMiner = state->getUnit(118);
+    assert(arrivedShip != nullptr && arrivedMiner != nullptr);
+    assert(!arrivedShip->isInEuropeOrTransit());
+    assert(arrivedShip->x == 43 && arrivedShip->y == 43);
+    assert(MovementSystem::isSeaLane(*state, arrivedShip->x, arrivedShip->y));
+    assert(arrivedShip->moves == 0);
+    assert(arrivedMiner->x == 43 && arrivedMiner->y == 43);
+    auto arrivedContained = MovementSystem::getContainedUnits(*state, *gameData, 90);
+    assert(arrivedContained.size() == 1 && arrivedContained[0] == 118);
+  }
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_save07_europe_galleon_and_ore_miner" << std::endl;
+}
+
+static void test_building_completed_colony_flow() {
+  std::cout << "Testing Building Completed Alert, Colony Advisor (MSS5.SS), Tab 2 CHANGE Flash, & Idle Hammers..."
+            << std::endl;
+
+  std::string assetsDir = "assets/";
+  if (!std::filesystem::exists(assetsDir)) {
+    assetsDir = "../assets/";
+  }
+
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+
+  // Verify authentic binary savegame unk0[1] flash flag values
+  {
+    auto sav0 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    assert(sav0.gameState != nullptr && sav0.gameState->getColonies().size() > 1);
+    assert(!Viceroy::Colony::shouldFlashChangeButton(sav0.gameState->getColonies()[1]));
+
+    auto sav5 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY05.SAV");
+    assert(sav5.gameState != nullptr && sav5.gameState->getColonies().size() > 4);
+    const auto &plymouth = sav5.gameState->getColonies()[4];
+    assert(plymouth.buildingInProduction == 255);
+    assert(plymouth.hammers == 42);
+    assert(Viceroy::Colony::shouldFlashChangeButton(plymouth));
+  }
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setDialogManager(&dialogManager);
+  screenManager.setDialogRenderer(&dialogRenderer);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setSoundManager(&soundManager);
+  screenManager.setGameData(gameData);
+  screenManager.setFontManager(fontManager);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
+
+  auto state = std::make_unique<GameState>();
+  setSingleHumanPlayer(*state, 0);
+  state->getHeader().turn = 10;
+  state->getHeader().year = 1497;
+  state->getHeader().events.buildingAColony = 1;
+  state->getHeader().events.discoveryOfThePacificOcean = 1;
+  state->getHeader().mapSizeX = 58;
+  state->getHeader().mapSizeY = 72;
+
+  Colonize::MapTile land{};
+  land.tile = 2; // Plains
+  for (int y = 8; y <= 12; ++y) {
+    for (int x = 8; x <= 12; ++x) {
+      state->setTile(0, x, y, land);
+    }
+  }
+
+  Colonize::ColonyData col{};
+  std::strncpy(col.name, "Jamestown", sizeof(col.name) - 1);
+  col.x = 10;
+  col.y = 10;
+  col.nation = 0;
+  col.population = 1;
+  col.occupation[0] = 13; // Carpenter in Carpenter's Shop
+  col.profession[0] = 28; // Free Colonist
+  std::fill(std::begin(col.tiles), std::end(col.tiles), -1);
+  col.buildings.townHall = 1;
+  col.buildings.carpentersShop = 1;
+  col.stock[static_cast<int>(Colonize::CargoType::Food)] = 50;
+  col.stock[static_cast<int>(Colonize::CargoType::Lumber)] = 50;
+  col.buildingInProduction = 0; // Stockade (cost 64, 0 tools)
+  col.hammers = 62;
+  state->addColony(col);
+
+  auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+  GameScreen *gameScreen = gsPtr.get();
+  screenManager.setRootScreen(std::move(gsPtr));
+  screenManager.applyPendingTransitions();
+
+  // 1. Completing Stockade opens @BUILT with Colony Advisor (MSS5.SS) & flash flag
+  gameScreen->endTurn();
+  const auto &afterComplete = gameScreen->getGameState()->getColonies()[0];
+  assert(afterComplete.buildings.stockade == 1);
+  assert(afterComplete.buildingInProduction == 255);
+  assert(afterComplete.hammers == 0);
+  assert(Viceroy::Colony::shouldFlashChangeButton(afterComplete));
+
+  assert(gameScreen->getActiveDialog() != nullptr);
+  assert(gameScreen->getActiveDialog()->getName() == "BUILT");
+  assert(gameScreen->getActiveDialog()->getPortraitAsset() == "MSS5.SS");
+  assert(gameScreen->getActiveDialog()->getOptions().empty());
+
+  // Modifier keys alone must NOT dismiss the messagebox
+  SDL_Event modKey{};
+  modKey.type = SDL_KEYDOWN;
+  modKey.key.keysym.sym = SDLK_LSHIFT;
+  screenManager.handleEvent(modKey);
+  assert(gameScreen->getActiveDialog() != nullptr);
+  assert(screenManager.getCurrentScreen() == gameScreen);
+
+  // 2. Arbitrary key dismisses @BUILT and opens ColonyScreen on Tab 2 (Building)
+  SDL_Event anyKey{};
+  anyKey.type = SDL_KEYDOWN;
+  anyKey.key.keysym.sym = SDLK_a;
+  screenManager.handleEvent(anyKey);
+  screenManager.applyPendingTransitions();
+
+  assert(gameScreen->getActiveDialog() == nullptr);
+  auto *colonyScreen = dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen());
+  assert(colonyScreen != nullptr);
+  assert(colonyScreen->getColonyIndex() == 0);
+  assert(colonyScreen->getActiveViewMode() == 2);
+
+  auto samplePixel = [&](int px, int py) -> SDL_Color {
+    if (SDL_MUSTLOCK(surface)) {
+      SDL_LockSurface(surface);
+    }
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    uint32_t pxVal = pixels[py * (surface->pitch / 4) + px];
+    if (SDL_MUSTLOCK(surface)) {
+      SDL_UnlockSurface(surface);
+    }
+    SDL_Color out{};
+    SDL_GetRGBA(pxVal, surface->format, &out.r, &out.g, &out.b, &out.a);
+    return out;
+  };
+  auto colorsEqual = [](const SDL_Color &a, const SDL_Color &b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b;
+  };
+
+  const SDL_Color whiteCol = colonyScreen->getColor(Viceroy::PaletteIndex::White);
+  const SDL_Color lightBlueCol = colonyScreen->getColor(Viceroy::PaletteIndex::LightBlue);
+
+  // 3. CHANGE button flashes inverted (White fill + LightBlue text) then normal every ~1/3s
+  assert(colonyScreen->isChangeButtonFlashInverted() == true);
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  // CHANGE top-left bevel at (270, 138)*2 and interior corner at (271, 139)*2
+  assert(colorsEqual(samplePixel(270 * 2, 138 * 2), whiteCol));
+  assert(colorsEqual(samplePixel(271 * 2, 139 * 2), whiteCol));
+
+  screenManager.update(0.35f);
+  assert(colonyScreen->isChangeButtonFlashInverted() == false);
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  assert(colorsEqual(samplePixel(270 * 2, 138 * 2), lightBlueCol));
+  assert(!colorsEqual(samplePixel(271 * 2, 139 * 2), whiteCol));
+
+  screenManager.update(0.35f);
+  assert(colonyScreen->isChangeButtonFlashInverted() == true);
+
+  // 4. Close ColonyScreen without selecting a project, advance turn -> hammers keep piling up
+  SDL_Event escKey{};
+  escKey.type = SDL_KEYDOWN;
+  escKey.key.keysym.sym = SDLK_ESCAPE;
+  screenManager.handleEvent(escKey);
+  screenManager.applyPendingTransitions();
+  assert(screenManager.getCurrentScreen() == gameScreen);
+
+  gameScreen->endTurn();
+  const auto &idleCol = gameScreen->getGameState()->getColonies()[0];
+  assert(idleCol.buildingInProduction == 255);
+  assert(idleCol.hammers > 0);
+  const uint16_t piledHammers = idleCol.hammers;
+  assert(Viceroy::Colony::shouldFlashChangeButton(idleCol));
+
+  // Open ColonyScreen directly on Tab 2 with accumulated idle hammers and pick Docks (idx 2, cost 52)
+  gameScreen->openColonyScreen(0, 2);
+  screenManager.applyPendingTransitions();
+  colonyScreen = dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen());
+  assert(colonyScreen != nullptr);
+  assert(colonyScreen->getActiveViewMode() == 2);
+
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  screenManager.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  // Open construction dialog & pick first real building option (index 1, after "(No Production)")
+  colonyScreen->openConstructionDialog(0);
+  assert(colonyScreen->getActiveDialog() != nullptr);
+  colonyScreen->getActiveDialog()->activateOption(1);
+
+  const auto &pickedCol = gameScreen->getGameState()->getColonies()[0];
+  assert(pickedCol.buildingInProduction != 255);
+  assert(pickedCol.hammers == piledHammers);
+  assert(!Viceroy::Colony::shouldFlashChangeButton(pickedCol));
+  assert(!colonyScreen->isChangeButtonFlashInverted());
+
+  // 5. Verify mouse-click dismissal on @BUILT also opens ColonyScreen on Tab 2
+  colonyScreen->closeActiveDialog();
+  screenManager.handleEvent(escKey);
+  screenManager.applyPendingTransitions();
+  assert(screenManager.getCurrentScreen() == gameScreen);
+
+  auto &mutCol = gameScreen->getGameState()->getColonies()[0];
+  mutCol.buildingInProduction = 19; // Printing Press (cost 52, tools 20)
+  mutCol.hammers = 52;
+  mutCol.stock[static_cast<int>(Colonize::CargoType::Tools)] = 20;
+  gameScreen->endTurn();
+  assert(gameScreen->getActiveDialog() != nullptr);
+  assert(gameScreen->getActiveDialog()->getName() == "BUILT");
+
+  SDL_Event mDown{};
+  mDown.type = SDL_MOUSEBUTTONDOWN;
+  mDown.button.button = SDL_BUTTON_LEFT;
+  mDown.button.x = 320;
+  mDown.button.y = 200;
+  screenManager.handleEvent(mDown);
+
+  SDL_Event mUp{};
+  mUp.type = SDL_MOUSEBUTTONUP;
+  mUp.button.button = SDL_BUTTON_LEFT;
+  mUp.button.x = 320;
+  mUp.button.y = 200;
+  screenManager.handleEvent(mUp);
+  screenManager.applyPendingTransitions();
+
+  assert(gameScreen->getActiveDialog() == nullptr);
+  auto *colonyScreenClick = dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen());
+  assert(colonyScreenClick != nullptr);
+  assert(colonyScreenClick->getActiveViewMode() == 2);
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_building_completed_colony_flow" << std::endl;
+}
+
 int main() {
   std::cout << "========================================" << std::endl;
   std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -1796,6 +2369,8 @@ int main() {
   test_dock_recruitment_and_purchases();
   test_render_europe_screen_and_dialogs();
   test_europe_arm_options_dialog();
+  test_save07_europe_galleon_and_ore_miner();
+  test_building_completed_colony_flow();
 
   std::cout << "========================================" << std::endl;
   std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

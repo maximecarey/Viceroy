@@ -164,6 +164,8 @@ public:
         int portraitWidth = 0;
         int portraitHeight = 0;
         bool hasPortrait = false;
+        int sidebarIconX = 0;
+        int sidebarOrigWidth = 0;
     };
 
     DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
@@ -199,7 +201,15 @@ private:
     void renderOption(const DialogOption& option, int x, int y, int width,
                       bool selected, bool isCheckbox, const Colonize::Font& font);
     
+    struct SidebarMetrics {
+        bool hasIcons = false;
+        int maxIconWidth = 0;
+        int iconColShift = 0;
+        int iconColHeight = 0;
+    };
+
     // Calculate dimensions
+    SidebarMetrics calculateSidebarMetrics(const Dialog& dialog) const;
     int calculateDialogHeight(const Dialog& dialog, int width) const;
     const Colonize::Font& getDialogFont(const Dialog& dialog) const;
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
@@ -256,6 +266,9 @@ private:
     static constexpr int CHECKBOX_SIZE = 7;
     static constexpr int CHECKBOX_INDENT = 0;
     static constexpr int CHECKBOX_MARGIN = 3;
+    static constexpr int SIDEBAR_ICON_LEFT_OFFSET = 2;
+    static constexpr int SIDEBAR_ICON_GAP = 5;
+    static constexpr int SIDEBAR_ICON_SPACING = 4;
     static constexpr int DEFAULT_WIDTH = 190;
 };
 

@@ -13,6 +13,34 @@
 
 namespace Viceroy {
 
+namespace {
+
+void unlinkUnitFromTransportChain(GameState& state, int unitIdx) {
+    auto* unit = state.getUnit(unitIdx);
+    if (!unit) return;
+    const int count = static_cast<int>(state.getUnits().size());
+    const int16_t prevIdx = unit->transportChain.prevUnitIdx;
+    const int16_t nextIdx = unit->transportChain.nextUnitIdx;
+    if (prevIdx >= 0 && prevIdx < count) {
+        if (auto* prev = state.getUnit(prevIdx)) {
+            if (prev->transportChain.nextUnitIdx == unitIdx) {
+                prev->transportChain.nextUnitIdx = nextIdx;
+            }
+        }
+    }
+    if (nextIdx >= 0 && nextIdx < count) {
+        if (auto* next = state.getUnit(nextIdx)) {
+            if (next->transportChain.prevUnitIdx == unitIdx) {
+                next->transportChain.prevUnitIdx = prevIdx;
+            }
+        }
+    }
+    unit->transportChain.prevUnitIdx = -1;
+    unit->transportChain.nextUnitIdx = -1;
+}
+
+} // namespace
+
 int MovementSystem::getMaxSubPoints(const Colonize::GameData& gameData, uint8_t unitType) {
     const auto* info = gameData.getUnitByIndex(unitType);
     const int baseMp = info ? info->movement : 1;
@@ -75,6 +103,52 @@ bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
            ((l0 & Colonize::TerrainFeature::TerrainTypeMask) == 2);
 }
 
+SDL_Point MovementSystem::findHighSeasArrivalTile(const GameState& state, int owner, int prefX, int prefY) {
+    if (prefX <= 0 && prefY <= 0) {
+        prefX = Colonize::MAP_WIDTH - 2;
+        prefY = Colonize::MAP_HEIGHT / 2;
+    }
+    prefX = std::clamp(prefX, 0, Colonize::MAP_WIDTH - 1);
+    prefY = std::clamp(prefY, 0, Colonize::MAP_HEIGHT - 1);
+
+    auto hasEnemyAt = [&](int x, int y) {
+        for (const auto& u : state.getUnits()) {
+            if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+                u.x == x && u.y == y && u.owner != owner) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    auto searchRing = [&](bool requireSeaLane) -> std::optional<SDL_Point> {
+        const int maxR = std::max(Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+        for (int r = 0; r <= maxR; ++r) {
+            for (int dy = -r; dy <= r; ++dy) {
+                for (int dx = -r; dx <= r; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                    const int x = prefX + dx;
+                    const int y = prefY + dy;
+                    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) continue;
+                    const bool validTile = requireSeaLane ? isSeaLane(state, x, y) : isWaterTile(state, x, y);
+                    if (validTile && !hasEnemyAt(x, y)) {
+                        return SDL_Point{x, y};
+                    }
+                }
+            }
+        }
+        return std::nullopt;
+    };
+
+    if (auto seaLaneTile = searchRing(true)) {
+        return *seaLaneTile;
+    }
+    if (auto waterTile = searchRing(false)) {
+        return *waterTile;
+    }
+    return SDL_Point{prefX, prefY};
+}
+
 int MovementSystem::calculateTransatlanticTransitTurns(
     const GameState& state,
     const Colonize::GameData& /*gameData*/,
@@ -95,25 +169,57 @@ int MovementSystem::calculateTransatlanticTransitTurns(
 void MovementSystem::sendShipToEurope(
     GameState& state,
     const Colonize::GameData& gameData,
-    int unitIndex
+    int unitIndex,
+    bool preserveTradeRoute
 ) {
     auto* unit = state.getUnit(unitIndex);
     if (!unit || !isNavalUnit(gameData, unit->type)) return;
 
-    int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, unit->x, unit->y);
-    unit->setGotoTarget(unit->x, unit->y);
+    const uint8_t depX = unit->x;
+    const uint8_t depY = unit->y;
+    auto contained = getContainedUnits(state, gameData, unitIndex);
+    int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, depX, depY);
+    unit->setGotoTarget(depX, depY);
+    if (unit->owner < Colonize::NUM_NATIONS) {
+        state.setLastSeaLane(static_cast<Colonize::Nation>(unit->owner), depX, depY);
+    }
     unit->setTransitTurns(turns);
     unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
     unit->moves = static_cast<uint8_t>(getMaxSubPoints(gameData, unit->type));
-    unit->order = UnitActionSystem::kOrderNone;
+    if (!preserveTradeRoute) {
+        unit->order = UnitActionSystem::kOrderNone;
+    }
 
-    auto contained = getContainedUnits(state, gameData, unitIndex);
     for (int cargoIdx : contained) {
         if (auto* c = state.getUnit(cargoIdx)) {
             c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
-            c->setGotoTarget(unit->x, unit->y);
+            c->setGotoTarget(depX, depY);
         }
     }
+}
+
+void MovementSystem::recalculateHoldsOccupied(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) return;
+
+    int used = 0;
+    for (int s = 0; s < 6; ++s) {
+        if (unit->cargoHold[s] > 0) {
+            used += 1;
+        }
+    }
+    auto contained = getContainedUnits(state, gameData, unitIndex);
+    for (int cargoIdx : contained) {
+        const auto* cu = state.getUnit(cargoIdx);
+        if (cu && cu->type != 0xFF) {
+            used += (cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
+        }
+    }
+    unit->holdsOccupied = static_cast<uint8_t>(used);
 }
 
 void MovementSystem::sendShipToAmerica(
@@ -128,10 +234,26 @@ void MovementSystem::sendShipToAmerica(
     if (destX < 0 || destY < 0) {
         destX = unit->getGotoX();
         destY = unit->getGotoY();
-        if (destX == 0 && destY == 0) {
-            destX = Colonize::MAP_WIDTH - 2;
-            destY = Colonize::MAP_HEIGHT / 2;
+        if (destX == 0 && destY == 0 && unit->owner < Colonize::NUM_NATIONS) {
+            const auto nation = static_cast<Colonize::Nation>(unit->owner);
+            destX = state.getLastSeaLaneX(nation);
+            destY = state.getLastSeaLaneY(nation);
         }
+        if (destX == 0 && destY == 0) {
+            auto fallback = findHighSeasArrivalTile(
+                state, unit->owner, Colonize::MAP_WIDTH - 2, Colonize::MAP_HEIGHT / 2);
+            destX = fallback.x;
+            destY = fallback.y;
+        }
+    }
+
+    const auto prevTransit = unit->getEuropeTransitState();
+    auto contained = (prevTransit == Colonize::EuropeTransitState::InEurope)
+                         ? std::vector<int>{}
+                         : getContainedUnits(state, gameData, unitIndex);
+    if (prevTransit == Colonize::EuropeTransitState::InEurope) {
+        // Detach departing ship from the shared 236+nation Europe tile list
+        unlinkUnitFromTransportChain(state, unitIndex);
     }
 
     int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, destX, destY);
@@ -140,7 +262,6 @@ void MovementSystem::sendShipToAmerica(
     unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
     unit->moves = static_cast<uint8_t>(getMaxSubPoints(gameData, unit->type));
 
-    auto contained = getContainedUnits(state, gameData, unitIndex);
     for (int cargoIdx : contained) {
         if (auto* c = state.getUnit(cargoIdx)) {
             c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
@@ -163,25 +284,23 @@ void MovementSystem::reverseShipVoyage(
     int elapsed = maxTurns - curTurns;
     int reversedTurns = (elapsed <= 0) ? maxTurns : elapsed;
 
-    if (curState == Colonize::EuropeTransitState::BoundForEurope) {
-        unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
-        unit->setTransitTurns(reversedTurns);
+    auto applyReversedTransit = [&](Colonize::EuropeTransitState nextState) {
         auto contained = getContainedUnits(state, gameData, unitIndex);
+        unit->setEuropeTransitState(nextState, unit->owner);
+        unit->setTransitTurns(reversedTurns);
         for (int cargoIdx : contained) {
             if (auto* c = state.getUnit(cargoIdx)) {
-                c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
+                c->setEuropeTransitState(nextState, unit->owner);
             }
         }
+    };
+
+    if (curState == Colonize::EuropeTransitState::BoundForEurope ||
+        curState == Colonize::EuropeTransitState::ExpectedSoonInEurope) {
+        applyReversedTransit(Colonize::EuropeTransitState::BoundForAmerica);
     } else if (curState == Colonize::EuropeTransitState::BoundForAmerica ||
                curState == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
-        unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
-        unit->setTransitTurns(reversedTurns);
-        auto contained = getContainedUnits(state, gameData, unitIndex);
-        for (int cargoIdx : contained) {
-            if (auto* c = state.getUnit(cargoIdx)) {
-                c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForEurope, unit->owner);
-            }
-        }
+        applyReversedTransit(Colonize::EuropeTransitState::BoundForEurope);
     }
 }
 
@@ -460,6 +579,11 @@ std::vector<int> MovementSystem::getContainedUnits(
     if (!carrier || carrier->type == 0xFF || !isNavalUnit(gameData, carrier->type)) {
         return contained;
     }
+    // In Europe (236 + nation), ships sit in Harbor and colonists wait on the Docks in a shared tile chain;
+    // colonists do not become aboard cargo until the ship departs via boardSentryUnitsOntoDepartingShip.
+    if (carrier->getEuropeTransitState() == Colonize::EuropeTransitState::InEurope) {
+        return contained;
+    }
     const auto* shipInfo = gameData.getUnitByIndex(carrier->type);
     const int capacity = shipInfo ? shipInfo->cargo : 2;
 
@@ -498,6 +622,7 @@ std::vector<int> MovementSystem::getContainedUnits(
 
                 const auto* nu = state.getUnit(neighbor);
                 if (!nu || nu->type == 0xFF) continue;
+                if (nu->x != carrier->x || nu->y != carrier->y) continue;
                 if (isNavalUnit(gameData, nu->type)) continue; // Never cross into another ship
                 if (nu->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
                 if (nu->owner != carrier->owner) continue;
@@ -618,14 +743,20 @@ bool MovementSystem::boardUnitOntoShip(
         return false; // Not enough room
     }
 
-    // If unit was already on another carrier, disembark from old carrier first
+    // If unit was already on another carrier, disembark from old carrier first;
+    // otherwise unlink from any non-carrier tile list (e.g., Europe dock chain at 236+n)
     if (oldCarrier >= 0) {
         disembarkUnitFromShip(state, gameData, cargoUnitIdx, -1, -1);
+    } else if (cargo->transportChain.prevUnitIdx >= 0 || cargo->transportChain.nextUnitIdx >= 0) {
+        unlinkUnitFromTransportChain(state, cargoUnitIdx);
     }
 
     cargo->x = ship->x;
     cargo->y = ship->y;
     cargo->order = UnitActionSystem::kOrderSentry; // Put in sentry aboard transport
+    if (ship->isInEuropeOrTransit()) {
+        cargo->setGotoTarget(ship->getGotoX(), ship->getGotoY());
+    }
 
     // Link into ship transport chain
     int16_t oldFirst = ship->transportChain.nextUnitIdx;

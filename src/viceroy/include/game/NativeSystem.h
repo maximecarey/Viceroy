@@ -99,7 +99,7 @@ struct MissionEstablishResult {
     bool success = false;
     int tone = 0;              ///< 0=curiosity (@MISSION0), 1=cautious (@MISSION1), 2=offended (@MISSION2), 3=hostile (@MISSION3)
     std::string dialogName;    ///< "MISSION0", "MISSION1", "MISSION2", "MISSION3"
-    std::string advisorAsset;  ///< "MSS0.SS" (Religious advisor)
+    std::string advisorAsset;  ///< "MSS4.SS" (Religious advisor)
 };
 
 /**
@@ -108,7 +108,7 @@ struct MissionEstablishResult {
 struct HeresyTrialResult {
     bool success = false;
     std::string dialogName;    ///< "HERESY0" (success) or "HERESY1" (martyrdom)
-    std::string advisorAsset;  ///< "MSS0.SS" (Religious advisor)
+    std::string advisorAsset;  ///< "MSS4.SS" (Religious advisor)
     bool missionaryMartyred = false;
 };
 

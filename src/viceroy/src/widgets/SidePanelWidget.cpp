@@ -7,6 +7,7 @@
 #include "rendering/SettlementRenderer.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#include "game/UnitActionSystem.h"
 #include "game/UnitSelectionDialog.h"
 #include "models/Colony.h"
 
@@ -1071,7 +1072,11 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     }
 
     // 5. Orders line (written in gold)
-    const std::string orderStr = formatUnitOrderString(unit.order, gameData);
+    std::string orderStr = formatUnitOrderString(unit.order, gameData);
+    if (unit.order == UnitActionSystem::kOrderTradeRoute && _gameState &&
+        _gameState->getTradeRoute(unit.getTradeRouteIndex()) != nullptr) {
+        orderStr += " (" + std::to_string(unit.getTradeRouteIndex() + 1) + ")";
+    }
     drawPanelText(renderer, tinyFont, orderStr, layout, kContentLeftPad, curLocalY, goldCol);
     curLocalY += 7;
 
@@ -1205,7 +1210,11 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
         const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
         if (isPlayerUnit) {
             const std::string uName = getUnitDisplayName(u, gameData, labelManager);
-            const std::string oName = formatUnitOrderString(u.order, gameData);
+            std::string oName = formatUnitOrderString(u.order, gameData);
+            if (u.order == UnitActionSystem::kOrderTradeRoute && _gameState &&
+                _gameState->getTradeRoute(u.getTradeRouteIndex()) != nullptr) {
+                oName += " (" + std::to_string(u.getTradeRouteIndex() + 1) + ")";
+            }
             drawPanelText(renderer, tinyFont, uName, layout, kUnitListTextOffsetX, curLocalY + 2, goldCol);
             drawPanelText(renderer, tinyFont, oName, layout, kUnitListTextOffsetX, curLocalY + 8, goldCol);
         } else {

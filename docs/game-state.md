@@ -193,6 +193,7 @@ One `NationData` per nation, tracks economy and progress.
 | `boycottBitmap` | uint16_t | 16-bit flags for boycotted goods |
 | `gold` | uint32_t | Treasury amount |
 | `crosses` | uint16_t | Accumulated crosses for immigration |
+| `lastSeaLaneX`, `lastSeaLaneY` | uint8_t | Last High Seas departure coordinates (`NationData` offsets 50–51, `VICEROY.EXE [bx-0x7820]`), inherited by newly purchased ships in Europe |
 | `indianRelation[8]` | uint8_t[] | Relation with each Indian nation |
 | `trade` | TradeData | Economic/trade statistics |
 
@@ -279,13 +280,13 @@ Units can exist in several location contexts:
 | **On Map** | Walking/sailing on the world map | `x`, `y` = map coordinates (0-57, 0-71) |
 | **In Colony** | Working or garrisoned in a colony | `x`, `y` = colony coordinates |
 | **On Transport** | Aboard a ship or wagon train | `x`, `y` = transport's coordinates, linked via `transportChain` |
-| **Bound for America** | Sailing toward America (Atlantic mid-ocean) | $x = y = 228 + \text{nation}$; transit turns in `unk05 >> 4` |
-| **Expected Soon** | Approaching American sea lanes | $x = y = 232 + \text{nation}$; transit turns in `unk05 >> 4` |
-| **On Europe Docks** | Immigrants & units waiting on port quayside | $x = y = 236 + \text{nation}$ |
-| **In Europe Port** | Docked ships at European quayside basin | $x = y = 240 + \text{nation}$ |
-| **Bound for Europe** | Sailing eastward across the Atlantic | $x = y = 244 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Expected Soon in America** | Approaching American sea lanes (1 turn away; displayed in `Bound For`) | $x = y = 228 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Bound for America** | Sailing westward across the Atlantic (2+ turns; displayed in `Bound For`) | $x = y = 232 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **In Europe (Harbor / Docks)** | Ships docked in Harbor Basin & non-naval units on Docks | $x = y = 236 + \text{nation}$ |
+| **Expected Soon in Europe** | Approaching European harbor (1 turn away; displayed in `Expected Soon`) | $x = y = 240 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Bound for Europe** | Sailing eastward across the Atlantic (2+ turns; displayed in `Expected Soon`) | $x = y = 244 + \text{nation}$; transit turns in `unk05 >> 4` |
 
-*Note: In authentic MicroProse save files, European entity locations are encoded via $x = y = 228 + 4 \times \text{state} + \text{nation}$. Bits 4–6 of `unk05` (`(unk05 >> 4) & 0x07`) track remaining transit voyage turns; `unk08[0]` and `unk08[1]` store arrival/departure destination sea lane coordinates.*
+*Note: In authentic MicroProse save files, European entity locations are encoded via $x = y = 228 + 4 \times \text{state} + \text{nation}$. Bits 4–6 of `unk05` (`(unk05 >> 4) & 0x07`) track remaining transit voyage turns; `unk08[0]` and `unk08[1]` store the ship's High Seas departure/return square (defaulting to `NationData::lastSeaLaneX` / `lastSeaLaneY` for newly purchased ships). Upon transatlantic completion in `TurnSystem::advanceTurn`, `MovementSystem::findHighSeasArrivalTile` returns the ship to that High Seas square or the nearest unblocked Sea Lane tile if an enemy occupies it.*
 
 #### Unit Equipment & Transformation
 
@@ -538,7 +539,7 @@ Buildings are tracked as upgrade levels. In binary DOS save files (`.SAV`), mult
 
 #### CustomHouseFlags
 
-One bit per cargo type (0-15), indicates auto-export when Custom House is built.
+One bit per cargo type (0-15), indicating auto-export when a Custom House is built. Newly founded colonies initialize this 16-bit mask to `Colonize::CUSTOM_HOUSE_DEFAULT_MASK` (`0x1ED6`).
 
 #### Tile Assignment
 
@@ -752,7 +753,7 @@ $$\text{blockIndex} = \lfloor x / 8 \rfloor + \lfloor y / 8 \rfloor \times \lcei
 
 ### 9. Trade Routes (up to 12)
 
-Automated cargo transport routes.
+Automated cargo transport routes. When a transport (`WagonTrain` or naval cargo carrier) has `order == kOrderTradeRoute (2)`, its `UnitData::profession` byte stores the assigned route and stop via nibble helpers: low nibble (`0x0F`) = `routeIdx` (`0..11`), high nibble (`0xF0`) = `stopIdx` (`0..3`).
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -765,14 +766,14 @@ Automated cargo transport routes.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `destination` | uint16_t | Colony index |
-| `unloadingSize` | uint8_t (4 bits) | Number of cargo types to unload |
-| `loadingSize` | uint8_t (4 bits) | Number of cargo types to load |
-| `cargo[2]` | TradeRouteCargo[] | [0] = loading, [1] = unloading |
+| `destination` | uint16_t | Colony index, or `TRADE_ROUTE_DEST_EUROPE` (`999` / `0x03E7`) for Europe |
+| `unloadingSize` | uint8_t (4 bits) | Low nibble: number of cargo types to unload (`0..6`) |
+| `loadingSize` | uint8_t (4 bits) | High nibble: number of cargo types to load (`0..6`) |
+| `cargo[2]` | TradeRouteCargo[] | `[0]` = load list, `[1]` = unload list (`getLoadCargo`/`getUnloadCargo`) |
 
 #### TradeRouteCargo
 
-Six 4-bit cargo type indices packed into 3 bytes.
+Six 4-bit cargo type indices packed into 3 bytes (accessed via `getItem(slot)` / `setItem(slot, cargo)`).
 
 ---
 
@@ -906,7 +907,12 @@ public:
     const std::vector<Colonize::TribeData>& getTribes() const;
     
     // Trade Routes
+    uint16_t getTradeRouteCount() const;
+    void setTradeRouteCount(uint16_t count);
     const std::array<Colonize::TradeRouteData, 12>& getTradeRoutes() const;
+    std::array<Colonize::TradeRouteData, 12>& getTradeRoutes();
+    const Colonize::TradeRouteData* getTradeRoute(int index) const;
+    Colonize::TradeRouteData* getTradeRoute(int index);
     
     // Viewport
     int getViewportX() const;

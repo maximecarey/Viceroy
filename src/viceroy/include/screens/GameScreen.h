@@ -16,9 +16,11 @@
 #include "game/CombatSystem.h"
 #include "rendering/UnitRenderer.h"
 
+#include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
-#include <functional>
+#include <string>
 #include <vector>
 
 namespace Viceroy {
@@ -101,8 +103,17 @@ private:
     void openTradeStartDialog();
     void openTradeSelectDialog();
     void openTradeDeleteDialog();
+    void openBeginTradeRouteDialog();
+    void openOverboardDialog();
+    void handleLoadCargoAction();
+    void handleUnloadCargoAction();
+    void openTradeRouteCreateStop1Dialog(uint16_t stop0Dest, uint8_t routeType, const std::string& routeName, size_t pageStart = 0);
+    void openPaginatedTradeColonyDialog(const std::string& dialogName, int number0, const std::vector<uint16_t>& dests, size_t pageStart, std::function<void(uint16_t)> onPicked);
+    void enqueueStatusMessages(const std::vector<std::string>& msgs);
+    void showStatusMessage(const std::string& msg);
     void openSureDisbandDialog();
     void openRuntimeToolsDialog();
+    void focusAdviserUnitOrEurope(int unitIdx);
     bool isPersistentOptionsDialog(const Dialog& dialog) const;
     void loadPersistentDialogState(Dialog& dialog);
     void savePersistentDialogState(const Dialog& dialog);
@@ -269,6 +280,9 @@ private:
     std::vector<TurnAlert> _turnAlerts;
     std::optional<TurnAlert> _currentTurnAlert;
     std::vector<WoodcutEvent> _queuedWoodcuts;
+    std::deque<std::string> _statusMessageQueue;
+    std::string _activeStatusMessage;
+    float _statusMessageTimer = 0.0f;
     bool _processingTurnAlerts = false;
     bool _canAutoEndTurn = false;
 };

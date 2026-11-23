@@ -82,7 +82,7 @@ ActionId actionForPath(const std::string& section, const std::string& item) {
         {"ORDERS/Pillage", ActionId::Pillage},
         {"ORDERS/Go to Port", ActionId::OpenSailToPortDialog},
         {"ORDERS/Go to Place", ActionId::OpenTravelPlaceDialog},
-        {"ORDERS/Begin Trade Route", ActionId::OpenTradeStartDialog},
+        {"ORDERS/Begin Trade Route", ActionId::BeginTradeRoute},
         {"ORDERS/Return to Europe", ActionId::ReturnToEurope},
         {"ORDERS/No Orders (space bar)", ActionId::NoOrders},
         {"ORDERS/Dump Cargo Overboard", ActionId::DumpCargoOverboard},

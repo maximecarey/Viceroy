@@ -46,12 +46,12 @@ class Dialog;
  */
 enum class AdvisorType {
     None = -1,
-    Religious = 0,     // MSS0.SS (Minister / Priest)
-    Economic = 1,      // MSS1.SS (Merchant / Trade Advisor)
-    Political = 2,     // MSS2.SS (Court / Immigration Advisor)
-    Exploration = 3,   // MSS3.SS (Frontiersman / Trapper)
-    Military = 4,      // MSS4.SS (General / Tactician)
-    IndianAffairs = 5  // MSS5.SS (Indian Affairs Advisor)
+    Naval = 0,       // MSS0.SS (Admiral / Naval Advisor)
+    Military = 1,    // MSS1.SS (General / Military Advisor)
+    Economic = 2,    // MSS2.SS (Merchant / Trade / Foreign Advisor)
+    Exploration = 3, // MSS3.SS (Frontiersman / Trapper / Exploration Advisor)
+    Religious = 4,   // MSS4.SS (Minister / Priest / Religious Advisor)
+    Colony = 5       // MSS5.SS (Colony / Domestic Advisor)
 };
 
 AdvisorType getAdvisorTypeForDialog(const std::string& dialogName);
@@ -92,6 +92,7 @@ struct DialogSpec {
     std::string portraitAsset;
     std::optional<Colonize::UnitData> headerUnitIcon;
     int headerUnitNation = 0;
+    std::vector<int> sidebarIcons;
     std::unordered_map<std::string, std::string> placeholders;
     std::function<void(Dialog&, int)> optionActivatedCallback;
 };
@@ -160,6 +161,11 @@ public:
         _headerUnitNation = nation;
     }
     int getHeaderUnitNation() const { return _headerUnitNation; }
+
+    // Left sidebar icons (ICONS.SS sprite indices, rendered in a vertical column)
+    const std::vector<int>& getSidebarIcons() const { return _sidebarIcons; }
+    void setSidebarIcons(std::vector<int> icons) { _sidebarIcons = std::move(icons); }
+    void addSidebarIcon(int spriteIndex) { _sidebarIcons.push_back(spriteIndex); }
     
     // Selection state
     int getSelectedIndex() const { return _selectedIndex; }
@@ -224,6 +230,7 @@ private:
     std::string _portraitAsset;
     std::optional<Colonize::UnitData> _headerUnitIcon;
     int _headerUnitNation = 0;
+    std::vector<int> _sidebarIcons;
     
     // Runtime state
     int _selectedIndex = 0;

@@ -213,6 +213,18 @@ public:
         _nations[static_cast<int>(nation)].crosses = crosses;
     }
 
+    uint8_t getLastSeaLaneX(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].lastSeaLaneX;
+    }
+    uint8_t getLastSeaLaneY(Colonize::Nation nation) const {
+        return _nations[static_cast<int>(nation)].lastSeaLaneY;
+    }
+    void setLastSeaLane(Colonize::Nation nation, uint8_t x, uint8_t y) {
+        auto& n = _nations[static_cast<int>(nation)];
+        n.lastSeaLaneX = x;
+        n.lastSeaLaneY = y;
+    }
+
     const Colonize::TradeData& getTradeData(Colonize::Nation nation) const {
         return _nations[static_cast<int>(nation)].trade;
     }
@@ -386,6 +398,24 @@ public:
     // Trade Routes
     // ========================================================================
     
+    uint16_t getTradeRouteCount() const { return _header.tradeRouteCount; }
+    void setTradeRouteCount(uint16_t count) {
+        _header.tradeRouteCount = (count <= Colonize::MAX_TRADE_ROUTES) ? count : static_cast<uint16_t>(Colonize::MAX_TRADE_ROUTES);
+    }
+
+    const Colonize::TradeRouteData* getTradeRoute(int index) const {
+        if (index >= 0 && index < static_cast<int>(_header.tradeRouteCount) && index < Colonize::MAX_TRADE_ROUTES) {
+            return &_tradeRoutes[index];
+        }
+        return nullptr;
+    }
+    Colonize::TradeRouteData* getTradeRoute(int index) {
+        if (index >= 0 && index < static_cast<int>(_header.tradeRouteCount) && index < Colonize::MAX_TRADE_ROUTES) {
+            return &_tradeRoutes[index];
+        }
+        return nullptr;
+    }
+
     const std::array<Colonize::TradeRouteData, Colonize::MAX_TRADE_ROUTES>& getTradeRoutes() const { 
         return _tradeRoutes; 
     }

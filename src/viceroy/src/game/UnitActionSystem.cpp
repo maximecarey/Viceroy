@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <climits>
+#include <cstring>
 
 namespace Viceroy {
 
@@ -93,7 +94,7 @@ bool UnitActionSystem::isUnitMovable(
     int unitIndex
 ) {
     const auto* u = state.getUnit(unitIndex);
-    if (!u || u->type == 0xFF) {
+    if (!u || u->type == 0xFF || u->isInEuropeOrTransit()) {
         return false;
     }
 
@@ -110,6 +111,7 @@ bool UnitActionSystem::isUnitMovable(
 
     // Stationary / busy orders
     if (u->order == kOrderSentry ||
+        u->order == kOrderTradeRoute ||
         u->order == kOrderFortify ||
         u->order == kOrderFortified ||
         u->order == kOrderClearPlow ||
@@ -254,7 +256,7 @@ void UnitActionSystem::advanceTurnUnits(
 
     for (size_t i = 0; i < units.size(); ++i) {
         auto& u = units[i];
-        if (u.type == 0xFF) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) {
             continue;
         }
 
@@ -391,10 +393,10 @@ void UnitActionSystem::advanceTurnUnits(
         }
     }
 
-    // 5. Units on boats without orders automatically switch to sentry at the end of the turn
+    // 5. Units on boats on the map without orders automatically switch to sentry at the end of the turn
     for (size_t i = 0; i < units.size(); ++i) {
         auto& u = units[i];
-        if (u.type == 0xFF) continue;
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) continue;
         if (u.order == kOrderNone) {
             if (MovementSystem::getCarrierUnitIndex(state, gameData, static_cast<int>(i)) >= 0) {
                 u.order = kOrderSentry;
@@ -530,6 +532,10 @@ int UnitActionSystem::executeFoundColony(
     col.buildings.rumDistillersHouse = 1;
     col.buildings.furTradersHouse = 1;
     col.buildingInProduction = 0; // Stockade default production
+    {
+        uint16_t defaultMask = Colonize::CUSTOM_HOUSE_DEFAULT_MASK;
+        std::memcpy(&col.customHouse, &defaultMask, sizeof(uint16_t));
+    }
 
     // Default initial stock: 10 food
     col.stock[static_cast<int>(Colonize::CargoType::Food)] = 10;

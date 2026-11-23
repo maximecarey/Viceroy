@@ -272,27 +272,28 @@ void testCustomHouseExportDuringRevolution() {
     col.buildings.customHouse = 1;
     // Check Cargo 1 (Sugar) for export
     col.customHouse.sugar = 1;
-    col.stock[1] = 80;
+    col.stock[1] = 120;
     state->addColony(col);
 
     state->setGold(Colonize::Nation::English, 100);
     state->setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Sugar, 5);
 
-    // Before revolution: tax applies
+    // Before revolution: tax applies, exports stock - 50 (= 70) at bid (5 - 1 = 4)
     state->setRevolution(false);
     state->setTaxRate(Colonize::Nation::English, 10);
     auto resPre = TurnSystem::advanceTurn(*state, gameData);
-    assert(state->getColonies()[0].stock[1] == 0);
-    // Gross: 80 * 5 = 400. Net after 10% tax = 360. Gold: 100 + 360 = 460
-    assert(state->getGold(Colonize::Nation::English) == 460);
+    assert(state->getColonies()[0].stock[1] == 50);
+    // Gross: 70 * 4 = 280. Net after 10% tax (28) = 252. Gold: 100 + 252 = 352
+    assert(state->getGold(Colonize::Nation::English) == 352);
 
-    // During revolution: 50% tariff penalty applies (no King tax)
-    state->getColonies()[0].stock[1] = 80;
+    // During revolution: 0% King tax AND Custom House bypasses parliamentary boycotts
+    state->getColonies()[0].stock[1] = 120;
+    state->setCargoBoycotted(Colonize::Nation::English, Colonize::CargoType::Sugar, true);
     state->setRevolution(true);
     auto resPost = TurnSystem::advanceTurn(*state, gameData);
-    assert(state->getColonies()[0].stock[1] == 0);
-    // Gross: 80 * 5 = 400. 50% penalty = 200. Gold: 460 + 200 = 660
-    assert(state->getGold(Colonize::Nation::English) == 660);
+    assert(state->getColonies()[0].stock[1] == 50);
+    // Gross: 70 * 4 = 280. 0% tax -> net = 280. Gold: 352 + 280 = 632
+    assert(state->getGold(Colonize::Nation::English) == 632);
 
     std::cout << "Custom House export during revolution passed.\n";
 }

@@ -42,7 +42,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Two-phase calendar progression (1492–1600 annual, 1600–1850 seasonal), sequential turn-start alert queues, and `WoodcutScreen` overlays (`TurnSystem`).
 - **European Commerce & Transatlantic Transit (Epic 3 — `[COMPLETE]`):**
   - Fully interactive `EuropeScreen` matching `EUROPE.PIK` composition: Top info bar (home port, nation gold, tax rate, net trading summary), 3 transit/harbor boxes ("Bound for America", "Expected Soon", and Harbor Port with 6 cargo hold slots), quayside docks with waiting immigrants, 16 commodity trading bays ($x: 0..303, y: 179..199$) with bid/ask prices and boycott flags, Exit button ($x: 304..320, y: 180..200$), and action shortcuts (`R`, `P`, `T`, `E`/`ESC`).
-  - Atlantic sea voyages and transatlantic state machine (`BoundForEurope`, `BoundForAmerica`, `ExpectedSoonInAmerica`, `InPort`, `Docks`) using MicroProse coordinate-space encoding ($x \ge 228$), mid-voyage reversal between "Expected Soon" and "Bound for America", high sea lane confirmation prompt (`@SAILHOME`), port departure (`@SAILPORT`), and New World sea lane re-entry.
+  - Atlantic sea voyages and transatlantic state machine (`BoundForEurope`, `BoundForAmerica`, `ExpectedSoonInAmerica`, `InPort`, `Docks`) using MicroProse coordinate-space encoding ($x \ge 228$), mid-voyage reversal between "Expected Soon" and "Bound for America", high sea lane confirmation prompt (`@SAILHOME`), Europe departure confirmation (`@SAILAWAY`), and return to the ship's High Seas departure square.
   - Dynamic commodity trading and price fluctuations: bid/ask pricing, tax deductions, volume accumulation in `TradeData`, price drop/rise thresholds down to floors and up to ceilings, and Dutch market stability trait.
   - Royal tax hikes and Boston Tea Party boycotts: periodic King tax demands (`@KINGTAX`), player choices to kiss pinky ring or hold a Tea Party boycott (`@TEAPARTY`), cargo dumped into sea at colonial harbor, parliamentary boycott flags, and boycott resolution via back-taxes (`@KISSUP`) or *Jakob Fugger* in Continental Congress.
   - Immigrant recruitment, specialist university training (`@KINGRECRUIT`), shipyard purchases (`@PURCHASE`), dock colonist orders (`@EUROPEARM`), and escalating artillery costs.
@@ -601,7 +601,7 @@ flowchart TD
 - **So that** colony demographics evolve authentically.
 - **Acceptance Criteria:**
   - Food consumption: $2 \times \text{Colony Population}$ per turn.
-  - Surplus food accumulates in warehouse up to 199. When food reaches 200, 200 food is consumed, a new Free Colonist unit is spawned at the colony coordinate (stationed outside at the fence gate), a `@NEWCOLONIST` alert with Domestic Advisor portrait (`MSS4.SS`) is displayed, and dismissing it automatically opens the colony view with the new colonist preselected at the gate ready for assignment.
+  - Surplus food accumulates in warehouse up to 199. When food reaches 200, 200 food is consumed, a new Free Colonist unit is spawned at the colony coordinate (stationed outside at the fence gate), a `@NEWCOLONIST` alert with Religious Advisor portrait (`MSS4.SS`) is displayed, and dismissing it automatically opens the colony view with the new colonist preselected at the gate ready for assignment.
   - If food deficit occurs and warehouse food is depleted, display `STARVE1`/`STARVE2` famine alert and permanently lose one colonist.
   - Warehouse capacity limits: 100 tons (basic), 200 tons (Warehouse), 300 tons (Warehouse Expansion). Surplus cargo beyond capacity rots unless Custom House is present. Food (Cargo 0) is explicitly exempt from warehouse capacity spoilage (accumulating up to 200 for population growth). Non-food commodities exceeding capacity are clamped to capacity at turn start, triggering `@SPOIL1` (no warehouse or warehouse level 1) or `@SPOIL3` (warehouse expansion present).
 
@@ -692,7 +692,7 @@ flowchart TD
     - Colony stock is debited synchronously in `GameState`, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated.
   - **Cargo Unloading:** Clicking on an occupied cargo hold on the pier or dragging it back to the warehouse unloads the commodity into the colony stock and frees the hold.
   - **Warehouse Capacity Warning on Unload (`@WAREHOUSEFULL`):**
-    - When unloading cargo from a carrier hold into the colony, if the commodity is not food (`item != 0`) and would cause colony stock to exceed current warehouse capacity (`stock + amount > capacity`), an advisory confirmation dialog (`@WAREHOUSEFULL`) is displayed with Domestic/Colony Advisor portrait (`MSS4.SS`).
+    - When unloading cargo from a carrier hold into the colony, if the commodity is not food (`item != 0`) and would cause colony stock to exceed current warehouse capacity (`stock + amount > capacity`), an advisory confirmation dialog (`@WAREHOUSEFULL`) is displayed with Colony Advisor portrait (`MSS5.SS`).
     - Placeholders populated: `%STRING0` (colony name), `%STRING1` (cargo name), `%NUMBER0` (current stock), `%NUMBER1` (warehouse capacity), and `%NUMBER2` (amount to unload).
     - **Option 0:** *"Never mind."* cancels the unload, leaving the cargo intact in the carrier hold.
     - **Option 1:** *"Unload the %STRING1 anyway."* unloads into the warehouse despite exceeding capacity.
@@ -716,9 +716,10 @@ flowchart TD
 - **So that** I can toggle automated European export schedules for each commodity.
 - **Acceptance Criteria:**
   - Settlement lot hit-test detects clicks on the Custom House sprite (Sprite 18, 23x27) at `layout.customHouse`.
-  - Displays dialog `@CUSTOM` (`@checkbox`, `@smallfont`) populated with all 16 commodity types loaded dynamically from `Colonize::GameData`.
-  - Current export states are reflected as checkboxes based on the colony's 16-bit `customHouse` bitmask flags.
-  - Toggling items updates the bitmask flags synchronously in `ColonyData.customHouse`.
+  - Newly founded colonies initialize `col.customHouse` to `Colonize::CUSTOM_HOUSE_DEFAULT_MASK` (`0x1ED6`). `[DONE - UnitActionSystem::executeFoundColony]`
+  - Displays persistent dialog `@CUSTOM` (`@checkbox`, `@smallfont`, `compactOptionSpacing = true`, `keepOpen(true)`) populated with all 16 commodity types loaded dynamically from `Colonize::GameData` so multiple commodities can be toggled in one session. `[DONE - ColonyScreen::promptCustomHouseDialog]`
+  - Current export states are reflected as checkboxes based on the colony's 16-bit `customHouse` bitmask flags, and checked commodities (when within warehouse capacity) render in `PaletteIndex::SelectionGreen` on the bottom warehouse bar. `[DONE - ColonyWarehouseWidget::render]`
+  - Toggling items updates the bitmask flags synchronously in `ColonyData.customHouse`. `[DONE - ColonyScreen::promptCustomHouseDialog]`
 
 ##### Story 2.14: Colony Renaming Workflow (`@RENAMECOLONY`) `[COMPLETED]`
 - **As a** Player,
@@ -771,7 +772,7 @@ flowchart TD
   - Sailing into high sea lane tiles (demarcated by `TailData::mapTileBitmask`, `0x000..0x209`) prompts confirmation: "Sail to Europe?". `[DONE - MovementSystem / GameScreen]`
   - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress). `[DONE - MovementSystem, TurnSystem]`
   - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit! `[DONE - EuropeScreen]`
-  - Departing Europe sets ship status to `InTransitToAmerica`; ship re-enters the America map at designated sea lane coordinates after voyage duration. `[DONE - EuropeScreen, TurnSystem]`
+  - Departing Europe confirms via `@SAILAWAY` (blocked by `@EUROPENOTLEAVE` during War of Independence), sets ship status to `BoundForAmerica`, boards sentry dock units (`order == 1`), and re-enters the America map over multiple turns (`BoundForAmerica` → `ExpectedSoonInAmerica` → arrival) at the ship's High Seas departure coordinates (`gotoX/Y` or `NationData::lastSeaLaneX/Y`, resolved via `MovementSystem::findHighSeasArrivalTile` if blocked by enemy ships). `[DONE - EuropeScreen, MovementSystem, TurnSystem]`
 
 ##### Story 3.3: Commodity Trading & Dynamic Price Fluctuation `[COMPLETED]`
 - **As a** Player,
@@ -1176,8 +1177,8 @@ flowchart TD
 - **I want** Custom Houses to maintain trade with foreign ports during the Revolution,
 - **So that** I can fund the war effort.
 - **Acceptance Criteria:**
-  - Custom Houses execute automated turn exports in `TurnSystem::advanceTurn` for selected commodities in `col.customHouse` bitmask. `[DONE - TurnSystem::advanceTurn]`
-  - Net revenue subjected to **50% tariff/smuggling penalty** during revolution. `[DONE - TurnSystem::advanceTurn]`
+  - Custom Houses execute automated turn exports in `TurnSystem::advanceTurn` for selected commodities in `col.customHouse` bitmask (`stock >= 100`, exports `stock - 50` retaining 50 tons) at European bid price `max(0, euroPrice - 1)`, bypassing parliamentary boycotts. `[DONE - TurnSystem::advanceTurn]`
+  - During the War of Independence, Custom House sales incur **0% Royal tax** (`Net = Gross`). `[DONE - TurnSystem::advanceTurn]`
   - Direct colonial trade with foreign European colonies remains possible (with Jan de Witt). `[DONE - CombatSystem & TradeSystem]`
 
 ##### Story 7.5: French Foreign Intervention Alliance `[COMPLETED]`
@@ -1370,30 +1371,32 @@ flowchart TD
 
 ---
 
-### Epic 11: Trade Routes, Automated Logistics & Caravans
+### Epic 11: Trade Routes, Automated Logistics & Caravans `[COMPLETED]`
 
-**Objective:** Implement the trade route configuration system, automated wagon train and ship trade orders, and Custom House automated selling.
+**Objective:** Implement the trade route configuration system, automated wagon train and ship trade orders, Custom House automated selling, and mapboard transport logistics.
 
 #### Stories
 
-##### Story 11.1: Trade Route Configuration Dialogs & Automated Execution
+##### Story 11.1: Trade Route Configuration Dialogs & Automated Execution `[COMPLETED]`
 - **As a** Player,
 - **I want** to create, edit, and assign automated trade routes for Wagon Trains and Merchant Ships,
 - **So that** I can automate domestic supply lines.
 - **Acceptance Criteria:**
-  - Up to 12 national trade routes.
-  - Routes specify land vs sea, up to 4 stop destinations, up to 6 unload cargoes, and up to 6 load cargoes per stop!
-  - Assigned carrier displays 'T' in orders box and executes itinerary autonomously.
+  - Up to 12 national trade routes (`MAX_TRADE_ROUTES`) with land (`type = 0`) vs sea (`type = 1`), up to 4 stops (including `TRADE_ROUTE_DEST_EUROPE = 999`), up to 6 unload cargoes, and up to 6 load cargoes per stop (`SaveGame.h`, `TradeRouteSystem`). `[DONE - TradeRouteSystem]`
+  - `TRADE` menu Creation (`@TRADEMANY`, `@TRADESTART`, `@TRADETYPE`, `@TRADENAME`, `@TRADENAMES`), Edit (`@TRADENONE`, `@TRADESELECT`), and Deletion (`@TRADEDELETE`, `@SUREDELETE`) workflows, launching the 320×200 interactive `EditTradeRouteScreen` (`PaletteIndex::TradeRouteBg`, `LABELS.TXT @ROUTE`, `@CARGOUNLOAD`, `@CARGOLOAD`, paginated destinations). `[DONE - GameScreenDialogs & EditTradeRouteScreen]`
+  - `ORDERS -> Begin Trade Route` (`T` -> `@TRADENONE`/`@TRADENONE2`/`@TRADESELECT` -> `@SAILPORT`/`@TRAVELPLACE`) assigns transport units via `UnitData` profession nibbles (`kOrderTradeRoute`), displaying `"Trade Route (N)"` in `SidePanelWidget` and `"N (Destination)"` in `NavalAdviserScreen`. `[DONE - GameScreenDialogs, SidePanelWidget & NavalAdviserScreen]`
+  - Automated execution in `TradeRouteSystem::advanceTradeRouteUnits` handles inland Wagon Train pathfinding, partial-hold top-ups, coastal Europe voyages preserving `kOrderTradeRoute` across transatlantic transit, European boycott skipping (*Jakob Fugger* exempt), `@ROUTELOOP` single-port cancellation, `@EUROPENOTLEAVE` Revolution block, and colony-removal cleanup (`TradeRouteSystem::onColonyRemoved`). `[DONE - TradeRouteSystem & TurnSystem]`
+  - Full Logistics Pass: Wagon Train colony cap (`@NOMOREWAGONS`), warehouse cargo-ready reports (`@CARGOREADY0..2` gated by `reportNewCargosAvailable`), multi-commodity spoilage alerts (`@SPOIL1..4`), Europe Sell-All boycott summary (`@SOMEBOYCOTT` in `EuropeScreen::sellAllCargo`), `@OVERBOARD` (`O`), and mapboard `L` / `U` (`autoLoadBestCargoAtColony` / `findBestHoldToUnloadAtColony` with `@WAREHOUSEFULL` guard). `[DONE - TurnSystem, EuropeScreen & GameScreenDialogs]`
 
-##### Story 11.2: Custom House Automated Sales
+##### Story 11.2: Custom House Automated Sales `[COMPLETED]`
 - **As a** Player,
 - **I want** colonies with a Custom House to automatically export surplus cargo to Europe without requiring transport ships,
 - **So that** late-game manufacturing generates steady treasury income.
 - **Acceptance Criteria:**
-  - Requires *Peter Stuyvesant* to construct.
-  - Custom House settings dialog allows checking which commodities to auto-export.
-  - Warehouse stock $> 50$ tons of selected goods automatically sells to Europe market at current European prices minus tax rate.
-  - Does not export boycotted goods unless *Jakob Fugger* has repealed boycotts.
+  - Requires *Peter Stuyvesant* to construct (`Colony::getAvailableConstructionProjects`). `[DONE - Colony]`
+  - Colony founding initializes `col.customHouse = CUSTOM_HOUSE_DEFAULT_MASK` (`0x1ED6`), and `@CUSTOM` (`compactOptionSpacing = true`, `keepOpen(true)`) configures all 16 commodity toggles while `ColonyWarehouseWidget` renders checked commodities in `PaletteIndex::SelectionGreen`. `[DONE - UnitActionSystem, ColonyScreen & ColonyWarehouseWidget]`
+  - Runs **before** turn spoilage in `TurnSystem::advanceTurn`: when checked commodity stock $\ge 100$ tons, exports $\text{stock} - 50$ (always retaining $50$ tons) at European bid price $\max(0, \text{euroPrice} - 1)$ minus Royal tax ($0\%$ tax during Revolution), **bypassing** parliamentary boycotts, updating `trade.gold` and market drift (`200` / `400` Dutch), and queueing top-bar status banner notifications (`@MISC`/`@CMESSAGE`). `[DONE - TurnSystem & GameScreen]`
+  - Unchecked commodities exceeding warehouse capacity continue to spoil via `@SPOIL1..4` even when a Custom House is built. `[DONE - TurnSystem::advanceTurn]`
 
 ---
 
@@ -1502,7 +1505,7 @@ flowchart TD
 | **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | **Completed** |
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
-| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia Completed) |
+| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia and Epic 11 Trade Routes & Automated Logistics Completed) |
 | **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
 | **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split & Magic-Tagged `.SAV` Extension Storage | **Planned (Post-1.0)** |
 

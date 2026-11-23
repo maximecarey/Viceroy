@@ -893,7 +893,7 @@ MissionEstablishResult NativeSystem::establishMission(
     v.panic = (v.panic > 20) ? (v.panic - 20) : 0;
 
     res.success = true;
-    res.advisorAsset = "MSS0.SS"; // Religious advisor portrait
+    res.advisorAsset = "MSS4.SS"; // Religious advisor portrait
 
     // Map attitude to reception tone
     switch (att) {
@@ -924,7 +924,7 @@ HeresyTrialResult NativeSystem::resolveHeresyTrial(
     if (!unit) return res;
 
     auto& v = tribes[villageIndex];
-    res.advisorAsset = "MSS0.SS"; // Religious advisor
+    res.advisorAsset = "MSS4.SS"; // Religious advisor
 
     // Father Jean de Brebeuf trait: Heresy trials guaranteed victory, no martyrdom
     bool hasBrebeuf = state.hasFoundingFather(unit->owner, Colonize::FoundingFatherId::JeanDeBrebeuf);

@@ -92,7 +92,7 @@ std::vector<int> EuropeScreen::getExpectedSoonShipIndices() const {
     const auto &u = _gameState->getUnits()[i];
     if (u.type != 0xFF && u.owner == humanNation && u.isInEuropeOrTransit() &&
         (u.getEuropeTransitState() ==
-             Colonize::EuropeTransitState::ExpectedSoonInAmerica ||
+             Colonize::EuropeTransitState::ExpectedSoonInEurope ||
          u.getEuropeTransitState() ==
              Colonize::EuropeTransitState::BoundForEurope) &&
         MovementSystem::isNavalUnit(resolveGameData(), u.type)) {
@@ -110,8 +110,10 @@ std::vector<int> EuropeScreen::getBoundForAmericaShipIndices() const {
   for (size_t i = 0; i < _gameState->getUnits().size(); ++i) {
     const auto &u = _gameState->getUnits()[i];
     if (u.type != 0xFF && u.owner == humanNation && u.isInEuropeOrTransit() &&
-        u.getEuropeTransitState() ==
-            Colonize::EuropeTransitState::BoundForAmerica &&
+        (u.getEuropeTransitState() ==
+             Colonize::EuropeTransitState::BoundForAmerica ||
+         u.getEuropeTransitState() ==
+             Colonize::EuropeTransitState::ExpectedSoonInAmerica) &&
         MovementSystem::isNavalUnit(resolveGameData(), u.type)) {
       res.push_back(static_cast<int>(i));
     }
@@ -127,7 +129,8 @@ std::vector<int> EuropeScreen::getDockColonistIndices() const {
   for (size_t i = 0; i < _gameState->getUnits().size(); ++i) {
     const auto &u = _gameState->getUnits()[i];
     if (u.type != 0xFF && u.owner == humanNation && u.isInEuropeOrTransit() &&
-        u.getEuropeTransitState() == Colonize::EuropeTransitState::Docks) {
+        u.getEuropeTransitState() == Colonize::EuropeTransitState::Docks &&
+        !MovementSystem::isNavalUnit(resolveGameData(), u.type)) {
       res.push_back(static_cast<int>(i));
     }
   }
@@ -337,9 +340,29 @@ void EuropeScreen::sellAllCargo() {
   if (!ship)
     return;
 
+  bool anySkippedBoycott = false;
   for (int s = 0; s < 6; ++s) {
     if (ship->cargoHold[s] > 0) {
+      const auto cargo = static_cast<Colonize::CargoType>(ship->getCargoItem(s));
+      if (isBoycotted(cargo)) {
+        anySkippedBoycott = true;
+        continue;
+      }
       sellCommodity(s, ship->cargoHold[s]);
+    }
+  }
+  if (getGameData()) {
+    MovementSystem::recalculateHoldsOccupied(*_gameState, *getGameData(), _selectedShipIndex);
+  }
+  if (anySkippedBoycott && getDialogManager()) {
+    auto dlg = getDialogManager()->createDialog("SOMEBOYCOTT");
+    if (dlg) {
+      dlg->setPortraitAsset("MSS2.SS");
+      dlg->setOptionActivatedCallback([this](Dialog &, int) {
+        _activeDialog.reset();
+      });
+      _activeDialog = std::move(dlg);
+      _ignoreDialogMouseUp = true;
     }
   }
 }
@@ -417,15 +440,25 @@ ScreenResult EuropeScreen::handleEvent(const SDL_Event &event) {
         const int dragIndex = _dragSourceIndex;
         const bool wasActive = _selectedDockColonistWasActive;
         _selectedDockColonistWasActive = false;
-        _isDragging = false;
-        _dragSource = EuropeDragSource::None;
-        _dragSourceIndex = -1;
 
         if (dragSource == EuropeDragSource::DockColonist && dist <= 2 &&
             (wasActive || event.button.clicks >= 2)) {
+          _isDragging = false;
+          _dragSource = EuropeDragSource::None;
+          _dragSourceIndex = -1;
           openArmColonistDialog(dragIndex);
+        } else if (dragSource == EuropeDragSource::DockedShip && dist <= 2 &&
+                   event.button.clicks >= 2) {
+          _isDragging = false;
+          _dragSource = EuropeDragSource::None;
+          _dragSourceIndex = -1;
+          openShipOptionsDialog(dragIndex);
         } else {
+          // Keep _dragSource / _dragSourceIndex intact during handleDrop!
           handleDrop(vx, vy);
+          _isDragging = false;
+          _dragSource = EuropeDragSource::None;
+          _dragSourceIndex = -1;
         }
       } else {
         _isDragging = false;
@@ -729,7 +762,7 @@ void EuropeScreen::handleDrop(int vx, int vy) {
     }
   }
 
-  // 3. Dragging dock colonist to docked ship cargo hold -> boards ship!
+  // 3. Dragging dock colonist to docked ship in harbor -> marks ready to board next ship
   if (_dragSource == EuropeDragSource::DockColonist) {
     auto docked = getDockedShipIndices();
     int targetShip = _selectedShipIndex;
@@ -747,9 +780,11 @@ void EuropeScreen::handleDrop(int vx, int vy) {
       SDL_Rect harborRect = getHarborBoxRect();
       if (vx >= harborRect.x && vx < harborRect.x + harborRect.w &&
           vy >= harborRect.y && vy < harborRect.y + harborRect.h) {
-        MovementSystem::boardUnitOntoShip(*_gameState, resolveGameData(),
-                                          _dragSourceIndex, targetShip);
+        if (auto *colUnit = _gameState->getUnit(_dragSourceIndex)) {
+          colUnit->order = UnitActionSystem::kOrderSentry;
+        }
         _selectedShipIndex = targetShip;
+        _focusArea = EuropeFocusArea::Ship;
         return;
       }
     }
@@ -944,6 +979,8 @@ void EuropeScreen::openPurchaseDialog() {
           _selectedDockColonist = static_cast<int>(_gameState->getUnits().size()) - 1;
           _focusArea = EuropeFocusArea::DockColonist;
         } else {
+          newU.setGotoTarget(_gameState->getLastSeaLaneX(nation),
+                             _gameState->getLastSeaLaneY(nation));
           newU.setEuropeTransitState(Colonize::EuropeTransitState::InPort, static_cast<uint8_t>(nation));
           _gameState->addUnit(newU);
           _selectedShipIndex = static_cast<int>(_gameState->getUnits().size()) - 1;
@@ -1446,14 +1483,18 @@ void EuropeScreen::openShipOptionsDialog(int shipUnitIndex) {
   const std::vector<std::string> opts = {"Set sail for the New World.",
                                          "Unload all cargo.", "No changes."};
 
-  for (const auto &o : opts) {
+  for (size_t i = 0; i < opts.size(); ++i) {
     DialogSpec::Option opt;
-    opt.text = o;
+    opt.text = opts[i];
+    if (i == 0 && ship->isDamaged()) {
+      opt.enabled = false;
+    }
     spec.options.push_back(opt);
   }
 
   spec.optionActivatedCallback = [this, shipUnitIndex](Dialog &, int opt) {
-    if (opt == 0) {
+    auto *curShip = _gameState ? _gameState->getUnit(shipUnitIndex) : nullptr;
+    if (opt == 0 && curShip && !curShip->isDamaged()) {
       openSailToAmericaDialog(shipUnitIndex);
     } else if (opt == 1) {
       sellAllCargo();
@@ -1467,10 +1508,11 @@ void EuropeScreen::openShipOptionsDialog(int shipUnitIndex) {
   _ignoreDialogMouseUp = true;
 }
 
-void EuropeScreen::boardSentryUnitsOntoDepartingShip(int shipUnitIndex) {
-    if (!_gameState) return;
-    auto* ship = _gameState->getUnit(shipUnitIndex);
-    if (!ship || ship->type == 0xFF) return;
+std::vector<int> EuropeScreen::getPendingBoardingUnits(int shipUnitIndex) const {
+    std::vector<int> result;
+    if (!_gameState) return result;
+    const auto* ship = _gameState->getUnit(shipUnitIndex);
+    if (!ship || ship->type == 0xFF) return result;
 
     const auto& gameData = resolveGameData();
     const auto* shipInfo = gameData.getUnitByIndex(ship->type);
@@ -1491,7 +1533,7 @@ void EuropeScreen::boardSentryUnitsOntoDepartingShip(int shipUnitIndex) {
     }
 
     int available = capacity - occupied;
-    if (available <= 0) return;
+    if (available <= 0) return result;
 
     auto dockUnits = getDockColonistIndices();
     for (int uIdx : dockUnits) {
@@ -1503,12 +1545,21 @@ void EuropeScreen::boardSentryUnitsOntoDepartingShip(int shipUnitIndex) {
         if (u->order == 1) {
             int needed = (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
             if (needed <= available) {
-                if (MovementSystem::boardUnitOntoShip(*_gameState, gameData, uIdx, shipUnitIndex)) {
-                    available -= needed;
-                    if (_selectedDockColonist == uIdx) {
-                        _selectedDockColonist = -1;
-                    }
-                }
+                result.push_back(uIdx);
+                available -= needed;
+            }
+        }
+    }
+    return result;
+}
+
+void EuropeScreen::boardSentryUnitsOntoDepartingShip(int shipUnitIndex) {
+    if (!_gameState) return;
+    const auto& gameData = resolveGameData();
+    for (int uIdx : getPendingBoardingUnits(shipUnitIndex)) {
+        if (MovementSystem::boardUnitOntoShip(*_gameState, gameData, uIdx, shipUnitIndex)) {
+            if (_selectedDockColonist == uIdx) {
+                _selectedDockColonist = -1;
             }
         }
     }
@@ -1517,62 +1568,92 @@ void EuropeScreen::boardSentryUnitsOntoDepartingShip(int shipUnitIndex) {
 void EuropeScreen::openSailToAmericaDialog(int shipUnitIndex) {
   if (!_gameState)
     return;
-  const int humanNation = _gameState->getHumanPlayerIndex();
+  const auto *ship = _gameState->getUnit(shipUnitIndex);
+  if (!ship || ship->isDamaged())
+    return;
+
   const auto& gameData = resolveGameData();
-
-  std::vector<int> colIndices;
-  for (size_t i = 0; i < _gameState->getColonies().size(); ++i) {
-    const auto &col = _gameState->getColonies()[i];
-    if (col.nation == humanNation) {
-      colIndices.push_back(static_cast<int>(i));
+  auto createTextDialog = [&](const std::string& name) -> std::unique_ptr<Dialog> {
+    if (getDialogManager()) {
+      if (auto d = getDialogManager()->createDialog(name)) {
+        return d;
+      }
     }
-  }
-
-  if (colIndices.empty()) {
-      boardSentryUnitsOntoDepartingShip(shipUnitIndex);
-      MovementSystem::sendShipToAmerica(*_gameState, gameData, shipUnitIndex);
-      auto docked = getDockedShipIndices();
-      _selectedShipIndex = docked.empty() ? -1 : docked.front();
-      if (_selectedShipIndex < 0) {
-          _focusArea = EuropeFocusArea::DockColonist;
-          auto dockUnits = getDockColonistIndices();
-          _selectedDockColonist = dockUnits.empty() ? -1 : dockUnits.front();
-      }
-      _activeDialog.reset();
-      return;
-  }
-
-  DialogSpec spec;
-  spec.name = "SAILPORT";
-  spec.width = 190;
-  spec.lines = {"Select a port to sail to:"};
-
-  for (int cIdx : colIndices) {
-    DialogSpec::Option opt;
-    opt.text = std::string(_gameState->getColonies()[cIdx].name);
-    spec.options.push_back(opt);
-  }
-  DialogSpec::Option optCancel;
-  optCancel.text = "Cancel";
-  spec.options.push_back(optCancel);
-
-  spec.optionActivatedCallback = [this, shipUnitIndex, colIndices](Dialog&, int opt) {
-      if (opt >= 0 && opt < static_cast<int>(colIndices.size())) {
-          const auto& col = _gameState->getColonies()[colIndices[opt]];
-          boardSentryUnitsOntoDepartingShip(shipUnitIndex);
-          MovementSystem::sendShipToAmerica(*_gameState, resolveGameData(), shipUnitIndex, col.x, col.y);
-          auto docked = getDockedShipIndices();
-          _selectedShipIndex = docked.empty() ? -1 : docked.front();
-          if (_selectedShipIndex < 0) {
-              _focusArea = EuropeFocusArea::DockColonist;
-              auto dockUnits = getDockColonistIndices();
-              _selectedDockColonist = dockUnits.empty() ? -1 : dockUnits.front();
-          }
-      }
-      _activeDialog.reset();
+    if (const auto* entry = gameData.getGameText().getEntry(name)) {
+      return std::make_unique<Dialog>(*entry);
+    }
+    return nullptr;
   };
 
-  _activeDialog = std::make_unique<Dialog>(spec);
+  if (_gameState->isIndependenceSigned()) {
+    if (auto dlg = createTextDialog("EUROPENOTLEAVE")) {
+      dlg->setOptionActivatedCallback([this](Dialog&, int) {
+        _activeDialog.reset();
+      });
+      _activeDialog = std::move(dlg);
+      _ignoreDialogMouseUp = true;
+    }
+    return;
+  }
+
+  auto dispatchShip = [this, shipUnitIndex]() {
+    if (!_gameState)
+      return;
+    MovementSystem::sendShipToAmerica(*_gameState, resolveGameData(), shipUnitIndex);
+    boardSentryUnitsOntoDepartingShip(shipUnitIndex);
+    auto docked = getDockedShipIndices();
+    _selectedShipIndex = docked.empty() ? -1 : docked.front();
+    if (_selectedShipIndex < 0) {
+      _focusArea = EuropeFocusArea::DockColonist;
+      auto dockUnits = getDockColonistIndices();
+      _selectedDockColonist = dockUnits.empty() ? -1 : dockUnits.front();
+    }
+  };
+
+  auto dlg = createTextDialog("SAILAWAY");
+  if (!dlg) {
+    dispatchShip();
+    return;
+  }
+
+  // Populate left sidebar with departing ship, units sailing with it, and loaded cargo
+  std::vector<int> sidebarIcons;
+  if (int shipSprite = EntityRenderer::getUnitSpriteIndex(*ship); shipSprite >= 0) {
+    sidebarIcons.push_back(shipSprite);
+  }
+  std::vector<int> boardingUnitIndices =
+      MovementSystem::getContainedUnits(*_gameState, gameData, shipUnitIndex);
+  for (int uIdx : getPendingBoardingUnits(shipUnitIndex)) {
+    if (std::find(boardingUnitIndices.begin(), boardingUnitIndices.end(), uIdx) ==
+        boardingUnitIndices.end()) {
+      boardingUnitIndices.push_back(uIdx);
+    }
+  }
+  for (int uIdx : boardingUnitIndices) {
+    const auto* u = _gameState->getUnit(uIdx);
+    if (!u || u->type == 0xFF) continue;
+    if (int unitSprite = EntityRenderer::getUnitSpriteIndex(*u); unitSprite >= 0) {
+      sidebarIcons.push_back(unitSprite);
+    }
+  }
+  for (int s = 0; s < 6; ++s) {
+    if (ship->cargoHold[s] > 0) {
+      int cargoSprite = Colonize::Icons::getCargoIcon(ship->getCargoItem(s));
+      if (cargoSprite >= 0) {
+        sidebarIcons.push_back(cargoSprite);
+      }
+    }
+  }
+  dlg->setSidebarIcons(std::move(sidebarIcons));
+
+  dlg->setOptionActivatedCallback([this, dispatchShip](Dialog&, int opt) {
+    if (opt == 0) {
+      dispatchShip();
+    }
+    _activeDialog.reset();
+  });
+
+  _activeDialog = std::move(dlg);
   _ignoreDialogMouseUp = true;
 }
 
@@ -1812,8 +1893,6 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
 void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
                                      float sy) {
   const SDL_Color greenCol = getColor(PaletteIndex::TextDarkGreen);
-  const SDL_Color yellowBorder =
-      getColor(PaletteIndex::NationSpain); // Index 14
   const SDL_Color yellowCol = getColor(PaletteIndex::StockYellow);
   auto icons =
       _assetManager ? _assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
@@ -1874,15 +1953,16 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
                                         *s, sxPos, syPos, sx, sy, false, pal, &gd, humanNation);
         }
 
-        // Selected ship is surrounded by rectangle
+        // Selected ship is surrounded by rectangle (MS-DOS VICEROY.EXE 0x3151f..0x31576:
+        // active focus flashes White <-> SelectionGreen, inactive uses SelectionGreen)
         if (sIdx == _selectedShipIndex) {
             SDL_Rect selRect{sxPos - 1, syPos - 1, 18, 18};
             if (_focusArea == EuropeFocusArea::Ship) {
                 bool flash = ((SDL_GetTicks() / 500) % 2) == 0;
-                SDL_Color flashColor = flash ? getColor(PaletteIndex::NationSpain) : getColor(PaletteIndex::SelectionGreen);
+                SDL_Color flashColor = flash ? getColor(PaletteIndex::White) : getColor(PaletteIndex::SelectionGreen);
                 drawStrokedRect(selRect, flashColor, 1, true);
             } else {
-                drawStrokedRect(selRect, getColor(PaletteIndex::White), 1, true);
+                drawStrokedRect(selRect, getColor(PaletteIndex::SelectionGreen), 1, true);
             }
         }
     }
@@ -1895,12 +1975,9 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
       MovementSystem::getContainedUnits(*_gameState, _selectedShipIndex);
   size_t passengerIdx = 0;
 
-  // 6 Cargo Hold Slots at y = 163
+  // 6 Cargo Hold Slots at y = 165 (MS-DOS VICEROY.EXE 0x3159c..0x3169b draws no selection border on cargo holds)
   for (int s = 0; s < 6; ++s) {
     SDL_Rect r = getHoldRect(s);
-    if (s == _selectedCargoHold) {
-      drawStrokedRect(r, yellowBorder, 1, true);
-    }
 
     if (s >= capacity) {
       drawSprite(renderer, "ICONS.SS", 122, r.x, r.y, sx, sy);
@@ -1953,10 +2030,10 @@ void EuropeScreen::renderDockColonists(SDL_Renderer *renderer, float sx,
       SDL_Rect selRect{cx - 1, 137, 18, 18};
       if (_focusArea == EuropeFocusArea::DockColonist) {
         bool flash = ((SDL_GetTicks() / 500) % 2) == 0;
-        SDL_Color flashColor = flash ? getColor(PaletteIndex::NationSpain) : getColor(PaletteIndex::SelectionGreen);
+        SDL_Color flashColor = flash ? getColor(PaletteIndex::White) : getColor(PaletteIndex::SelectionGreen);
         drawStrokedRect(selRect, flashColor, 1, true);
       } else {
-        drawStrokedRect(selRect, getColor(PaletteIndex::White), 1, true);
+        drawStrokedRect(selRect, getColor(PaletteIndex::SelectionGreen), 1, true);
       }
     }
     if (icons) {
@@ -2006,8 +2083,8 @@ void EuropeScreen::renderWarehouseBins(SDL_Renderer *renderer, float sx,
                                        float sy) {
   if (!_gameState)
     return;
-  const SDL_Color yellowBorder =
-      getColor(PaletteIndex::NationSpain);                  // Index 14
+  const SDL_Color greenBorder =
+      getColor(PaletteIndex::SelectionGreen);               // Index 10
   const SDL_Color blackCol = getColor(PaletteIndex::Black); // Index 0
   const SDL_Color whiteCol = getColor(PaletteIndex::White);
 
@@ -2018,9 +2095,9 @@ void EuropeScreen::renderWarehouseBins(SDL_Renderer *renderer, float sx,
     int binX = i * kBinWidth;
     auto cargo = static_cast<Colonize::CargoType>(i);
 
-    // Highlight selected bin
+    // Highlight selected bin (MS-DOS VICEROY.EXE 0x310bf draws SelectionGreen when inactive)
     if (i == _selectedCargoBin) {
-      drawStrokedRect(getCommodityBinRect(i), yellowBorder, 1, true);
+      drawStrokedRect(getCommodityBinRect(i), greenBorder, 1, true);
     }
 
     // Dynamically center cargo icon based on its authentic sprite width in 19px

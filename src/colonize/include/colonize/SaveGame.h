@@ -24,6 +24,8 @@ constexpr int MAX_UNITS = 300;
 constexpr int MAX_COLONIES = 100;
 constexpr int MAX_TRIBES = 100;
 constexpr int MAX_TRADE_ROUTES = 12;
+constexpr uint16_t TRADE_ROUTE_DEST_EUROPE = 999; // 0x03E7
+constexpr uint16_t CUSTOM_HOUSE_DEFAULT_MASK = 0x1ED6; // Sugar, Tobacco, Cotton, Furs, Ore, Silver, Rum, Cigars, Cloth, Coats
 constexpr int NUM_NATIONS = 4;
 constexpr int NUM_INDIAN_NATIONS = 8;
 constexpr int NUM_FOUNDING_FATHERS = 25;
@@ -494,11 +496,13 @@ struct TransportChain {
  * Encoded in unit coordinates (x == y == 228 + 4 * state + nation).
  */
 enum class EuropeTransitState : uint8_t {
-    ExpectedSoonInAmerica = 0,   // x = 228 + nation (1 turn away from America sea lane, "Expected Soon")
-    BoundForAmerica = 1,         // x = 232 + nation (sailing from Europe to America, "Bound For <Colony>")
-    Docks = 2,                   // x = 236 + nation (immigrants waiting on dock, or damaged ships)
-    InPort = 3,                  // x = 240 + nation (docked in European harbor basin)
-    BoundForEurope = 4,          // x = 244 + nation (sailing from America to Europe)
+    ExpectedSoonInAmerica = 0,   // x = 228 + nation (-28 + n): 1 turn from America ("Bound For <New World>")
+    BoundForAmerica = 1,         // x = 232 + nation (-24 + n): 2+ turns from America ("Bound For <New World>")
+    InEurope = 2,                // x = 236 + nation (-20 + n): In European Home Port (ships = Harbor, non-naval = Docks)
+    InPort = 2,                  // Alias for InEurope (ships docked in European harbor basin)
+    Docks = 2,                   // Alias for InEurope (non-naval units waiting on European docks)
+    ExpectedSoonInEurope = 3,    // x = 240 + nation (-16 + n): 1 turn from Europe ("Expected Soon")
+    BoundForEurope = 4,          // x = 244 + nation (-12 + n): 2+ turns from Europe ("Expected Soon")
     None = 255
 };
 
@@ -590,6 +594,15 @@ struct UnitData {
         unk08[0] = gx;
         unk08[1] = gy;
     }
+
+    uint8_t getTradeRouteIndex() const { return profession & 0x0F; }
+    void setTradeRouteIndex(uint8_t routeIdx) {
+        profession = static_cast<uint8_t>((profession & 0xF0) | (routeIdx & 0x0F));
+    }
+    uint8_t getTradeRouteStopIndex() const { return (profession >> 4) & 0x0F; }
+    void setTradeRouteStopIndex(uint8_t stopIdx) {
+        profession = static_cast<uint8_t>((profession & 0x0F) | ((stopIdx & 0x0F) << 4));
+    }
 };
 static_assert(sizeof(UnitData) == 28, "UnitData must be 28 bytes");
 
@@ -627,7 +640,10 @@ struct NationData {
     uint8_t unk5[8];
     uint32_t gold;
     uint16_t crosses;
-    int16_t unk6[4];
+    int16_t unk6_0;                   // offset 48..49
+    uint8_t lastSeaLaneX;             // offset 50: last High Seas departure X (VICEROY.EXE [bx-0x7820])
+    uint8_t lastSeaLaneY;             // offset 51: last High Seas departure Y (VICEROY.EXE [bx-0x781f])
+    uint8_t unk6_tail[4];             // offset 52..55
     uint8_t indianRelation[8];        // IndianRelation enum for each tribe
     uint8_t unk7[12];
     TradeData trade;
@@ -793,6 +809,31 @@ struct TradeRouteCargo {
     uint8_t item3 : 4;
     uint8_t item4 : 4;
     uint8_t item5 : 4;
+
+    uint8_t getItem(int slot) const {
+        switch (slot) {
+            case 0: return item0;
+            case 1: return item1;
+            case 2: return item2;
+            case 3: return item3;
+            case 4: return item4;
+            case 5: return item5;
+            default: return 0;
+        }
+    }
+
+    void setItem(int slot, uint8_t cargo) {
+        uint8_t v = cargo & 0x0F;
+        switch (slot) {
+            case 0: item0 = v; break;
+            case 1: item1 = v; break;
+            case 2: item2 = v; break;
+            case 3: item3 = v; break;
+            case 4: item4 = v; break;
+            case 5: item5 = v; break;
+            default: break;
+        }
+    }
 };
 
 /**
@@ -800,11 +841,16 @@ struct TradeRouteCargo {
  * Size: 2 + 1 + 6 + 1 = 10 bytes per entry
  */
 struct TradeRouteEntry {
-    uint16_t destination;             // Colony index
+    uint16_t destination;             // Colony index or TRADE_ROUTE_DEST_EUROPE (999)
     uint8_t unloadingSize : 4;
     uint8_t loadingSize : 4;
     TradeRouteCargo cargo[2];         // 0 for loading, 1 for unloading
     uint8_t padding;
+
+    uint8_t getLoadCargo(int slot) const { return cargo[0].getItem(slot); }
+    void setLoadCargo(int slot, uint8_t c) { cargo[0].setItem(slot, c); }
+    uint8_t getUnloadCargo(int slot) const { return cargo[1].getItem(slot); }
+    void setUnloadCargo(int slot, uint8_t c) { cargo[1].setItem(slot, c); }
 };
 
 /**
