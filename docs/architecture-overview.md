@@ -303,6 +303,11 @@ All code and documentation changes **must** uphold these three core policies:
 - Whenever engine mechanics, formulas, or architectural structures change, update the relevant permanent specifications under `docs/` (`architecture-overview.md`, `dev-guide.md`, `game-formulas.md`, `game-state.md`, `gameplay-mechanics-epics-stories.md`, `codebase-inconsistencies.md`, `index.md`, `README.md`) immediately.
 - Keep temporary walkthroughs, scratch scripts, and verification screenshots strictly outside `docs/`, and always use `.png` format for images.
 
+### 4.4 Token Efficiency & File Editing Policy
+- **Targeted IDE Edits by Default**: Use `edit_file` (or `write_file` with `Append: true` / for brand-new files) for localized edits so open editor buffers remain synchronized.
+- **No Full-File Overwrites**: Avoid `write_file` (`Overwrite: true`) on large existing files when targeted `edit_file` edits apply.
+- **Shell/Python Bypass for Bulk Edits ("Token Maxxing")**: Whenever an edit would cost significantly more tokens with `edit_file` / `write_file` (cross-file renames, bulk repetitive edits, large table reformatting, or multi-hundred-line mechanical transformations), bypass the in-editor tools and run a concise shell command or Python script via `run_command`.
+
 ---
 
 ## 5. Quick Reference: Where to Extend the Codebase

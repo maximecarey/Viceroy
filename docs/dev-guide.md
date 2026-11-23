@@ -303,6 +303,10 @@ To preserve architectural consistency and fidelity with original game resources,
    - The `docs/` folder is reserved strictly for permanent technical documentation, architecture specifications, and engine guides.
    - `walkthrough.md` files, progress logs, scratch scripts, and temporary visual captures/images generated for walkthroughs, validation, or manual testing must always be stored in a temporary folder (such as the agent artifact directory or `scratch/`), never inside the `docs/` folder.
    - All generated images and test captures must be PNG format (`.png`), never BMP (`.bmp`), for VS Code markdown preview compatibility.
+5. **Token Efficiency & File Editing Policy ("Token Maxxing"):**
+   - Use targeted `edit_file` (or `write_file` with `Append: true` / for new files) for localized changes so IDE editor buffers stay synchronized.
+   - Never overwrite large existing files via `write_file` (`Overwrite: true`) when targeted edits suffice.
+   - Bypass `edit_file` / `write_file` and use concise shell commands or Python one-liners via `run_command` whenever bulk or mechanical transformations (e.g., cross-file renames, large table reformatting, hundreds of repetitive line changes) would consume significantly more tokens in-editor.
 
 ---
 

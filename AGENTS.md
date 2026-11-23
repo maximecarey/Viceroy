@@ -22,3 +22,8 @@
 
 ## Documentation Integrity & Living Specifications
 - **Synchronized Documentation**: Whenever project rules, architectural guidelines, game mechanics, or data flows are defined or modified, all relevant technical documents under `docs/` (`docs/architecture-overview.md`, `docs/dev-guide.md`, `docs/game-formulas.md`, `docs/game-state.md`, `docs/gameplay-mechanics-epics-stories.md`, `docs/README.md`, `docs/index.md`) **must be updated immediately** to maintain complete consistency across the codebase.
+
+## Token Efficiency & File Editing Policy ("Token Maxxing")
+- **Default to Targeted IDE Edits (`edit_file` / `write_file` Append)**: For normal, localized code and documentation modifications, use `edit_file` (or `write_file` with `Append: true` when adding to the end of a file, or `write_file` for brand-new files) so open editor buffers stay synchronized without consuming extra tokens.
+- **Never Overwrite Large Existing Files via `write_file`**: Never use `write_file` with `Overwrite: true` on large existing files when a targeted `edit_file` or `Append: true` can apply the change, avoiding emitting the entire file in output tokens.
+- **Bypass In-Editor Tools for High-Token Bulk / Mechanical Edits**: Whenever an edit would consume significantly more tokens via `edit_file` or `write_file` (e.g., cross-file symbol renames, bulk repetitive pattern replacements, reformatting large tables, or transforming hundreds of lines), **do not use the in-editor tools (`edit_file` / `write_file`)**—use a concise shell command or Python one-liner via `run_command` instead to minimize token usage.
