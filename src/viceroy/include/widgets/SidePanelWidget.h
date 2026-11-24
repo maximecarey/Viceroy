@@ -102,6 +102,11 @@ public:
     bool isPointInPanel(int screenX, int screenY) const;
     static bool isPointInSettlementArea(int screenX, int screenY, const PanelLayout& layout);
     bool isPointInSettlementArea(int screenX, int screenY) const;
+    static bool isPointInInfoArea(int screenX, int screenY, const PanelLayout& layout);
+    bool isPointInInfoArea(int screenX, int screenY) const;
+
+    void setAwaitingEndOfTurn(bool awaiting) { _awaitingEndOfTurn = awaiting; }
+    bool isAwaitingEndOfTurn() const { return _awaitingEndOfTurn; }
 
     SidePanelWidget(Screen& screen, MapViewportWidget& viewport);
     SidePanelWidget();
@@ -147,6 +152,8 @@ public:
     static std::string formatColonistProfession(const Colonize::UnitData& unit, const Colonize::GameData* gameData);
     static std::string getUnitDisplayName(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels = nullptr);
     static std::string getNativeHabitationType(uint8_t nation, bool isCapital, const Colonize::GameData* gameData);
+    static std::string getEndOfTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData);
+    static uint8_t getEndOfTurnBlinkColorIndex(bool blinkVisible);
 
     // Sprite resolution helpers
     static int getColonySpriteIndex(uint8_t stockadeLevel);
@@ -184,7 +191,8 @@ private:
                                  const Colonize::Palette* palette = nullptr, const Colonize::GameData* gameData = nullptr);
 
     void drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font, const std::string& text,
-                       const PanelLayout& layout, int localX, int localY, SDL_Color color);
+                       const PanelLayout& layout, int localX, int localY, SDL_Color color,
+                       bool flatColor = false);
 
     Screen& _screen;
     MapViewportWidget& _viewport;
@@ -193,6 +201,7 @@ private:
 
     UnitRenderer _unitRenderer;
     std::unordered_map<std::string, CachedPanelText> _textTextureCache;
+    bool _awaitingEndOfTurn = false;
 };
 
 } // namespace Viceroy

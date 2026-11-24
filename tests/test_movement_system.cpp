@@ -1721,6 +1721,82 @@ TEST(test_indian_village_movement_entry) {
     assert(state.getUnits()[0].x == 19 && state.getUnits()[0].y == 20);
 }
 
+TEST(test_skip_active_unit_vs_wait) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Test");
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+
+    // Grant English Ferdinand Magellan (+1 ship MP => Caravel 5 MP = 15 sub-points)
+    state->setFoundingFatherOwner(Colonize::FoundingFatherId::FerdinandMagellan, 0);
+
+    Colonize::UnitData u0{};
+    u0.x = 5; u0.y = 5;
+    u0.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    u0.owner = 0;
+    u0.moves = 0;
+    u0.transportChain.prevUnitIdx = -1;
+    u0.transportChain.nextUnitIdx = -1;
+    int idx0 = state->addUnit(u0);
+
+    Colonize::UnitData u1{};
+    u1.x = 10; u1.y = 10;
+    u1.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    u1.owner = 0;
+    u1.moves = 0;
+    u1.transportChain.prevUnitIdx = -1;
+    u1.transportChain.nextUnitIdx = -1;
+    int idx1 = state->addUnit(u1);
+
+    Colonize::UnitData u2{};
+    u2.x = 6; u2.y = 6;
+    u2.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    u2.owner = 0;
+    u2.moves = 0;
+    u2.transportChain.prevUnitIdx = -1;
+    u2.transportChain.nextUnitIdx = -1;
+    int idx2 = state->addUnit(u2);
+
+    state->setActiveUnitIndex(idx0);
+
+    // 1. Wait ('W') on u0 cycles to u1 WITHOUT exhausting u0 moves
+    assert(Viceroy::UnitActionSystem::waitActiveUnit(*state) == true);
+    assert(state->getActiveUnitIndex() == idx1);
+    assert(state->getUnit(idx0)->moves == 0);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, idx0) == true);
+
+    // 2. Skip ('Space') on Caravel u1 exhausts all 15 sub-points (including Magellan bonus),
+    //    keeps kOrderNone, and focuses u2
+    int next = Viceroy::UnitActionSystem::skipActiveUnit(*state);
+    assert(next == idx2);
+    assert(state->getActiveUnitIndex() == idx2);
+    assert(state->getUnit(idx1)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(state->getUnit(idx1)->moves == 15);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, idx1) == false);
+
+    // 3. Skip ('Space') on Pioneer u2 exhausts all 3 sub-points and loops back to waited u0
+    next = Viceroy::UnitActionSystem::skipActiveUnit(*state);
+    assert(next == idx0);
+    assert(state->getActiveUnitIndex() == idx0);
+    assert(state->getUnit(idx2)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(state->getUnit(idx2)->moves == 3);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, idx2) == false);
+
+    // 4. Skip ('Space') on last movable u0 exhausts u0 moves and returns -1 (no movable units left)
+    next = Viceroy::UnitActionSystem::skipActiveUnit(*state);
+    assert(next == -1);
+    assert(state->getActiveUnitIndex() == -1);
+    assert(state->getUnit(idx0)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(state->getUnit(idx0)->moves == 3);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, idx0) == false);
+
+    // 5. Advance turn resets moves to 0 so all skipped units are movable again
+    Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
+    assert(state->getUnit(idx0)->moves == 0 && Viceroy::UnitActionSystem::isUnitMovable(*state, idx0));
+    assert(state->getUnit(idx1)->moves == 0 && Viceroy::UnitActionSystem::isUnitMovable(*state, idx1));
+    assert(state->getUnit(idx2)->moves == 0 && Viceroy::UnitActionSystem::isUnitMovable(*state, idx2));
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -1747,6 +1823,7 @@ int main() {
     test_fortified_defense_bonus_and_nation_dark_colors_runner();
     test_landfall_mechanics_and_river_flag_runner();
     test_indian_village_movement_entry_runner();
+    test_skip_active_unit_vs_wait_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

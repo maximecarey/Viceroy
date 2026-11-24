@@ -84,15 +84,28 @@ void GameScreen::onEnter() {
   }
 
   if (gameState().getActiveUnitIndex() >= 0) {
-    _canAutoEndTurn = true;
+    _canAutoEndTurn = UnitActionSystem::isUnitMovable(
+        gameState(), gameState().getActiveUnitIndex());
+    setAwaitingEndOfTurn(false);
     const auto *activeUnit =
         gameState().getUnit(gameState().getActiveUnitIndex());
     if (activeUnit) {
       _mapViewport.setSelectedTile(activeUnit->x, activeUnit->y);
       _mapViewport.centerOnSelectedTile();
     }
+  } else {
+    _canAutoEndTurn = false;
+    syncEndOfTurnState();
   }
 
+  updateMenuItemState();
+}
+
+void GameScreen::onResume() {
+  if (!_processingTurnAlerts) {
+    syncEndOfTurnState();
+  }
+  _mapViewport.markMapDirty();
   updateMenuItemState();
 }
 
@@ -181,26 +194,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
             if (_processingTurnAlerts) {
               processNextTurnAlert();
             }
-          });
-          return;
-        }
-        if (alert.kind == TurnAlertKind::NewColonistBorn &&
-            alert.colonyIndex >= 0) {
-          openColonyScreen(
-              alert.colonyIndex, -1,
-              [this]() {
-                if (_processingTurnAlerts) {
-                  processNextTurnAlert();
-                }
-              },
-              alert.targetUnitIndex);
-          return;
-        }
-      }
-      if (_processingTurnAlerts) {
-        processNextTurnAlert();
-      }
-    };
+        };
 
     auto onDismiss = [this, handleAlertClose]() {
       if (_activeDialog && _activeDialog->getName() == "LOSTCITY0") {
@@ -294,6 +288,13 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
           (activeUnit >= 0) ? gameState().getUnit(activeUnit) : nullptr;
       const bool hasActiveUnit = (u != nullptr && u->type != 0xFF);
 
+      if (!hasActiveUnit && _awaitingEndOfTurn &&
+          _sidePanel.isPointInInfoArea(event.button.x, event.button.y)) {
+        dispatch(Action::fromShortcut(ActionId::EndTurn));
+        updateMenuItemState();
+        return ScreenResult::Continue;
+      }
+
       int clickedTileX = 0;
       int clickedTileY = 0;
       const bool hitMap = _mapViewport.screenPointToMapTile(
@@ -335,6 +336,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       }
 
       _mapViewport.handleMouseClick(event.button.x, event.button.y);
+      syncEndOfTurnState();
 
       // 2. If clicked on side panel settlement area when a player's colony is
       // selected
@@ -360,6 +362,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       _dragActive = false;
       _dragArmed = false;
       _mapViewport.handleRightClick(event.button.x, event.button.y);
+      syncEndOfTurnState();
       return ScreenResult::Continue;
     }
   }
@@ -411,6 +414,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       }
 
       _mapViewport.handleMouseClick(event.button.x, event.button.y);
+      syncEndOfTurnState();
       return ScreenResult::Continue;
     }
   }
@@ -529,7 +533,11 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     }
     break;
   case SDLK_w:
-    _mapViewport.nudgeScroll(0, -32);
+    if (gameState().getActiveUnitIndex() >= 0) {
+      dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
+    } else {
+      _mapViewport.nudgeScroll(0, -32);
+    }
     break;
   case SDLK_DOWN:
     if (!moveActiveUnitStep(0, 1)) {
@@ -537,7 +545,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     }
     break;
   case SDLK_SPACE:
-    dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
+    dispatch(Action::fromShortcut(ActionId::NoOrders));
     break;
   case SDLK_s:
     if (gameState().getActiveUnitIndex() >= 0) {
@@ -661,6 +669,11 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
           return ScreenResult::Continue;
         }
       }
+    }
+    if ((event.key.keysym.sym == SDLK_RETURN ||
+         event.key.keysym.sym == SDLK_KP_ENTER) &&
+        _awaitingEndOfTurn && gameState().getActiveUnitIndex() < 0) {
+      dispatch(Action::fromShortcut(ActionId::EndTurn));
     }
     break;
   }
@@ -858,6 +871,19 @@ void GameScreen::reduce(const Action &action) {
   }
   case ActionId::WaitForNextUnit: {
     focusNextMovableUnit();
+    break;
+  }
+  case ActionId::NoOrders: {
+    const int active = gameState().getActiveUnitIndex();
+    if (active >= 0) {
+      if (UnitActionSystem::skipUnit(gameState(), active)) {
+        focusNextMovableUnit();
+      }
+    } else if (_awaitingEndOfTurn) {
+      endTurn();
+    } else {
+      focusNextMovableUnit();
+    }
     break;
   }
   case ActionId::FortifyActiveUnit: {
@@ -1552,23 +1578,50 @@ void GameScreen::focusAdviserUnitOrEurope(int unitIdx) {
   }
   _mapViewport.centerOnTile(u.x, u.y);
   gameState().setActiveUnitIndex(unitIdx);
+  syncEndOfTurnState();
+}
+
+void GameScreen::setAwaitingEndOfTurn(bool awaiting) {
+  if (awaiting && !_awaitingEndOfTurn) {
+    _mapViewport.resetSelectionBlink();
+  }
+  _awaitingEndOfTurn = awaiting;
+  _sidePanel.setAwaitingEndOfTurn(awaiting);
+}
+
+void GameScreen::syncEndOfTurnState() {
+  const int active = gameState().getActiveUnitIndex();
+  const auto *u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+  if (u && u->type != 0xFF && !u->isInEuropeOrTransit()) {
+    setAwaitingEndOfTurn(false);
+    if (UnitActionSystem::isUnitMovable(gameState(), active)) {
+      _canAutoEndTurn = true;
+    }
+  } else if (!TurnSystem::hasMovableUnits(gameState(), getGameData().get())) {
+    setAwaitingEndOfTurn(true);
+  } else {
+    setAwaitingEndOfTurn(false);
+  }
 }
 
 void GameScreen::focusNextMovableUnit() {
   const int nextUnit = UnitActionSystem::focusNextMovableUnit(gameState());
   if (nextUnit >= 0) {
     _canAutoEndTurn = true;
+    setAwaitingEndOfTurn(false);
     const auto *u = gameState().getUnit(nextUnit);
     if (u) {
       _mapViewport.setSelectedTile(u->x, u->y);
       _mapViewport.centerOnSelectedTile();
     }
   } else {
-    if (_canAutoEndTurn) {
+    if (_canAutoEndTurn && !gameState().isEndOfTurnEnabled()) {
       _canAutoEndTurn = false;
+      setAwaitingEndOfTurn(false);
       endTurn();
       return;
     }
+    setAwaitingEndOfTurn(true);
   }
   _mapViewport.markMapDirty();
 }
@@ -1579,6 +1632,8 @@ void GameScreen::endTurn() {
   }
 
   finishUnitMoveAnimation();
+  _canAutoEndTurn = false;
+  setAwaitingEndOfTurn(false);
 
   if (!getGameData()) {
     gameState().advanceTurn();
@@ -1599,7 +1654,6 @@ void GameScreen::endTurn() {
   }
   enqueueStatusMessages(result.statusMessages);
 
-  _canAutoEndTurn = false;
   _processingTurnAlerts = true;
   processNextTurnAlert();
 }

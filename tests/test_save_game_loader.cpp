@@ -5205,6 +5205,130 @@ TEST(test_water_color_cycling_and_map_animation) {
   }
 }
 
+TEST(test_side_panel_end_of_turn_rendering_and_hit_test) {
+  const std::string assetsDir = getTestAssetsPath();
+  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  assert(result.status == Viceroy::LoadSaveGameStatus::Success);
+  assert(result.gameState != nullptr);
+
+  Colonize::GameData gameData;
+  assert(gameData.load(assetsDir));
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData.getLabels());
+
+  // 1. Dynamic label lookup from LABELS.TXT @MISC index 2 and blink color indices
+  assert(Viceroy::SidePanelWidget::getEndOfTurnLabel(&labelManager, &gameData) ==
+         "End of Turn");
+  assert(Viceroy::SidePanelWidget::getEndOfTurnBlinkColorIndex(true) ==
+         Viceroy::PaletteIndex::White);
+  assert(Viceroy::SidePanelWidget::getEndOfTurnBlinkColorIndex(false) ==
+         Viceroy::PaletteIndex::Black);
+
+  // 2. Hit-testing geometry on 320x200 (1x) and 800x400 (2x)
+  const auto layout1x =
+      Viceroy::SidePanelWidget::computeLayout(320, 200, 1.0f, 1.0f);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(200, 100, layout1x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(240, 100, layout1x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(270, 25, layout1x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(260, 55, layout1x) == true);
+
+  const auto layout2x =
+      Viceroy::SidePanelWidget::computeLayout(800, 400, 2.0f, 2.0f);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(639, 120, layout2x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(640, 120, layout2x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(660, 50, layout2x) == false);
+  assert(Viceroy::SidePanelWidget::isPointInInfoArea(660, 120, layout2x) == true);
+
+  // 3. Software render at 320x200 verifying flashing White "End of Turn" text
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 320, 200, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::MapViewportWidget viewport;
+  viewport.setAssetsPath(assetsDir);
+  viewport.bindGameState(*result.gameState);
+  viewport.initialize();
+  viewport.setSelectedTile(46, 33);
+  result.gameState->setActiveUnitIndex(-1);
+
+  Viceroy::SidePanelWidget sidePanel;
+  sidePanel.bindGameState(*result.gameState);
+
+  const auto whiteRgb =
+      fontManager->getPalette()->getColor(Viceroy::PaletteIndex::White);
+  const auto bgRgb =
+      fontManager->getPalette()->getColor(Viceroy::PaletteIndex::BrownBorder);
+
+  auto countWhitePixels = [&](int x0, int x1, int y0, int y1) {
+    SDL_LockSurface(surface);
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    int count = 0;
+    for (int y = y0; y < y1; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r == whiteRgb.r && c.g == whiteRgb.g && c.b == whiteRgb.b) {
+          ++count;
+        }
+      }
+    }
+    SDL_UnlockSurface(surface);
+    return count;
+  };
+
+  // Without awaitingEndOfTurn: no White pixels in End of Turn line area
+  sidePanel.setAwaitingEndOfTurn(false);
+  viewport.resetSelectionBlink();
+  SDL_SetRenderDrawColor(renderer, bgRgb.r, bgRgb.g, bgRgb.b, 255);
+  SDL_RenderClear(renderer);
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
+                   &gameData, viewport, 1.0f, 1.0f);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+  SDL_RenderPresent(renderer);
+  assert(countWhitePixels(242, 295, 55, 199) == 0);
+
+  // With awaitingEndOfTurn: White "End of Turn" text rendered in info area
+  sidePanel.setAwaitingEndOfTurn(true);
+  viewport.resetSelectionBlink();
+  SDL_SetRenderDrawColor(renderer, bgRgb.r, bgRgb.g, bgRgb.b, 255);
+  SDL_RenderClear(renderer);
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
+                   &gameData, viewport, 1.0f, 1.0f);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+  SDL_RenderPresent(renderer);
+  assert(countWhitePixels(242, 295, 55, 199) > 10);
+
+  sidePanel.clearTextureCaches();
+  viewport.clearTextureCaches();
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -5259,4 +5383,5 @@ void run_save_game_loader_tests() {
   test_side_panel_relative_layout_and_aspect_ratios_runner r_side_rel;
   test_tile_renderer_resource_rect_and_dos_colony_icons_runner r_dos_icons;
   test_water_color_cycling_and_map_animation_runner r_water_cycle;
+  test_side_panel_end_of_turn_rendering_and_hit_test_runner r_end_turn;
 }

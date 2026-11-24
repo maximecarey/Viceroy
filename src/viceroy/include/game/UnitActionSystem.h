@@ -11,10 +11,11 @@ namespace Viceroy {
  * Unit Command States, Pioneer Improvements & Turn Cycling System.
  * 
  * Implements Stories 1.4 and 1.5:
- * - Stationary command states (Fortify 'F', Sentry 'S', Wait 'Space', Disband 'Shift-D').
+ * - Stationary command states (Fortify 'F', Sentry 'S', Wait 'W', Skip/No Orders 'Space', Disband 'Shift-D').
  * - Fortify: 1-turn preparation (Order 5) -> Fortified (Order 6, +50% defense bonus).
  * - Sentry: skipped in active unit cycling until awakened (Order 1).
- * - Wait: cycles active unit to back of turn queue.
+ * - Wait ('W'): temporarily cycles active unit to back of turn queue without exhausting moves.
+ * - Skip Movement / No Orders ('Space'): clears order and exhausts moves for the current turn, then cycles to next movable unit.
  * - Disband: cleanly removes unit from GameState and preserves transport chains.
  * - Pioneer terrain improvements:
  *   - Build Road (Order 9, 3 turns).
@@ -58,10 +59,24 @@ public:
     );
 
     /**
-     * Put active unit on "Wait" (Spacebar).
-     * Skips unit and sets active focus to the next available unit.
+     * Put active unit on "Wait" ('W' key).
+     * Temporarily cycles focus to the next movable unit without consuming moves,
+     * returning to this unit later in the turn.
      */
     static bool waitActiveUnit(GameState& state);
+
+    /**
+     * Skip a unit for the remainder of the current turn ("No Orders" / Spacebar).
+     * Keeps order at kOrderNone and marks its moves exhausted for this turn.
+     */
+    static bool skipUnit(GameState& state, int unitIndex);
+
+    /**
+     * Skip the currently active unit for the remainder of the current turn
+     * and cycle focus to the next movable unit.
+     * @return Index of newly active unit, or -1 if no movable units remain.
+     */
+    static int skipActiveUnit(GameState& state);
 
     /**
      * Find the next movable unit for the human player and set it active.

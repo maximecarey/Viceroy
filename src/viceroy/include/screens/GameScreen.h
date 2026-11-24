@@ -61,6 +61,7 @@ public:
     // Screen interface
     void onEnter() override;
     void onExit() override;
+    void onResume() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
@@ -86,6 +87,7 @@ public:
     void openColonyScreen(int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialSelectedUnit = -1);
     void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
     void promptLandfallDialog(int shipUnitIndex, int targetX, int targetY);
+    bool isAwaitingEndOfTurn() const { return _awaitingEndOfTurn; }
     void endTurn();
 
 private:
@@ -224,6 +226,8 @@ private:
     void updateUnitMoveAnimation(float deltaTime);
     void finishUnitMoveAnimation();
     void focusNextMovableUnit();
+    void setAwaitingEndOfTurn(bool awaiting);
+    void syncEndOfTurnState();
 
     void processNextTurnAlert();
 
@@ -285,6 +289,7 @@ private:
     float _statusMessageTimer = 0.0f;
     bool _processingTurnAlerts = false;
     bool _canAutoEndTurn = false;
+    bool _awaitingEndOfTurn = false;
 };
 
 } // namespace Viceroy

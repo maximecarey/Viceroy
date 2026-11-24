@@ -102,7 +102,7 @@ Core game progression and settings.
 | `waterColorCycling` | Animate water tiles (inverted MS-DOS polarity in `VICEROY.EXE:0x22f1b`, `0x22fb6`, `0x75a00`: `0 = enabled`, `1 = disabled`) |
 | `combatAnalysis` | Show combat odds |
 | `autosave` | Auto-save each turn |
-| `endOfTurn` | Prompt at end of turn |
+| `endOfTurn` | End-of-turn pause prompt (`0 = auto-end after last movable unit` [default], `1 = pause and flash "End of Turn" in right sidebar`; `VICEROY.EXE:0x21d41`, `0x22eef`) |
 | `fastPieceSlide` | Fast unit movement animation |
 | `cheat` | Cheat mode enabled |
 | `showForeignMoves` | Show other European moves |

@@ -158,9 +158,30 @@ bool UnitActionSystem::waitActiveUnit(GameState& state) {
         return false;
     }
 
-    // Cycle to next movable unit
+    // Cycle to next movable unit without consuming moves
     focusNextMovableUnit(state);
     return true;
+}
+
+bool UnitActionSystem::skipUnit(GameState& state, int unitIndex) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) {
+        return false;
+    }
+
+    const auto* gd = state.getGameData();
+    const int maxMoves = gd ? MovementSystem::getMaxSubPoints(*gd, *unit, state) : 3;
+    unit->order = kOrderNone;
+    unit->moves = static_cast<uint8_t>(maxMoves);
+    return true;
+}
+
+int UnitActionSystem::skipActiveUnit(GameState& state) {
+    const int currentActive = state.getActiveUnitIndex();
+    if (currentActive < 0 || !skipUnit(state, currentActive)) {
+        return -1;
+    }
+    return focusNextMovableUnit(state);
 }
 
 bool UnitActionSystem::disbandUnit(

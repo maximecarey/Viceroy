@@ -522,6 +522,7 @@ void GameScreen::promptLandfallDialog(int shipUnitIndex, int targetX, int target
             if (!contained.empty()) {
                 const int firstUnit = contained.front();
                 gameState().setActiveUnitIndex(firstUnit);
+                syncEndOfTurnState();
                 if (const auto* ship = gameState().getUnit(shipUnitIndex)) {
                     gameState().setActiveUnitMapPosition(ship->x, ship->y);
                     _mapViewport.setSelectedTile(ship->x, ship->y);
@@ -1238,6 +1239,13 @@ void GameScreen::closeActiveDialog() {
             _sidePanel.bindGameState(*_gameState);
             _sidePanel.clearTextureCaches();
             _sidePanel.getMiniMap().cancelDrag();
+            const int loadedActive = _gameState->getActiveUnitIndex();
+            const auto* loadedUnit = (loadedActive >= 0) ? _gameState->getUnit(loadedActive) : nullptr;
+            if (!loadedUnit || loadedUnit->type == 0xFF || loadedUnit->isInEuropeOrTransit()) {
+                UnitActionSystem::focusNextMovableUnit(*_gameState);
+            }
+            _canAutoEndTurn = false;
+            syncEndOfTurnState();
             updateMenuItemState();
         }
 
@@ -1743,6 +1751,7 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
                     }
                 }
                 dlg.keepOpen();
+                syncEndOfTurnState();
                 updateMenuItemState();
                 return;
             }
@@ -1750,6 +1759,7 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
             // Unit has no active order: activate it and close dialog
             gameState().setActiveUnitIndex(chosenUnit);
             _canAutoEndTurn = true;
+            syncEndOfTurnState();
             _mapViewport.setSelectedTile(tileX, tileY);
             updateMenuItemState();
         }

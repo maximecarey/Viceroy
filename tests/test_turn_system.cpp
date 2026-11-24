@@ -523,12 +523,24 @@ void test_gamescreen_keyboard_e_and_auto_end_turn() {
   assert(gameScreen.getGameState()->getYear() == 1495);
 
   // In the new turn, since unit is already sentried at turn start,
-  // sending a neutral event must NOT advance the turn in an infinite loop!
+  // GameScreen pauses at End of Turn instead of looping automatically!
+  assert(gameScreen.isAwaitingEndOfTurn() == true);
+  assert(gameScreen.getSidePanel().isAwaitingEndOfTurn() == true);
+
+  // Sending a neutral event must NOT advance the turn in an infinite loop!
+  SDL_Event eventH{};
+  eventH.type = SDL_KEYDOWN;
+  eventH.key.keysym.sym = SDLK_h;
+  gameScreen.handleEvent(eventH);
+  gameScreen.update(0.016f);
+  assert(gameScreen.getGameState()->getYear() == 1495);
+
+  // Pressing Space while awaiting End of Turn advances to the next turn
   SDL_Event eventSpace{};
   eventSpace.type = SDL_KEYDOWN;
   eventSpace.key.keysym.sym = SDLK_SPACE;
   gameScreen.handleEvent(eventSpace);
-  assert(gameScreen.getGameState()->getYear() == 1495);
+  assert(gameScreen.getGameState()->getYear() == 1496);
 
   std::cout << "[PASS] test_gamescreen_keyboard_e_and_auto_end_turn"
             << std::endl;
@@ -2348,6 +2360,225 @@ static void test_building_completed_colony_flow() {
   std::cout << "[PASS] test_building_completed_colony_flow" << std::endl;
 }
 
+void test_spacebar_skip_and_end_of_turn_option() {
+  std::cout << "Testing Spacebar Skip, W Wait, End of Turn Option & Sidebar Click..."
+            << std::endl;
+
+  auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+  std::string assetsDir = "assets";
+  if (!std::filesystem::exists(assetsDir)) {
+    assetsDir = "../assets";
+  }
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setDialogManager(&dialogManager);
+  screenManager.setDialogRenderer(&dialogRenderer);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setSoundManager(&soundManager);
+  screenManager.setGameData(gameData);
+  screenManager.setFontManager(fontManager);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
+
+  auto state = std::make_unique<GameState>();
+  setSingleHumanPlayer(*state, 0);
+  state->setNextFoundingFather(Colonize::Nation::English, 0);
+  state->getHeader().year = 1492;
+  state->getHeader().turn = 1;
+  state->getHeader().events.discoveryOfTheNewWorld = 1;
+  state->getHeader().events.buildingAColony = 1;
+  state->getHeader().events.meetingTheNatives = 1;
+  state->getHeader().events.discoveryOfThePacificOcean = 1;
+  state->getHeader().mapSizeX = 58;
+  state->getHeader().mapSizeY = 72;
+
+  Colonize::MapTile land{};
+  land.tile = 2; // Plains
+  for (int y = 8; y <= 14; ++y) {
+    for (int x = 8; x <= 14; ++x) {
+      state->setTile(0, x, y, land);
+      Colonize::MapTile fow{};
+      fow.full = 0x10; // Explored for English
+      state->setTile(3, x, y, fow);
+    }
+  }
+
+  Colonize::ColonyData col{};
+  std::strncpy(col.name, "Jamestown", sizeof(col.name) - 1);
+  col.x = 12;
+  col.y = 10;
+  col.nation = 0;
+  col.population = 1;
+  col.occupation[0] = 0;
+  col.profession[0] = 19;
+  std::fill(std::begin(col.tiles), std::end(col.tiles), -1);
+  col.buildings.townHall = 1;
+  col.buildings.carpentersShop = 1;
+  col.buildings.blacksmithsHouse = 1;
+  col.buildingInProduction = 0;
+  col.stock[static_cast<int>(Colonize::CargoType::Food)] = 50;
+  state->addColony(col);
+
+  Colonize::UnitData u0{};
+  u0.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  u0.owner = 0;
+  u0.x = 10;
+  u0.y = 11;
+  u0.moves = 0;
+  u0.transportChain.prevUnitIdx = -1;
+  u0.transportChain.nextUnitIdx = -1;
+  state->addUnit(u0);
+
+  Colonize::UnitData u1{};
+  u1.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+  u1.owner = 0;
+  u1.x = 12;
+  u1.y = 10;
+  u1.moves = 0;
+  u1.transportChain.prevUnitIdx = -1;
+  u1.transportChain.nextUnitIdx = -1;
+  state->addUnit(u1);
+
+  auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+  GameScreen *gameScreen = gsPtr.get();
+  screenManager.setRootScreen(std::move(gsPtr));
+  screenManager.applyPendingTransitions();
+
+  auto sendKey = [&](SDL_Keycode sym) {
+    SDL_Event ev{};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = sym;
+    screenManager.handleEvent(ev);
+    screenManager.applyPendingTransitions();
+  };
+
+  // 1. Auto-end OFF: W waits u0 without spending moves; Space skips u1, returns to u0, then auto-ends on u0
+  assert(gameScreen->getGameState()->isEndOfTurnEnabled() == false);
+  assert(gameScreen->getGameState()->getYear() == 1492);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 0);
+  assert(!gameScreen->isAwaitingEndOfTurn());
+
+  sendKey(SDLK_w);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 1);
+  assert(gameScreen->getGameState()->getUnit(0)->moves == 0);
+  assert(gameScreen->getGameState()->getYear() == 1492);
+
+  sendKey(SDLK_SPACE);
+  assert(gameScreen->getGameState()->getUnit(1)->moves == 3);
+  assert(gameScreen->getGameState()->getUnit(1)->order == UnitActionSystem::kOrderNone);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 0);
+  assert(gameScreen->getGameState()->getYear() == 1492);
+
+  sendKey(SDLK_SPACE);
+  assert(gameScreen->getGameState()->getYear() == 1493);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 0);
+  assert(gameScreen->getGameState()->getUnit(0)->moves == 0);
+  assert(gameScreen->getGameState()->getUnit(1)->moves == 0);
+  assert(!gameScreen->isAwaitingEndOfTurn());
+
+  // 2. ORDERS -> No Orders (space bar) via menu shortcut ('o' then 'c') skips active unit
+  sendKey(SDLK_o);
+  sendKey(SDLK_c);
+  assert(gameScreen->getGameState()->getUnit(0)->moves == 3);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 1);
+  assert(gameScreen->getGameState()->getYear() == 1493);
+
+  // 3. End of Turn ON: Space on last unit pauses with awaitingEndOfTurn = true
+  gameScreen->getGameState()->setEndOfTurnEnabled(true);
+  sendKey(SDLK_SPACE);
+  assert(gameScreen->getGameState()->getYear() == 1493);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == -1);
+  assert(gameScreen->isAwaitingEndOfTurn() == true);
+  assert(gameScreen->getSidePanel().isAwaitingEndOfTurn() == true);
+
+  // Selected tile is (12, 10) (Jamestown): Enter opens ColonyScreen instead of ending turn
+  sendKey(SDLK_RETURN);
+  assert(dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen()) != nullptr);
+  assert(gameScreen->getGameState()->getYear() == 1493);
+
+  sendKey(SDLK_ESCAPE);
+  assert(screenManager.getCurrentScreen() == gameScreen);
+  assert(gameScreen->isAwaitingEndOfTurn() == true);
+
+  // Right-click empty land tile (13, 10) (MapViewportWidget::screenPointToMapTile defaults to 320x200 without an SDL_Window), then Enter ends turn
+  SDL_Event rightClick{};
+  rightClick.type = SDL_MOUSEBUTTONDOWN;
+  rightClick.button.button = SDL_BUTTON_RIGHT;
+  rightClick.button.x = 144;
+  rightClick.button.y = 111;
+  screenManager.handleEvent(rightClick);
+  screenManager.applyPendingTransitions();
+  assert(gameScreen->isAwaitingEndOfTurn() == true);
+
+  sendKey(SDLK_RETURN);
+  assert(gameScreen->getGameState()->getYear() == 1494);
+  assert(gameScreen->isAwaitingEndOfTurn() == false);
+  assert(gameScreen->getSidePanel().isAwaitingEndOfTurn() == false);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 0);
+
+  // 4. Clicking minimap while awaiting end of turn does NOT end turn; clicking info area DOES end turn
+  sendKey(SDLK_SPACE);
+  sendKey(SDLK_SPACE);
+  assert(gameScreen->getGameState()->getYear() == 1494);
+  assert(gameScreen->isAwaitingEndOfTurn() == true);
+
+  SDL_Event clickMiniMap{};
+  clickMiniMap.type = SDL_MOUSEBUTTONDOWN;
+  clickMiniMap.button.button = SDL_BUTTON_LEFT;
+  clickMiniMap.button.x = 540; // virtual (270, 25) -> minimap
+  clickMiniMap.button.y = 50;
+  screenManager.handleEvent(clickMiniMap);
+  screenManager.applyPendingTransitions();
+  assert(gameScreen->getGameState()->getYear() == 1494);
+  assert(gameScreen->isAwaitingEndOfTurn() == true);
+
+  SDL_Event clickInfoArea{};
+  clickInfoArea.type = SDL_MOUSEBUTTONDOWN;
+  clickInfoArea.button.button = SDL_BUTTON_LEFT;
+  clickInfoArea.button.x = 520; // virtual (260, 120) -> sidebar info area
+  clickInfoArea.button.y = 240;
+  screenManager.handleEvent(clickInfoArea);
+  screenManager.applyPendingTransitions();
+  assert(gameScreen->getGameState()->getYear() == 1495);
+  assert(gameScreen->isAwaitingEndOfTurn() == false);
+  assert(gameScreen->getSidePanel().isAwaitingEndOfTurn() == false);
+  assert(gameScreen->getGameState()->getActiveUnitIndex() == 0);
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_spacebar_skip_and_end_of_turn_option" << std::endl;
+}
+
 int main() {
   std::cout << "========================================" << std::endl;
   std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -2371,6 +2602,7 @@ int main() {
   test_europe_arm_options_dialog();
   test_save07_europe_galleon_and_ore_miner();
   test_building_completed_colony_flow();
+  test_spacebar_skip_and_end_of_turn_option();
 
   std::cout << "========================================" << std::endl;
   std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

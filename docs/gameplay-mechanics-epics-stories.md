@@ -354,16 +354,17 @@ flowchart TD
   - Sighting a coastal land tile for the first time triggers the "DISCOVERY OF THE NEW WORLD" milestone woodcut event (`WDCUT01.SS`, `WoodcutEvent::DiscoveryOfNewWorld`).
   - Dismissing the woodcut triggers the `@LANDHO` dialog with the exploration advisor (`MSS3.SS`) centered on top, pre-populating the name input field with `@default` (`"America"`). The confirmed name is saved into `PlayerData::country` (`_players[nation].country`) and `EventFlags::discoveryOfTheNewWorld` is set to 1.
 
-##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Disband) `[COMPLETED]`
+##### Story 1.4: Unit Command States (Fortify, Sentry, Wait, Skip, Disband) `[COMPLETED]`
 - **As a** Player,
-- **I want** to issue stationary orders to active units (`F` Fortify, `S` Sentry, `Space` Wait, `Shift-D` Disband),
+- **I want** to issue stationary orders to active units (`F` Fortify, `S` Sentry, `W` Wait, `Space` Skip Movement / No Orders, `Shift-D` Disband),
 - **So that** garrison units defend settlements, sleeping units wake on enemy approach, and unit turn cycling is smooth.
 - **Acceptance Criteria:**
   - **Fortify (`F`):** Unit transitions to fortifying (1 turn preparation) then fortified ($+50\%$ defense bonus). Defense icon displayed on unit tile.
   - **Sentry (`S`):** Unit enters sentry mode, skipped in active unit cycling until an enemy unit moves within sight radius.
-  - **Wait (`Space`):** Skips unit to the end of the current turn's active unit queue.
+  - **Wait (`W`):** Temporarily skips unit to the back of the current turn's active unit queue without consuming movement points (`UnitActionSystem::waitActiveUnit`, `ActionId::WaitForNextUnit`), returning focus to it after other movable units act.
+  - **Skip Movement / No Orders (`Space`):** Keeps order at `kOrderNone`, exhausts remaining movement sub-points for the current turn (`UnitActionSystem::skipUnit` / `skipActiveUnit`, `ActionId::NoOrders`), and cycles focus to the next movable unit without returning to the skipped unit until next turn.
   - **Disband (`Shift-D`):** Prompts confirmation dialog `SUREDISBAND` and removes unit cleanly from `GameState` while preserving transport chain integrity.
-  - **Automatic Next-Unit Focus:** Once an order (Fortify, Sentry, Disband) is assigned, the game immediately cycles focus to the next movable unit in the nation's unit list and centers the map viewport camera on it.
+  - **Automatic Next-Unit Focus:** Once an order (Fortify, Sentry, Skip, Disband) is assigned, the game immediately cycles focus to the next movable unit in the nation's unit list and centers the map viewport camera on it.
 
 ##### Story 1.5: Pioneer Terrain Improvements (Road, Clear Forest, Plow) `[COMPLETED]`
 - **As a** Player,
@@ -1285,8 +1286,8 @@ flowchart TD
 **Implemented Components:**
 - [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h) (`src/viceroy/src/game/TurnSystem.cpp`): Stateless engine executing calendar progression, colony production deltas, building completions, food growth, starvation, cargo spoilage, woodcut milestones, and game over limit evaluations.
 - [`WoodcutScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/WoodcutScreen.h) (`src/viceroy/src/screens/WoodcutScreen.cpp`): Modal overlay screen displaying `WOODFRAM.SS` 274×170 decorative wooden frame directly over the overworld map, 192×115 woodcut illustrations (`WDCUT01.SS`–`WDCUT13.SS`) seated in the frame cutout, dynamic titles from `WOODCUT.TXT` `@WOODCUT`, narrative headers, and audio fanfare sequences.
-- [`GameScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/GameScreen.h): Turn alert queueing, auto camera centering on affected colonies, auto end-turn when all units exhaust movement points or receive stationary orders, and instant turn termination via keyboard `"e"` / `"E"` or the "End Turn" menu action.
-- [`turn_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp): Comprehensive suite verifying 1492–1600 annual turns, 1600+ seasonal turns, colony growth/starvation alerts, woodcut milestone triggers, and auto-end-turn cycling.
+- [`GameScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/GameScreen.h): Turn alert queueing, auto camera centering on affected colonies, Spacebar `No Orders` skip (`UnitActionSystem::skipUnit`) vs. `W` Wait (`ActionId::WaitForNextUnit`), auto end-turn when `GameOptions::endOfTurn` is OFF and movable units were present, and flashing `"End of Turn"` right-sidebar pause (`LABELS.TXT @MISC` index `2`) when `GameOptions::endOfTurn` is ON or a turn begins with zero movable units (advanced via `Space`, `Enter` when not on a friendly colony, or clicking the sidebar info area).
+- [`turn_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp): Comprehensive suite verifying 1492–1600 annual turns, 1600+ seasonal turns, colony growth/starvation alerts, woodcut milestone triggers, Spacebar skip vs. `W` Wait, `End of Turn` option pausing/advancing, and auto-end-turn cycling.
 
 #### Stories
 
@@ -1298,7 +1299,7 @@ flowchart TD
   - Phase 1 (1492–1600): 1 turn = 1 year (108 turns, `autumn = 0`). `[DONE - TurnSystem::advanceCalendar]`
   - Phase 2 (1600–1850): 2 turns per year (Spring $\to$ Autumn; year advances when transitioning Autumn $\to$ Spring). `[DONE - TurnSystem::advanceCalendar]`
   - Normal cutoff: 1800 (turn 508); Extension limit during revolution: 1850 (turn 608). `[DONE - TurnSystem::isGameOver]`
-  - Automated turn termination: Turns end automatically when all movable units exhaust their movement allowances or receive stationary orders (sentry/fortify). `[DONE - GameScreen::focusNextMovableUnit]`
+  - Automated turn termination & `End of Turn` option (`GameOptions::endOfTurn`): When `endOfTurn` is OFF (`0`, default) and the player had at least one movable unit during the turn, turns auto-end after the last movable unit exhausts its moves or receives an order/skip. When `endOfTurn` is ON (`1`), or when a turn starts with zero movable units, `GameScreen` pauses (`activeUnit = -1`, `_awaitingEndOfTurn = true`) and flashes `"End of Turn"` (`LABELS.TXT @MISC` index `2`) in `SidePanelWidget` (`PaletteIndex::White` / `PaletteIndex::Black` synchronized with `isSelectionBlinkVisible()`); pressing `Space`, pressing `Enter` (when the selected tile does not contain a friendly colony), or clicking the sidebar info area below the minimap advances to the next turn. `[DONE - GameScreen::focusNextMovableUnit & SidePanelWidget]`
   - Keyboard shortcut: Overworld shortcut key `"e"` / `"E"` opens the Europe screen (`~European Status` from `MENU.TXT`). `[DONE - GameScreen::handleEvent SDLK_e -> ActionId::OpenEuropeScreen]`
 
 ##### Story 9.2: Turn-Start Notification & Alert Queue `[COMPLETE]`

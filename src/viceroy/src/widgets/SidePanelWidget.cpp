@@ -165,6 +165,18 @@ bool SidePanelWidget::isPointInSettlementArea(int screenX, int screenY) const {
     return isPointInSettlementArea(screenX, screenY, getPanelLayout());
 }
 
+bool SidePanelWidget::isPointInInfoArea(int screenX, int screenY, const PanelLayout& layout) {
+    if (!isPointInPanel(screenX, screenY, layout)) {
+        return false;
+    }
+    return layout.screenToLocalX(screenX) >= kVirtualDividerThickness &&
+           layout.screenToLocalY(screenY) > kHorizontalBarOffsetY;
+}
+
+bool SidePanelWidget::isPointInInfoArea(int screenX, int screenY) const {
+    return isPointInInfoArea(screenX, screenY, getPanelLayout());
+}
+
 bool SidePanelWidget::handleEvent(const SDL_Event& event) {
     const PanelLayout layout = getPanelLayout();
     return _miniMap.handleEventAt(event,
@@ -750,17 +762,26 @@ std::string SidePanelWidget::getNativeHabitationType(uint8_t nation, bool isCapi
     return "Camp";
 }
 
+std::string SidePanelWidget::getEndOfTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData) {
+    return resolveSectionLabel(labels, gameData, "MISC", 2, "");
+}
+
+uint8_t SidePanelWidget::getEndOfTurnBlinkColorIndex(bool blinkVisible) {
+    return blinkVisible ? PaletteIndex::White : PaletteIndex::Black;
+}
+
 // ============================================================================
 // Main Rendering & Sub-Component Routines
 // ============================================================================
 
 void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font,
                                     const std::string& text, const PanelLayout& layout,
-                                    int localX, int localY, SDL_Color color) {
+                                    int localX, int localY, SDL_Color color, bool flatColor) {
     if (!font || text.empty()) return;
 
     const std::string cacheKey = text + "_" + std::to_string(color.r) + "_" + std::to_string(color.g) + "_" +
-                                 std::to_string(color.b) + "_" + std::to_string(layout.scaleX) + "_" + std::to_string(layout.scaleY);
+                                 std::to_string(color.b) + "_" + std::to_string(layout.scaleX) + "_" +
+                                 std::to_string(layout.scaleY) + (flatColor ? "_flat" : "_shad");
 
     SDL_Texture* texture = nullptr;
     auto it = _textTextureCache.find(cacheKey);
@@ -774,8 +795,13 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
     } else {
         Colonize::TextRenderOptions opts;
         opts.textColor = SDLUtil::toRGBA(color);
-        opts.highlightColor = Colonize::RGBA{121, 72, 52, 255}; // PaletteIndex::BrownHighlight
-        opts.shadowColor = Colonize::RGBA{0, 0, 0, 255};       // PaletteIndex::Black
+        if (flatColor) {
+            opts.highlightColor = opts.textColor;
+            opts.shadowColor = opts.textColor;
+        } else {
+            opts.highlightColor = Colonize::RGBA{121, 72, 52, 255}; // PaletteIndex::BrownHighlight
+            opts.shadowColor = Colonize::RGBA{0, 0, 0, 255};       // PaletteIndex::Black
+        }
 
         Colonize::RenderedText rt = font->renderText(text, opts);
         texW = static_cast<int>(std::lround(rt.width * layout.scaleX));
@@ -1198,6 +1224,12 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
         if (curLocalY >= maxLocalY) {
             break;
         }
+        if (_awaitingEndOfTurn) {
+            const int fontH = tinyFont ? static_cast<int>(tinyFont->getMaxHeight()) : 6;
+            if (curLocalY + 16 > layout.virtualHeight - 2 - fontH - 2) {
+                break;
+            }
+        }
         const auto& u = units[idx];
         if (u.type == 0xFF) {
             continue;
@@ -1407,6 +1439,17 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
             selectedTile.y >= 0 && selectedTile.y < Colonize::MAP_HEIGHT) {
             renderTileContext(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
                               selectedTile.x, selectedTile.y, layout, curLocalY);
+        }
+        if (_awaitingEndOfTurn) {
+            const std::string endOfTurnStr = getEndOfTurnLabel(labelManager, gameData);
+            if (!endOfTurnStr.empty()) {
+                const int fontH = tinyFont ? static_cast<int>(tinyFont->getMaxHeight()) : 6;
+                const int maxEndOfTurnLocalY = std::max(kContextStartOffsetY, layout.virtualHeight - 2 - fontH);
+                const int endOfTurnLocalY = std::min(curLocalY, maxEndOfTurnLocalY);
+                const uint8_t blinkColorIdx = getEndOfTurnBlinkColorIndex(viewport.isSelectionBlinkVisible());
+                const SDL_Color blinkCol = getPaletteColor(assetManager, fontManager, blinkColorIdx);
+                drawPanelText(renderer, tinyFont, endOfTurnStr, layout, kContentLeftPad, endOfTurnLocalY, blinkCol, true);
+            }
         }
     }
 }
