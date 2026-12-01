@@ -4,8 +4,8 @@
 #include "PaletteConstants.h"
 
 #include <SDL2/SDL.h>
+#include <array>
 #include <cstdint>
-#include <vector>
 
 namespace Viceroy {
 
@@ -53,7 +53,7 @@ public:
     MapViewportWidget& getViewport() const { return _viewport; }
 
     void bindGameState(GameState& gameState);
-    void markDirty() { _dirty = true; }
+    void markDirty() {}
 
     bool handleEvent(const SDL_Event& event);
     bool handleEventAt(const SDL_Event& event, int outerScreenX, int outerScreenY,
@@ -82,7 +82,6 @@ private:
     MapViewportWidget& _viewport;
     GameState* _gameState = nullptr;
     SDL_Texture* _texture = nullptr;
-    bool _dirty = true;
     bool _isDragging = false;
     int _miniScrollX = 0;
     int _miniScrollY = 0;

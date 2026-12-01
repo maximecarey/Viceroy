@@ -18,14 +18,14 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - 16-state bitmask autotiling, shoreline corner stitching, river transitions, dithered terrain blending, physical overlay sprites (`PHYS0.SS`), Indian village icons, and unit blink cycles.
   - Multi-level zoom system (15×12 up to 120×96), coordinate conversions, mini-map panning, and click-and-drag navigation.
 - **Colony View Layout & Visuals (`ColonyScreen`):**
-  - Authentic 320×200 layout with top status bar, 4 historical settlement lot layouts (`PARCH.SS`, `BUILDING.SS`, `BDARK.SS`), surrounding lands 3×3 mini-map (`WOODTILE.SS`), middle section (`COLONY.PIK`, rebel sentiment gauge, harbor pier docks, cargo bins, military unit roster), and warehouse inventory bar.
+  - Authentic 320×200 layout with top status bar, 6 fallback static settlement lot layouts (`0..5`: Isabella, Recife, Trois-Rivières, Vlissingen, New Amsterdam, Roanoke) plus the DOS 15-slot PRNG layout generator driven by `TailData::colonyLayoutSeed` (`PARCH.SS`, `BUILDING.SS`, `BDARK.SS`), surrounding lands 3×3 mini-map (`WOODTILE.SS`), middle section (`COLONY.PIK`, rebel sentiment gauge, harbor pier docks, cargo bins, military unit roster), and warehouse inventory bar.
   - Pixel-perfect DOS alignment: Top status bar text at $y=0$, warehouse inventory Exit button label at $(306, 179)$ from `LABELS.TXT @MISC 210`, 14×13 mode switcher buttons with sunken/raised drop shadows in `StockBlue` and `InactiveBorder` (palette index 57), 2-row resource output zone (`y = 135` raw, `y = 164..165` lumber/hammers), Town Hall belfry bell positioning and produced Liberty Bells (individual icons up to 3, compacted badge when $>3$, never disappearing when statesman is assigned), Carpenter's Shop hammer production icons (individual icons up to 3 at $x=12, 19, 26, y=80$, compacted badge with white `FontType::Tiny` count when $>3$), mini-map multi-pass rendering with stockade overlay and centered iron ore, food production row with deficit visualization (Red X from `ICONS.SS` Sprite 55 overlaying food icons for missing sustenance), and authentic always-on number mode (`'N'` hotkey toggling numbers across all resource counters).
   - Fortifications & Multi-tier Buildings: Cumulative bitmask decoding (`0`=None, `1`=Stockade, `3`=Fort, `7`=Fortress), correctly mapping colonies such as Bahia (`stockade = 3` $\to$ Fort) and Isabella (`stockade = 7` $\to$ Fortress).
   - Interactive selection and focus target cycling for colonists, stationed sentries, harbor ships, and inventory bins.
 - **User Interface & Shell:**
   - Complete drop-down menu bar (`GameMenu`) driven by `MENU.TXT` and hotkeys.
   - Modal dialog renderer (`DialogRenderer`) supporting radio lists, input text boxes, and buttons.
-  - Multi-phase New Game creation flow (`NewGameScreen`), save slot browser (`LoadGameScreen`), and static stub screens for advisers.
+  - Multi-phase New Game creation flow (`NewGameScreen`), save slot browser (`LoadGameScreen`), all 10 interactive adviser report screens (`F1`–`F10`), and interactive Colonizopedia (`ColonizopediaScreen`).
 - **Data & Audio Subsystems:**
   - Comprehensive Game State representation (`GameState`) mirroring the binary save format (`SaveGame.h`).
   - Cross-platform sound effects mixer (`SoundManager`) and multi-voice MIDI soundtrack player with soundfont support.
@@ -54,7 +54,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Interactive `CongressScreen` (`F3` hotkey / menu) with ground-truth Z-index compositing (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
 - **Native American Tribes, Diplomacy, Trade & Missions (Epic 5 — `[COMPLETE]`):**
   - Homeland territory squares, village tiers (`Camps`, `Villages`, `Cities`), capital stars (`ICONS.SS:17`), and authentic surrounding lands totem poles (`ICONS.SS:108`) driven by same-continent octagonal village claim radius (`1/2/3` by tribe tech level), met-tribe visibility (`0x20`), European claim bit (`Layer 1 & 0x10`), and Peter Minuit waivers (`NativeSystem`, `ColonySurroundingsWidget`, `SettlementRenderer`).
-  - Data-driven village alarm evaluation (`calculateVillageThreat`, `calculateVillageAlarm`), tension accumulation (`TailData::tribeTrackers`), exclamation markers (1–3 green/cyan/yellow/red exclams with bright/dark tones), and rival European threat coloring.
+  - Data-driven village alarm evaluation (`calculateVillageThreat`, `calculateVillageAlarm`), tension accumulation (`IndianRelationsData::tensionAccumulator` & `aggr`), exclamation markers (1–3 green/cyan/yellow/red exclams with bright/dark tones), and rival European threat coloring.
   - Scout chieftain meetings (`@CHIEFHOWDY`, `@CHIEFGUIDES`, `@CHIEFAREA` shroud revelation across the continent, `@CHIEFGIFT`, `@CHIEFBORED`, `@CHIEFKILL`).
   - "Live Among the Natives" specialty education system (`@LEARNSTAY`), petty criminal rejection (`@LEARNCRIMINAL`), master specialist handling (`@LEARNMASTER`), and single-use village skill exhaustion (`@LEARNALREADY`).
   - Jesuit missionary system: mission establishment, inline black-boxed cross markers, heresy trials and martyrdom (`@HERESY0`/`@HERESY1`), inciting Indian war parties against European rivals (`@INDIANWARPATH`, `@INDIANWARPATH2`), and 8-turn loss-of-faith convert countdown (`@DEADCONVERTS`).
@@ -75,7 +75,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Post-declaration sentiment surge, dock closures, European docks and high-seas vessel/unit seizures (`@SEIZURELAND`, `@SEIZURESEA`), and wilderness ambush advice (`@AMBUSHHINT`).
   - King's Royal Expeditionary Force (REF) baseline initialization by difficulty and dynamic pre-revolution scaling (+1 unit per 100 liberty bells via `@KINGBUY`).
   - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, $+50\%$ REF Bombardment bonus, $+50\%$ Allied Bombardment bonus, and Continental promotions (`ContinentalArmy` unit type 9, `ContinentalCavalry` unit type 7 with $+50\%$ wilderness ambush bonus). Defeated Tory Regulars permanently eliminated; Tory Cavalry demotes to Tory Regular.
-  - Custom House automated export during revolution with 50% tariff/smuggling penalty.
+  - Custom House automated export during revolution with 0% royal tax (bypasses European port blockade and boycotts; `TurnSystem.cpp`).
   - French Foreign Intervention Alliance summoned at $100 \times (\text{difficulty} + 1)$ post-declaration bells (`@CONSIDER`, `@INTERVENTION`, `@INTERVENE`, `WoodcutEvent::ForeignIntervention`, spawning 2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry).
   - Victory and defeat evaluators (`@WINNING`, `@LOSING1`..`@LOSING3`, `@WARN1`..`@WARN3`), `ClosingCelebrationScreen`, official scoring formula with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE` (`@EXPLOITS`, `@SCORED`).
 - **In-Game Reports, Advisers & Colonizopedia (Epic 10 — `[IMPLEMENTED & VERIFIED]`):**
@@ -94,11 +94,11 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1, 2, 3, 4, 5, 6, 7, 9, and 10 completed, the remaining gameplay implementation spans Epics 8, 11, and 12:
+With Epics 1–11 completed, the remaining Version 1.0 implementation scope is **Epic 12** (plus Post-1.0 Epics 13–14):
 
-1. **Artificial Intelligence (Epic 8):** Autonomous turn execution, colony site evaluation, construction priorities, diplomatic stance evaluation, and native tribal raiding state machines for computer players.
-2. **Trade Routes & Automated Logistics (Epic 11):** Automated wagon/ship trade orders, itinerary editing, and Custom House auto-exports.
-3. **Save/Load & Audio Polish (Epic 12):** Sound effect triggers and user preference persistence.
+1. **Save/Load & Audio Polish (Epic 12):** Extended non-classic unit/colony cap flags, remaining sound effect triggers, and user preference persistence (classic 10-slot save/load dialogs, dynamic map sizing, and bit-identical DOS `.SAV` round-tripping are implemented).
+2. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
+3. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), and a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit.
 
 ---
 
@@ -145,7 +145,7 @@ flowchart TD
 
 - **Pure Simulation Domain:** Economic calculations, combat odds, AI site evaluation, and calendar progression reside in standalone services operating directly on `GameState`.
 - **Command / Reducer Pattern:** UI screens emit typed actions (`GameAction`), validated and applied to `GameState`, with event notifications dispatched for UI animations and dialog prompts.
-- **Headless Testability:** All formulas and algorithms (matching [game-formulas.md](file:///Users/maxime/Projects/Viceroy/docs/game-formulas.md)) can be verified in headless unit tests (`tests/`).
+- **Headless Testability:** All formulas and algorithms (matching [game-formulas.md](game-formulas.md)) can be verified in headless unit tests (`tests/`).
 
 ---
 
@@ -158,7 +158,7 @@ flowchart TD
 > In accordance with Viceroy's architecture:
 > 1. **Zero Hardcoded Game Parameters:** No yields, movement costs, combat ratings, building costs, tool requirements, population prerequisites, cargo price drifts, or leader traits may be hardcoded into C++ source files.
 > 2. **Zero Hardcoded Strings:** No dialog prompts, event descriptions, menu titles, button labels, nation names, or encyclopedic text may be hardcoded.
-> 3. **Asset-Driven Queries:** All gameplay parameters and text strings **MUST be loaded dynamically from the original game assets** via [`Colonize::GameData`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h) and [`Colonize::TextParser`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/TextParser.h).
+> 3. **Asset-Driven Queries:** All gameplay parameters and text strings **MUST be loaded dynamically from the original game assets** via [`Colonize::GameData`](../src/colonize/include/colonize/GameData.h) and [`Colonize::TextParser`](../src/colonize/include/colonize/TextParser.h).
 
 ### Data Source Mapping Matrix
 
@@ -216,7 +216,7 @@ flowchart TD
 | **Galleon** | 6 MP | No | 10 | 6 | High capacity; required for 6-hold Treasure Trains |
 | **Privateer** | 8 MP | Yes | 8 | 2 | Flies pirate flag; raids without declaring war |
 | **Frigate** | 6 MP | Yes | 16 | 4 | Heavy warship; granted free by John Paul Jones |
-| **Man-O'-War** | 6 MP | Yes | 24 | 6 | Royal Navy capital ship & French Intervention fleet |
+| **Man-O'-War** | 5 MP | Yes | 24 | 6 | Royal Navy capital ship & French Intervention fleet |
 
 ### 3.3 Fortification Chart (Validation Baseline)
 
@@ -224,7 +224,7 @@ flowchart TD
 |:---|:---:|:---:|:---:|:---|
 | **Fortified Unit** | $+50\%$ | N/A | 1 turn order | Dug-in field position (`F`) |
 | **Stockade** | $+100\%$ | Pop 3 | 64H, 0T | **Population cannot drop below 3 once built** |
-| **Fort** | $+150\%$ | Pop 4 | 120H, 100T | Controls adjacent sea squares; fires on passing ships |
+| **Fort** | $+150\%$ | Pop 3 | 120H, 100T | Controls adjacent sea squares; fires on passing ships |
 | **Fortress** | $+200\%$ | Pop 8 | 320H, 200T | Stone embrasures; maximum coastal battery bombardment |
 
 *Note: Artillery defending inside any fortified colony receives an additional $+75\%$ defense bonus against Indian raids.*
@@ -237,28 +237,28 @@ flowchart TD
 | **Carpenter's Shop** | 0 | 0 | 1 | Built automatically; converts lumber to hammers |
 | **Lumber Mill** | 52 | 0 | 3 | Doubles hammer output |
 | **Blacksmith's House** | 0 | 0 | 1 | Built automatically; converts ore to tools |
-| **Blacksmith's Shop** | 64 | 20 | 4 | Increases tool production capacity |
+| **Blacksmith's Shop** | 64 | 20 | 1 | Increases tool production capacity |
 | **Iron Works** | 240 | 100 | 8 | **Requires Adam Smith**; factory-level tool output |
 | **Stockade** | 64 | 0 | 3 | $+100\%$ defense; locks minimum population to 3 |
-| **Fort** | 120 | 100 | 4 | $+150\%$ defense; coastal zone of control |
+| **Fort** | 120 | 100 | 3 | $+150\%$ defense; coastal zone of control |
 | **Fortress** | 320 | 200 | 8 | $+200\%$ defense; maximum coastal artillery fire |
 | **Tobacconist's House** | 0 | 0 | 1 | Built automatically; converts tobacco to cigars |
-| **Tobacconist's Shop** | 64 | 20 | 4 | Increases cigar production |
+| **Tobacconist's Shop** | 64 | 20 | 1 | Increases cigar production |
 | **Cigar Factory** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
 | **Weaver's House** | 0 | 0 | 1 | Built automatically; converts cotton to cloth |
-| **Weaver's Shop** | 64 | 20 | 4 | Increases cloth production |
+| **Weaver's Shop** | 64 | 20 | 1 | Increases cloth production |
 | **Textile Mill** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
 | **Rum Distiller's House** | 0 | 0 | 1 | Built automatically; converts sugar to rum |
-| **Rum Distillery** | 64 | 20 | 4 | Increases rum production |
+| **Rum Distillery** | 64 | 20 | 1 | Increases rum production |
 | **Rum Factory** | 160 | 100 | 8 | **Requires Adam Smith**; $+50\%$ factory multiplier |
 | **Fur Trader's House** | 0 | 0 | 1 | Built automatically; converts furs to coats |
-| **Fur Trading Post** | 56 | 20 | 3 | Increases coat production |
+| **Fur Trading Post** | 56 | 20 | 1 | Increases coat production |
 | **Fur Factory** | 160 | 100 | 6 | **Requires Adam Smith**; $+50\%$ factory multiplier |
 | **Armory** | 52 | 0 | 1 | Forges muskets from tools; carpenters build artillery |
 | **Magazine** | 120 | 50 | 8 | Doubles musket production |
 | **Arsenal** | 240 | 100 | 8 | **Requires Adam Smith**; halves tool requirement for muskets |
 | **Dock** | 52 | 0 | 1 | Enables ocean/lake fishing tiles in area view |
-| **Drydock** | 80 | 50 | 6 | Enables local repair of damaged ships |
+| **Drydock** | 80 | 50 | 4 | Enables local repair of damaged ships |
 | **Shipyard** | 240 | 100 | 8 | Allows carpenters to construct ships |
 | **Schoolhouse** | 64 | 0 | 4 | Teaches basic skills with faculty of 1 |
 | **College** | 160 | 50 | 8 | Teaches intermediate skills with faculty of 2 |
@@ -266,11 +266,11 @@ flowchart TD
 | **Warehouse** | 80 | 0 | 1 | Increases storage capacity from 100 to 200 tons |
 | **Warehouse Expansion** | 80 | 20 | 1 | Increases storage capacity from 200 to 300 tons |
 | **Stables** | 64 | 0 | 1 | Increases horse breeding rate |
-| **Church** | 52 | 0 | 3 | Increases cross output; ordains missionaries |
-| **Cathedral** | 176 | 100 | 8 | Doubles church cross output |
-| **Printing Press** | 80 | 0 | 1 | $+50\%$ Liberty Bell production |
+| **Church** | 64 | 0 | 3 | Increases cross output; ordains missionaries |
+| **Cathedral** | 176 | 100 | 16 | Doubles church cross output |
+| **Printing Press** | 52 | 20 | 1 | $+50\%$ Liberty Bell production |
 | **Newspaper** | 120 | 50 | 4 | $+100\%$ Liberty Bell production |
-| **Custom House** | 160 | 50 | 0 | **Requires Peter Stuyvesant**; auto-exports cargo to Europe |
+| **Custom House** | 160 | 50 | 1 | **Requires Peter Stuyvesant**; auto-exports cargo to Europe |
 
 ### 3.5 Skills & Education Tiers (Validation Baseline)
 
@@ -311,8 +311,8 @@ flowchart TD
 
 > [!NOTE]
 > **Implementation Status: 100% COMPLETE & VERIFIED**
-> - Core engine domain services implemented in [`MovementSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementSystem.h), [`FogOfWarSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/FogOfWarSystem.h), [`UnitActionSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/UnitActionSystem.h), and [`ExplorationSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/ExplorationSystem.h).
-> - Fully verified by automated unit test suite [`tests/test_movement_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_movement_system.cpp) (100% pass rate).
+> - Core engine domain services implemented in [`MovementSystem`](../src/viceroy/include/game/MovementSystem.h), [`FogOfWarSystem`](../src/viceroy/include/game/FogOfWarSystem.h), [`UnitActionSystem`](../src/viceroy/include/game/UnitActionSystem.h), and [`ExplorationSystem`](../src/viceroy/include/game/ExplorationSystem.h).
+> - Fully verified by automated unit test suite [`tests/test_movement_system.cpp`](../tests/test_movement_system.cpp) (100% pass rate).
 > - Verified against authentic DOS Colonization ground truth via DOSBox-X MCP bridge.
 
 #### Stories
@@ -322,8 +322,8 @@ flowchart TD
 - **I want** units to consume movement points (MP) based on terrain types, rivers, and roads according to classic Colonization rules,
 - **So that** movement tactical decisions and pioneer road networks function accurately.
 - **Acceptance Criteria:**
-  - **Data-Driven Unit Attributes:** Base movement allowances, attack, and defense are queried dynamically from `NAMES.TXT @UNIT` via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) rather than hardcoded.
-  - **Data-Driven Terrain Costs:** Terrain movement costs and defensive modifiers are queried from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318).
+  - **Data-Driven Unit Attributes:** Base movement allowances, attack, and defense are queried dynamically from `NAMES.TXT @UNIT` via [`GameData::getUnits()`](../src/colonize/include/colonize/GameData.h#L352) rather than hardcoded.
+  - **Data-Driven Terrain Costs:** Terrain movement costs and defensive modifiers are queried from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](../src/colonize/include/colonize/GameData.h#L320).
   - Roads reduce movement cost to $\frac{1}{3}$ MP per tile (3 road moves per 1 MP).
   - Rivers function like roads for units moving along the flow.
   - Units can always move at least one tile if they possess $> 0$ remaining MP at the start of the step.
@@ -338,7 +338,7 @@ flowchart TD
   - Drag-move interaction: holding down left click on the map viewport when a unit is active arms drag movement; after 150 ms hold or $\ge 4$ px movement, cursor changes to the second sprite of `CURSOR.SS` (`hot_x = 0, hot_y = 0`).
   - Releasing left click on a reachable destination emits a multi-turn GoTo order (`kOrderGoTo`, target stored in bytes 9 and 10 of `UnitData` via `getGotoX()`/`getGotoY()`).
   - Immediate execution: if reachable destination can be reached in the current turn and movement points remain, unit reaches target and remains active with remaining movement points (`order` cleared to `kOrderNone`).
-  - Multi-turn execution: if destination cannot be reached within the turn, all remaining movement points for the turn are spent, and unit advances along path each subsequent turn (`advanceTurnUnits`) until reaching target.
+  - Multi-turn execution: if destination cannot be reached within the turn, all remaining movement points for the turn are spent, and on each subsequent turn `GameScreen::processNextAutoMoveUnit` centers the camera on the unit and animates it tile-by-tile along its path (`UnitMoveAnimation`) until its MP are exhausted or it reaches its target (while headless `UnitActionSystem::advanceTurnUnits` retains synchronous execution by default).
   - If destination is unreachable (e.g. land unit targeting water/unconnected land, or naval unit targeting land/inland colony), order is not emitted.
   - Path cancels if obstructed by foreign units or unexpected obstacles, resetting order to `kOrderNone`.
 
@@ -388,7 +388,7 @@ flowchart TD
   - Moving a land unit onto an ocean tile occupied by a friendly transport loads the unit into the ship's passenger hold (1 hold for colonist or artillery; 6 holds for Treasure Train).
   - **Passenger Transit with Ship:** When a ship moves across tiles, all units contained within it move with the ship to the new destination coordinates. Their accumulated movement points (`unit->moves`) are **not reduced**, allowing them to retain their turn action potential when reaching coastlines.
   - **Disembarking:** Disembarking onto an adjacent land tile consumes all remaining movement points for that turn.
-  - **Transport Chain Integrity:** Doubly-linked chain maintained (`nextUnitIdx`, `prevUnitIdx`, and `holdsOccupied` in `UnitData`), supporting insertion, multi-passenger transit, and clean unlinking on disembark.
+  - **Transport Chain Integrity:** Doubly-linked chain maintained (`nextUnitIdx`, `prevUnitIdx` in `UnitData`), supporting insertion, multi-passenger transit, and clean unlinking on disembark; `holdsOccupied` tracks active compacted commodity bays (`0..holdsOccupied-1`) while total holds combine commodities plus passenger capacities (`MovementSystem::getTotalUsedHolds`).
   - Carried units inside transports are rendered inside cargo and not as standalone map stack pieces, unless the carried unit is active. When any unit is active (including a passenger aboard a boat), no other units are drawn on the tile; only the active unit flashes on and off against the terrain.
   - **Tile Multi-Unit Selection Dialog:** Clicking on a map cell with multiple player units (including carrier transports and sentry units aboard) pops up a unit selection dialog with 16x16 tile-sized icons, order badges, dynamic name format `{Country} {Unit type} ({Colonist profession})`, and a 1-pixel white border around the active unit icon. Clicking on a unit that has an active order (e.g. Sentry, Fortify, Plow, Road, GoTo) clears the order to none ('-'), refreshes its movement points, and keeps the message box open. Clicking on a unit without an active order activates it and closes the message box. Single-unit tiles activate directly without showing a dialog.
   - **Passenger Turn Cycling & Auto-Sentry:** Units aboard a boat whose orders are cleared participate in turn cycling (`focusNextMovableUnit`). At the end of the turn, any passenger aboard a boat without orders is automatically put into sentry.
@@ -448,7 +448,7 @@ flowchart TD
   - **Standard Translation Duration:** Active unit translates smoothly from current tile to adjacent destination tile over half a second ($0.500\text{s} = 500\text{ms}$, derived from 16 pixel strides at 32.85ms per step across 608.77 Hz PIT timer).
   - **Fast Piece Slide Option:** When the game option "Fast piece slide" is enabled in `GameState` (derived from `@GAMEOPTIONS` in `GAME.TXT`), translation duration accelerates to a quarter of a second ($0.250\text{s} = 250\text{ms}$).
   - **Inter-Step Pause Duration:** Upon completing translation into a tile, the unit pauses for $200\text{ms}$ ($0.200\text{s}$, derived from 120 PIT ticks = $197.12\text{ms}$) before continuing multi-tile moves or concluding movement.
-  - **Centralized Constants:** All animation pacing constants are defined in [`MovementAnimationConstants.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementAnimationConstants.h) (`kUnitMoveTranslationDurationSec`, `kUnitMoveFastTranslationDurationSec`, `kUnitMoveStepPauseDurationSec`, and millisecond counterparts) for straightforward tuning.
+  - **Centralized Constants:** All animation pacing constants are defined in [`MovementAnimationConstants.h`](../src/viceroy/include/game/MovementAnimationConstants.h) (`kUnitMoveTranslationDurationSec`, `kUnitMoveFastTranslationDurationSec`, `kUnitMoveStepPauseDurationSec`, and millisecond counterparts) for straightforward tuning.
   - **Subpixel Viewport Rendering:** Unit position during translation is rendered at interpolated subpixel floating-point coordinates via `MapViewportWidget::setAnimatingUnit(unitIdx, tileX, tileY)` without flickering, blinking, or ghost duplicates on departure/arrival tiles.
   - **Execution Timing:** Fog of war reveals, movement point deductions, and rumor interactions occur synchronously upon reaching the destination tile before entering the inter-step pause.
 
@@ -460,8 +460,8 @@ flowchart TD
 
 > [!NOTE]
 > **Implementation Status: 100% COMPLETE & VERIFIED**
-> - Core engine domain services and models implemented in [`Colony`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/models/Colony.h), [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h), [`ColonyScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ColonyScreen.h), and [`ColonySurroundingsWidget`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp).
-> - Fully verified by automated unit test suites [`tests/test_colony_founding.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_colony_founding.cpp) and [`tests/test_turn_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp) (100% pass rate).
+> - Core engine domain services and models implemented in [`Colony`](../src/viceroy/include/models/Colony.h), [`TurnSystem`](../src/viceroy/include/game/TurnSystem.h), [`ColonyScreen`](../src/viceroy/include/screens/ColonyScreen.h), and [`ColonySurroundingsWidget`](../src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp).
+> - Fully verified by automated unit test suites [`tests/test_colony_founding.cpp`](../tests/test_colony_founding.cpp) and [`tests/test_turn_system.cpp`](../tests/test_turn_system.cpp) (100% pass rate).
 
 #### Stories
 
@@ -524,9 +524,9 @@ flowchart TD
 - **I want** outdoor tile workers to harvest Food, Sugar, Tobacco, Cotton, Furs, Lumber, Ore, and Silver according to exact data loaded from game assets,
 - **So that** colony resource production is mathematically faithful to the original game with zero hardcoding.
 - **Acceptance Criteria:**
-  - **Data-Driven Tile Production:** Base tile yields for each profession and terrain type (Farmer, Sugar Planter, Tobacco Planter, Cotton Planter, Fur Trapper, Lumberjack, Ore Miner, Silver Miner, Fisherman) are queried dynamically from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318) and [`GameData::getUnforestedTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L314).
-  - **Data-Driven Professional Bonuses:** Specialist multipliers ($2.0\times$), student education tiers, and servant/criminal penalties are driven by [`GameData::getProfessions()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L340) (`NAMES.TXT @PROFESSION`) and `PEDIA.TXT`.
-  - **Data-Driven Resource Bonuses:** Prime resource bonus values (Minerals, Silver, Game, etc.) are loaded from `NAMES.TXT @RESOURCE` via [`GameData::getResources()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L324).
+  - **Data-Driven Tile Production:** Base tile yields for each profession and terrain type (Farmer, Sugar Planter, Tobacco Planter, Cotton Planter, Fur Trapper, Lumberjack, Ore Miner, Silver Miner, Fisherman) are queried dynamically from `NAMES.TXT` (`@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getTerrain()`](../src/colonize/include/colonize/GameData.h#L320) and [`GameData::getUnforestedTerrain()`](../src/colonize/include/colonize/GameData.h#L316).
+  - **Data-Driven Professional Bonuses:** Specialist multipliers ($2.0\times$), student education tiers, and servant/criminal penalties are driven by [`GameData::getProfessions()`](../src/colonize/include/colonize/GameData.h#L342) (`NAMES.TXT @PROFESSION`) and `PEDIA.TXT`.
+  - **Data-Driven Resource Bonuses:** Prime resource bonus values (Minerals, Silver, Game, etc.) are loaded from `NAMES.TXT @RESOURCE` via [`GameData::getResources()`](../src/colonize/include/colonize/GameData.h#L326).
   - River and plowing improvement bonuses applied per rules in `GAME.TXT` and `PEDIA.TXT`.
   - Center colony tile (Town Commons) auto-harvests food and primary secondary crop from terrain base data without requiring an assigned citizen.
   - Water tiles only workable if colony possesses a Dock (or expert fisherman).
@@ -536,8 +536,8 @@ flowchart TD
 - **I want** raw materials to be converted into finished manufactured goods inside colony workshops each turn using building parameters and rules from game assets,
 - **So that** my colony can produce Rum, Cigars, Cloth, Coats, Hammers, Tools, and Muskets without hardcoded logic.
 - **Acceptance Criteria:**
-  - **Data-Driven Building Productions:** Workshop capacities, upgrade tiers, hammer costs, and tool requirements are queried directly from `NAMES.TXT @BUILDING` via [`GameData::getBuildings()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L336).
-  - **Data-Driven Commodity Definitions:** Conversion commodities (Sugar $\to$ Rum, Tobacco $\to$ Cigars, Cotton $\to$ Cloth, Furs $\to$ Coats, Lumber $\to$ Hammers, Ore $\to$ Tools, Tools $\to$ Muskets) and tradeability flags are queried from `NAMES.TXT @CARGO` via [`GameData::getCargos()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L345).
+  - **Data-Driven Building Productions:** Workshop capacities, upgrade tiers, hammer costs, and tool requirements are queried directly from `NAMES.TXT @BUILDING` via [`GameData::getBuildings()`](../src/colonize/include/colonize/GameData.h#L338).
+  - **Data-Driven Commodity Definitions:** Conversion commodities (Sugar $\to$ Rum, Tobacco $\to$ Cigars, Cotton $\to$ Cloth, Furs $\to$ Coats, Lumber $\to$ Hammers, Ore $\to$ Tools, Tools $\to$ Muskets) and tradeability flags are queried from `NAMES.TXT @CARGO` via [`GameData::getCargos()`](../src/colonize/include/colonize/GameData.h#L347).
   - Conversion ratios: 1 unit of raw material yields 1 unit of finished good up to warehouse raw availability.
   - Building production tiers: Tier 1 (Shop/House: base capacity 3); Tier 2 (Storehouse/Business: base capacity 6); Tier 3 (Factory: $+50\%$ multiplier, **Requires Adam Smith**).
   - Master craftsmen double base worker output ($2.0\times$ from profession data).
@@ -655,13 +655,17 @@ flowchart TD
     - **Option 3 (`Soldier`):** Dynamically from `NAMES.TXT @JOB` line 21. Displays `(50 Muskets)` on the right. Enabled if muskets stock $\ge 50$, consuming 50 muskets; disabled and grayed out if $< 50$.
     - **Option 4 (`Scout`):** Dynamically from `NAMES.TXT @JOB` line 22. Displays `(50 Horses)` on the right. Enabled if horses stock $\ge 50$, consuming 50 horses; disabled and grayed out if $< 50$.
     - **Option 5 (`Dragoon`):** Dynamically from `NAMES.TXT @JOB` line 23. Displays `(50 Muskets) (50 Horses)` on the right. Enabled if both muskets $\ge 50$ and horses $\ge 50$, consuming 50 muskets and 50 horses; disabled and grayed out if insufficient.
-    - **Option 6 (Footer):** Displays `(F1 for Help)` on the right in gold text (`PaletteIndex::GoldEmphasis`), disabled.
+    - **Missionary (`NAMES.TXT @JOB` line 24):** Shown when the settlement has a Church or Cathedral (`colony.buildings.church >= 1`) and the colonist is not an Indian Convert, ordaining the colonist as an outside `Missionary` unit (`Colony::blessMissionary`).
+    - **Footer (`(More)` + `(F1 for Help)`):** Displays `(More)` with gold `(F1 for Help)` on the right; activating `(More)` switches back to the in-colony profession selection dialog (`SELECT_PROFESSION`).
     - **Stockade Restriction & Abandon:** If population $\le 3$ with a stockade, `promptKeepStockadeDialog` prevents moving to the barrier. If population is 1 without a stockade, choosing any map option prompts `promptAbandonColonyDialog`.
+  - **Outside Unit Profession Selection Dialog (`SELECT_OUTSIDE_PROFESSION`):** Clicking on an outside humanoid unit stationed at the barrier/gate opening (`FocusTarget::SettlementSentry`) opens `ColonyScreen::openOutsideUnitProfessionDialog()` (never `@COLONYUNIT`, which is reserved for the `Units Present` tab):
+    - Displays outside professions (`Colonist`, `Pioneer`, `Soldier`, `Scout`, `Dragoon`, `Missionary`) with the unit's current outside profession highlighted by default, plus a `(More)` + gold `(F1 for Help)` footer row at the end to cycle into the in-colony profession list (`openSelectProfessionDialogForOutsideUnit`) and assign the outside unit directly into an outdoor tile or indoor building (returning any held gear to warehouse stock).
+    - Evaluates net available warehouse equipment (`warehouse stock + equipment currently held by the clicked unit`) via `Colony::canChangeOutsideUnitProfession()` / `Colony::changeOutsideUnitProfession()`, returning old gear (`Muskets`, `Horses`, `Tools`) to the warehouse and drawing the new profession's gear while preserving innate specialist `profession`, `ContinentalArmy`/`ContinentalCavalry` upgrade status, and blocking non-Colonist roles for Indian Converts or Missionary without a Church/Cathedral.
   - **Stationed Outside Units at Fortification / Gate Opening:**
     - Any colonist or humanoid military unit on the colony's world map tile (`unit.x == colony.x && unit.y == colony.y && unit.owner == colony.nation`, not aboard a docked transport) who is not assigned to the colony workforce appears rendered in front of the barrier/stockade/fort/fortress opening in the settlement lot view (`ColonyLotWidget`).
-    - **No Artificial Cap & Dynamic Spacing:** All stationed outside units are rendered across the fortification opening using [`ColonyScreen::getGateUnitPosition()`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ColonyScreen.h), dynamically stepping horizontally so every unit is visible and clickable without being clipped or hidden.
+    - **No Artificial Cap & Dynamic Spacing:** All stationed outside units are rendered across the fortification opening using [`ColonyScreen::getGateUnitPosition()`](../src/viceroy/include/screens/ColonyScreen.h), dynamically stepping horizontally so every unit is visible and clickable without being clipped or hidden.
     - **Grass Area Population Integrity:** The bottom-left grass area strictly represents the settlement's internal working population (`colony.population`) and rebel/loyalist sentiment; outside units stationed on the tile never appear on the grass.
-    - **Gate Unit Dragging & Reassignment:** Dragging an outside unit (Free Colonist, Veteran Soldier, Pioneer, etc.) from the barrier onto an indoor building or mini-map outdoor tile adds them to the colony workforce ([`Colony::addUnitToColony`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/models/Colony.cpp)), disarming armed units back into warehouse stock, and assigns them to the job. Dropping onto a docked transport boards the vessel ([`MovementSystem::boardUnitOntoShip`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp)).
+    - **Gate Unit Dragging & Reassignment:** Dragging an outside unit (Free Colonist, Veteran Soldier, Pioneer, etc.) from the barrier onto an indoor building or mini-map outdoor tile adds them to the colony workforce ([`Colony::addUnitToColony`](../src/viceroy/src/models/Colony.cpp)), disarming armed units back into warehouse stock, and assigns them to the job. Dropping onto a docked transport boards the vessel ([`MovementSystem::boardUnitOntoShip`](../src/viceroy/src/game/MovementSystem.cpp)).
   - **Colonist Profession Selection Dialog:** Clicking on a colonist inside a colony (on the grass, on a surrounding mini-map tile, or in an indoor workshop) displays the authentic profession selection menu:
     - Lists outdoor professions with right-aligned `X/Y CargoName` ($X$: current tile yield, $Y$: max yield across all 8 surrounding tiles).
     - Lists built indoor workshop/building occupations with `<capacity> <CargoName>` (only built buildings show in the list).
@@ -669,13 +673,9 @@ flowchart TD
     - If an indoor building job is selected, the colonist unassigns from their tile and moves into the building.
     - If a raw resource job is selected and the colonist was not on a tile, they move to the best available unworked tile (highest $Y$).
     - **Small Font Size & Layout:** Uses small font (`FONTTINY.FF` / `FONTSMAL.FF`, 6px height) matching classic DOS dialog specs.
-    - **Pagination & Footer:**
-      - If the list of jobs fits within the screen height ($\le 16$ jobs), no footer `(More)` or `(Previous)` is displayed; all available jobs are listed in full.
-      - If the list of jobs exceeds 16 jobs ($> 16$, which would exceed available screen height), pagination is active:
-        - Page 0 displays the first 16 jobs with `(More)` and gold `(F1 for Help)` in the footer.
-        - Clicking `(More)` replaces the messagebox content with the remaining jobs list, replacing `(More)` with `(Previous)`.
-        - Clicking `(Previous)` navigates back to the previous page.
-    - The menu remains open until a selection is made, Escape is pressed, or the user clicks outside.
+    - **Pagination & `(More)` Cycling:**
+      - Each page lists up to 16 in-colony jobs followed by an interactive `(More)` option with gold `(F1 for Help)` on the right (`LABELS.TXT @CTITLE` 6 & `@LABELS` 204).
+      - Activating `(More)` when more in-colony jobs remain opens the next in-colony page; activating `(More)` on the final in-colony page cycles to the out-of-colony profession selection dialog (`SELECT_BARRIER_PROFESSION` for internal citizens or `SELECT_OUTSIDE_PROFESSION` for gate units), whose `(More)` option cycles back to page 0 of `SELECT_PROFESSION`.
 
 ##### Story 2.11: Warehouse Commodity Loading, Hold Capacity & Unloading `[COMPLETED]`
 - **As a** Player,
@@ -690,7 +690,7 @@ flowchart TD
     - If the carrier already contains a partial hold with the same commodity (`< 100` units), the hold is topped up first.
     - If no partial hold exists and available holds remain, a new empty cargo hold is allocated.
     - Transferred quantity is between 1 and 100 units (`std::min(colonyStock, remainingHoldCapacity)`).
-    - Colony stock is debited synchronously in `GameState`, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated.
+    - Colony stock is debited synchronously in `GameState`, and the carrier's `cargoItem`, `cargoHold`, and commodity-only `holdsOccupied` are compacted and updated synchronously (passengers tracked via `transportChain`).
   - **Cargo Unloading:** Clicking on an occupied cargo hold on the pier or dragging it back to the warehouse unloads the commodity into the colony stock and frees the hold.
   - **Warehouse Capacity Warning on Unload (`@WAREHOUSEFULL`):**
     - When unloading cargo from a carrier hold into the colony, if the commodity is not food (`item != 0`) and would cause colony stock to exceed current warehouse capacity (`stock + amount > capacity`), an advisory confirmation dialog (`@WAREHOUSEFULL`) is displayed with Colony Advisor portrait (`MSS5.SS`).
@@ -701,7 +701,7 @@ flowchart TD
 
 ##### Story 2.12: Stationed Unit & Docked Ship Orders Menus (`@COLONYUNIT`) `[COMPLETED]`
 - **As a** Player,
-- **I want** to click on stationed military units at the gate, inside the military garrison tab, or docked ships/carriers at the pier,
+- **I want** to click on stationed units inside the `Units Present` tab (second tab in the lower-right panel) or docked ships/carriers at the pier,
 - **So that** I can change orders, toggle sentry/fortify status, reorder units, or board vessels directly from the colony screen.
 - **Acceptance Criteria:**
   - **Stationed Military Units (`@UNITOPTIONS`):**
@@ -770,7 +770,7 @@ flowchart TD
 - **I want** ships sailing into the East or West high sea lanes to travel between America and Europe across turns,
 - **So that** maritime transit time is an authentic strategic constraint.
 - **Acceptance Criteria & Implementation Status:**
-  - Sailing into high sea lane tiles (demarcated by `TailData::mapTileBitmask`, `0x000..0x209`) prompts confirmation: "Sail to Europe?". `[DONE - MovementSystem / GameScreen]`
+  - Sailing into high sea lane tiles (Sea Lane tiles in Map Layer 0, paired with coarse naval connectivity in `TailData::seaCoarseConnectivity`) prompts confirmation: "Sail to Europe?". `[DONE - MovementSystem / GameScreen]`
   - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress). `[DONE - MovementSystem, TurnSystem]`
   - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit! `[DONE - EuropeScreen]`
   - Departing Europe confirms via `@SAILAWAY` (blocked by `@EUROPENOTLEAVE` during War of Independence), sets ship status to `BoundForAmerica`, boards sentry dock units (`order == 1`), and re-enters the America map over multiple turns (`BoundForAmerica` → `ExpectedSoonInAmerica` → arrival) at the ship's High Seas departure coordinates (`gotoX/Y` or `NationData::lastSeaLaneX/Y`, resolved via `MovementSystem::findHighSeasArrivalTile` if blocked by enemy ships). `[DONE - EuropeScreen, MovementSystem, TurnSystem]`
@@ -782,7 +782,7 @@ flowchart TD
 - **Acceptance Criteria & Implementation Status:**
   - Drag cargo between docked ship holds and European warehouse bins to execute transactions. `[DONE - EuropeScreen]`
   - Shift-drag opens dialog to type exact numeric quantity (1–100). `[DONE - EuropeScreen]`
-  - Traded volume tracked persistently per cargo type across save games in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets). `[DONE - GameState / EuropeScreen]`
+  - Traded volume tracked persistently per cargo type across save games in `SaveGameHeader::europeMarketVolume[16]` (Cargo 1 Sugar through Cargo 15 Muskets). `[DONE - GameState / EuropeScreen]`
   - When exported volume exceeds threshold $V_{\text{threshold}}$, commodity price drops by 1 gold down to floor price. `[DONE - EuropeScreen]`
   - When imported volume exceeds threshold, commodity price rises by 1 gold up to ceiling price. `[DONE - EuropeScreen]`
   - Dutch economy trait: Dutch prices in Amsterdam fluctuate significantly less than other nations. `[DONE - EuropeScreen]`
@@ -913,7 +913,7 @@ flowchart TD
 **Objective:** Implement Indian settlements, scout chieftain meetings, skill education in native villages, Jesuit missions, trade bartering, tribal alarm/tension mechanics, raids, and treasure caravan transport.
 
 > [!NOTE] Implementation Status `[COMPLETE]`
-> Native diplomacy, tribal attitude, alarm and exclam threat evaluation, missions, heresy trials, trade bartering, consecutive trade rules, skill education, chieftain audiences, shroud revelation, tribute demand, inciting war parties, and treasure caravan transport are fully implemented in [`NativeSystem.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/MovementSystem.cpp), [`GameScreenDialogs.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp), [`SettlementRenderer.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/rendering/SettlementRenderer.cpp), [`ColonySurroundingsWidget.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp), and [`TurnSystem.cpp`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/TurnSystem.cpp). Verified via dedicated unit test suite [`native_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_native_system.cpp) (11 tests, 100% passing) and integration tests in `movement_tests`.
+> Native diplomacy, tribal attitude, alarm and exclam threat evaluation, missions, heresy trials, trade bartering, consecutive trade rules, skill education, chieftain audiences, shroud revelation, tribute demand, inciting war parties, and treasure caravan transport are fully implemented in [`NativeSystem.h`](../src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](../src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](../src/viceroy/src/game/MovementSystem.cpp), [`GameScreenDialogs.cpp`](../src/viceroy/src/screens/GameScreenDialogs.cpp), [`SettlementRenderer.cpp`](../src/viceroy/src/rendering/SettlementRenderer.cpp), [`ColonySurroundingsWidget.cpp`](../src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp), and [`TurnSystem.cpp`](../src/viceroy/src/game/TurnSystem.cpp). Verified via dedicated unit test suite [`native_tests`](../tests/test_native_system.cpp) (11 tests, 100% passing) and integration tests in `movement_tests`.
 
 #### Stories
 
@@ -934,7 +934,7 @@ flowchart TD
 - **So that** I can gauge indigenous mood before conflict erupts.
 - **Acceptance Criteria & Implementation Status:**
   - $3 \times 7$ black-outlined exclamation marks centered on the village starting at `(dstX + 8, dstY + 4)` (1–3 marks driven by `NativeSystem::calculateVillageThreat`, stepping $+2\text{px}$ per mark), using bright vs dark (`fgIdx - 8`) tones across Green (`10`/`2`), Cyan (`11`/`3`), Yellow (`14`/`6`), and Red (`12`/`4`). `[DONE - SettlementRenderer::renderIndianVillage & SidePanelWidget]`
-  - Global tribal tension accumulated across turns in `TailData::tribeTrackers[12]` (`0x226..0x23D` for Native Tribes 0..7: Inca, Aztec, Maya, Cherokee, Iroquois, Sioux, Apache, Tupi). `[DONE - NativeSystem::updateAlarmTurn]`
+  - Global tribal tension and aggression accumulated across turns in `IndianRelationsData::tensionAccumulator[4]` (offset `54`, $\pm 8$ steps shift `aggr`) and `IndianRelationsData::aggr[4]` (offset `70`) for the 8 canonical tribes in `NAMES.TXT @TRIBES` (`Inca`, `Aztec`, `Arawak`, `Iroquois`, `Cherokee`, `Apache`, `Sioux`, `Tupi`). `[DONE - NativeSystem::updateAlarmTurn & ClassicNativeController]`
   - Content/low threat renders dark green (`2`) or bright green (`10`); elevated tension shifts through cyan, yellow, and hostile red (will attack on sight). `[DONE - NativeSystem::getExclamColor]`
   - If a village is threatened primarily by a rival European power instead of the player, its exclamation outline/background is drawn in that European nation's color. `[DONE - NativeSystem::getRivalAlarmNation & SettlementRenderer]`
   - Factors increasing alarm: population density, building density, nearby weapons/soldiers, foreign missionaries. `[DONE - NativeSystem::calculateVillageAlarm]`
@@ -1018,7 +1018,7 @@ flowchart TD
 - **I want** combat odds to incorporate unit types, veteran status, terrain defense, stockades, mounted charges, and artillery bonuses,
 - **So that** battles resolve with tactical depth matching the original rulebook.
 - **Acceptance Criteria:**
-  - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L350) and [`GameData::getTerrain()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L318). `[DONE - CombatSystem::getBaseAttack, getBaseDefense]`
+  - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](../src/colonize/include/colonize/GameData.h#L352) and [`GameData::getTerrain()`](../src/colonize/include/colonize/GameData.h#L320). `[DONE - CombatSystem::getBaseAttack, getBaseDefense]`
   - Attacker receives $+50\%$ surprise attack bonus in open wilderness. `[DONE - CombatSystem::calculateCombatOdds]`
   - Terrain defense bonuses: Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$. `[DONE - CombatSystem::calculateCombatOdds]`
   - Fortifications: Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$. `[DONE - CombatSystem::calculateCombatOdds]`
@@ -1123,8 +1123,8 @@ flowchart TD
 
 > [!NOTE]
 > **Implementation Status: 100% COMPLETE & VERIFIED**
-> - Core engine domain services, models, and screens implemented in [`GameState`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/GameState.h), [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h), [`CombatSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/CombatSystem.h), [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h), [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h), and [`GameScreenDialogs`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreenDialogs.cpp).
-> - Fully verified by automated test suite [`tests/test_revolution_system.cpp`](file:///Users/maxime/Projects/Viceroy/tests/test_revolution_system.cpp) (100% pass rate across all 8 sub-suites).
+> - Core engine domain services, models, and screens implemented in [`GameState`](../src/viceroy/include/game/GameState.h), [`TurnSystem`](../src/viceroy/include/game/TurnSystem.h), [`CombatSystem`](../src/viceroy/include/game/CombatSystem.h), [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h), [`ClosingCelebrationScreen`](../src/viceroy/include/screens/ClosingCelebrationScreen.h), and [`GameScreenDialogs`](../src/viceroy/src/screens/GameScreenDialogs.cpp).
+> - Fully verified by automated test suite [`tests/test_revolution_system.cpp`](../tests/test_revolution_system.cpp) (100% pass rate across all 8 sub-suites).
 
 #### Stories
 
@@ -1134,7 +1134,7 @@ flowchart TD
 - **So that** I can trigger the climactic War of Independence.
 - **Acceptance Criteria:**
   - Sons of Liberty prerequisite check: Enabled when nationwide population-weighted SoL $\ge 50\%$ (`@DECLARE` confirmation); blocked if $< 50\%$ with `@TOOTORY` ("The Continental Congress has considered your proposal for a Declaration of Independence, but has rejected it..."). If already declared, prompts `@ALREADYREVOLUTION`. `[DONE - GameScreenDialogs]`
-  - Triggers [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparent masking and coordinate ascent, followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`). `[DONE - DeclarationSignatureScreen]`
+  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparent masking and coordinate ascent, followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`). `[DONE - DeclarationSignatureScreen]`
   - Upon signing:
     - Post-declaration sentiment surge, European home port closure, and transatlantic transit cut off. `[DONE - GameState & GameScreen]`
     - Units and ships on European docks or the high seas are seized by royal authorities with authentic dialogs (`@SEIZURELAND`, `@SEIZURESEA`). `[DONE - GameScreenDialogs]`
@@ -1198,7 +1198,7 @@ flowchart TD
 - **I want** victory or defeat to be evaluated accurately according to the manual's conditions,
 - **So that** the endgame resolves decisively.
 - **Acceptance Criteria:**
-  - **Winning Condition:** Evaluated in `TurnSystem::advanceTurn`: 0 occupied colonies AND 0 REF ground units remaining in the New World. Triggers `@WINNING`, pushes [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h), displays `@EXPLOITS` (rating percentage and historical epitaph title from `@SCORE`), followed by `@SCORED` choice. `[DONE - TurnSystem::advanceTurn & GameScreenDialogs]`
+  - **Winning Condition:** Evaluated in `TurnSystem::advanceTurn`: 0 occupied colonies AND 0 REF ground units remaining in the New World. Triggers `@WINNING`, pushes [`ClosingCelebrationScreen`](../src/viceroy/include/screens/ClosingCelebrationScreen.h), displays `@EXPLOITS` (rating percentage and historical epitaph title from `@SCORE`), followed by `@SCORED` choice. `[DONE - TurnSystem::advanceTurn & GameScreenDialogs]`
   - **Losing Conditions:**
     1. REF controls all coastal ports (`@LOSING1`);
     2. REF controls all colonies (`@LOSING2`);
@@ -1219,63 +1219,55 @@ flowchart TD
 
 ---
 
-### Epic 8: Artificial Intelligence (AI) Engines (European & Native)
+### Epic 8: Artificial Intelligence (AI) Engines (European & Native) `[COMPLETE]`
 
-**Objective:** Implement autonomous decision engines, colony site evaluation heuristics, building priority queues, naval logistics, diplomatic stance evaluators, and native tribal AI for computer players.
+**Objective:** Implement MS-DOS-faithful, modular autonomous decision engines, colony site evaluation heuristics, 22-step building priority queues, Europe/naval logistics, swappable leader/tribal personalities, REF amphibious invasion, diplomatic stance evaluators, and native tribal AI with complete user-facing dialog integration (`src/viceroy/include/game/ai/`, `src/viceroy/src/game/ai/`, see [AI Engines & Diplomacy Specification](ai-engines-specification.md)).
 
 #### Stories
 
-##### Story 8.1: AI Turn Manager & Turn Sequence
+##### Story 8.1: AI Turn Manager & Turn Sequence `[COMPLETED]`
 - **As a** Developer,
 - **I want** turns to sequence according to the manual's exact order,
 - **So that** player and AI turns resolve faithfully.
 - **Acceptance Criteria:**
-  - **Turn Order:**
-    1. Natives go first.
-    2. England.
-    3. France.
-    4. Spain.
-    5. Netherlands.
-  - Within each player turn: European issues $\to$ Colonial issues $\to$ Movement & Combat.
+  - **Turn Order:** Natives execute first (`executeNativeTurn`), followed by active AI European powers in slot order (`0..3`: England, France, Spain, Netherlands via `executeEuropeanTurn`), and the King's Royal Expeditionary Force (`executeREFTurn` during Revolution). `[DONE - AITurnManager & ClassicEuropeanController]`
+  - Within each European AI turn, executes the 5-stage pipeline: Europe economy & fleet logistics $\to$ Colony Governor (`ClassicColonyGovernor`) $\to$ Continental Congress nomination $\to$ Strategic Blackboard & AI-vs-AI diplomacy (`AIBlackboard` & `ClassicDiplomacyStrategy`) $\to$ two-pass `AI1..AI19` unit execution (`ClassicUnitTactics`, with `> 20` step loop guard). `[DONE - ClassicEuropeanController & ClassicUnitTactics]`
 
-##### Story 8.2: European AI Colony Site Evaluation & Settlement Expansion
+##### Story 8.2: European AI Colony Site Evaluation & Settlement Expansion `[COMPLETED]`
 - **As a** Developer,
-- **I want** AI Pioneers to evaluate map tiles using the historical site evaluation heuristic and found colonies,
+- **I want** AI Pioneers and Colonists to evaluate map tiles using the MS-DOS site evaluation heuristic and found colonies,
 - **So that** rival European empires expand across the map intelligently.
 - **Acceptance Criteria:**
-  - SiteScore formula evaluated: $\text{SiteScore} = \text{CenterYield} + \sum \text{TileScore} + B_{\text{port}} - P_{\text{neighbor}} - P_{\text{native}}$.
-  - Prioritizes coastal port tiles ($B_{\text{port}} = +25$) and rich cash crop / ore lands.
-  - Enforces minimum colony distance spacing ($d \in [4, 7]$ ideal).
+  - Excludes water tiles, Mountains, occupied villages/colonies, and tiles within colony spacing bounds (`>= 2` from European colonies / `personality.getProfile().colonySpacingMin`, `> 1` from Native villages). `[DONE - ClassicSiteEvaluator::evaluateColonySite]`
+  - Scores center and $3\times 3$ yields (`Colony::calculateCenterTileYield` and `calculatePotentialWorkedTileYield` from `GameData` weights for Food, Fish, cash crops, Lumber/Ore, and prime resources), adds early coastal port bias (`+45` when lacking a coastal port), and applies leader personality adjustments. `[DONE - ClassicSiteEvaluator::findBestColonySite]`
+  - Reconciles Indian land claims upon founding (including Peter Minuit waiver checks). `[DONE - ClassicSiteEvaluator & ClassicUnitTactics]`
 
-##### Story 8.3: European AI Colony Construction & Production Priorities
+##### Story 8.3: European AI Colony Construction & Production Priorities `[COMPLETED]`
 - **As a** Developer,
-- **I want** AI colonies to construct buildings and train specialists according to the 4-tier priority hierarchy,
-- **So that** computer settlements grow industrially and militarily.
+- **I want** AI colonies to manage citizens, construct buildings, and equip defenders according to classic Colonization priorities,
+- **So that** computer settlements grow economically and militarily.
 - **Acceptance Criteria:**
-  - Priority hierarchy:
-    1. Coastal Docks (100), Stockade (90).
-    2. Cash crop workshop (80), Warehouse expansion (75).
-    3. Armory / Fort (70), Printing Press (65).
-    4. Schoolhouse / College (50).
+  - Rebalances citizens each turn (`reassignCitizens`) to sustain net Food $\ge 0$, match indoor specialists, supply Lumber/Tools for active construction, maximize cash crop + factory output, and generate Liberty Bells/Crosses. `[DONE - ClassicColonyGovernor::reassignCitizens]`
+  - Evaluates the 22-step DOS construction priority chain (`selectNextBuildingProject`) weighted by personality (`getBuildingPriorityWeight`), covering fortifications (`Stockade`/`Fort`/`Fortress`), `Carpenter's Shop`/`Lumber Mill`, `Docks`/`Drydock`/`Shipyard`, `Armory`/`Magazine`/`Arsenal`, `Warehouse`, `Stables`, workshops/factories, `Custom House`, `Printing Press`/`Newspaper`, education (`Schoolhouse`/`College`/`University`), `Church`/`Cathedral`, and field units (`WagonTrain`/`Artillery`/Ships). `[DONE - ClassicColonyGovernor::selectNextBuildingProject]`
+  - Executes threat-aware rush-buying (`considerRushBuy`) and in-colony musket/horse/tool equipping (`considerLocalEquipping`) without stealing human unit focus. `[DONE - ClassicColonyGovernor]`
 
-##### Story 8.4: European AI Diplomatic Stance & War Decisions
+##### Story 8.4: European AI Diplomatic Stance & War Decisions `[COMPLETED]`
 - **As a** Developer,
-- **I want** European AI leaders to evaluate diplomatic relationships every 4 turns using leader personalities and border friction,
+- **I want** European AI leaders to evaluate diplomatic relationships, war willingness, and interactive audiences using leader traits and Founding Fathers,
 - **So that** alliances and colonial wars evolve dynamically.
 - **Acceptance Criteria:**
-  - Evaluates WarScore: $\text{WarScore} = 25 \times A_{\text{lead}} + 30 \times (\frac{\text{AI Strength}}{\text{Target Strength}} - 1.0) + \text{Friction}_{\text{border}} + \text{Tension}_{\text{treaty}} - 40 \times \text{TreatyActive}$.
-  - Leader personality traits applied: Walter Raleigh (Aggressive $+1$), Jacques Cartier (Expansionist $+1$), Christopher Columbus (Aggressive $+1$), Michiel De Ruyter (Militaristic $+1$).
-  - **Benjamin Franklin Founding Father Trait:**
-    - With Benjamin Franklin in Continental Congress, King's European Wars (announced by royal decrees `@KINGWAR`) have no effect in the New World (no automatic declaration of war between colonies).
-    - Foreign European leaders always agree to negotiate peace treaties during diplomatic audiences and offer peace when tension is low.
+  - Evaluates military power ratio willingness (`isWillingToFight`) from active combat units (`info->canAttack`), existing wars, leader `aggressive` trait ($A_{\text{lead}} \in \{-1, 0, +1\}$), and personality war threshold offset, running periodic AI-vs-AI diplomacy (`@SIGNTREATY`, `@CANCELPEACE`, `@DECLAREWAR`) every 3 turns. `[DONE - ClassicDiplomacyStrategy::sumNationStrength & evaluateInterAITick]`
+  - Executes full human audience state machine (`@HELLOFIRST`/`@HELLOAHOY`/`@HELLOUSA`, sequential grievances `@APOSTATES`/`@HEATHEN`/`@PIRACY`/`@SIEGES`/`@TRIBUTE`/`@WANTSTUFF`, treaty/peace offers, troop withdrawal demands, `@GIFTS` extortion, and mercenary alliances `@SMITEINDIANS`/`@SMITEEUROPE`) plus Scout foreign colony infiltration & capture (`@SCOUTCOLONY`, `@LOSTOURSCOUTS`). `[DONE - ClassicDiplomacyStrategy]`
+  - **Benjamin Franklin Founding Father Trait:** Suppresses hostile tribute/siege/piracy demands (`hasFoundingFather(..., BenjaminFranklin)`), prevents King's European Wars (`@KINGWAR`) from forcing New World conflict, halves treaty cooldowns and mercenary costs, and ensures foreign powers accept peace negotiations. `[DONE - ClassicDiplomacyStrategy]`
 
-##### Story 8.5: Native American Tribal Behavior & Raiding State Machine
+##### Story 8.5: Native American Tribal Behavior & Raiding State Machine `[COMPLETED]`
 - **As a** Developer,
 - **I want** Indian tribes to track European encroachment and dispatch war parties when alarm peaks,
 - **So that** indigenous nations respond logically to colonial expansion.
 - **Acceptance Criteria:**
-  - Tribal state machine: `Peaceful` $\to$ `Suspicious` $\to$ `Alarmed` $\to$ `War`.
-  - When in War state, capital and minor villages spawn Braves, Armed Braves, and Mounted Warriors targeted at encroaching settlements.
+  - Drives per-village alarm calculation (`calculateVillageAlarm`), mission calming (`Las Casas` / `Sepulveda`), threat escalation ($\pm 8$ cascade into `IndianRelationsData::aggr`), tribal horse breeding (`horsePool`), and brave spawning/mounting/arming (`Brave` $\to$ `ArmedBrave` $\to$ `MountedBrave` $\to$ `MountedWarrior`). `[DONE - ClassicNativeController & NativeSystem]`
+  - Evaluates the 9-direction Brave utility table (`dir 0..7` movement + `dir 8` fortify/self-upgrade), peaceful colony/wagon visits (`@INDIANGIVEFOOD`, `@INDIANBEGFOOD`, `@INDIANGIVESTUFF`, `@INDIANSCONVERT`, `@INDIANCOMMENT`, `@INDIANWAGONS`), and hostile raids (`@RAIDNOTHING`, `@RAIDSTORES`, `@RAIDBURN`, `@RAIDSHIP`, `@RAIDGOLD`, `@RAIDSCALP`, `@RAIDWREAK`, `@INDIANSURPRISE`). `[DONE - ClassicNativeController]`
+  - Implements Tory-Indian War Council during Revolution (`@INDIANGRUDGE`, `@INDIANBURN`), Chieftain first-contact/audiences, and last-village extinction notifications (`@EXTINCT`). `[DONE - ClassicNativeController]`
 
 ---
 
@@ -1284,10 +1276,10 @@ flowchart TD
 **Objective:** Implement the turn progression pipeline, season toggling, calendar progression, event flag management, woodcut cinematic screens (`WoodcutScreen`), and turn-start notification dialogs.
 
 **Implemented Components:**
-- [`TurnSystem`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/TurnSystem.h) (`src/viceroy/src/game/TurnSystem.cpp`): Stateless engine executing calendar progression, colony production deltas, building completions, food growth, starvation, cargo spoilage, woodcut milestones, and game over limit evaluations.
-- [`WoodcutScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/WoodcutScreen.h) (`src/viceroy/src/screens/WoodcutScreen.cpp`): Modal overlay screen displaying `WOODFRAM.SS` 274×170 decorative wooden frame directly over the overworld map, 192×115 woodcut illustrations (`WDCUT01.SS`–`WDCUT13.SS`) seated in the frame cutout, dynamic titles from `WOODCUT.TXT` `@WOODCUT`, narrative headers, and audio fanfare sequences.
-- [`GameScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/GameScreen.h): Turn alert queueing, auto camera centering on affected colonies, Spacebar `No Orders` skip (`UnitActionSystem::skipUnit`) vs. `W` Wait (`ActionId::WaitForNextUnit`), auto end-turn when `GameOptions::endOfTurn` is OFF and movable units were present, and flashing `"End of Turn"` right-sidebar pause (`LABELS.TXT @MISC` index `2`) when `GameOptions::endOfTurn` is ON or a turn begins with zero movable units (advanced via `Space`, `Enter` when not on a friendly colony, or clicking the sidebar info area).
-- [`turn_tests`](file:///Users/maxime/Projects/Viceroy/tests/test_turn_system.cpp): Comprehensive suite verifying 1492–1600 annual turns, 1600+ seasonal turns, colony growth/starvation alerts, woodcut milestone triggers, Spacebar skip vs. `W` Wait, `End of Turn` option pausing/advancing, and auto-end-turn cycling.
+- [`TurnSystem`](../src/viceroy/include/game/TurnSystem.h) (`src/viceroy/src/game/TurnSystem.cpp`): Stateless engine executing calendar progression, colony production deltas, building completions, food growth, starvation, cargo spoilage, woodcut milestones, and game over limit evaluations.
+- [`WoodcutScreen`](../src/viceroy/include/screens/WoodcutScreen.h) (`src/viceroy/src/screens/WoodcutScreen.cpp`): Modal overlay screen displaying `WOODFRAM.SS` 274×170 decorative wooden frame directly over the overworld map, 192×115 woodcut illustrations (`WDCUT01.SS`–`WDCUT13.SS`) seated in the frame cutout, dynamic titles from `WOODCUT.TXT` `@WOODCUT`, narrative headers, and audio fanfare sequences.
+- [`GameScreen`](../src/viceroy/include/screens/GameScreen.h): Turn alert queueing, sequential turn-start tile-by-tile animations for human `GoTo` and `Trade Route` units (`processNextAutoMoveUnit`), auto camera centering on affected colonies/moving units, Spacebar `No Orders` skip (`UnitActionSystem::skipUnit`) vs. `W` Wait (`ActionId::WaitForNextUnit`), auto end-turn when `GameOptions::endOfTurn` is OFF and movable units were present, and flashing `"End of Turn"` right-sidebar pause (`LABELS.TXT @MISC` index `2`) when `GameOptions::endOfTurn` is ON or a turn begins with zero movable units (advanced via `Space`, `Enter` when not on a friendly colony, or clicking the sidebar info area).
+- [`turn_tests`](../tests/test_turn_system.cpp): Comprehensive suite verifying 1492–1600 annual turns, 1600+ seasonal turns, colony growth/starvation alerts, woodcut milestone triggers, Spacebar skip vs. `W` Wait, `End of Turn` option pausing/advancing, and auto-end-turn cycling.
 
 #### Stories
 
@@ -1333,7 +1325,7 @@ flowchart TD
 - **I want** interactive reports for all 10 in-game advisers,
 - **So that** I have full strategic oversight of my colonial empire.
 - **Acceptance Criteria & Implementation Details:**
-  - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT`, `GAME.TXT`, and `NAMES.TXT` via [`GameData::getLabels()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L385) and [`GameData::getGameText()`](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/GameData.h#L384) with zero hardcoded string literals. `[DONE - Screen::getLabel]`
+  - **Asset-Driven Text & Headers:** All report titles, table column headers, status labels, and button prompts are loaded dynamically from `LABELS.TXT`, `GAME.TXT`, and `NAMES.TXT` via [`GameData::getLabels()`](../src/colonize/include/colonize/GameData.h#L387) and [`GameData::getGameText()`](../src/colonize/include/colonize/GameData.h#L386) with zero hardcoded string literals. `[DONE - Screen::getLabel]`
   - **F1 Terrain Information (`TerrainInfoScreen`):** Acts as the Colonizopedia page for the current selected tile / unit tile over `WOODPANL.PIK`: tile preview box at $(16, 32, 54, 54)$, harvest yields by profession (Farmer, Planters, Fur Trapper, Lumberjack, Ore Miner with $+1/+2/+3$ river/road/plow bonuses and $\times 2$ expert multipliers), movement cost, defense or ambush bonus percentage, uppercase terrain name, historical description from `PEDIA.TXT`, and transformation/clearing notes. Deep-links directly to Colonizopedia Terrain article via `F1`. `[DONE - TerrainInfoScreen]`
   - **F2 Religious Adviser (`ReligiousAdviserScreen`):** Over `REPORT2.PIK`: displays total crosses generated across the player's empire as an authentic row of Cross icons (`ICONS.SS` sprite 56) across the upper region, national cross accumulation, religious status, and OK button at $\{286, 184, 30, 14\}$ with click-to-zoom navigation callback. `[DONE - ReligiousAdviserScreen]`
   - **F3 Continental Congress `[COMPLETED]`:** Multi-screen report and assembly chamber over `REPORT3.PIK` and `CCBKGD.PIK`, candidate options, liberty bell progress, rebel/tory sentiment, and Founding Father Z-index compositing. (Implemented in Story 4.5 via `CongressScreen`, bound to `F3` hotkey and `REPORTS/F3 Continental Congress` menu action). `[DONE - CongressScreen]`
@@ -1407,13 +1399,13 @@ flowchart TD
 
 #### Stories
 
-##### Story 12.1: Complete Save/Load State Integrity & Autosave
-- **As a** Developer,
-- **I want** all dynamic gameplay states to serialize and deserialize faithfully to binary `.SAV` files,
-- **So that** games can be saved and resumed at any turn with 100% fidelity.
+##### Story 12.1: Complete Save/Load State Integrity, Save Slot UI & Dynamic Map Sizing
+- **As a** Developer and Player,
+- **I want** all dynamic gameplay states (including dynamic map dimensions `mapSizeX x mapSizeY`, authentic `holdsOccupied` / overloaded `cargoHold[2..5]`, `GameOptions` Revolution flags, and `TailData`/`StuffData`) to serialize and deserialize with 100% byte-for-byte identity on unmodified MS-DOS `.SAV` files and full `@SAVEGAME`/`@SAVEGOOD`/`@SAVEERROR` slot dialogs,
+- **So that** DOS and Viceroy campaigns can be saved, resumed, and scaled to larger maps with zero data corruption.
 - **Acceptance Criteria:**
-  - 10 save slots: Slot 9 = most recent turn autosave; Slot 10 = decade autosave.
-  - Round-trip binary serialization tested and verified in `tests/`.
+  - 10 save slots (`COLONY00.SAV`–`COLONY09.SAV`) enumerated for both Load and Save dialogs (`LABELS.TXT @MISC` `"None"` for empty slots; `@SAVEGAME`, `@SAVEGOOD`, `@SAVEERROR` from `GAME.TXT`), with `GameState::refreshDosSummaryTables()` invoked only when `_dosStatsDirty == true`. `[DONE - SaveGameLoader & GameScreenDialogs]`
+  - Byte-for-byte identical DOS `.SAV` round-trip verified across real `COLONY00.SAV`–`COLONY09.SAV` assets, plus `120x150` dynamic map save/load/viewport verification in `tests/`. `[DONE - SaveGame, GameState & test_save_game_loader]`
 
 ##### Story 12.2: Classic Limits & Extended Engine Flags
 - **As a** Player,
@@ -1436,7 +1428,7 @@ flowchart TD
 
 ### Epic 13 (Post-1.0): Centralized Display Scaling, Smooth Map Zoom & Sub-Screen Windowing
 
-**Objective:** Decouple UI scaling from map zoom, unify pixel-multiplier math across screens and widgets, add aspect-corrected smooth mouse-wheel zooming on the world map, and support floating windowed in-game sub-screens. See [display-scaling-and-zoom-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/display-scaling-and-zoom-roadmap.md).
+**Objective:** Decouple UI scaling from map zoom, unify pixel-multiplier math across screens and widgets, add aspect-corrected smooth mouse-wheel zooming on the world map, and support floating windowed in-game sub-screens. See [display-scaling-and-zoom-roadmap.md](display-scaling-and-zoom-roadmap.md).
 
 #### Stories
 
@@ -1470,7 +1462,7 @@ flowchart TD
 
 ### Epic 14 (Post-1.0): Non-Destructive Asset & Savegame Extension Framework
 
-**Objective:** Allow Viceroy to override or extend original Colonization text assets without modifying original game files, and persist extended campaign options safely inside binary savegames using an identifiable magic-tagged format. See [asset-and-save-extension-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/asset-and-save-extension-roadmap.md).
+**Objective:** Allow Viceroy to override or extend original Colonization text assets without modifying original game files, persist extended campaign options safely using identifiable save containers, expand save management beyond the classic 10-slot limit, and introduce a versioned native save format for worlds larger than `227×255`. See [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md).
 
 #### Stories
 
@@ -1489,8 +1481,31 @@ flowchart TD
 - **So that** extended gameplay flags persist reliably across saves without breaking vanilla `.SAV` compatibility.
 - **Acceptance Criteria:**
   - Global UI/display preferences (`uiScale`, sub-screen fullscreen vs. windowed mode) persist in local configuration outside `.SAV`.
-  - Extended campaign options persist in `.SAV` using an explicitly identified magic-tagged block (evaluating `TailData::reservedPadding` vs. an appended post-`TradeRouteData` trailer chunk verified against classic `VICEROY.EXE`).
+  - Extended campaign options persist in `.SAV` using an explicitly identified magic-tagged block (using an appended post-`TradeRouteData` magic-tagged trailer chunk, as all 614 bytes of `TailData` are occupied by live MS-DOS DGROUP globals).
   - Vanilla `.SAV` files lacking the extension magic tag load cleanly with default rules.
+
+##### Story 14.3: Unlimited / Paginated Save Slots (Beyond Classic 10-Slot Limit) `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** to create, name, browse, and overwrite more than 10 campaign saves,
+- **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap across long sessions and multiple worlds.
+- **Acceptance Criteria:**
+  - Upgrade the Load and Save dialogs (`GameScreenDialogs` / `SaveSlotEnumerator` / `*.EXT` UI definitions) to support scrollable or paginated save lists beyond 10 entries, custom save names / expanded numbering, and rotating autosaves.
+  - Store additional user saves cleanly (e.g., expanded numbered/named files in the active save directory) while continuing to discover, display, and load classic `COLONY00.SAV`–`COLONY09.SAV` slots seamlessly.
+
+##### Story 14.4: Native Viceroy Save Format & Large Maps Beyond `227×255` `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** to generate, play, and save worlds larger than the classic `227×255` limit,
+- **So that** Viceroy can support grand continental campaigns that exceed the original MS-DOS binary representation.
+- **Design Constraint (Classic DOS `.SAV` Compatibility Break):**
+  - Worlds exceeding `227×255` cannot fit inside the MS-DOS `.SAV` binary layout without breaking binary compatibility with `VICEROY.EXE` because:
+    - Packed entity and navigation coordinates (`UnitData::x`/`y`, `gotoX`/`gotoY`, `ColonyData::x`/`y`, `TribeData::x`/`y`, `IndianRelationsData::capitalX`/`capitalY`) are `uint8_t` (`0..255`).
+    - `UnitData::x` values `228..247` are overloaded as `EuropeTransitState` sentinels, capping classic width at `MAX_MAP_WIDTH = 227`.
+    - `TailData` coarse connectivity matrices (`seaCoarseConnectivity[15][18]`, `landCoarseConnectivity[15][18]`), `StuffData` `uint8_t` summary counters, and `int8_t` `homeSettlementIdx` assume classic DOS bounds.
+    - Single-texture `MapViewportWidget` / `MapViewer` master textures (`mapW * 16 × mapH * 16`) exceed common GPU `max_texture_width`/`max_texture_height` (`4096 px`) once either dimension passes `256` tiles.
+- **Acceptance Criteria:**
+  - Define a versioned Viceroy native save format (with a distinct magic header/extension, e.g., `.VSV`) using `uint16_t` map dimensions and entity coordinates, an explicit `EuropeTransitState` field instead of `x >= 228` sentinels, dynamically sized coarse connectivity/continent tables, and widened entity indices/counts (`uint16_t` / `uint32_t`).
+  - Preserve full MS-DOS `.SAV` round-trip compatibility for classic `<= 227×255` campaigns while automatically saving/loading larger worlds (or extended entity caps) in the native format.
+  - Upgrade `MapViewportWidget` and `MapViewer` from a single monolithic master texture to chunked/tiled GPU texture caching so worlds larger than `256×256` render smoothly within hardware texture limits.
 
 ---
 
@@ -1505,21 +1520,21 @@ flowchart TD
 | **Phase 5: Frontier & Diplomacy** | Epic 5 | Native Villages, Totem Poles, Alarm Exclams, Scout Chieftain Audiences, Native Skill Learning, Jesuit Missions, Tribal Bartering, Consecutive Trade Rule & Heresy Trials | **Completed** |
 | **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | **Completed** |
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
-| **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | Planned |
-| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia and Epic 11 Trade Routes & Automated Logistics Completed) |
+| **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | **Completed** |
+| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia and Epic 11 Trade Routes & Automated Logistics Completed; Epic 12 remaining) |
 | **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
-| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split & Magic-Tagged `.SAV` Extension Storage | **Planned (Post-1.0)** |
+| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split, Magic-Tagged `.SAV` Extensions, `> 10` Save Slots, and Native Save Format for Large Maps (`> 227×255`) | **Planned (Post-1.0)** |
 
 ---
 
 ## 6. File References & Cross-Documentation Links
 
-- **Mathematical Formulas & Engine Rules:** [game-formulas.md](file:///Users/maxime/Projects/Viceroy/docs/game-formulas.md)
-- **Runtime Game State & Save Mapping:** [game-state.md](file:///Users/maxime/Projects/Viceroy/docs/game-state.md)
-- **Text Constants & Data Dictionary:** [game-data-reference.md](file:///Users/maxime/Projects/Viceroy/docs/game-data-reference.md)
-- **Architecture & Module Decompositions:** [architecture-overview.md](file:///Users/maxime/Projects/Viceroy/docs/architecture-overview.md)
-- **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0):** [display-scaling-and-zoom-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/display-scaling-and-zoom-roadmap.md)
-- **Non-Destructive Asset & Savegame Extension Framework (Post-1.0):** [asset-and-save-extension-roadmap.md](file:///Users/maxime/Projects/Viceroy/docs/asset-and-save-extension-roadmap.md)
-- **Development & Build Guidelines:** [dev-guide.md](file:///Users/maxime/Projects/Viceroy/docs/dev-guide.md)
-- **Terrain Rendering Specification:** [terrain-rendering-spec.md](file:///Users/maxime/Projects/Viceroy/docs/terrain-rendering-spec.md)
-- **Audio Driver Internals:** [gsound-driver-architecture.md](file:///Users/maxime/Projects/Viceroy/docs/gsound-driver-architecture.md)
+- **Mathematical Formulas & Engine Rules:** [game-formulas.md](game-formulas.md)
+- **Runtime Game State & Save Mapping:** [game-state.md](game-state.md)
+- **Text Constants & Data Dictionary:** [game-data-reference.md](game-data-reference.md)
+- **Architecture & Module Decompositions:** [architecture-overview.md](architecture-overview.md)
+- **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0):** [display-scaling-and-zoom-roadmap.md](display-scaling-and-zoom-roadmap.md)
+- **Non-Destructive Asset & Savegame Extension Framework (Post-1.0):** [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md)
+- **Development & Build Guidelines:** [dev-guide.md](dev-guide.md)
+- **Terrain Rendering Specification:** [terrain-rendering-spec.md](terrain-rendering-spec.md)
+- **Audio Driver Internals:** [gsound-driver-architecture.md](gsound-driver-architecture.md)

@@ -33,14 +33,43 @@ void testRevolutionStateAndSerialization() {
     assert(!state->isIndependenceSigned());
 
     state->setIndependenceSigned(true);
+    state->setInterventionConsidered(true);
+    state->setForeignInterventionOccurred(true);
+    state->setRevolutionVictory(true);
+    state->setRevolutionDefeat(true);
+    state->addPostInterventionBells(45);
+    state->setInterventionBellsThreshold(80);
+    state->setLastKingBuyBells(200);
     assert(state->isRevolution());
     assert(state->isIndependenceSigned());
+    assert(state->isInterventionConsidered());
+    assert(state->isForeignInterventionOccurred());
+    assert(state->isRevolutionVictory());
+    assert(state->isRevolutionDefeat());
 
-    // Serialize to SaveGame and reload
+    // Serialize to SaveGame, write to disk .SAV, and reload
     auto save = state->toSaveGame();
-    auto reloaded = GameState::loadFromSaveGame(save);
+    assert(save.getHeader().gameOptions.revolutionActive == 1);
+    assert(save.getHeader().gameOptions.interventionConsidered == 1);
+    assert(save.getHeader().gameOptions.foreignIntervention == 1);
+    assert(save.getHeader().gameOptions.revolutionVictory == 1);
+    assert(save.getHeader().gameOptions.revolutionDefeat == 1);
+    assert(save.getNations()[0].libertyBellsTotal == 45);
+
+    const std::string tmpPath = "/tmp/test_revolution_state_roundtrip.sav";
+    assert(save.save(tmpPath));
+    Colonize::SaveGame diskSave;
+    assert(diskSave.load(tmpPath));
+    std::remove(tmpPath.c_str());
+
+    auto reloaded = GameState::loadFromSaveGame(diskSave);
     assert(reloaded->isRevolution());
     assert(reloaded->isIndependenceSigned());
+    assert(reloaded->isInterventionConsidered());
+    assert(reloaded->isForeignInterventionOccurred());
+    assert(reloaded->isRevolutionVictory());
+    assert(reloaded->isRevolutionDefeat());
+    assert(reloaded->getPostInterventionBells() == 45);
 
     reloaded->setRevolution(false);
     assert(!reloaded->isRevolution());
@@ -151,8 +180,8 @@ void testRefScalingAndInitialization() {
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
     assert(state->getExpeditionaryForce(0) == 21); // Conquistador Regulars
     assert(state->getExpeditionaryForce(1) == 9);  // Conquistador Cavalry
-    assert(state->getExpeditionaryForce(2) == 4);  // Conquistador Artillery
-    assert(state->getExpeditionaryForce(3) == 3);  // Conquistador Man-O-War
+    assert(state->getExpeditionaryForce(2) == 3);  // Conquistador Man-O-War
+    assert(state->getExpeditionaryForce(3) == 4);  // Conquistador Artillery
 
     std::filesystem::path assets = "assets";
     if (!std::filesystem::exists(assets)) {
@@ -314,8 +343,16 @@ void testForeignInterventionAndVictoryScoring() {
     state->setIndependenceSigned(true);
     state->setInterventionBellsThreshold(100);
 
+    // Verify Revolution bell trackers no longer alias header.europeMarketVolume[12..15]
+    for (int i = 12; i < 16; ++i) {
+        assert(state->getHeader().europeMarketVolume[i] == 0);
+    }
+
     // Accumulated 105 bells
     state->addPostDeclarationBells(105);
+    for (int i = 12; i < 16; ++i) {
+        assert(state->getHeader().europeMarketVolume[i] == 0);
+    }
 
     // Add coastal port colony
     Colonize::ColonyData col{};
@@ -330,6 +367,11 @@ void testForeignInterventionAndVictoryScoring() {
 
     auto res = TurnSystem::advanceTurn(*state, gameData);
     assert(state->isForeignInterventionOccurred());
+    for (int i = 12; i < 16; ++i) {
+        assert(state->getHeader().europeMarketVolume[i] == 0);
+    }
+    assert(state->getPostDeclarationBells() >= 105);
+    assert(state->getInterventionBellsThreshold() == 100);
 
     // Verify donated fleet: 2 Men-O'-War + 2 Continental Army + 2 Continental Cavalry
     int mowCount = 0;
@@ -353,7 +395,7 @@ void testForeignInterventionAndVictoryScoring() {
         if (unit.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
             unit.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
             ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-              unit.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && unit.unk04 != 0)) {
+              unit.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && unit.royalFlags != 0)) {
             state->removeUnit(u);
             u--;
         }
@@ -426,7 +468,7 @@ void testRefAmphibiousLandingAndToryUprising() {
         if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
             u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
             ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.unk04 != 0)) {
+              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.royalFlags != 0)) {
             refOnMap++;
         }
     }

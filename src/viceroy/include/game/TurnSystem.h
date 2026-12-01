@@ -3,10 +3,15 @@
 #include "GameState.h"
 #include "colonize/GameData.h"
 #include "game/CombatSystem.h"
+#include "game/ai/AIEventSink.h"
 #include "screens/WoodcutScreen.h"
 #include <string>
 #include <vector>
 #include <optional>
+
+namespace Viceroy::AI {
+class AITurnManager;
+}
 
 namespace Viceroy {
 
@@ -52,7 +57,8 @@ enum class TurnAlertKind {
     CargoReady,
     NoMoreWagons,
     TradeRouteLoop,
-    TradeRouteEuropeBlocked
+    TradeRouteEuropeBlocked,
+    AIEvent
 };
 
 struct TurnAlert {
@@ -75,6 +81,7 @@ struct TurnAlert {
     int fatherId = -1;
     MercenaryPackage mercenaryPackage{};
     WoodcutEvent woodcutEvent = WoodcutEvent::NewWorld;
+    std::optional<AI::AIDiplomacyPrompt> aiPrompt;
 };
 
 struct TurnExecutionResult {
@@ -121,6 +128,18 @@ public:
     static TurnExecutionResult advanceTurn(
         GameState& state,
         const Colonize::GameData& gameData
+    );
+
+    /**
+     * Execute full end-of-turn sequence including autonomous European, Native,
+     * REF, and Diplomacy AI passes when an AITurnManager is provided.
+     */
+    static TurnExecutionResult advanceTurn(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        AI::AITurnManager* aiManager,
+        bool deferHumanAutoMoves = false,
+        bool deferAITurn = false
     );
 
     /**

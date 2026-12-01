@@ -10,6 +10,25 @@
 
 namespace Viceroy {
 
+namespace {
+
+void consumePioneerTools(Colonize::UnitData& u) {
+    if (u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+        int tools = static_cast<int>(u.getPioneerTools());
+        tools = (tools >= UnitActionSystem::kToolsPerImprovement)
+                    ? (tools - UnitActionSystem::kToolsPerImprovement)
+                    : 0;
+        if (tools < UnitActionSystem::kToolsPerImprovement) {
+            u.setPioneerTools(0);
+            u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        } else {
+            u.setPioneerTools(static_cast<uint8_t>(tools));
+        }
+    }
+}
+
+} // namespace
+
 bool UnitActionSystem::setUnitOrder(
     GameState& state,
     int unitIndex,
@@ -89,12 +108,30 @@ bool UnitActionSystem::setUnitOrder(
     }
 }
 
+bool UnitActionSystem::isREFUnit(
+    const GameState& state,
+    const Colonize::UnitData& unit
+) {
+    const auto t = static_cast<Colonize::UnitType>(unit.type);
+    if (t == Colonize::UnitType::ToryRegular ||
+        t == Colonize::UnitType::ToryCavalry) {
+        return true;
+    }
+    if (state.isRevolution() &&
+        (t == Colonize::UnitType::Artillery || t == Colonize::UnitType::ManOWar) &&
+        unit.royalFlags != 0) {
+        return true;
+    }
+    return false;
+}
+
 bool UnitActionSystem::isUnitMovable(
     const GameState& state,
     int unitIndex
 ) {
     const auto* u = state.getUnit(unitIndex);
-    if (!u || u->type == 0xFF || u->isInEuropeOrTransit()) {
+    if (!u || u->type == 0xFF || u->isInEuropeOrTransit() ||
+        isREFUnit(state, *u)) {
         return false;
     }
 
@@ -223,7 +260,7 @@ bool UnitActionSystem::canClearForest(
     const GameState& state,
     int x, int y
 ) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y <= 0 || y >= Colonize::MAP_HEIGHT - 1) {
+    if (x < 0 || x >= state.getMapWidth() || y <= 0 || y >= state.getMapHeight() - 1) {
         return false;
     }
     if (MovementSystem::isWaterTile(state, x, y)) {
@@ -239,7 +276,7 @@ bool UnitActionSystem::canPlowField(
     const GameState& state,
     int x, int y
 ) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y <= 0 || y >= Colonize::MAP_HEIGHT - 1) {
+    if (x < 0 || x >= state.getMapWidth() || y <= 0 || y >= state.getMapHeight() - 1) {
         return false;
     }
     if (MovementSystem::isWaterTile(state, x, y)) {
@@ -271,9 +308,11 @@ float UnitActionSystem::getFortificationDefenseBonus(uint8_t order) {
 
 void UnitActionSystem::advanceTurnUnits(
     GameState& state,
-    const Colonize::GameData& gameData
+    const Colonize::GameData& gameData,
+    bool executeHumanGoTo
 ) {
     auto& units = state.getUnits();
+    const int humanNation = state.getHumanPlayerIndex();
 
     for (size_t i = 0; i < units.size(); ++i) {
         auto& u = units[i];
@@ -302,11 +341,7 @@ void UnitActionSystem::advanceTurnUnits(
                 t1.full |= 0x08;
                 state.setTile(1, u.x, u.y, t1);
 
-                // Deduct 20 tools / revert pioneer if tools exhausted
-                if (u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
-                    u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-                    u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
-                }
+                consumePioneerTools(u);
 
                 u.order = kOrderNone;
                 u.turnsWorked = 0;
@@ -332,11 +367,7 @@ void UnitActionSystem::advanceTurnUnits(
                         }
                     }
 
-                    // Revert pioneer
-                    if (u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
-                        u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-                        u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
-                    }
+                    consumePioneerTools(u);
 
                     u.order = kOrderNone;
                     u.turnsWorked = 0;
@@ -349,11 +380,7 @@ void UnitActionSystem::advanceTurnUnits(
                     t1.full |= (0x20 | 0x40); // Plow bit (0x20) and improvement bit (0x40)
                     state.setTile(1, u.x, u.y, t1);
 
-                    // Revert pioneer
-                    if (u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
-                        u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-                        u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
-                    }
+                    consumePioneerTools(u);
 
                     u.order = kOrderNone;
                     u.turnsWorked = 0;
@@ -367,6 +394,9 @@ void UnitActionSystem::advanceTurnUnits(
 
         // 4. Advance Multi-Turn Movement (Go To)
         if (u.order == kOrderGoTo) {
+            if (!executeHumanGoTo && humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation)) {
+                continue;
+            }
             const int targetX = u.getGotoX();
             const int targetY = u.getGotoY();
 
@@ -381,7 +411,7 @@ void UnitActionSystem::advanceTurnUnits(
                     u.setGotoTarget(0, 0);
                 } else {
                     size_t stepIdx = 0;
-                    while (stepIdx < path.size() && MovementSystem::hasMovesRemaining(gameData, u)) {
+                    while (stepIdx < path.size() && MovementSystem::hasMovesRemaining(gameData, u, state)) {
                         const auto step = path[stepIdx];
                         auto res = MovementSystem::executeMove(state, gameData, static_cast<int>(i), step.x, step.y);
                         if (res.status != MoveResultStatus::Success &&
@@ -406,7 +436,7 @@ void UnitActionSystem::advanceTurnUnits(
                         u.setGotoTarget(0, 0);
                     } else if (u.order == kOrderGoTo) {
                         // Exhaust remaining moves for the turn so it doesn't get focused
-                        const int maxSub = MovementSystem::getMaxSubPoints(gameData, u.type);
+                        const int maxSub = MovementSystem::getMaxSubPoints(gameData, u, state);
                         u.moves = static_cast<uint8_t>(maxSub);
                     }
                 }
@@ -519,6 +549,7 @@ int UnitActionSystem::executeFoundColony(
     const int y = u->y;
     const uint8_t unitType = u->type;
     const uint8_t profession = u->profession;
+    const uint8_t pioneerTools = u->getPioneerTools();
 
     // Remove unit from state
     state.removeUnit(unitIndex);
@@ -563,7 +594,8 @@ int UnitActionSystem::executeFoundColony(
 
     // Deposit any equipment from the founding unit
     if (unitType == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
-        col.stock[static_cast<int>(Colonize::CargoType::Tools)] += 100;
+        col.stock[static_cast<int>(Colonize::CargoType::Tools)] +=
+            static_cast<int16_t>(pioneerTools > 0 ? pioneerTools : 100);
     } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Soldier)) {
         col.stock[static_cast<int>(Colonize::CargoType::Muskets)] += 50;
     } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Dragoon)) {

@@ -28,8 +28,8 @@ public:
 
     void clearCache();
 
-    static int getBaseTerrainType(uint8_t terrainByte, int tileY = -1);
-    static int getAssignedLandTileIndex(uint8_t terrainByte, int tileY = -1);
+    static int getBaseTerrainType(uint8_t terrainByte, int tileY, int mapHeight);
+    static int getAssignedLandTileIndex(uint8_t terrainByte, int tileY, int mapHeight);
     static int getNeighborBlendTerrainType(const GameState& gameState, int fromTileX, int fromTileY,
                                            int neighborTileX, int neighborTileY, int centerType);
 

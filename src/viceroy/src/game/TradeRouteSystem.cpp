@@ -29,7 +29,7 @@ std::vector<SDL_Point> getAdjacentWaterTiles(const GameState& state, int cx, int
             if (dx == 0 && dy == 0) continue;
             const int nx = cx + dx;
             const int ny = cy + dy;
-            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+            if (nx >= 0 && nx < state.getMapWidth() && ny >= 0 && ny < state.getMapHeight()) {
                 if (MovementSystem::isWaterTile(state, nx, ny)) {
                     water.push_back({nx, ny});
                 }
@@ -48,10 +48,10 @@ bool areLandTilesConnected(const GameState& state, int sx, int sy, int tx, int t
     }
 
     // Fallback BFS when synthetic maps do not populate continent IDs in Layer 2
-    std::vector<uint8_t> visited(Colonize::MAP_WIDTH * Colonize::MAP_HEIGHT, 0);
+    std::vector<uint8_t> visited(state.getMapWidth() * state.getMapHeight(), 0);
     std::queue<SDL_Point> q;
     q.push({sx, sy});
-    visited[sy * Colonize::MAP_WIDTH + sx] = 1;
+    visited[sy * state.getMapWidth() + sx] = 1;
 
     while (!q.empty()) {
         const SDL_Point cur = q.front();
@@ -61,10 +61,10 @@ bool areLandTilesConnected(const GameState& state, int sx, int sy, int tx, int t
                 if (dx == 0 && dy == 0) continue;
                 const int nx = cur.x + dx;
                 const int ny = cur.y + dy;
-                if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                if (nx < 0 || nx >= state.getMapWidth() || ny < 0 || ny >= state.getMapHeight()) {
                     continue;
                 }
-                const int key = ny * Colonize::MAP_WIDTH + nx;
+                const int key = ny * state.getMapWidth() + nx;
                 if (visited[key]) continue;
                 if (MovementSystem::isWaterTile(state, nx, ny) || isMountainTile(state, nx, ny)) {
                     continue;
@@ -87,17 +87,17 @@ bool areCoastalWaterBodiesConnected(
     if (starts.empty()) return false;
     if (!targetAnySeaLane && targets.empty()) return false;
 
-    std::vector<uint8_t> isTarget(Colonize::MAP_WIDTH * Colonize::MAP_HEIGHT, 0);
+    std::vector<uint8_t> isTarget(state.getMapWidth() * state.getMapHeight(), 0);
     if (!targetAnySeaLane) {
         for (const auto& t : targets) {
-            isTarget[t.y * Colonize::MAP_WIDTH + t.x] = 1;
+            isTarget[t.y * state.getMapWidth() + t.x] = 1;
         }
     }
 
-    std::vector<uint8_t> visited(Colonize::MAP_WIDTH * Colonize::MAP_HEIGHT, 0);
+    std::vector<uint8_t> visited(state.getMapWidth() * state.getMapHeight(), 0);
     std::queue<SDL_Point> q;
     for (const auto& s : starts) {
-        const int key = s.y * Colonize::MAP_WIDTH + s.x;
+        const int key = s.y * state.getMapWidth() + s.x;
         if (targetAnySeaLane && MovementSystem::isSeaLane(state, s.x, s.y)) {
             return true;
         }
@@ -118,11 +118,11 @@ bool areCoastalWaterBodiesConnected(
                 if (dx == 0 && dy == 0) continue;
                 const int nx = cur.x + dx;
                 const int ny = cur.y + dy;
-                if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                if (nx < 0 || nx >= state.getMapWidth() || ny < 0 || ny >= state.getMapHeight()) {
                     continue;
                 }
                 if (!MovementSystem::isWaterTile(state, nx, ny)) continue;
-                const int key = ny * Colonize::MAP_WIDTH + nx;
+                const int key = ny * state.getMapWidth() + nx;
                 if (visited[key]) continue;
                 if (targetAnySeaLane && MovementSystem::isSeaLane(state, nx, ny)) {
                     return true;
@@ -144,14 +144,14 @@ SDL_Point findNearestReachableSeaLane(
     const Colonize::UnitData& unit,
     int startX, int startY
 ) {
-    if (startX < 0 || startX >= Colonize::MAP_WIDTH || startY < 0 || startY >= Colonize::MAP_HEIGHT) {
+    if (startX < 0 || startX >= state.getMapWidth() || startY < 0 || startY >= state.getMapHeight()) {
         return {-1, -1};
     }
 
-    std::vector<uint8_t> visited(Colonize::MAP_WIDTH * Colonize::MAP_HEIGHT, 0);
+    std::vector<uint8_t> visited(state.getMapWidth() * state.getMapHeight(), 0);
     std::queue<SDL_Point> q;
 
-    const int startKey = startY * Colonize::MAP_WIDTH + startX;
+    const int startKey = startY * state.getMapWidth() + startX;
     visited[startKey] = 1;
     q.push({startX, startY});
 
@@ -167,10 +167,10 @@ SDL_Point findNearestReachableSeaLane(
                 if (dx == 0 && dy == 0) continue;
                 const int nx = cur.x + dx;
                 const int ny = cur.y + dy;
-                if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+                if (nx < 0 || nx >= state.getMapWidth() || ny < 0 || ny >= state.getMapHeight()) {
                     continue;
                 }
-                const int key = ny * Colonize::MAP_WIDTH + nx;
+                const int key = ny * state.getMapWidth() + nx;
                 if (visited[key]) continue;
                 if (!MovementSystem::isWaterTile(state, nx, ny)) continue;
                 if (!MovementSystem::canTraverse(state, gameData, unit, nx, ny)) continue;
@@ -181,8 +181,8 @@ SDL_Point findNearestReachableSeaLane(
     }
 
     // Fallback scan for any sea lane tile on the east edge
-    for (int y = 0; y < Colonize::MAP_HEIGHT; ++y) {
-        for (int x = Colonize::MAP_WIDTH - 1; x >= 0; --x) {
+    for (int y = 0; y < state.getMapHeight(); ++y) {
+        for (int x = state.getMapWidth() - 1; x >= 0; --x) {
             if (MovementSystem::isSeaLane(state, x, y)) {
                 return {x, y};
             }
@@ -205,17 +205,102 @@ bool isNumericOnly(const std::string& s) {
 bool canUnitLoadCargoIntoHold(
     const Colonize::UnitData& unit,
     int capacity,
+    int totalUsedHolds,
     uint8_t cargo
 ) {
     if (capacity <= 0) return false;
-    if (unit.holdsOccupied < capacity) return true;
-    const int holdLimit = std::min(6, capacity);
-    for (int h = 0; h < holdLimit; ++h) {
+    const int activeHolds = unit.getActiveCommodityHoldCount();
+    if (totalUsedHolds < capacity && activeHolds < capacity) return true;
+    for (int h = 0; h < activeHolds; ++h) {
         if (unit.cargoHold[h] > 0 && unit.getCargoItem(h) == cargo && unit.cargoHold[h] < 100) {
             return true;
         }
     }
     return false;
+}
+
+bool processTradeRouteStop(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex,
+    const Colonize::TradeRouteData& route,
+    int activeStop,
+    TradeRouteExecResult& res
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || activeStop < 0 || activeStop >= static_cast<int>(route.entries)) {
+        return false;
+    }
+
+    const auto& entry = route.entry[activeStop];
+    const uint16_t dest = entry.destination;
+    const bool isEurope = (dest == Colonize::TRADE_ROUTE_DEST_EUROPE);
+    Colonize::ColonyData* col = isEurope ? nullptr : state.getColony(dest);
+    if (!isEurope && (!col || col->nation != unit->owner)) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return false;
+    }
+
+    // Step 1: Unload requested cargoes
+    for (int uSlot = 0; uSlot < static_cast<int>(entry.unloadingSize); ++uSlot) {
+        const uint8_t cargo = entry.getUnloadCargo(uSlot);
+        for (int h = unit->getActiveCommodityHoldCount() - 1; h >= 0; --h) {
+            if (unit->cargoHold[h] > 0 && unit->getCargoItem(h) == cargo) {
+                if (isEurope) {
+                    if (TradeRouteSystem::sellCargoHoldInEurope(state, gameData, unitIndex, h) < 0) {
+                        break; // Boycotted cargo stays aboard
+                    }
+                } else {
+                    // Automated trade route unloads directly into colony without prompting
+                    Colony::unloadCargoFromCarrier(*col, state, unitIndex, h, &gameData);
+                }
+            }
+        }
+    }
+
+    // Step 2: Load requested cargoes
+    if (isEurope) {
+        for (int lSlot = 0; lSlot < static_cast<int>(entry.loadingSize); ++lSlot) {
+            TradeRouteSystem::buyCargoInEurope(state, gameData, unitIndex, entry.getLoadCargo(lSlot));
+        }
+    } else {
+        const int capacity = Colony::getCarrierCargoCapacity(unit->type, &gameData);
+        const auto nation = static_cast<Colonize::Nation>(unit->owner);
+        while (true) {
+            const int usedHolds = MovementSystem::getTotalUsedHolds(state, gameData, unitIndex);
+            int bestCargo = -1;
+            int bestScore = 0;
+            for (int lSlot = 0; lSlot < static_cast<int>(entry.loadingSize); ++lSlot) {
+                const uint8_t cargo = entry.getLoadCargo(lSlot);
+                if (cargo >= 16) continue;
+                const int stockQty = col->stock[cargo];
+                if (stockQty <= 0) continue;
+                if (!canUnitLoadCargoIntoHold(*unit, capacity, usedHolds, cargo)) continue;
+                const int price = (cargo == 0) ? 1 : static_cast<int>(state.getEuroPrice(nation, static_cast<Colonize::CargoType>(cargo)));
+                const int score = std::min(100, stockQty) * std::max(1, price);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCargo = cargo;
+                }
+            }
+            if (bestCargo < 0) break;
+
+            if (!Colony::transferCargoToCarrier(*col, state, bestCargo, unitIndex, -1, &gameData)) {
+                break;
+            }
+        }
+    }
+
+    // Step 3: Advance stop cyclically and check single-port @ROUTELOOP
+    const int nextStop = (activeStop + 1) % static_cast<int>(route.entries);
+    unit->setTradeRouteStopIndex(static_cast<uint8_t>(nextStop));
+
+    if (TradeRouteSystem::hasOnlySingleDistinctPort(route)) {
+        unit->order = UnitActionSystem::kOrderNone;
+        res.routeLoopTriggered = true;
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -435,7 +520,7 @@ bool TradeRouteSystem::deleteTradeRoute(
     const Colonize::GameData& gameData,
     int routeIdx
 ) {
-    const int count = static_cast<int>(state.getTradeRouteCount());
+    const int count = std::min<int>(static_cast<int>(state.getTradeRouteCount()), Colonize::MAX_TRADE_ROUTES);
     if (routeIdx < 0 || routeIdx >= count) {
         return false;
     }
@@ -670,10 +755,10 @@ void TradeRouteSystem::applyMarketVolumeDrift(
     int32_t tons = state.getTradeTons(nation, cargo) + deltaTonsExported;
     state.setTradeTons(nation, cargo, tons);
 
-    // Update TailData::commodityTradeAccumulators[idx - 1]
-    auto& accum = state.getTail().commodityTradeAccumulators[idx - 1];
-    const int newAccum = std::clamp(static_cast<int>(accum) + deltaTonsExported, 0, 65535);
-    accum = static_cast<uint16_t>(newAccum);
+    // Update SaveGameHeader::europeMarketVolume[idx] (DS:0x53a2)
+    auto& vol = state.getHeader().europeMarketVolume[idx];
+    const int newVol = std::clamp(static_cast<int>(vol) + deltaTonsExported, -32768, 32767);
+    vol = static_cast<int16_t>(newVol);
 
     int minPrice = 1;
     int maxPrice = 20;
@@ -706,7 +791,8 @@ int TradeRouteSystem::sellCargoHoldInEurope(
     bool ignoreBoycott
 ) {
     auto* unit = state.getUnit(unitIndex);
-    if (!unit || unit->type == 0xFF || holdSlot < 0 || holdSlot >= 6) return -1;
+    if (!unit || unit->type == 0xFF || unit->owner >= Colonize::NUM_NATIONS ||
+        holdSlot < 0 || holdSlot >= unit->getActiveCommodityHoldCount()) return -1;
     const uint8_t qty = unit->cargoHold[holdSlot];
     if (qty == 0) return -1;
 
@@ -728,11 +814,12 @@ int TradeRouteSystem::sellCargoHoldInEurope(
 
     state.setGold(nation, state.getGold(nation) + static_cast<uint32_t>(net));
     state.setTradeGold(nation, cargo, state.getTradeGold(nation, cargo) + gross);
+    auto& nationData = state.getNation(unit->owner);
+    nationData.kingRefTaxPool += tax;
+    nationData.netTradeRevenue += net;
     applyMarketVolumeDrift(state, gameData, nation, cargo, static_cast<int>(qty));
 
-    unit->cargoHold[holdSlot] = 0;
-    unit->setCargoItem(holdSlot, 0);
-    MovementSystem::recalculateHoldsOccupied(state, gameData, unitIndex);
+    unit->removeCommodityHoldSlot(holdSlot);
     return net;
 }
 
@@ -753,7 +840,7 @@ int TradeRouteSystem::buyCargoInEurope(
         return 0;
     }
 
-    const int capacity = Colony::getCarrierCargoCapacity(unit->type, &gameData);
+    const int capacity = std::min(6, Colony::getCarrierCargoCapacity(unit->type, &gameData));
     auto contained = MovementSystem::getContainedUnits(state, gameData, unitIndex);
     int passengerHolds = 0;
     for (int pIdx : contained) {
@@ -762,17 +849,21 @@ int TradeRouteSystem::buyCargoInEurope(
             passengerHolds += (pu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
         }
     }
-    int usedCommodityHolds = 0;
+    const int activeHolds = unit->getActiveCommodityHoldCount();
+    if (passengerHolds + activeHolds >= capacity) {
+        return 0;
+    }
+
     int emptySlot = -1;
-    for (int s = 0; s < std::min(6, capacity); ++s) {
-        if (unit->cargoHold[s] > 0) {
-            usedCommodityHolds++;
-        } else if (emptySlot < 0) {
+    for (int s = 0; s < activeHolds; ++s) {
+        if (unit->cargoHold[s] == 0) {
             emptySlot = s;
+            break;
         }
     }
-    if (emptySlot < 0 || passengerHolds + usedCommodityHolds >= capacity) {
-        return 0;
+    const bool appendSlot = (emptySlot < 0);
+    if (appendSlot) {
+        emptySlot = activeHolds;
     }
 
     int burden = 0;
@@ -790,7 +881,9 @@ int TradeRouteSystem::buyCargoInEurope(
     state.setGold(nation, curGold - cost);
     unit->setCargoItem(emptySlot, cargoType);
     unit->cargoHold[emptySlot] = static_cast<uint8_t>(qty);
-    MovementSystem::recalculateHoldsOccupied(state, gameData, unitIndex);
+    if (appendSlot) {
+        unit->holdsOccupied = static_cast<uint8_t>(emptySlot + 1);
+    }
     applyMarketVolumeDrift(state, gameData, nation, cargo, -qty);
     return qty;
 }
@@ -811,22 +904,140 @@ bool TradeRouteSystem::isUnitAtDestination(
     return unit.x == col->x && unit.y == col->y;
 }
 
-TradeRouteExecResult TradeRouteSystem::executeUnitTradeRoute(
+TradeRouteMovePlan TradeRouteSystem::prepareUnitTradeRouteMove(
     GameState& state,
     const Colonize::GameData& gameData,
     int unitIndex,
     bool forceUpdateTarget
+) {
+    TradeRouteMovePlan plan;
+    plan.execResult.unitIndex = unitIndex;
+
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF || unit->order != UnitActionSystem::kOrderTradeRoute) {
+        return plan;
+    }
+
+    if (!canAssignUnitToTradeRoute(gameData, *unit)) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return plan;
+    }
+
+    const int routeIdx = unit->getTradeRouteIndex();
+    const auto* route = state.getTradeRoute(routeIdx);
+    if (!route || route->entries == 0) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return plan;
+    }
+
+    int stopIdx = unit->getTradeRouteStopIndex();
+    if (stopIdx >= static_cast<int>(route->entries)) {
+        stopIdx = 0;
+        unit->setTradeRouteStopIndex(0);
+    }
+
+    plan.execResult.routeName = route->name;
+    plan.execResult.tileX = unit->x;
+    plan.execResult.tileY = unit->y;
+    plan.stopIndex = stopIdx;
+
+    // Still sailing in mid-Atlantic transit: wait for TurnSystem voyage timer
+    if (unit->isInEuropeOrTransit()) {
+        const auto ts = unit->getEuropeTransitState();
+        if (ts == Colonize::EuropeTransitState::BoundForEurope ||
+            ts == Colonize::EuropeTransitState::ExpectedSoonInEurope ||
+            ts == Colonize::EuropeTransitState::BoundForAmerica ||
+            ts == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
+            return plan;
+        }
+    }
+
+    const uint16_t initialDest = route->entry[stopIdx].destination;
+    if (isUnitAtDestination(state, *unit, initialDest)) {
+        if (!processTradeRouteStop(state, gameData, unitIndex, *route, stopIdx, plan.execResult)) {
+            return plan;
+        }
+        stopIdx = unit->getTradeRouteStopIndex();
+        plan.stopIndex = stopIdx;
+    }
+
+    // Move toward current stopIdx destination
+    const uint16_t targetDest = route->entry[stopIdx].destination;
+    if (targetDest == Colonize::TRADE_ROUTE_DEST_EUROPE) {
+        if (state.isRevolution()) {
+            unit->order = UnitActionSystem::kOrderNone;
+            plan.execResult.revolutionBlockedEurope = true;
+            return plan;
+        }
+        if (unit->isInEuropeOrTransit()) {
+            return plan;
+        }
+        if (MovementSystem::isSeaLane(state, unit->x, unit->y)) {
+            MovementSystem::sendShipToEurope(state, gameData, unitIndex, /*preserveTradeRoute=*/true);
+            return plan;
+        }
+        const SDL_Point seaLane = findNearestReachableSeaLane(state, gameData, *unit, unit->x, unit->y);
+        if (seaLane.x < 0) {
+            unit->order = UnitActionSystem::kOrderNone;
+            return plan;
+        }
+        unit->setGotoTarget(static_cast<uint8_t>(seaLane.x), static_cast<uint8_t>(seaLane.y));
+        plan.path = MovementSystem::findPath(state, gameData, *unit, seaLane.x, seaLane.y);
+        if (plan.path.empty()) {
+            unit->order = UnitActionSystem::kOrderNone;
+            return plan;
+        }
+        plan.targetX = seaLane.x;
+        plan.targetY = seaLane.y;
+        plan.sailingToEurope = true;
+        return plan;
+    }
+
+    // Target is a Colony
+    const auto* destCol = state.getColony(targetDest);
+    if (!destCol || destCol->nation != unit->owner) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return plan;
+    }
+
+    if (unit->isInEuropeOrTransit() && unit->getEuropeTransitState() == Colonize::EuropeTransitState::InPort) {
+        SDL_Point entryTile = findNearestReachableSeaLane(state, gameData, *unit, destCol->x, destCol->y);
+        if (entryTile.x < 0) {
+            entryTile = {state.getMapWidth() - 2, destCol->y};
+        }
+        unit->setGotoTarget(static_cast<uint8_t>(entryTile.x), static_cast<uint8_t>(entryTile.y));
+        MovementSystem::sendShipToAmerica(state, gameData, unitIndex, entryTile.x, entryTile.y);
+        return plan;
+    }
+
+    if (forceUpdateTarget || state.getColonyAt(unit->x, unit->y) != nullptr ||
+        unit->getGotoX() != destCol->x || unit->getGotoY() != destCol->y) {
+        unit->setGotoTarget(destCol->x, destCol->y);
+    }
+
+    plan.path = MovementSystem::findPath(state, gameData, *unit, destCol->x, destCol->y);
+    if (plan.path.empty()) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return plan;
+    }
+
+    plan.targetX = destCol->x;
+    plan.targetY = destCol->y;
+    plan.sailingToEurope = false;
+    return plan;
+}
+
+TradeRouteExecResult TradeRouteSystem::completeUnitTradeRouteArrival(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex,
+    bool wasBlocked
 ) {
     TradeRouteExecResult res;
     res.unitIndex = unitIndex;
 
     auto* unit = state.getUnit(unitIndex);
     if (!unit || unit->type == 0xFF || unit->order != UnitActionSystem::kOrderTradeRoute) {
-        return res;
-    }
-
-    if (!canAssignUnitToTradeRoute(gameData, *unit)) {
-        unit->order = UnitActionSystem::kOrderNone;
         return res;
     }
 
@@ -847,212 +1058,90 @@ TradeRouteExecResult TradeRouteSystem::executeUnitTradeRoute(
     res.tileX = unit->x;
     res.tileY = unit->y;
 
-    // Still sailing in mid-Atlantic transit: wait for TurnSystem voyage timer
-    if (unit->isInEuropeOrTransit()) {
-        const auto ts = unit->getEuropeTransitState();
-        if (ts == Colonize::EuropeTransitState::BoundForEurope ||
-            ts == Colonize::EuropeTransitState::ExpectedSoonInEurope ||
-            ts == Colonize::EuropeTransitState::BoundForAmerica ||
-            ts == Colonize::EuropeTransitState::ExpectedSoonInAmerica) {
-            return res;
-        }
+    if (wasBlocked) {
+        unit->order = UnitActionSystem::kOrderNone;
+        return res;
     }
 
-    auto processCurrentStop = [&](int activeStop) -> bool {
-        const auto& entry = route->entry[activeStop];
-        const uint16_t dest = entry.destination;
-        const bool isEurope = (dest == Colonize::TRADE_ROUTE_DEST_EUROPE);
-        Colonize::ColonyData* col = isEurope ? nullptr : state.getColony(dest);
-        if (!isEurope && (!col || col->nation != unit->owner)) {
-            unit->order = UnitActionSystem::kOrderNone;
-            return false;
-        }
-
-        // Step 1: Unload requested cargoes
-        for (int uSlot = 0; uSlot < static_cast<int>(entry.unloadingSize); ++uSlot) {
-            const uint8_t cargo = entry.getUnloadCargo(uSlot);
-            for (int h = 0; h < 6; ++h) {
-                if (unit->cargoHold[h] > 0 && unit->getCargoItem(h) == cargo) {
-                    if (isEurope) {
-                        if (sellCargoHoldInEurope(state, gameData, unitIndex, h) < 0) {
-                            break; // Boycotted cargo stays aboard
-                        }
-                    } else {
-                        // Automated trade route unloads directly into colony without prompting
-                        Colony::unloadCargoFromCarrier(*col, state, unitIndex, h, &gameData);
-                    }
-                }
-            }
-        }
-
-        // Step 2: Load requested cargoes
-        if (isEurope) {
-            for (int lSlot = 0; lSlot < static_cast<int>(entry.loadingSize); ++lSlot) {
-                buyCargoInEurope(state, gameData, unitIndex, entry.getLoadCargo(lSlot));
-            }
-        } else {
-            const int capacity = Colony::getCarrierCargoCapacity(unit->type, &gameData);
-            const auto nation = static_cast<Colonize::Nation>(unit->owner);
-            while (true) {
-                int bestCargo = -1;
-                int bestScore = 0;
-                for (int lSlot = 0; lSlot < static_cast<int>(entry.loadingSize); ++lSlot) {
-                    const uint8_t cargo = entry.getLoadCargo(lSlot);
-                    if (cargo >= 16) continue;
-                    const int stockQty = col->stock[cargo];
-                    if (stockQty <= 0) continue;
-                    if (!canUnitLoadCargoIntoHold(*unit, capacity, cargo)) continue;
-                    const int price = (cargo == 0) ? 1 : static_cast<int>(state.getEuroPrice(nation, static_cast<Colonize::CargoType>(cargo)));
-                    const int score = std::min(100, stockQty) * std::max(1, price);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestCargo = cargo;
-                    }
-                }
-                if (bestCargo < 0) break;
-
-                if (!Colony::transferCargoToCarrier(*col, state, bestCargo, unitIndex, -1, &gameData)) {
-                    break;
-                }
-            }
-        }
-
-        // Step 3: Advance stop cyclically and check single-port @ROUTELOOP
-        const int nextStop = (activeStop + 1) % static_cast<int>(route->entries);
-        unit->setTradeRouteStopIndex(static_cast<uint8_t>(nextStop));
-
-        if (hasOnlySingleDistinctPort(*route)) {
-            unit->order = UnitActionSystem::kOrderNone;
-            res.routeLoopTriggered = true;
-            return false;
-        }
-        return true;
-    };
-
-    const uint16_t initialDest = route->entry[stopIdx].destination;
-    if (isUnitAtDestination(state, *unit, initialDest)) {
-        if (!processCurrentStop(stopIdx)) {
-            return res;
-        }
-        stopIdx = unit->getTradeRouteStopIndex();
-    }
-
-    // Move toward current stopIdx destination
-    const uint16_t targetDest = route->entry[stopIdx].destination;
-    if (targetDest == Colonize::TRADE_ROUTE_DEST_EUROPE) {
-        if (state.isRevolution()) {
-            unit->order = UnitActionSystem::kOrderNone;
-            res.revolutionBlockedEurope = true;
-            return res;
-        }
-        if (unit->isInEuropeOrTransit()) {
-            return res;
-        }
-        if (MovementSystem::isSeaLane(state, unit->x, unit->y)) {
-            MovementSystem::sendShipToEurope(state, gameData, unitIndex, /*preserveTradeRoute=*/true);
-            return res;
-        }
-        const SDL_Point seaLane = findNearestReachableSeaLane(state, gameData, *unit, unit->x, unit->y);
-        if (seaLane.x < 0) {
-            unit->order = UnitActionSystem::kOrderNone;
-            return res;
-        }
-        unit->setGotoTarget(static_cast<uint8_t>(seaLane.x), static_cast<uint8_t>(seaLane.y));
-        auto path = MovementSystem::findPath(state, gameData, *unit, seaLane.x, seaLane.y);
-        if (path.empty()) {
-            unit->order = UnitActionSystem::kOrderNone;
-            return res;
-        }
-        size_t stepIdx = 0;
-        while (stepIdx < path.size() && MovementSystem::hasMovesRemaining(gameData, *unit)) {
-            const auto step = path[stepIdx];
-            auto mres = MovementSystem::executeMove(state, gameData, unitIndex, step.x, step.y);
-            unit = state.getUnit(unitIndex);
-            if (!unit || unit->type == 0xFF) return res;
-            if (mres.status != MoveResultStatus::Success &&
-                mres.status != MoveResultStatus::LostCityDiscovered) {
-                unit->order = UnitActionSystem::kOrderNone;
-                return res;
-            }
-            res.tileX = unit->x;
-            res.tileY = unit->y;
+    if (!unit->isInEuropeOrTransit()) {
+        const uint16_t targetDest = route->entry[stopIdx].destination;
+        if (targetDest == Colonize::TRADE_ROUTE_DEST_EUROPE) {
             if (MovementSystem::isSeaLane(state, unit->x, unit->y)) {
                 MovementSystem::sendShipToEurope(state, gameData, unitIndex, /*preserveTradeRoute=*/true);
                 return res;
             }
-            stepIdx++;
+        } else {
+            const auto* destCol = state.getColony(targetDest);
+            if (destCol && destCol->nation == unit->owner &&
+                unit->x == destCol->x && unit->y == destCol->y) {
+                processTradeRouteStop(state, gameData, unitIndex, *route, stopIdx, res);
+            }
         }
-        unit = state.getUnit(unitIndex);
-        if (unit && unit->order == UnitActionSystem::kOrderTradeRoute && !unit->isInEuropeOrTransit()) {
-            unit->moves = static_cast<uint8_t>(MovementSystem::getMaxSubPoints(gameData, unit->type));
-        }
-        return res;
     }
 
-    // Target is a Colony
-    const auto* destCol = state.getColony(targetDest);
-    if (!destCol || destCol->nation != unit->owner) {
-        unit->order = UnitActionSystem::kOrderNone;
-        return res;
+    unit = state.getUnit(unitIndex);
+    if (unit && unit->order == UnitActionSystem::kOrderTradeRoute && !unit->isInEuropeOrTransit()) {
+        unit->moves = static_cast<uint8_t>(MovementSystem::getMaxSubPoints(gameData, *unit, state));
+    }
+    return res;
+}
+
+TradeRouteExecResult TradeRouteSystem::executeUnitTradeRoute(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex,
+    bool forceUpdateTarget
+) {
+    TradeRouteMovePlan plan = prepareUnitTradeRouteMove(state, gameData, unitIndex, forceUpdateTarget);
+    if (plan.path.empty()) {
+        return plan.execResult;
     }
 
-    if (unit->isInEuropeOrTransit() && unit->getEuropeTransitState() == Colonize::EuropeTransitState::InPort) {
-        SDL_Point entryTile = findNearestReachableSeaLane(state, gameData, *unit, destCol->x, destCol->y);
-        if (entryTile.x < 0) {
-            entryTile = {Colonize::MAP_WIDTH - 2, destCol->y};
-        }
-        unit->setGotoTarget(static_cast<uint8_t>(entryTile.x), static_cast<uint8_t>(entryTile.y));
-        MovementSystem::sendShipToAmerica(state, gameData, unitIndex, entryTile.x, entryTile.y);
-        return res;
-    }
-
-    if (forceUpdateTarget || state.getColonyAt(unit->x, unit->y) != nullptr ||
-        unit->getGotoX() != destCol->x || unit->getGotoY() != destCol->y) {
-        unit->setGotoTarget(destCol->x, destCol->y);
-    }
-
-    auto path = MovementSystem::findPath(state, gameData, *unit, destCol->x, destCol->y);
-    if (path.empty()) {
-        unit->order = UnitActionSystem::kOrderNone;
-        return res;
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) {
+        return plan.execResult;
     }
 
     size_t stepIdx = 0;
-    while (stepIdx < path.size() && MovementSystem::hasMovesRemaining(gameData, *unit)) {
-        const auto step = path[stepIdx];
+    bool blocked = false;
+    while (stepIdx < plan.path.size() && MovementSystem::hasMovesRemaining(gameData, *unit, state)) {
+        const auto step = plan.path[stepIdx];
         auto mres = MovementSystem::executeMove(state, gameData, unitIndex, step.x, step.y);
         unit = state.getUnit(unitIndex);
-        if (!unit || unit->type == 0xFF) return res;
+        if (!unit || unit->type == 0xFF) return plan.execResult;
         if (mres.status != MoveResultStatus::Success &&
             mres.status != MoveResultStatus::LostCityDiscovered) {
-            unit->order = UnitActionSystem::kOrderNone;
-            return res;
+            blocked = true;
+            break;
         }
-        res.tileX = unit->x;
-        res.tileY = unit->y;
-        if (unit->x == destCol->x && unit->y == destCol->y) {
-            processCurrentStop(stopIdx);
+        plan.execResult.tileX = unit->x;
+        plan.execResult.tileY = unit->y;
+        if (plan.sailingToEurope && MovementSystem::isSeaLane(state, unit->x, unit->y)) {
+            break;
+        }
+        if (!plan.sailingToEurope && unit->x == plan.targetX && unit->y == plan.targetY) {
             break;
         }
         stepIdx++;
     }
 
-    unit = state.getUnit(unitIndex);
-    if (unit && unit->order == UnitActionSystem::kOrderTradeRoute && !unit->isInEuropeOrTransit()) {
-        unit->moves = static_cast<uint8_t>(MovementSystem::getMaxSubPoints(gameData, unit->type));
-    }
-    return res;
+    return completeUnitTradeRouteArrival(state, gameData, unitIndex, blocked);
 }
 
 std::vector<TradeRouteExecResult> TradeRouteSystem::advanceTradeRouteUnits(
     GameState& state,
-    const Colonize::GameData& gameData
+    const Colonize::GameData& gameData,
+    bool includeHuman
 ) {
     std::vector<TradeRouteExecResult> results;
+    const int humanNation = state.getHumanPlayerIndex();
     const size_t unitCount = state.getUnits().size();
     for (size_t i = 0; i < unitCount; ++i) {
         const auto& u = state.getUnits()[i];
         if (u.type != 0xFF && u.order == UnitActionSystem::kOrderTradeRoute) {
+            if (!includeHuman && humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation)) {
+                continue;
+            }
             auto r = executeUnitTradeRoute(state, gameData, static_cast<int>(i), false);
             if (r.routeLoopTriggered || r.revolutionBlockedEurope) {
                 results.push_back(r);
@@ -1076,11 +1165,12 @@ int TradeRouteSystem::autoLoadBestCargoAtColony(
 
     const auto nation = static_cast<Colonize::Nation>(unit->owner);
     const int capacity = Colony::getCarrierCargoCapacity(unit->type, &gameData);
+    const int usedHolds = MovementSystem::getTotalUsedHolds(state, gameData, unitIndex);
     int bestCargo = -1;
     int bestScore = 0;
     for (int c = 0; c < Colonize::NUM_CARGO_TYPES; ++c) {
         if (col->stock[c] <= 0) continue;
-        if (!canUnitLoadCargoIntoHold(*unit, capacity, static_cast<uint8_t>(c))) continue;
+        if (!canUnitLoadCargoIntoHold(*unit, capacity, usedHolds, static_cast<uint8_t>(c))) continue;
         int weight = (c == 0) ? 16 : static_cast<int>(state.getEuroPrice(nation, static_cast<Colonize::CargoType>(c))) * 16;
         if (c == static_cast<int>(Colonize::CargoType::Muskets) ||
             c == static_cast<int>(Colonize::CargoType::Tools)) {
@@ -1113,7 +1203,8 @@ int TradeRouteSystem::findBestHoldToUnloadAtColony(
     const auto nation = static_cast<Colonize::Nation>(unit->owner);
     int bestSlot = -1;
     int bestScore = -1;
-    for (int s = 0; s < 6; ++s) {
+    const int activeHolds = unit->getActiveCommodityHoldCount();
+    for (int s = 0; s < activeHolds; ++s) {
         if (unit->cargoHold[s] == 0) continue;
         const uint8_t c = unit->getCargoItem(s);
         int weight = (c == 0) ? 16 : static_cast<int>(state.getEuroPrice(nation, static_cast<Colonize::CargoType>(c))) * 16;
@@ -1134,21 +1225,18 @@ int TradeRouteSystem::findBestHoldToUnloadAtColony(
 
 bool TradeRouteSystem::dumpCargoHoldOverboard(
     GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     int unitIndex,
     int holdSlot
 ) {
     auto* unit = state.getUnit(unitIndex);
-    if (!unit || unit->type == 0xFF || holdSlot < 0 || holdSlot >= 6) {
+    if (!unit || unit->type == 0xFF || holdSlot < 0 || holdSlot >= unit->getActiveCommodityHoldCount()) {
         return false;
     }
     if (unit->cargoHold[holdSlot] == 0) {
         return false;
     }
-    unit->cargoHold[holdSlot] = 0;
-    unit->setCargoItem(holdSlot, 0);
-    MovementSystem::recalculateHoldsOccupied(state, gameData, unitIndex);
-    return true;
+    return unit->removeCommodityHoldSlot(holdSlot);
 }
 
 } // namespace Viceroy

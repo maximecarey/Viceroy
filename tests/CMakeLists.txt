@@ -294,6 +294,61 @@ target_include_directories(trade_route_tests
 add_test(NAME trade_route_system_test COMMAND trade_route_tests)
 set_tests_properties(trade_route_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
+add_executable(ai_tests
+    test_ai_system.cpp
+)
+
+target_link_libraries(ai_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(ai_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game/ai
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME ai_system_test COMMAND ai_tests)
+set_tests_properties(ai_system_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
+add_executable(new_game_setup_tests
+    test_new_game_setup.cpp
+)
+
+target_link_libraries(new_game_setup_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(new_game_setup_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME new_game_setup_test COMMAND new_game_setup_tests)
+set_tests_properties(new_game_setup_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
 
 
 

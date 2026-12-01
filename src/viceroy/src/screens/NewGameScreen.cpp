@@ -1,6 +1,7 @@
 #include "screens/NewGameScreen.h"
 #include "screens/GameScreen.h"
 #include "GameState.h"
+#include "game/NewGameSetupSystem.h"
 #include "AssetManager.h"
 #include "DialogRenderer.h"
 #include "RenderUtils.h"
@@ -708,16 +709,32 @@ void NewGameScreen::completeSetup() {
     
     // Create the game state
     auto gameState = GameState::createNewGame(_difficulty, _nation, _leaderName);
+    gameState->setGameData(getGameData().get());
 
-    if (_gameType == NewGameType::America) {
+    const bool isAmericaMap = (_gameType == NewGameType::America);
+    if (isAmericaMap) {
         Colonize::Map americaMap;
-        const std::string mapPath = getAssetsPath() + "AMER2.MP";
+        std::string mapPath = getAssetsPath();
+        if (!mapPath.empty() && mapPath.back() != '/' && mapPath.back() != '\\') {
+            mapPath += '/';
+        }
+        mapPath += "AMER2.MP";
         if (!americaMap.load(mapPath)) {
             std::cerr << "Failed to load America scenario map: " << mapPath << std::endl;
         } else {
-            gameState->getMapData() = americaMap.toSaveGameMapData();
-            gameState->setViewport(34, 20);
+            gameState->getHeader().isRandomMap = 0;
+            gameState->setMapData(americaMap.toSaveGameMapData());
+            gameState->recomputeTailConnectivity();
         }
+    } else {
+        gameState->getHeader().isRandomMap = 1;
+        gameState->recomputeTailConnectivity();
+    }
+
+    if (getGameData()) {
+        NewGameSetupSystem::initializeStartingExpeditions(*gameState, *getGameData(), isAmericaMap);
+    } else {
+        gameState->refreshDosSummaryTables(nullptr);
     }
     
     // Push the game screen - it takes ownership of the game state

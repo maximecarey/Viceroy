@@ -3,15 +3,15 @@
 **Target Milestone:** Post-1.0 Release  
 **Status:** Design Specification (Initial Architecture & Open Questions)
 
-This specification defines Viceroy's planned **non-destructive extension framework** for augmenting or overriding original Colonization text/script assets (`GAME.TXT`, `MENU.TXT`, `LABELS.TXT`, `NAMES.TXT`, `PEDIA.TXT`, `COLONY.TXT`) without modifying the original game files, alongside binary savegame (`.SAV`) persistence mechanisms for extended gameplay options and state.
+This specification defines Viceroy's planned **non-destructive extension framework** for augmenting or overriding original Colonization text/script assets (`GAME.TXT`, `MENU.TXT`, `LABELS.TXT`, `NAMES.TXT`, `PEDIA.TXT`, `COLONY.TXT`) without modifying the original game files, alongside classic-compatible `.SAV` extensions, save slot management beyond 10 slots, and a versioned native save format for maps exceeding classic MS-DOS limits (`> 227×255`).
 
 ---
 
 ## 1. Purpose & Asset Sanctity Principles
 
 1. **Zero Modification of Original Game Assets:** Original DOS files shipped under `assets/` (`GAME.TXT`, `MENU.TXT`, `LABELS.TXT`, `NAMES.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`, palettes, sprite sheets) must remain untouched on disk so vanilla MS-DOS assets can be verified byte-for-byte or swapped cleanly between installations.
-2. **Data-Driven Extension for Viceroy Features:** Post-1.0 features that expose new options, menus, labels, or mechanics (for example, new checkboxes in `@GAMEOPTIONS`, new `View` menu presets, or extended simulation toggles such as raised unit/colony caps) should integrate cleanly into `Colonize::GameData` ([GameData.cpp](file:///Users/maxime/Projects/Viceroy/src/colonize/src/GameData.cpp)) and `Colonize::TextParser` ([TextParser.h](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/TextParser.h)) rather than hardcoding text or fallback definitions in C++.
-3. **Classic `.SAV` Compatibility:** Extended savegame state stored in `.SAV` files must remain explicitly identifiable via a magic tag and must never corrupt standard MS-DOS savegame layouts when loaded by classic `VICEROY.EXE` or when reading vanilla `.SAV` files that lack extension data.
+2. **Data-Driven Extension for Viceroy Features:** Post-1.0 features that expose new options, menus, labels, or mechanics (for example, new checkboxes in `@GAMEOPTIONS`, new `View` menu presets, or extended simulation toggles such as raised unit/colony caps) should integrate cleanly into `Colonize::GameData` ([GameData.cpp](../src/colonize/src/GameData.cpp)) and `Colonize::TextParser` ([TextParser.h](../src/colonize/include/colonize/TextParser.h)) rather than hardcoding text or fallback definitions in C++.
+3. **Classic `.SAV` Compatibility vs. Explicit Native Format Break:** Standard campaigns up to `227×255` using `.SAV` extensions must keep extended state explicitly identifiable via a magic tag and never corrupt standard MS-DOS layouts when reading vanilla `.SAV` files. Features that exceed binary MS-DOS limits—specifically maps larger than `227×255` or widened `> 8`-bit entity coordinates/indices—will intentionally use an explicit, versioned Viceroy native save format rather than silently breaking DOS `.SAV` compatibility.
 
 ---
 
@@ -57,14 +57,13 @@ Before writing any flag into `.SAV`, extended options must be partitioned clearl
 - **Per-Campaign / Per-Save Rules & State (inside `.SAV`):** Gameplay rules or world flags tied to a specific match—such as extended unit/colony caps (`MAX_UNITS` / `MAX_COLONIES` overrides), custom ruleset toggles enabled for that campaign, or extended simulation counters—must persist with the savegame.
 
 ### 3.2 Candidate `.SAV` Extension Storage Mechanisms
-Based on the current binary layout in [SaveGame.h](file:///Users/maxime/Projects/Viceroy/src/colonize/include/colonize/SaveGame.h) and sequential loader in [SaveGame.cpp](file:///Users/maxime/Projects/Viceroy/src/colonize/src/SaveGame.cpp), two primary storage strategies (plus a hybrid) are under evaluation:
+Based on the current binary layout in [SaveGame.h](../src/colonize/include/colonize/SaveGame.h) and sequential loader in [SaveGame.cpp](../src/colonize/src/SaveGame.cpp), two primary storage strategies (plus a hybrid) are under evaluation:
 
-1. **Option A — In-Place Reserved Padding & Unused Bits:**
-   - Existing binary structs contain unused space:
-     - `TailData::reservedPadding[19]` (`0x20A..0x21C`, 19 zero-filled bytes inside the 614-byte `TailData` struct).
-     - Unused bitfields such as `GameOptions::unknown7` (`7` bits) and `ColonyReportOptions::unused` (`6` bits), provided MS-DOS `VICEROY.EXE` does not repurpose them internally.
+1. **Option A — In-Place Unused Header Bits:**
+   - All 614 bytes of `TailData` are occupied by live MS-DOS DGROUP globals (there is no reserved padding), and `GameOptions` bits `0..6` carry active DOS revolution/state flags (`revolutionActive`..`dosRevFlag6`).
+   - Only `ColonyReportOptions::unused` (`6` bits) remains unused in packed header structs, provided MS-DOS `VICEROY.EXE` does not repurpose those bits internally.
    - *Pros:* Preserves exact classic `.SAV` byte length (`sizeof(TradeRouteData) * 12` trailing block unchanged).
-   - *Cons:* Tightly bounded (`<= 19` bytes in `TailData::reservedPadding`), cannot store variable-length data, and risks colliding with undocumented DOS fields unless verified against `VICEROY.EXE`.
+   - *Cons:* Severely bounded (`6` bits total in `ColonyReportOptions::unused`), cannot store variable-length data, and risks colliding with undocumented DOS usage unless verified against `VICEROY.EXE`.
 
 2. **Option B — Magic-Tagged Appended Trailer Chunk:**
    - Appends a self-describing extension container immediately after the standard `TradeRouteData[12]` (`888` bytes) block at the end of `.SAV`:
@@ -76,6 +75,23 @@ Based on the current binary layout in [SaveGame.h](file:///Users/maxime/Projects
 3. **Option C — Hybrid Strategy:**
    - Always keep vanilla `.SAV` byte-identical when no campaign extensions are active; write the magic-tagged trailer chunk (and/or a lightweight detection flag if verified safe) only when extended campaign data needs persistence.
 
+### 3.3 Unlimited Save Slots (Beyond Classic 10-Slot Limit)
+Classic `VICEROY.EXE` restricts saving and loading to 10 fixed filenames (`COLONY00.SAV`–`COLONY09.SAV`). Post-1.0 save management will remove that cap while staying compatible with classic files:
+- **Paginated / Scrollable Save Browser:** Extend the Load and Save UI (`SaveSlotEnumerator` / `GameScreenDialogs`, via `*.EXT` layout/dialog definitions) beyond 10 fixed slots to support scrolling/pagination, user-defined save labels or expanded numbering, deletion/confirmation prompts, and rotating autosave slots.
+- **Classic Slot Coexistence:** Continue scanning and loading `COLONY00.SAV`–`COLONY09.SAV` alongside additional Viceroy save files stored cleanly in a dedicated save directory (or expanded naming pattern) without crowding original asset folders.
+
+### 3.4 Native Extended Save Format & Large Maps (`> 227×255`)
+While runtime `MapData` already supports dynamic map sizing up to `MAX_MAP_WIDTH = 227` × `MAX_MAP_HEIGHT = 255` with MS-DOS `.SAV` compatibility, pushing past `227×255` inherently breaks classic DOS `.SAV` binary compatibility due to four structural constraints in [SaveGame.h](../src/colonize/include/colonize/SaveGame.h):
+- **`uint8_t` Coordinates Everywhere:** `UnitData::x`/`y`, `UnitData::gotoX`/`gotoY`, `ColonyData::x`/`y`, `TribeData::x`/`y`, and `IndianRelationsData::capitalX`/`capitalY` are all 1-byte unsigned integers (`0..255`).
+- **Overloaded `EuropeTransitState` X Sentinels:** `UnitData::x` values `228..247` represent in-Europe and High Seas transit states, reserving `x <= 227` (`MAX_MAP_WIDTH = 227`) for physical world tiles.
+- **Fixed-Size Connectivity & Summary Arrays:** `TailData::seaCoarseConnectivity[15][18]` and `landCoarseConnectivity[15][18]` cover 4×4 coarse cells for classic-scale grids, while `StuffData` uses `uint8_t` counts and `UnitData::homeSettlementIdx` is `int8_t` (`<= 127` settlements).
+- **Hardware Texture Limits:** `MapViewportWidget` and `MapViewer` currently render a single `mapW * 16 × mapH * 16` master texture, hitting `4096×4096` GPU texture caps once a map reaches `256` tiles on an axis.
+
+Planned solution:
+- **Versioned Native Format (e.g., `.VSV`):** Introduce an explicit magic-tagged, self-describing Viceroy save container with `uint16_t` map dimensions and entity coordinates, a dedicated `EuropeTransitState` field (eliminating `x >= 228` sentinels), dynamically sized coarse connectivity/continent tables, and widened `uint16_t` / `int16_t` / `uint32_t` counts and indices for `> 127` settlements/units.
+- **Dual-Format Coexistence:** Keep byte-exact classic `.SAV` import/export intact for vanilla `<= 227×255` campaigns; automatically select the native format whenever a campaign uses larger maps or extended entity caps.
+- **Chunked Map Texture Caching:** Refactor `MapViewportWidget` and `MapViewer` from one monolithic master texture to chunked/tiled GPU textures so multi-hundred-tile maps render cleanly without exceeding GPU texture dimensions.
+
 ---
 
 ## 4. Open Design Questions (To Finalize Before Implementation)
@@ -85,7 +101,10 @@ Based on the current binary layout in [SaveGame.h](file:///Users/maxime/Projects
 2. **Symbolic Action / Option Binding:**
    - Adding lines blindly to `@GAMEOPTIONS` or `@VIEW` relies on fragile numeric offsets (`optIdx == 10`). Should `.EXT` options carry an explicit symbolic identifier (e.g., `@id=smooth_zoom` or `@action=...`) parsed by `TextParser` so C++ handlers bind by name rather than brittle array index?
 3. **MS-DOS `VICEROY.EXE` Compatibility Testing (via DOSBox-X):**
-   - Before writing into `TailData::reservedPadding[19]` or appending a trailer after `TradeRouteData[12]`, verify in live MS-DOS `VICEROY.EXE` via DOSBox-X whether `VICEROY.EXE` validates `TailData::checksum`, reads fixed file lengths, or cleanly ignores bytes appended past `TradeRouteData[12]`.
+   - Before using `ColonyReportOptions::unused` (`6` bits) or appending a trailer after `TradeRouteData[12]`, verify in live MS-DOS `VICEROY.EXE` via DOSBox-X whether `VICEROY.EXE` checks exact file length or cleanly ignores bytes appended past `TradeRouteData[12]`, and whether `ColonyReportOptions::unused` is safe.
 4. **Overlay Layering & Scope:**
    - Should Viceroy support a single flat `*.EXT` per file (built-in engine extensions), or an ordered overlay stack (built-in `*.EXT` + scenario/user override directory)?
    - Should future phases extend non-destructive overrides to binary graphics/audio containers (`.SS`, `.PIK`, `.FF`) or stay scoped to structured text/table definitions first?
+5. **Save Directory Layout & Native Large-Map Format Naming:**
+   - For `> 10` saves, what directory layout and filename convention best keeps user campaigns cleanly separated from read-only `assets/COLONY00..09.SAV` fixtures while keeping classic slot numbering intuitive?
+   - Should large-map (`> 227×255`) saves use a distinct file extension (such as `.VSV`) to signal the intentional DOS `.SAV` compatibility break explicitly, or reuse `.SAV` with an alternative magic header that `SaveSlotEnumerator` filters cleanly from MS-DOS builds?

@@ -5,6 +5,7 @@
 #include "game/MovementSystem.h"
 #include "game/FogOfWarSystem.h"
 #include "game/TradeRouteSystem.h"
+#include "game/ai/AITurnManager.h"
 #include "models/Colony.h"
 #include <algorithm>
 #include <cstring>
@@ -52,6 +53,16 @@ bool TurnSystem::hasMovableUnits(const GameState& state, const Colonize::GameDat
 TurnExecutionResult TurnSystem::advanceTurn(
     GameState& state,
     const Colonize::GameData& gameData
+) {
+    return advanceTurn(state, gameData, nullptr);
+}
+
+TurnExecutionResult TurnSystem::advanceTurn(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    AI::AITurnManager* aiManager,
+    bool deferHumanAutoMoves,
+    bool deferAITurn
 ) {
     TurnExecutionResult result;
     const int humanNation = state.getHumanPlayerIndex();
@@ -435,6 +446,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         col.stock[s] = 50;
                         state.setGold(nat, state.getGold(nat) + static_cast<uint32_t>(netRevenue));
                         state.setTradeGold(nat, cargoType, state.getTradeGold(nat, cargoType) + grossRevenue);
+                        auto& nationData = state.getNation(col.nation);
+                        nationData.kingRefTaxPool += tax;
+                        nationData.netTradeRevenue += netRevenue;
                         TradeRouteSystem::applyMarketVolumeDrift(state, gameData, nat, cargoType, exportAmount);
 
                         if (isHumanColony) {
@@ -551,7 +565,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
     }
 
-    UnitActionSystem::advanceTurnUnits(state, gameData);
+    UnitActionSystem::advanceTurnUnits(state, gameData, !deferHumanAutoMoves);
 
     // Transatlantic Voyages Progression (Story 3.2)
     for (size_t i = 0; i < state.getUnits().size(); ++i) {
@@ -618,10 +632,10 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     prefX = state.getLastSeaLaneX(nation);
                     prefY = state.getLastSeaLaneY(nation);
                 }
-                if (prefX < 0 || prefX >= Colonize::MAP_WIDTH || prefY < 0 || prefY >= Colonize::MAP_HEIGHT ||
+                if (prefX < 0 || prefX >= state.getMapWidth() || prefY < 0 || prefY >= state.getMapHeight() ||
                     (prefX == 0 && prefY == 0)) {
-                    prefX = Colonize::MAP_WIDTH - 2;
-                    prefY = Colonize::MAP_HEIGHT / 2;
+                    prefX = state.getMapWidth() - 2;
+                    prefY = state.getMapHeight() / 2;
                 }
                 const SDL_Point arrival = MovementSystem::findHighSeasArrivalTile(state, u.owner, prefX, prefY);
                 auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
@@ -642,7 +656,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
     }
 
     // Automated Trade Route execution (runs after unit move refresh and transatlantic arrivals)
-    auto routeResults = TradeRouteSystem::advanceTradeRouteUnits(state, gameData);
+    auto routeResults = TradeRouteSystem::advanceTradeRouteUnits(state, gameData, !deferHumanAutoMoves);
     for (const auto& r : routeResults) {
         const auto* u = state.getUnit(r.unitIndex);
         if (!u || static_cast<int>(u->owner) != humanNation) continue;
@@ -671,6 +685,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
         auto nation = static_cast<Colonize::Nation>(n);
         uint16_t currentCrosses = state.getCrosses(nation);
         uint16_t required = 10 + state.getRecruitCount(nation) * 10;
+        state.getNation(n).crossesNeeded = static_cast<int16_t>(required);
         while (currentCrosses >= required) {
             currentCrosses -= required;
             state.setCrosses(nation, currentCrosses);
@@ -707,6 +722,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             state.setRecruit(nation, 2, newCandidate);
 
             required = 10 + state.getRecruitCount(nation) * 10;
+            state.getNation(n).crossesNeeded = static_cast<int16_t>(required);
         }
 
         // Thomas Paine: Generates national Liberty Bells equal to current tax rate each turn
@@ -752,24 +768,35 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
         }
 
+        const uint8_t revPct = static_cast<uint8_t>(std::clamp(state.calculateRebelSentiment(nation), 0, 100));
+        state.getNation(n).rebelPercent = revPct;
+        if (n == humanNation) {
+            state.getHeader().rebelSentimentPercent = static_cast<int16_t>(revPct);
+        }
+
         // Story 7.2: King REF scaling before revolution
         if (!state.isRevolution() && static_cast<int>(nation) == humanNation) {
             uint32_t currentBells = state.getLibertyBellsTotal(nation);
             uint32_t lastBells = state.getLastKingBuyBells();
             if (currentBells >= lastBells + 100) {
-                // Add unit to Royal Expeditionary Force:
-                // 0: Regulars, 1: Cavalry, 2: Artillery, 3: Man-O-War
-                static int cycle = 0;
-                int unitChoice = (cycle % 10 < 5) ? 0 : ((cycle % 10 < 8) ? 1 : ((cycle % 10 == 8) ? 2 : 3));
-                cycle++;
+                // Add unit to Royal Expeditionary Force deterministically from bell step:
+                // 0: Regulars, 1: Cavalry, 2: Man-O-War, 3: Artillery
+                const int step = static_cast<int>((lastBells / 100) % 10);
+                const int unitChoice = (step < 5) ? 0 : ((step < 8) ? 1 : ((step == 8) ? 3 : 2));
                 state.setExpeditionaryForce(unitChoice, state.getExpeditionaryForce(unitChoice) + 1);
                 state.setLastKingBuyBells(currentBells);
 
                 TurnAlert alert;
                 alert.kind = TurnAlertKind::KingBuyForce;
                 alert.dialogName = "KINGBUY";
-                static const char* kUnitNames[] = { "Royal Regulars", "Royal Cavalry", "Artillery", "Man-O'-War" };
-                alert.placeholderString0 = kUnitNames[unitChoice];
+                static constexpr Colonize::UnitType kRefTypes[4] = {
+                    Colonize::UnitType::ToryRegular,
+                    Colonize::UnitType::ToryCavalry,
+                    Colonize::UnitType::ManOWar,
+                    Colonize::UnitType::Artillery
+                };
+                const auto* unitInfo = gameData.getUnitByIndex(static_cast<int>(kRefTypes[unitChoice]));
+                alert.placeholderString0 = unitInfo ? unitInfo->name : "";
                 result.alerts.push_back(alert);
             }
         }
@@ -865,6 +892,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         cc.y = spawnY;
                         state.addUnit(cc);
                     }
+                    state.setInterventionForce(0, state.getInterventionForce(0) + 2);
+                    state.setInterventionForce(1, state.getInterventionForce(1) + 2);
+                    state.setInterventionForce(2, state.getInterventionForce(2) + 2);
                 }
             } else {
                 // Post-intervention bells score +1 point each
@@ -885,7 +915,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
                         u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
                         ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-                          u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.unk04 != 0)) {
+                          u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.royalFlags != 0)) {
                         refUnitsOnMap++;
                     }
                 }
@@ -913,7 +943,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     for (int dir = 0; dir < 8; ++dir) {
                         int nx = targetCol.x + dx[dir];
                         int ny = targetCol.y + dy[dir];
-                        if (nx < 0 || ny < 0 || nx >= Colonize::MAP_WIDTH || ny >= Colonize::MAP_HEIGHT) continue;
+                        if (nx < 0 || ny < 0 || nx >= state.getMapWidth() || ny >= state.getMapHeight()) continue;
                         if (MovementSystem::isWaterTile(state, nx, ny)) {
                             if (waterX < 0) { waterX = nx; waterY = ny; }
                         } else {
@@ -926,26 +956,26 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
                     int landRegulars = std::min(4, static_cast<int>(state.getExpeditionaryForce(0)));
                     int landCavalry = std::min(2, static_cast<int>(state.getExpeditionaryForce(1)));
-                    int landArtillery = std::min(1, static_cast<int>(state.getExpeditionaryForce(2)));
-                    int landMoW = std::min(1, static_cast<int>(state.getExpeditionaryForce(3)));
+                    int landMoW = std::min(1, static_cast<int>(state.getExpeditionaryForce(2)));
+                    int landArtillery = std::min(1, static_cast<int>(state.getExpeditionaryForce(3)));
 
                     if (refPoolTotal <= 6) {
                         landRegulars = state.getExpeditionaryForce(0);
                         landCavalry = state.getExpeditionaryForce(1);
-                        landArtillery = state.getExpeditionaryForce(2);
-                        landMoW = state.getExpeditionaryForce(3);
+                        landMoW = state.getExpeditionaryForce(2);
+                        landArtillery = state.getExpeditionaryForce(3);
                     }
 
                     state.setExpeditionaryForce(0, state.getExpeditionaryForce(0) - landRegulars);
                     state.setExpeditionaryForce(1, state.getExpeditionaryForce(1) - landCavalry);
-                    state.setExpeditionaryForce(2, state.getExpeditionaryForce(2) - landArtillery);
-                    state.setExpeditionaryForce(3, state.getExpeditionaryForce(3) - landMoW);
+                    state.setExpeditionaryForce(2, state.getExpeditionaryForce(2) - landMoW);
+                    state.setExpeditionaryForce(3, state.getExpeditionaryForce(3) - landArtillery);
 
                     for (int m = 0; m < landMoW; ++m) {
                         Colonize::UnitData mow{};
                         mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
                         mow.owner = humanNation;
-                        mow.unk04 = 0xF;
+                        mow.royalFlags = 0xF;
                         mow.x = waterX;
                         mow.y = waterY;
                         state.addUnit(mow);
@@ -956,7 +986,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         reg.type = static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
                         reg.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
                         reg.owner = humanNation;
-                        reg.unk04 = 0xF;
+                        reg.royalFlags = 0xF;
                         reg.x = landX;
                         reg.y = landY;
                         state.addUnit(reg);
@@ -966,7 +996,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         cav.type = static_cast<uint8_t>(Colonize::UnitType::ToryCavalry);
                         cav.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
                         cav.owner = humanNation;
-                        cav.unk04 = 0xF;
+                        cav.royalFlags = 0xF;
                         cav.x = landX;
                         cav.y = landY;
                         state.addUnit(cav);
@@ -975,7 +1005,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         Colonize::UnitData art{};
                         art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
                         art.owner = humanNation;
-                        art.unk04 = 0xF;
+                        art.royalFlags = 0xF;
                         art.x = landX;
                         art.y = landY;
                         state.addUnit(art);
@@ -1008,7 +1038,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         for (int dir = 0; dir < 8; ++dir) {
                             int nx = col.x + dx[dir];
                             int ny = col.y + dy[dir];
-                            if (nx >= 0 && ny >= 0 && nx < Colonize::MAP_WIDTH && ny < Colonize::MAP_HEIGHT) {
+                            if (nx >= 0 && ny >= 0 && nx < state.getMapWidth() && ny < state.getMapHeight()) {
                                 if (!MovementSystem::isWaterTile(state, nx, ny)) {
                                     landX = nx;
                                     landY = ny;
@@ -1023,7 +1053,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                                 static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) :
                                 static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
                             militia.owner = humanNation;
-                            militia.unk04 = 0xF;
+                            militia.royalFlags = 0xF;
                             militia.x = landX;
                             militia.y = landY;
                             state.addUnit(militia);
@@ -1138,7 +1168,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
                             u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
                             ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-                              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.unk04 != 0)) {
+                              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.royalFlags != 0)) {
                             remainingRefUnits++;
                         }
                     }
@@ -1179,10 +1209,10 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
         // B. Discovery of Pacific Ocean milestone (Pacific water tile on western coast revealed)
         if (!state.getHeader().events.discoveryOfThePacificOcean) {
-            for (int y = 5; y < Colonize::MAP_HEIGHT - 3; ++y) {
+            for (int y = 5; y < state.getMapHeight() - 3; ++y) {
                 // Determine western ocean boundary on row y
                 int westOceanWidth = 0;
-                while (westOceanWidth < Colonize::MAP_WIDTH && MovementSystem::isWaterTile(state, westOceanWidth, y)) {
+                while (westOceanWidth < state.getMapWidth() && MovementSystem::isWaterTile(state, westOceanWidth, y)) {
                     westOceanWidth++;
                 }
                 for (int x = 0; x < westOceanWidth; ++x) {
@@ -1318,6 +1348,38 @@ TurnExecutionResult TurnSystem::advanceTurn(
     result.isAutumn = state.isAutumn();
     result.isGameOver = isGameOver(state);
 
+    if (aiManager != nullptr && !deferAITurn) {
+        AI::CollectingAIEventSink collector;
+        auto aiReport = aiManager->executeAITurn(state, gameData, &collector);
+        for (const auto& prompt : aiReport.prompts) {
+            TurnAlert aiAlert;
+            aiAlert.kind = TurnAlertKind::AIEvent;
+            aiAlert.dialogName = prompt.dialogName;
+            aiAlert.colonyIndex = prompt.colonyIndex;
+            aiAlert.targetUnitIndex = prompt.unitIndex;
+            if (prompt.colonyIndex >= 0) {
+                if (const auto* col = state.getColony(prompt.colonyIndex)) {
+                    aiAlert.tileX = col->x;
+                    aiAlert.tileY = col->y;
+                }
+            } else if (prompt.unitIndex >= 0) {
+                if (const auto* u = state.getUnit(prompt.unitIndex)) {
+                    if (!u->isInEuropeOrTransit()) {
+                        aiAlert.tileX = u->x;
+                        aiAlert.tileY = u->y;
+                    }
+                }
+            } else if (prompt.villageIndex >= 0 &&
+                       prompt.villageIndex < static_cast<int>(state.getTribes().size())) {
+                const auto& tr = state.getTribes()[prompt.villageIndex];
+                aiAlert.tileX = tr.x;
+                aiAlert.tileY = tr.y;
+            }
+            aiAlert.aiPrompt = prompt;
+            result.alerts.push_back(std::move(aiAlert));
+        }
+    }
+
     if (result.isGameOver) {
         TurnAlert alert;
         alert.kind = TurnAlertKind::GameOver;
@@ -1325,6 +1387,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
         alert.message = "The year limit has been reached.";
         result.alerts.push_back(alert);
     }
+
+    state.markDosStatsDirty(true);
+    state.refreshDosSummaryTables(&gameData);
 
     return result;
 }
@@ -1375,7 +1440,7 @@ std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
 }
 
 bool TurnSystem::isPacificOceanTile(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 5 || y >= Colonize::MAP_HEIGHT - 3) {
+    if (x < 0 || x >= state.getMapWidth() || y < 5 || y >= state.getMapHeight() - 3) {
         return false;
     }
     if (!MovementSystem::isWaterTile(state, x, y)) {

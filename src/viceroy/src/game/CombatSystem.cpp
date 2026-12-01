@@ -25,17 +25,8 @@ static bool isMilitaryLandUnit(uint8_t type) {
            t == Colonize::UnitType::MountedWarrior;
 }
 
-static bool isToryUnit(const Colonize::UnitData& u) {
-    const auto t = static_cast<Colonize::UnitType>(u.type);
-    if (t == Colonize::UnitType::ToryRegular || t == Colonize::UnitType::ToryCavalry) {
-        return true;
-    }
-    if ((t == Colonize::UnitType::Artillery ||
-         t == Colonize::UnitType::ManOWar) &&
-        (u.unk04 != 0)) {
-        return true;
-    }
-    return false;
+static bool isToryUnit(const GameState& state, const Colonize::UnitData& u) {
+    return UnitActionSystem::isREFUnit(state, u);
 }
 
 static const Colonize::TerrainType* getTerrainAtTile(
@@ -49,10 +40,10 @@ static const Colonize::TerrainType* getTerrainAtTile(
     if (!gameData) {
         return nullptr;
     }
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return nullptr;
     }
-    if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
+    if (tileY == 0 || tileY == gameState.getMapHeight() - 1) {
         if (!gameData->getOtherTerrain().empty()) {
             return &gameData->getOtherTerrain()[0]; // Arctic
         }
@@ -120,17 +111,39 @@ bool CombatSystem::isAtWar(const GameState& state, uint8_t nationA, uint8_t nati
     }
 
     if (nationA < Colonize::NUM_NATIONS && nationB < Colonize::NUM_NATIONS) {
-        const int humanIdx = state.getHumanPlayerIndex();
-        if (humanIdx >= 0) {
-            const auto humanNat = static_cast<uint8_t>(humanIdx);
-            if (nationA == humanNat) {
-                return state.getNationRelation(nationB) < 0;
-            }
-            if (nationB == humanNat) {
-                return state.getNationRelation(nationA) < 0;
-            }
+        const auto& natA = state.getNation(nationA);
+        const auto& natB = state.getNation(nationB);
+        const uint8_t relAB = natA.euroRelation[nationB];
+        const uint8_t relBA = natB.euroRelation[nationA];
+
+        // Active mutual peace treaty (0x40 on both) means not at war
+        if ((relAB & Colonize::kEuroRelPeaceTreaty) != 0 &&
+            (relBA & Colonize::kEuroRelPeaceTreaty) != 0) {
+            return false;
         }
-        return state.getNationRelation(nationB) < 0;
+
+        // Explicit MS-DOS war/hostility bits (0x02 hostile, 0x08 war intent, 0x10 King's war).
+        // Note: 0x80 is Privateer piracy suspicion (kEuroRelPiracy), NOT war.
+        constexpr uint8_t kWarBits =
+            Colonize::kEuroRelHostile | Colonize::kEuroRelWarIntent | Colonize::kEuroRelKingsWar;
+        if ((relAB & kWarBits) != 0 || (relBA & kWarBits) != 0) {
+            return true;
+        }
+
+        // Met on both sides (0x20) with neither active peace (0x40) nor broken-treaty flag (0x01)
+        if ((relAB & Colonize::kEuroRelMet) != 0 &&
+            (relBA & Colonize::kEuroRelMet) != 0 &&
+            (relAB & Colonize::kEuroRelPeaceTreaty) == 0 &&
+            (relBA & Colonize::kEuroRelPeaceTreaty) == 0 &&
+            (relAB & Colonize::kEuroRelBrokenTreaty) == 0 &&
+            (relBA & Colonize::kEuroRelBrokenTreaty) == 0) {
+            return true;
+        }
+
+        if ((state.getPlayer(nationA).diplomacy & (1 << nationB)) != 0 ||
+            (state.getPlayer(nationB).diplomacy & (1 << nationA)) != 0) {
+            return true;
+        }
     }
 
     return false;
@@ -153,9 +166,46 @@ void CombatSystem::setWar(GameState& state, uint8_t nationA, uint8_t nationB, bo
     }
 
     if (nationA < Colonize::NUM_NATIONS && nationB < Colonize::NUM_NATIONS) {
-        const int16_t rel = atWar ? -1 : 1;
-        state.setNationRelation(nationB, rel);
-        state.setNationRelation(nationA, rel);
+        auto& natA = state.getNation(nationA);
+        auto& natB = state.getNation(nationB);
+        constexpr uint8_t kClearWarBits =
+            Colonize::kEuroRelHostile | Colonize::kEuroRelWarIntent | Colonize::kEuroRelKingsWar;
+        if (atWar) {
+            constexpr uint8_t kClearNonWarBits =
+                Colonize::kEuroRelPeaceTreaty | Colonize::kEuroRelBrokenTreaty;
+            natA.euroRelation[nationB] = static_cast<uint8_t>(
+                (natA.euroRelation[nationB] & ~kClearNonWarBits) |
+                Colonize::kEuroRelHostile | Colonize::kEuroRelMet);
+            natB.euroRelation[nationA] = static_cast<uint8_t>(
+                (natB.euroRelation[nationA] & ~kClearNonWarBits) |
+                Colonize::kEuroRelHostile | Colonize::kEuroRelMet);
+            state.getPlayer(nationA).diplomacy |= static_cast<uint8_t>(1 << nationB);
+            state.getPlayer(nationB).diplomacy |= static_cast<uint8_t>(1 << nationA);
+        } else {
+            natA.euroRelation[nationB] = static_cast<uint8_t>(
+                (natA.euroRelation[nationB] & ~kClearWarBits) | Colonize::kEuroRelMet);
+            natB.euroRelation[nationA] = static_cast<uint8_t>(
+                (natB.euroRelation[nationA] & ~kClearWarBits) | Colonize::kEuroRelMet);
+            if ((natA.euroRelation[nationB] & Colonize::kEuroRelPeaceTreaty) == 0) {
+                natA.euroRelation[nationB] |= Colonize::kEuroRelBrokenTreaty;
+            }
+            if ((natB.euroRelation[nationA] & Colonize::kEuroRelPeaceTreaty) == 0) {
+                natB.euroRelation[nationA] |= Colonize::kEuroRelBrokenTreaty;
+            }
+            state.getPlayer(nationA).diplomacy &= static_cast<uint8_t>(~(1 << nationB));
+            state.getPlayer(nationB).diplomacy &= static_cast<uint8_t>(~(1 << nationA));
+        }
+
+        const int humanIdx = state.getHumanPlayerIndex();
+        if (humanIdx >= 0) {
+            const auto humanNat = static_cast<uint8_t>(humanIdx);
+            const int16_t rel = atWar ? 0 : static_cast<int16_t>(std::max<int>(1, state.getTurn()));
+            if (nationA == humanNat) {
+                state.setNationRelation(nationB, rel);
+            } else if (nationB == humanNat) {
+                state.setNationRelation(nationA, rel);
+            }
+        }
     }
 }
 
@@ -163,11 +213,50 @@ bool CombatSystem::hasPeaceTreaty(const GameState& state, uint8_t nationA, uint8
     if (nationA == nationB) {
         return true;
     }
-    return !isAtWar(state, nationA, nationB);
+    if (nationA >= Colonize::NUM_NATIONS || nationB >= Colonize::NUM_NATIONS) {
+        return !isAtWar(state, nationA, nationB);
+    }
+    if (isAtWar(state, nationA, nationB)) {
+        return false;
+    }
+    return (state.getNation(nationA).euroRelation[nationB] & Colonize::kEuroRelPeaceTreaty) != 0 &&
+           (state.getNation(nationB).euroRelation[nationA] & Colonize::kEuroRelPeaceTreaty) != 0;
 }
 
 void CombatSystem::setPeaceTreaty(GameState& state, uint8_t nationA, uint8_t nationB, bool hasTreaty) {
-    setWar(state, nationA, nationB, !hasTreaty);
+    if (nationA == nationB) {
+        return;
+    }
+    if (nationA >= Colonize::NUM_NATIONS || nationB >= Colonize::NUM_NATIONS) {
+        setWar(state, nationA, nationB, !hasTreaty);
+        return;
+    }
+    if (hasTreaty) {
+        setWar(state, nationA, nationB, false);
+        state.getNation(nationA).euroRelation[nationB] = static_cast<uint8_t>(
+            (state.getNation(nationA).euroRelation[nationB] & ~Colonize::kEuroRelBrokenTreaty) |
+            Colonize::kEuroRelPeaceTreaty | Colonize::kEuroRelMet);
+        state.getNation(nationB).euroRelation[nationA] = static_cast<uint8_t>(
+            (state.getNation(nationB).euroRelation[nationA] & ~Colonize::kEuroRelBrokenTreaty) |
+            Colonize::kEuroRelPeaceTreaty | Colonize::kEuroRelMet);
+        const int humanIdx = state.getHumanPlayerIndex();
+        if (humanIdx >= 0) {
+            const auto humanNat = static_cast<uint8_t>(humanIdx);
+            const int16_t treatyRef = static_cast<int16_t>(state.getTurn() + 16);
+            if (nationA == humanNat) {
+                state.setNationRelation(nationB, treatyRef);
+            } else if (nationB == humanNat) {
+                state.setNationRelation(nationA, treatyRef);
+            }
+        }
+    } else {
+        state.getNation(nationA).euroRelation[nationB] = static_cast<uint8_t>(
+            (state.getNation(nationA).euroRelation[nationB] & ~Colonize::kEuroRelPeaceTreaty) |
+            Colonize::kEuroRelBrokenTreaty | Colonize::kEuroRelMet);
+        state.getNation(nationB).euroRelation[nationA] = static_cast<uint8_t>(
+            (state.getNation(nationB).euroRelation[nationA] & ~Colonize::kEuroRelPeaceTreaty) |
+            Colonize::kEuroRelBrokenTreaty | Colonize::kEuroRelMet);
+    }
 }
 
 CombatIntent CombatSystem::checkCombatIntent(
@@ -227,8 +316,8 @@ CombatIntent CombatSystem::checkCombatIntent(
 
         // Revolutionary War: Rebel and Tory forces are hostile even if sharing European nation ID
         if (state.isRevolution()) {
-            const bool isAttackerTory = isToryUnit(*attacker);
-            const bool isTargetTory = isToryUnit(target);
+            const bool isAttackerTory = isToryUnit(state, *attacker);
+            const bool isTargetTory = isToryUnit(state, target);
             if (isAttackerTory != isTargetTory) {
                 intent.targetUnitIndex = static_cast<int>(i);
                 intent.targetNation = target.owner;
@@ -596,8 +685,8 @@ CombatOdds CombatSystem::calculateCombatOdds(
         // Revolutionary War colony modifiers (Story 7.3)
         if (state.isRevolution()) {
             const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
-            const bool isAttackerTory = (attacker && isToryUnit(*attacker));
-            const bool isDefenderTory = (defender && isToryUnit(*defender));
+            const bool isAttackerTory = (attacker && isToryUnit(state, *attacker));
+            const bool isDefenderTory = (defender && isToryUnit(state, *defender));
 
             // Popular Support combat bonus: Rebel forces get SoL %, Tory forces get Tory % (100 - SoL %)
             if (isAttackerTory) {
@@ -728,9 +817,7 @@ CombatResult CombatSystem::resolveCombat(
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Brave);
             lossType = CombatLossType::Demoted;
             result.dialogName = "DEMOTE";
-        } else if (loserType == Colonize::UnitType::ToryRegular ||
-                   ((loserType == Colonize::UnitType::Artillery ||
-                     loserType == Colonize::UnitType::ManOWar) && loser->unk04 != 0)) {
+        } else if (UnitActionSystem::isREFUnit(state, *loser)) {
             // Royal units are eliminated when defeated in battle
             lossType = CombatLossType::Captured;
             shouldRemoveLoser = true;
@@ -1083,7 +1170,7 @@ CombatResult CombatSystem::resolveCombat(
                         for (int dx = -1; dx <= 1; ++dx) {
                             const int cx = colonyX + dx;
                             const int cy = colonyY + dy;
-                            if (cx >= 0 && cx < Colonize::MAP_WIDTH && cy >= 0 && cy < Colonize::MAP_HEIGHT) {
+                            if (cx >= 0 && cx < state.getMapWidth() && cy >= 0 && cy < state.getMapHeight()) {
                                 auto t2 = state.getTile(2, cx, cy);
                                 if (((t2.full >> 4) & 0x0F) == odds.defenderOwner) {
                                     t2.full = (t2.full & 0x0F);
@@ -1275,7 +1362,7 @@ bool CombatSystem::resolveColonyCapture(
         for (int dx = -1; dx <= 1; ++dx) {
             const int cx = col.x + dx;
             const int cy = col.y + dy;
-            if (cx >= 0 && cx < Colonize::MAP_WIDTH && cy >= 0 && cy < Colonize::MAP_HEIGHT) {
+            if (cx >= 0 && cx < state.getMapWidth() && cy >= 0 && cy < state.getMapHeight()) {
                 auto t2 = state.getTile(2, cx, cy);
                 const int currentOwner = (t2.full >> 4) & 0x0F;
                 if (currentOwner == oldOwner) {
@@ -1306,7 +1393,7 @@ bool CombatSystem::checkCoastalFortBombardment(
             if (dx == 0 && dy == 0) continue;
             const int cx = shipX + dx;
             const int cy = shipY + dy;
-            if (cx < 0 || cx >= Colonize::MAP_WIDTH || cy < 0 || cy >= Colonize::MAP_HEIGHT) {
+            if (cx < 0 || cx >= state.getMapWidth() || cy < 0 || cy >= state.getMapHeight()) {
                 continue;
             }
 
@@ -1423,15 +1510,7 @@ int CombatSystem::getAvailableCargoHolds(
         }
     }
 
-    int occupied = 0;
-    for (int s = 0; s < maxHolds; ++s) {
-        if (ship->cargoHold[s] > 0) {
-            occupied++;
-        }
-    }
-
-    auto contained = MovementSystem::getContainedUnits(state, gameData, shipIndex);
-    occupied += static_cast<int>(contained.size());
+    const int occupied = MovementSystem::getTotalUsedHolds(state, gameData, shipIndex);
 
     return std::max(0, maxHolds - occupied);
 }
@@ -1447,7 +1526,8 @@ std::vector<SeizableCargo> CombatSystem::getSeizableCargoes(
         return list;
     }
 
-    for (int h = 0; h < 6; ++h) {
+    const int activeHolds = ship->getActiveCommodityHoldCount();
+    for (int h = 0; h < activeHolds; ++h) {
         if (ship->cargoHold[h] > 0) {
             const int cType = ship->getCargoItem(h);
             const int amt = ship->cargoHold[h];
@@ -1472,7 +1552,8 @@ bool CombatSystem::transferSeizedCargo(
 
     auto* victor = state.getUnit(victorShipIndex);
     auto* defeated = state.getUnit(defeatedShipIndex);
-    if (!victor || !defeated || defeatedHoldIndex < 0 || defeatedHoldIndex >= 6) {
+    if (!victor || !defeated || defeatedHoldIndex < 0 ||
+        defeatedHoldIndex >= defeated->getActiveCommodityHoldCount()) {
         return false;
     }
 
@@ -1497,20 +1578,40 @@ bool CombatSystem::transferSeizedCargo(
         }
     }
 
-    for (int vh = 0; vh < maxVictorHolds; ++vh) {
-        if (victor->cargoHold[vh] == 0) {
-            const int cargo = defeated->getCargoItem(defeatedHoldIndex);
-            const int amount = defeated->cargoHold[defeatedHoldIndex];
-
-            victor->setCargoItem(vh, cargo);
-            victor->cargoHold[vh] = static_cast<uint8_t>(amount);
-            defeated->cargoHold[defeatedHoldIndex] = 0;
-            defeated->setCargoItem(defeatedHoldIndex, 0);
-
-            outCargoType = cargo;
-            outCargoAmount = amount;
-            return true;
+    const int victorActive = victor->getActiveCommodityHoldCount();
+    int victorTotalUsed = victorActive;
+    for (int pidx : MovementSystem::getContainedUnits(state, victorShipIndex)) {
+        const auto* pu = state.getUnit(pidx);
+        if (pu && pu->type != 0xFF) {
+            victorTotalUsed += (pu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
         }
+    }
+    int targetVh = -1;
+    for (int vh = 0; vh < victorActive; ++vh) {
+        if (victor->cargoHold[vh] == 0) {
+            targetVh = vh;
+            break;
+        }
+    }
+    const bool appending = (targetVh < 0);
+    if (appending && victorActive < maxVictorHolds && victorTotalUsed < maxVictorHolds) {
+        targetVh = victorActive;
+    }
+
+    if (targetVh >= 0) {
+        const int cargo = defeated->getCargoItem(defeatedHoldIndex);
+        const int amount = defeated->cargoHold[defeatedHoldIndex];
+
+        victor->setCargoItem(targetVh, cargo);
+        victor->cargoHold[targetVh] = static_cast<uint8_t>(amount);
+        if (appending) {
+            victor->holdsOccupied = static_cast<uint8_t>(targetVh + 1);
+        }
+        defeated->removeCommodityHoldSlot(defeatedHoldIndex);
+
+        outCargoType = cargo;
+        outCargoAmount = amount;
+        return true;
     }
 
     return false;
@@ -1531,7 +1632,8 @@ void CombatSystem::plunderShipCargo(
         return;
     }
 
-    for (int h = 0; h < 6; ++h) {
+    const int activeHolds = defeated->getActiveCommodityHoldCount();
+    for (int h = 0; h < activeHolds; ++h) {
         if (defeated->cargoHold[h] > 0) {
             if (transferSeizedCargo(state, victorShipIndex, defeatedShipIndex, h, outCargoType, outCargoAmount)) {
                 return;

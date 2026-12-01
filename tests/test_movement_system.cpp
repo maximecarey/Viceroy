@@ -11,6 +11,7 @@
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/ExplorationSystem.h"
+#include "game/TradeRouteSystem.h"
 #include <fstream>
 #include "game/SaveGameLoader.h"
 #include "colonize/MadsPack.h"
@@ -21,6 +22,8 @@
 #include "PaletteConstants.h"
 #include "screens/GameScreen.h"
 #include "widgets/Dialog.h"
+#include "widgets/MapCameraController.h"
+#include "TestFixturePaths.h"
 
 
 
@@ -257,7 +260,7 @@ TEST(test_save_game_fog_of_war) {
     const auto assets = getAssetsDir();
 
     // 1. COLONY00.SAV (Human Nation: Spanish = 2)
-    auto result0 = Viceroy::loadSaveGameFromFile((assets / "COLONY00.SAV").string());
+    auto result0 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(result0.status == Viceroy::LoadSaveGameStatus::Success);
     assert(result0.gameState != nullptr);
     const auto& state0 = *result0.gameState;
@@ -283,7 +286,7 @@ TEST(test_save_game_fog_of_war) {
     assert(visibleTilesCount0 == 448);
 
     // 2. COLONY01.SAV (Human Nation: English = 0, Turn 1)
-    auto result1 = Viceroy::loadSaveGameFromFile((assets / "COLONY01.SAV").string());
+    auto result1 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY01.SAV"));
     assert(result1.status == Viceroy::LoadSaveGameStatus::Success);
     assert(result1.gameState != nullptr);
     const auto& state1 = *result1.gameState;
@@ -533,13 +536,15 @@ TEST(test_transport_boarding_and_disembarking) {
     // 1. Move colonist 1 into ocean tile with caravel -> Boarded!
     auto b1 = Viceroy::MovementSystem::executeMove(*state, gameData, c1Idx, 11, 10);
     assert(b1.status == Viceroy::MoveResultStatus::Boarded);
-    assert(state->getUnit(caravelIdx)->holdsOccupied == 1);
+    assert(state->getUnit(caravelIdx)->holdsOccupied == 0);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(*state, gameData, caravelIdx) == 1);
     assert(state->getUnit(c1Idx)->moves == 3);
 
     // 2. Move colonist 2 into ocean tile with caravel -> Boarded!
     auto b2 = Viceroy::MovementSystem::executeMove(*state, gameData, c2Idx, 11, 10);
     assert(b2.status == Viceroy::MoveResultStatus::Boarded);
-    assert(state->getUnit(caravelIdx)->holdsOccupied == 2);
+    assert(state->getUnit(caravelIdx)->holdsOccupied == 0);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(*state, gameData, caravelIdx) == 2);
     assert(state->getUnit(c2Idx)->moves == 3);
 
     // Reset passenger moves (as at the beginning of a turn with units aboard)
@@ -577,7 +582,8 @@ TEST(test_transport_boarding_and_disembarking) {
     // 5. Disembark colonist 1 onto adjacent land tile (13, 11)
     auto d1 = Viceroy::MovementSystem::executeMove(*state, gameData, c1Idx, 13, 11);
     assert(d1.status == Viceroy::MoveResultStatus::Disembarked);
-    assert(state->getUnit(caravelIdx)->holdsOccupied == 1);
+    assert(state->getUnit(caravelIdx)->holdsOccupied == 0);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(*state, gameData, caravelIdx) == 1);
     assert(state->getUnit(c1Idx)->x == 13 && state->getUnit(c1Idx)->y == 11);
     assert(state->getUnit(c1Idx)->moves == 3); // Disembark consumes all moves
     assert(Viceroy::MovementSystem::getCarrierUnitIndex(*state, gameData, c1Idx) == -1);
@@ -590,6 +596,7 @@ TEST(test_transport_boarding_and_disembarking) {
     auto d2 = Viceroy::MovementSystem::executeMove(*state, gameData, c2Idx, 13, 11);
     assert(d2.status == Viceroy::MoveResultStatus::Disembarked);
     assert(state->getUnit(caravelIdx)->holdsOccupied == 0);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(*state, gameData, caravelIdx) == 0);
     assert(state->getUnit(c2Idx)->x == 13 && state->getUnit(c2Idx)->y == 11);
     assert(state->getUnit(c2Idx)->moves == 3);
     assert(Viceroy::MovementSystem::getCarrierUnitIndex(*state, gameData, c2Idx) == -1);
@@ -834,7 +841,7 @@ TEST(test_save_game_caravel_moves) {
     const auto assets = getAssetsDir();
     const auto gameData = loadTestGameData();
 
-    auto result = Viceroy::loadSaveGameFromFile((assets / "COLONY00.SAV").string());
+    auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(result.status == Viceroy::LoadSaveGameStatus::Success);
     assert(result.gameState != nullptr);
     auto& state = *result.gameState;
@@ -1305,7 +1312,7 @@ TEST(test_ships_multi_carrier_sentry_movement) {
     assert(state->getUnit(passA2Idx)->x == 11 && state->getUnit(passA2Idx)->y == 10);
 
     // 2. Test Ground Truth Savegame COLONY01.SAV movement with passengers
-    auto saveRes = Viceroy::loadSaveGameFromFile((assets / "COLONY01.SAV").string());
+    auto saveRes = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY01.SAV"));
     assert(saveRes.status == Viceroy::LoadSaveGameStatus::Success);
     assert(saveRes.gameState != nullptr);
     auto& saveState = *saveRes.gameState;
@@ -1410,7 +1417,9 @@ TEST(test_boat_passenger_activation_orders_and_transfer) {
     assert(state.getUnit(soldierIdx)->x == 11 && state.getUnit(soldierIdx)->y == 10);
     assert(Viceroy::MovementSystem::getCarrierUnitIndex(state, gameData, soldierIdx) == ship2Idx);
     assert(state.getUnit(ship1Idx)->holdsOccupied == 0);
-    assert(state.getUnit(ship2Idx)->holdsOccupied == 1);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(state, gameData, ship1Idx) == 0);
+    assert(state.getUnit(ship2Idx)->holdsOccupied == 0);
+    assert(Viceroy::MovementSystem::getTotalUsedHolds(state, gameData, ship2Idx) == 1);
 
     // 6. When a boat gets into a colony, all sentry units it holds lose orders automatically
     Colonize::ColonyData colony{};
@@ -1797,6 +1806,567 @@ TEST(test_skip_active_unit_vs_wait) {
     assert(state->getUnit(idx2)->moves == 0 && Viceroy::UnitActionSystem::isUnitMovable(*state, idx2));
 }
 
+
+TEST(test_camera_controller_dynamic_map_bounds) {
+    Viceroy::MapCameraController cam;
+    cam.setSelectedTile(100, 120, 120, 150);
+    assert(cam.getSelectedTileX() == 100);
+    assert(cam.getSelectedTileY() == 120);
+}
+
+TEST(test_gamescreen_turn_start_goto_animates_tile_by_tile) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+    state->getColonies().clear();
+
+    // Disable AI nations and milestone woodcuts so turn advance is clean and deterministic
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        if (n != static_cast<int>(Colonize::Nation::Spanish)) {
+            state->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+        }
+    }
+    auto& hdr = state->getHeader();
+    hdr.events.discoveryOfTheNewWorld = 1;
+    hdr.events.discoveryOfThePacificOcean = 1;
+    hdr.events.meetingTheNatives = 1;
+    hdr.events.meetingFellowEuropeans = 1;
+    hdr.events.buildingAColony = 1;
+    state->getPlayer(static_cast<int>(Colonize::Nation::Spanish)).discoveryFlags |=
+        Colonize::kPlayerFlagLandfall;
+
+    for (int x = 18; x <= 28; ++x) {
+        state->setTile(0, x, 19, makeTile(0x02));
+        state->setTile(1, x, 19, makeTile(0));
+        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(1, x, 20, makeTile(0));
+        state->setTile(0, x, 21, makeTile(0x02));
+        state->setTile(1, x, 21, makeTile(0));
+    }
+
+    Colonize::UnitData caravel{};
+    caravel.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel); // 4 MP = 12 subpoints
+    caravel.x = 20;
+    caravel.y = 20;
+    caravel.moves = 12; // Already exhausted this turn
+    caravel.order = Viceroy::UnitActionSystem::kOrderGoTo;
+    caravel.setGotoTarget(26, 20); // 6 tiles east
+    const int caravelIdx = state->addUnit(caravel);
+
+    Viceroy::GameScreen gameScreen(std::move(state));
+    gameScreen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+    gameScreen.onEnter();
+
+    // 1. End turn: Caravel must NOT jump straight to (24, 20); it starts animating from (20, 20)
+    gameScreen.endTurn();
+    auto* gs = gameScreen.getGameState();
+    assert(gs->getTurn() == 1);
+    assert(gs->getUnit(caravelIdx)->x == 20 && gs->getUnit(caravelIdx)->y == 20);
+    assert(gameScreen.isUnitMoveAnimating());
+    assert(gs->getActiveUnitIndex() == caravelIdx);
+
+    // 2. Step through 4 tiles one by one (0.500s slide + 0.200s pause each)
+    for (int expectedX = 21; expectedX <= 24; ++expectedX) {
+        assert(gs->getUnit(caravelIdx)->x == expectedX - 1);
+        gameScreen.update(0.51f);
+        assert(gs->getUnit(caravelIdx)->x == expectedX);
+        assert(gs->getUnit(caravelIdx)->y == 20);
+        gameScreen.update(0.21f);
+    }
+
+    // After 4 moves, Caravel still has GoTo toward (26, 20), moves exhausted, awaits end of turn
+    assert(!gameScreen.isUnitMoveAnimating());
+    assert(gs->getUnit(caravelIdx)->x == 24 && gs->getUnit(caravelIdx)->y == 20);
+    assert(gs->getUnit(caravelIdx)->order == Viceroy::UnitActionSystem::kOrderGoTo);
+    assert(gs->getUnit(caravelIdx)->moves == 12);
+    assert(gameScreen.isAwaitingEndOfTurn());
+
+    // 3. End turn again: Caravel animates remaining 2 tiles one by one and arrives active with 2 MP left
+    gameScreen.endTurn();
+    assert(gs->getTurn() == 2);
+    assert(gs->getUnit(caravelIdx)->x == 24 && gs->getUnit(caravelIdx)->y == 20);
+    assert(gameScreen.isUnitMoveAnimating());
+
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(caravelIdx)->x == 25);
+    gameScreen.update(0.21f);
+    assert(gameScreen.isUnitMoveAnimating());
+
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(caravelIdx)->x == 26);
+    gameScreen.update(0.21f);
+
+    assert(!gameScreen.isUnitMoveAnimating());
+    assert(gs->getUnit(caravelIdx)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(gs->getUnit(caravelIdx)->getGotoX() == 0 && gs->getUnit(caravelIdx)->getGotoY() == 0);
+    assert(gs->getUnit(caravelIdx)->moves == 6);
+    assert(gs->getActiveUnitIndex() == caravelIdx);
+    assert(!gameScreen.isAwaitingEndOfTurn());
+}
+
+TEST(test_gamescreen_sequential_goto_and_traderoute_animations) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+    state->getColonies().clear();
+
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        if (n != static_cast<int>(Colonize::Nation::Spanish)) {
+            state->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+        }
+    }
+    auto& hdr = state->getHeader();
+    hdr.events.discoveryOfTheNewWorld = 1;
+    hdr.events.discoveryOfThePacificOcean = 1;
+    hdr.events.meetingTheNatives = 1;
+    hdr.events.meetingFellowEuropeans = 1;
+    hdr.events.buildingAColony = 1;
+    state->getPlayer(static_cast<int>(Colonize::Nation::Spanish)).discoveryFlags |=
+        Colonize::kPlayerFlagLandfall;
+
+    // 1-tile land corridor at y=10 (x=10..14) and 1-tile sea channel at y=20 (x=20..24)
+    for (int x = 10; x <= 14; ++x) {
+        state->setTile(0, x, 9, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(1, x, 9, makeTile(0));
+        state->setTile(0, x, 10, makeTile(0x02));
+        state->setTile(1, x, 10, makeTile(0));
+        state->setTile(0, x, 11, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(1, x, 11, makeTile(0));
+    }
+    state->setTile(0, 10, 11, makeTile(0x02)); // Colonist tile
+    for (int x = 20; x <= 24; ++x) {
+        state->setTile(0, x, 19, makeTile(0x02));
+        state->setTile(1, x, 19, makeTile(0));
+        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(1, x, 20, makeTile(0));
+        state->setTile(0, x, 21, makeTile(0x02));
+        state->setTile(1, x, 21, makeTile(0));
+    }
+
+    auto makeColony = [](const char* name, uint8_t x, uint8_t y) {
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, name, sizeof(col.name) - 1);
+        col.x = x;
+        col.y = y;
+        col.nation = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        col.population = 1;
+        col.stock[0] = 50;
+        std::fill(std::begin(col.tiles), std::end(col.tiles), -1);
+        return col;
+    };
+    state->addColony(makeColony("Isabella", 10, 10));
+    state->addColony(makeColony("Santo Domingo", 12, 10));
+    const int routeIdx = Viceroy::TradeRouteSystem::createTradeRoute(*state, "Island Road", 0, 0, 1);
+    assert(routeIdx >= 0);
+
+    // Unit 0: Caravel with GoTo (20,20) -> (22,20)
+    Colonize::UnitData caravel{};
+    caravel.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.x = 20;
+    caravel.y = 20;
+    caravel.moves = 12;
+    caravel.order = Viceroy::UnitActionSystem::kOrderGoTo;
+    caravel.setGotoTarget(22, 20);
+    const int caravelIdx = state->addUnit(caravel);
+
+    // Unit 1: Wagon Train on Trade Route from Isabella (10,10) to Santo Domingo (12,10)
+    Colonize::UnitData wagon{};
+    wagon.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain); // 2 MP = 6 subpoints
+    wagon.x = 10;
+    wagon.y = 10;
+    wagon.moves = 6;
+    const int wagonIdx = state->addUnit(wagon);
+    assert(Viceroy::TradeRouteSystem::assignUnitToTradeRoute(*state, wagonIdx, routeIdx, 1));
+
+    // Unit 2: Manual Colonist
+    Colonize::UnitData colonist{};
+    colonist.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colonist.x = 10;
+    colonist.y = 11;
+    colonist.moves = 3;
+    const int colonistIdx = state->addUnit(colonist);
+
+    Viceroy::GameScreen gameScreen(std::move(state));
+    gameScreen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+    gameScreen.onEnter();
+
+    gameScreen.endTurn();
+    auto* gs = gameScreen.getGameState();
+
+    // First unit animated is Caravel; Wagon hasn't jumped yet
+    assert(gameScreen.isUnitMoveAnimating());
+    assert(gs->getActiveUnitIndex() == caravelIdx);
+    assert(gs->getUnit(wagonIdx)->x == 10);
+
+    // Pump Caravel's 2 tiles
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(caravelIdx)->x == 21);
+    gameScreen.update(0.21f);
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(caravelIdx)->x == 22);
+    gameScreen.update(0.21f);
+
+    // Caravel arrived; Wagon Train immediately starts animating tile-by-tile
+    assert(gs->getUnit(caravelIdx)->order == Viceroy::UnitActionSystem::kOrderNone);
+    assert(gameScreen.isUnitMoveAnimating());
+    assert(gs->getActiveUnitIndex() == wagonIdx);
+    assert(gs->getUnit(wagonIdx)->x == 10);
+
+    // Pump Wagon Train's 2 tiles to Santo Domingo (12, 10)
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(wagonIdx)->x == 11);
+    gameScreen.update(0.21f);
+    gameScreen.update(0.51f);
+    assert(gs->getUnit(wagonIdx)->x == 12);
+    gameScreen.update(0.21f);
+
+    // Both automated units done; Wagon cycled back to stop 0 and exhausted moves; manual unit focused
+    assert(!gameScreen.isUnitMoveAnimating());
+    assert(gs->getUnit(wagonIdx)->order == Viceroy::UnitActionSystem::kOrderTradeRoute);
+    assert(gs->getUnit(wagonIdx)->getTradeRouteStopIndex() == 0);
+    assert(gs->getUnit(wagonIdx)->moves == 6);
+    assert(gs->getActiveUnitIndex() == caravelIdx || gs->getActiveUnitIndex() == colonistIdx);
+    assert(!gameScreen.isAwaitingEndOfTurn());
+}
+
+TEST(test_gamescreen_ai_faction_move_visibility_playback) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
+    state->setGameData(&gameData);
+    state->getUnits().clear();
+    state->getColonies().clear();
+    state->getTribes().clear();
+
+    // Spanish (2) = Human, French (1) = AI, English (0) & Dutch (3) = Withdrawn
+    state->setPlayerControl(0, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(1, Colonize::PlayerControl::AI);
+    state->setPlayerControl(2, Colonize::PlayerControl::Human);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+
+    state->setShowIndianMovesEnabled(true);
+    state->setShowForeignMovesEnabled(true);
+
+    auto& hdr = state->getHeader();
+    hdr.events.discoveryOfTheNewWorld = 1;
+    hdr.events.discoveryOfThePacificOcean = 1;
+    hdr.events.meetingTheNatives = 1;
+    hdr.events.meetingFellowEuropeans = 1;
+    hdr.events.buildingAColony = 1;
+    state->getPlayer(static_cast<int>(Colonize::Nation::Spanish)).discoveryFlags |=
+        Colonize::kPlayerFlagLandfall;
+
+    // Land around Isabella (10, 10) and Arawak village (12, 10)
+    for (int y = 8; y <= 13; ++y) {
+        for (int x = 8; x <= 14; ++x) {
+            state->setTile(0, x, y, makeTile(0x02));
+            state->setTile(1, x, y, makeTile(0));
+            state->setTile(2, x, y, makeTile(1));
+        }
+    }
+    // Ocean around (14..18, 15..18) for Spanish Caravel + nearby French Caravel
+    for (int y = 14; y <= 19; ++y) {
+        for (int x = 14; x <= 19; ++x) {
+            state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea));
+            state->setTile(1, x, y, makeTile(0));
+        }
+    }
+    // Distant explored land around (34..38, 34..38) for distant French Scout (NO human unit nearby)
+    for (int y = 34; y <= 38; ++y) {
+        for (int x = 34; x <= 38; ++x) {
+            state->setTile(0, x, y, makeTile(0x02));
+            state->setTile(1, x, y, makeTile(0));
+            state->setTile(2, x, y, makeTile(2));
+            auto l3 = state->getTile(3, x, y);
+            l3.full |= static_cast<uint8_t>(0x10 << 2); // Explored by Spain
+            state->setTile(3, x, y, l3);
+        }
+    }
+
+    Colonize::ColonyData col{};
+    std::strncpy(col.name, "Isabella", sizeof(col.name) - 1);
+    col.x = 10;
+    col.y = 10;
+    col.nation = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    col.population = 1;
+    col.stock[0] = 50;
+    std::fill(std::begin(col.tiles), std::end(col.tiles), -1);
+    state->addColony(col);
+
+    // Mark French and Spain as already met so no greeting prompt blocks playback
+    state->getNation(1).euroRelation[2] |= Colonize::kEuroRelMet;
+    state->getNation(2).euroRelation[1] |= Colonize::kEuroRelMet;
+
+    // Arawak (4 + 2 = 6) village at (12, 10) and Brave at (11, 10) adjacent to Isabella (10, 10)
+    Colonize::TribeData village{};
+    village.nation = 4 + 2;
+    village.x = 12;
+    village.y = 10;
+    village.population = 4;
+    village.mission = -1;
+    state->getTribes().push_back(village);
+    if (auto* rel = state->getIndianRelations(2)) {
+        rel->meeting[2].met |= 0x20;
+    }
+
+    Colonize::UnitData brave{};
+    brave.owner = 4 + 2;
+    brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    brave.x = 11;
+    brave.y = 10;
+    brave.homeSettlementIdx = 0;
+    state->addUnit(brave);
+
+    // Spanish Caravel at (15, 16)
+    Colonize::UnitData spCaravel{};
+    spCaravel.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    spCaravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    spCaravel.x = 15;
+    spCaravel.y = 16;
+    spCaravel.moves = 12;
+    state->addUnit(spCaravel);
+
+    // Nearby French Caravel at (16, 16) adjacent to Spanish Caravel
+    Colonize::UnitData frCaravel{};
+    frCaravel.owner = static_cast<uint8_t>(Colonize::Nation::French);
+    frCaravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    frCaravel.x = 16;
+    frCaravel.y = 16;
+    state->addUnit(frCaravel);
+
+    // Distant French Scout at (36, 36) on explored tiles far from Spanish units/colonies
+    Colonize::UnitData frScout{};
+    frScout.owner = static_cast<uint8_t>(Colonize::Nation::French);
+    frScout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    frScout.x = 36;
+    frScout.y = 36;
+    state->addUnit(frScout);
+
+    Viceroy::GameScreen gameScreen(std::move(state));
+    gameScreen.setGameData(std::make_shared<Colonize::GameData>(gameData));
+    gameScreen.onEnter();
+
+    // 1. End turn with showIndianMoves & showForeignMoves ON: AI playback starts on visible move
+    gameScreen.endTurn();
+    auto* gs = gameScreen.getGameState();
+    assert(gs->getTurn() == 1);
+    assert(gameScreen.isProcessingAITurn());
+
+    // Pump animation frames until AI turn playback finishes; track observed animation locations
+    int ticks = 0;
+    while (gameScreen.isProcessingAITurn() && ticks < 200) {
+        gameScreen.update(0.51f);
+        ++ticks;
+    }
+    assert(!gameScreen.isProcessingAITurn());
+    assert(ticks >= 1 && ticks < 200);
+    // Spanish Caravel becomes active after AI finishes
+    assert(gs->getActiveUnitIndex() == 1);
+
+    // 2. With both showIndianMoves & showForeignMoves OFF, non-combat AI moves skip animation immediately
+    gs->setShowIndianMovesEnabled(false);
+    gs->setShowForeignMovesEnabled(false);
+    gs->getUnit(1)->moves = 12;
+    gameScreen.endTurn();
+    assert(gs->getTurn() == 2);
+    assert(!gameScreen.isProcessingAITurn());
+}
+
+TEST(test_caravel_goto_friendly_colony_with_seen_mask_multi_turn) {
+    const auto gameData = loadTestGameData();
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameData.getGameText());
+
+    auto runScenario = [&](bool useScoutMovesToAutoEndTurn) {
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
+        state->setGameData(&gameData);
+        state->getUnits().clear();
+        state->getColonies().clear();
+        state->setEndOfTurnEnabled(false);
+
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            if (n != static_cast<int>(Colonize::Nation::Spanish)) {
+                state->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+            }
+        }
+        auto& hdr = state->getHeader();
+        hdr.turn = 39;
+        hdr.year = 1531;
+        hdr.events.discoveryOfTheNewWorld = 1;
+        hdr.events.discoveryOfThePacificOcean = 1;
+        hdr.events.meetingTheNatives = 1;
+        hdr.events.meetingFellowEuropeans = 1;
+        hdr.events.buildingAColony = 1;
+        state->getPlayer(static_cast<int>(Colonize::Nation::Spanish)).discoveryFlags |=
+            Colonize::kPlayerFlagLandfall;
+
+        // Land surrounding Scout at (6, 18) and flanking a 1-tile sea channel (11..20, 20)
+        for (int y = 17; y <= 21; ++y) {
+            for (int x = 5; x <= 21; ++x) {
+                state->setTile(0, x, y, makeTile(0x02));
+                state->setTile(1, x, y, makeTile(0));
+            }
+        }
+        for (int x = 11; x <= 20; ++x) {
+            state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+        }
+
+        // Friendly coastal colony Isabella at (10, 20) adjacent to sea channel (11, 20)
+        const int isabellaX = 10;
+        const int isabellaY = 20;
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Isabella", sizeof(col.name) - 1);
+        col.x = isabellaX;
+        col.y = isabellaY;
+        col.nation = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        col.population = 1;
+        col.stock[0] = 50;
+        std::fill(std::begin(col.tiles), std::end(col.tiles), -1);
+        state->addColony(col);
+
+        // Spanish Caravel at (19, 20) with 3 sub-points spent (3 moves left) and seenByNationMask (royalFlags=12)
+        Colonize::UnitData caravel{};
+        caravel.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        caravel.royalFlags = 12;
+        caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        caravel.x = 19;
+        caravel.y = 20;
+        caravel.moves = 3;
+        const int caravelIdx = state->addUnit(caravel);
+
+        // Two sentried passengers aboard the Caravel
+        Colonize::UnitData passenger1{};
+        passenger1.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        passenger1.royalFlags = 12;
+        passenger1.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+        passenger1.x = 19;
+        passenger1.y = 20;
+        const int p1Idx = state->addUnit(passenger1);
+        Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, p1Idx, caravelIdx);
+
+        Colonize::UnitData passenger2{};
+        passenger2.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        passenger2.royalFlags = 12;
+        passenger2.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+        passenger2.x = 19;
+        passenger2.y = 20;
+        const int p2Idx = state->addUnit(passenger2);
+        Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, p2Idx, caravelIdx);
+
+        // Spanish Scout at (6, 18) with seenByNationMask (royalFlags=4) and 4 moves remaining
+        Colonize::UnitData scout{};
+        scout.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        scout.royalFlags = 4;
+        scout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+        scout.x = 6;
+        scout.y = 18;
+        scout.moves = 0;
+        const int scoutIdx = state->addUnit(scout);
+
+        state->setActiveUnitIndex(caravelIdx);
+
+        auto gsPtr = std::make_unique<Viceroy::GameScreen>(std::move(state));
+        Viceroy::GameScreen* gameScreen = gsPtr.get();
+        Viceroy::ScreenManager screenManager;
+        screenManager.setDialogManager(&dialogManager);
+        screenManager.setGameData(std::make_shared<Colonize::GameData>(gameData));
+        screenManager.setRootScreen(std::move(gsPtr));
+        screenManager.applyPendingTransitions();
+
+        auto* gs = gameScreen->getGameState();
+        assert(gs->getTurn() == 39);
+        assert(gs->getActiveUnitIndex() == caravelIdx);
+
+        auto pumpFrame = [&](float dt = 0.05f) {
+            if (screenManager.getCurrentScreen() != gameScreen ||
+                gameScreen->hasActiveDialog()) {
+                SDL_Event key{};
+                key.type = SDL_KEYDOWN;
+                key.key.keysym.sym = SDLK_RETURN;
+                screenManager.handleEvent(key);
+                screenManager.applyPendingTransitions();
+            }
+            screenManager.update(dt);
+            screenManager.applyPendingTransitions();
+        };
+
+        // Issue GoTo order from Caravel (19, 20) toward friendly coastal colony Isabella (10, 20)
+        gameScreen->executeDragMove(isabellaX, isabellaY);
+        assert(gs->getUnit(caravelIdx)->order == Viceroy::UnitActionSystem::kOrderGoTo);
+        assert(gs->getUnit(caravelIdx)->getGotoX() == isabellaX);
+        assert(gs->getUnit(caravelIdx)->getGotoY() == isabellaY);
+        assert(gameScreen->isUnitMoveAnimating());
+
+        // Turn 39: Caravel animates 3 tiles west to (16, 20), then focuses Scout
+        for (int t = 0; t < 300 && gameScreen->isUnitMoveAnimating(); ++t) {
+            pumpFrame(0.05f);
+        }
+        assert(!gameScreen->isUnitMoveAnimating());
+        assert(gs->getUnit(caravelIdx)->x == 16 && gs->getUnit(caravelIdx)->y == 20);
+        assert(gs->getUnit(caravelIdx)->order == Viceroy::UnitActionSystem::kOrderGoTo);
+        assert(gs->getTurn() == 39);
+        assert(gs->getActiveUnitIndex() == scoutIdx);
+
+        if (useScoutMovesToAutoEndTurn) {
+            // Path A: Spend Scout's 4 moves until finishUnitMoveAnimation triggers auto-end-turn
+            const SDL_Keycode dirs[] = {SDLK_LEFT, SDLK_RIGHT, SDLK_LEFT, SDLK_RIGHT};
+            for (int step = 0; step < 4 && gs->getTurn() == 39; ++step) {
+                SDL_Event key{};
+                key.type = SDL_KEYDOWN;
+                key.key.keysym.sym = dirs[step];
+                screenManager.handleEvent(key);
+                screenManager.applyPendingTransitions();
+                for (int t = 0; t < 100 && gameScreen->isUnitMoveAnimating() && gs->getTurn() == 39; ++t) {
+                    pumpFrame(0.05f);
+                }
+            }
+        } else {
+            // Path B: Press Space on Scout to skip -> focusNextMovableUnit -> auto-end-turn
+            SDL_Event key{};
+            key.type = SDL_KEYDOWN;
+            key.key.keysym.sym = SDLK_SPACE;
+            screenManager.handleEvent(key);
+            screenManager.applyPendingTransitions();
+        }
+
+        // Pump through Turn 40 Caravel GoTo animation (4 tiles: 15 -> 14 -> 13 -> 12)
+        assert(gs->getTurn() == 40);
+        int sawAnimatingX = 16;
+        int distinctStepPositions = 0;
+        for (int t = 0; t < 1000; ++t) {
+            pumpFrame(0.05f);
+            if (!gameScreen->isProcessingAITurn() &&
+                gs->getUnit(caravelIdx)->x != sawAnimatingX) {
+                sawAnimatingX = gs->getUnit(caravelIdx)->x;
+                distinctStepPositions++;
+            }
+            if (!gameScreen->isProcessingAITurn() &&
+                !gameScreen->isUnitMoveAnimating() &&
+                !gameScreen->hasActiveDialog() &&
+                distinctStepPositions >= 4) {
+                break;
+            }
+        }
+
+        assert(!gameScreen->isProcessingAITurn());
+        assert(distinctStepPositions == 4);
+        assert(gs->getUnit(caravelIdx)->x == 12 && gs->getUnit(caravelIdx)->y == 20);
+        assert(gs->getUnit(caravelIdx)->moves == 12);
+    };
+
+    runScenario(false);
+    runScenario(true);
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -1824,6 +2394,11 @@ int main() {
     test_landfall_mechanics_and_river_flag_runner();
     test_indian_village_movement_entry_runner();
     test_skip_active_unit_vs_wait_runner();
+    test_camera_controller_dynamic_map_bounds_runner();
+    test_gamescreen_turn_start_goto_animates_tile_by_tile_runner();
+    test_gamescreen_sequential_goto_and_traderoute_animations_runner();
+    test_gamescreen_ai_faction_move_visibility_playback_runner();
+    test_caravel_goto_friendly_colony_with_seen_mask_multi_turn_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

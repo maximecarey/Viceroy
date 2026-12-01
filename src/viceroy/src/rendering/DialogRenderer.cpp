@@ -167,6 +167,23 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
   SidebarMetrics sidebar = calculateSidebarMetrics(dialog);
 
   layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
+  int maxOptionWidth = 0;
+  for (const auto &option : getRenderableOptions(dialog)) {
+    if (!option.isInputField && !option.text.empty()) {
+      int optW = calculateTextWidth(option.text, font);
+      if (option.unitIcon.has_value()) {
+        optW += 20;
+      }
+      maxOptionWidth = std::max(maxOptionWidth, optW);
+    }
+  }
+  const int maxAllowedContentWidth =
+      ORIGINAL_WIDTH - 4 - 2 * TEXT_PADDING - sidebar.iconColShift;
+  if (maxOptionWidth + TEXT_PADDING > layout.contentOrigWidth &&
+      maxAllowedContentWidth > layout.contentOrigWidth) {
+    layout.contentOrigWidth =
+        std::min(maxAllowedContentWidth, maxOptionWidth + TEXT_PADDING);
+  }
   int origWidth =
       layout.contentOrigWidth + 2 * TEXT_PADDING + sidebar.iconColShift;
   int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
@@ -266,6 +283,8 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
         portraitX -= shift;
         dialogX -= shift;
       }
+      dialogX = std::clamp(
+          dialogX, 2, std::max(2, ORIGINAL_WIDTH - 2 - origWidth));
 
       layout.dialogX = scaleX(dialogX);
       layout.dialogY = scaleY(dialogY);
@@ -1025,6 +1044,7 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
     std::string text;
     bool emphasized = false;
     char hotkey = '\0';
+    bool spaceBefore = true;
   };
 
   size_t lineIdx = 0;
@@ -1047,6 +1067,7 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
     // Collect all consecutive flowable lines in this paragraph
     std::vector<WordToken> tokens;
     bool isFirstLine = true;
+    bool hadSpacePending = false;
     Colonize::FormattedText paraHeader;
     paraHeader.centered = line.centered;
     paraHeader.newParagraph = line.newParagraph;
@@ -1060,16 +1081,28 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
       if (!isFirstLine && curLine.newParagraph) {
         break;
       }
+      if (!isFirstLine) {
+        hadSpacePending = true;
+      }
 
       for (const auto &span : curLine.spans) {
         const std::string &str = span.text;
         size_t pos = 0;
         while (pos < str.size()) {
+          bool sawSpace = false;
           while (pos < str.size() && (str[pos] == ' ' || str[pos] == '\t')) {
+            sawSpace = true;
             pos++;
           }
-          if (pos >= str.size())
+          if (pos >= str.size()) {
+            if (sawSpace) {
+              hadSpacePending = true;
+            }
             break;
+          }
+          if (sawSpace) {
+            hadSpacePending = true;
+          }
           size_t wordStart = pos;
           while (pos < str.size() && str[pos] != ' ' && str[pos] != '\t') {
             pos++;
@@ -1078,7 +1111,9 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
           tok.text = str.substr(wordStart, pos - wordStart);
           tok.emphasized = span.emphasized;
           tok.hotkey = span.hotkey;
+          tok.spaceBefore = hadSpacePending;
           tokens.push_back(tok);
+          hadSpacePending = false;
         }
       }
 
@@ -1109,14 +1144,16 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
         currentLine.spans.push_back(s);
         currentLineWidth = tokenWidth;
       } else {
-        int addWidth = spaceWidth + tokenWidth;
+        const int addSpaceWidth = tok.spaceBefore ? spaceWidth : 0;
+        const std::string prefix = tok.spaceBefore ? " " : "";
+        const int addWidth = addSpaceWidth + tokenWidth;
         if (currentLineWidth + addWidth <= maxWidth) {
           if (currentLine.spans.back().emphasized == tok.emphasized &&
               currentLine.spans.back().hotkey == tok.hotkey) {
-            currentLine.spans.back().text += " " + tok.text;
+            currentLine.spans.back().text += prefix + tok.text;
           } else {
             Colonize::TextSpan s;
-            s.text = " " + tok.text;
+            s.text = prefix + tok.text;
             s.emphasized = tok.emphasized;
             s.hotkey = tok.hotkey;
             currentLine.spans.push_back(s);

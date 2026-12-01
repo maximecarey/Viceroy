@@ -405,7 +405,8 @@ void EntityRenderer::renderUnitComposite(SDL_Renderer* renderer,
     if (!isForeignPrivateer && gameData && MovementSystem::isNavalUnit(*gameData, unit.type) &&
         (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation))) {
         int loadedHolds = 0;
-        for (int h = 0; h < 6; ++h) {
+        const int activeHolds = unit.getActiveCommodityHoldCount();
+        for (int h = 0; h < activeHolds; ++h) {
             if (unit.cargoHold[h] > 0) {
                 loadedHolds++;
             }

@@ -65,7 +65,9 @@ public:
     bool isShowingHiddenTerrain() const { return _showHiddenTerrain; }
     SDL_Point getSelectedTile() const { return _camera.getSelectedTile(); }
     void setSelectedTile(int tileX, int tileY) {
-        _camera.setSelectedTile(tileX, tileY);
+        const int mapW = _gameState ? static_cast<int>(_gameState->getMapWidth()) : Colonize::MAP_WIDTH;
+        const int mapH = _gameState ? static_cast<int>(_gameState->getMapHeight()) : Colonize::MAP_HEIGHT;
+        _camera.setSelectedTile(tileX, tileY, mapW, mapH);
     }
     SDL_Rect getViewportRect(int screenWidth, int screenHeight) const {
         return _camera.getViewportRect(screenWidth, screenHeight);
@@ -106,16 +108,29 @@ public:
     const TerrainBlender& getTerrainBlender() const { return _terrainBlender; }
     bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const;
 
+    void setUnitRenderOverride(const std::vector<Colonize::UnitData>* units) {
+        _unitRenderOverride = units;
+    }
     void setAnimatingUnit(int unitIndex, float tileX, float tileY) {
         _animatingUnitIdx = unitIndex;
         _animatingUnitTileX = tileX;
         _animatingUnitTileY = tileY;
+        _hasAnimatingSnapshot = false;
+    }
+    void setAnimatingUnitSnapshot(const Colonize::UnitData& unit, float tileX, float tileY, int hiddenUnitIdx = -1) {
+        _animatingUnitIdx = hiddenUnitIdx;
+        _animatingUnitTileX = tileX;
+        _animatingUnitTileY = tileY;
+        _animatingUnitSnapshot = unit;
+        _hasAnimatingSnapshot = true;
     }
     void clearAnimatingUnit() {
         _animatingUnitIdx = -1;
+        _hasAnimatingSnapshot = false;
     }
-    bool isUnitAnimating() const { return _animatingUnitIdx >= 0; }
+    bool isUnitAnimating() const { return _animatingUnitIdx >= 0 || _hasAnimatingSnapshot; }
     int getAnimatingUnitIndex() const { return _animatingUnitIdx; }
+    void ensureMoveVisibleInViewport(int fromX, int fromY, int toX, int toY);
 
 private:
     GameState& gameState();
@@ -173,9 +188,11 @@ private:
     bool _showHiddenTerrain = false;
 
     SDL_Texture* _masterMapTexture = nullptr;
+    int _masterMapWidth = 0;
+    int _masterMapHeight = 0;
     bool _mapDirty = true;
-    std::array<uint8_t, Colonize::MAP_SIZE> _tileHasCycling{};
-    std::array<uint64_t, Colonize::MAP_SIZE> _tileCycleGen{};
+    std::vector<uint8_t> _tileHasCycling;
+    std::vector<uint64_t> _tileCycleGen;
     UnitRenderer _unitRenderer;
 
     struct TileUnitGroup {
@@ -186,9 +203,12 @@ private:
     std::unordered_map<int, TileUnitGroup> _tileGroups;
     std::unordered_set<int> _colonyTileIndices;
 
+    const std::vector<Colonize::UnitData>* _unitRenderOverride = nullptr;
     int _animatingUnitIdx = -1;
     float _animatingUnitTileX = 0.0f;
     float _animatingUnitTileY = 0.0f;
+    Colonize::UnitData _animatingUnitSnapshot{};
+    bool _hasAnimatingSnapshot = false;
 };
 
 } // namespace Viceroy

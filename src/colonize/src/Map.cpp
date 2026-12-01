@@ -48,15 +48,15 @@ const char* Map::getTerrainName(int tileType, bool forested, bool water) {
 // ============================================================================
 
 void Map::create(int width, int height) {
-    width_ = width;
-    height_ = height;
+    width_ = std::clamp(width, 1, MAX_MAP_WIDTH);
+    height_ = std::clamp(height, 1, MAX_MAP_HEIGHT);
     valid_ = true;
     flags_ = 0;
-    
-    int mapSize = width * height;
+
+    int mapSize = width_ * height_;
     tiles_.resize(mapSize);
     contiguousBody_.resize(mapSize);
-    
+
     // Fill with ocean by default (Sea flag 0x18 + Sea type 0x01)
     std::fill(tiles_.begin(), tiles_.end(), TerrainFeature::Sea | 0x01);
     std::fill(contiguousBody_.begin(), contiguousBody_.end(), 0);
@@ -78,7 +78,7 @@ bool Map::load(const std::string& path) {
     
     // Validate dimensions
     if (header.width == 0 || header.height == 0 ||
-        header.width > 256 || header.height > 256) {
+        header.width > MAX_MAP_WIDTH || header.height > MAX_MAP_HEIGHT) {
         return false;
     }
     
@@ -260,18 +260,24 @@ std::string Map::generatePreview() const {
 }
 
 MapData Map::toSaveGameMapData() const {
-    MapData mapData{};
-    
+    const int w = std::clamp(width_, 1, MAX_MAP_WIDTH);
+    const int h = std::clamp(height_, 1, MAX_MAP_HEIGHT);
+    MapData mapData(w, h);
+
     // The savegame format has 4 layers, map files have 3
-    // For now, just copy the tiles to layer 0 (terrain layer)
-    int mapSize = std::min(static_cast<int>(tiles_.size()), static_cast<int>(MAP_SIZE));
-    std::memcpy(mapData.layer[0], tiles_.data(), mapSize);
-    
-    // Other layers would need to be populated based on game requirements
-    std::memset(mapData.layer[1], 0, MAP_SIZE);
-    std::memset(mapData.layer[2], 0, MAP_SIZE);
-    std::memset(mapData.layer[3], 0, MAP_SIZE);
-    
+    // Copy compact layer 0 tiles into savegame layer 0
+    const size_t copyCount = std::min(tiles_.size(), mapData.layer[0].size());
+    if (copyCount > 0) {
+        std::memcpy(mapData.layer[0].data(), tiles_.data(), copyCount);
+    }
+
+    // Preserve contiguous continent/ocean body IDs in Layer 2 low nibble
+    // while keeping high nibble = 0xF (unowned) rather than 0x0 (England).
+    const size_t bodyCount = std::min(contiguousBody_.size(), mapData.layer[2].size());
+    for (size_t i = 0; i < bodyCount; ++i) {
+        mapData.layer[2][i].full = static_cast<uint8_t>(0xF0u | (contiguousBody_[i] & 0x0Fu));
+    }
+
     return mapData;
 }
 

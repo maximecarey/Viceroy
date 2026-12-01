@@ -1,4 +1,5 @@
 #include "screens/ForeignAffairsScreen.h"
+#include "game/CombatSystem.h"
 #include "managers/AssetManager.h"
 #include <algorithm>
 #include <cstdio>
@@ -55,9 +56,9 @@ void ForeignAffairsScreen::onEnter() {
       data.countryName = _gameData->getCountries()[n].name;
     }
 
-    // War status from player diplomacy bitmask
-    uint8_t diplo = _gameState.getPlayer(humanIdx).diplomacy;
-    data.isAtWar = (diplo & (1 << n)) != 0;
+    // War status from unified MS-DOS diplomacy/combat state
+    data.isAtWar = CombatSystem::isAtWar(
+        _gameState, static_cast<uint8_t>(humanIdx), static_cast<uint8_t>(n));
 
     // Colony and population census
     int colCount = 0;

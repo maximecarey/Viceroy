@@ -47,8 +47,8 @@ int NativeSystem::getClaimRadius(uint8_t techLevel) {
 int NativeSystem::getIndianLandClaimTribe(const GameState& state,
                                           const Colonize::ColonyData& colony,
                                           int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH ||
-        tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= state.getMapWidth() ||
+        tileY < 0 || tileY >= state.getMapHeight()) {
         return -1;
     }
 
@@ -110,8 +110,8 @@ int NativeSystem::getIndianLandClaimTribe(const GameState& state,
 bool NativeSystem::isTileBlockedForColonyTotem(const GameState& state,
                                                const Colonize::ColonyData& colony,
                                                int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH ||
-        tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= state.getMapWidth() ||
+        tileY < 0 || tileY >= state.getMapHeight()) {
         return true;
     }
 
@@ -209,7 +209,7 @@ int NativeSystem::calculateVillageAlarm(const GameState& state, const Colonize::
     }
 
     const auto& village = tribes[villageIndex];
-    int baseAlarm = village.panic;
+    int baseAlarm = village.getAlarm(europeanNation);
 
     // Check proximity to European colonies
     const auto& colonies = state.getColonies();
@@ -297,7 +297,7 @@ int NativeSystem::calculateVillageThreat(
     for (int i = 0; i < 20; ++i) {
         const int tx = vx + dxSpiral[i];
         const int ty = vy + dySpiral[i];
-        if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) {
+        if (tx < 0 || tx >= state.getMapWidth() || ty < 0 || ty >= state.getMapHeight()) {
             continue;
         }
         if (state.getTile(0, tx, ty).water) {
@@ -447,7 +447,7 @@ uint8_t NativeSystem::getExclamColor(const GameState& state, int villageIndex, u
     const auto& v = tribes[villageIndex];
     uint8_t indNorm = getNormalizedNation(v.nation);
     TribalAttitude att = getAttitude(state, indNorm, europeanNation);
-    int panicTier = std::clamp(static_cast<int>(v.panic) >> 5, 0, 3);
+    int panicTier = std::clamp(static_cast<int>(v.getAlarm(europeanNation)) >> 5, 0, 3);
     int attTier = std::clamp(static_cast<int>(att), 0, 3);
     int tier = std::max(panicTier, attTier);
 
@@ -504,17 +504,21 @@ int NativeSystem::getRivalAlarmNation(const GameState& state, int villageIndex, 
 }
 
 void NativeSystem::updateAlarmTurn(GameState& state, const Colonize::GameData& gameData) {
+    (void)gameData;
     auto& tribes = state.getTribes();
     for (size_t i = 0; i < tribes.size(); ++i) {
         auto& tr = tribes[i];
-        if (tr.panic > 0) {
-            // Natural cooldown: decay by 2 per turn
-            tr.panic = (tr.panic > 2) ? (tr.panic - 2) : 0;
-        }
-
-        // Mission further calms the village
-        if (tr.mission >= 0) {
-            tr.panic = (tr.panic > 5) ? (tr.panic - 5) : 0;
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            int cur = tr.alarm[n];
+            if (cur > 0) {
+                // Natural cooldown: decay by 2 per turn
+                cur = std::max(0, cur - 2);
+            }
+            // Mission further calms the village toward mission owner
+            if (tr.mission >= 0 && (tr.mission & 0x0F) == n) {
+                cur = std::max(0, cur - 5);
+            }
+            tr.alarm[n] = static_cast<int16_t>(cur);
         }
     }
 }
@@ -528,7 +532,9 @@ void NativeSystem::applyPocahontas(GameState& state) {
         }
     }
     for (auto& tr : state.getTribes()) {
-        tr.panic = 0;
+        for (int p = 0; p < Colonize::NUM_NATIONS; ++p) {
+            tr.alarm[p] = 0;
+        }
     }
 }
 
@@ -608,7 +614,8 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
     GameState& state,
     const Colonize::GameData& gameData,
     int unitIndex,
-    int villageIndex
+    int villageIndex,
+    int forcedRoll
 ) {
     ChiefAudienceResult res;
     auto& tribes = state.getTribes();
@@ -627,7 +634,7 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
     res.advisorAsset = getPortraitAsset(state, villageIndex, scout->owner);
 
     // Hostile execution check: Angry/War tribes with high alarm may execute the scout
-    if ((att == TribalAttitude::War || att == TribalAttitude::Angry) && village.panic > 70) {
+    if ((att == TribalAttitude::War || att == TribalAttitude::Angry) && village.getAlarm(scout->owner) > 70) {
         res.outcome = ChiefAudienceOutcome::Kill;
         res.dialogName = "CHIEFKILL";
         res.scoutKilled = true;
@@ -660,10 +667,10 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
     // 1: Guides (Seasoned Scout promotion)
     // 2: Tales of nearby lands (fog shroud reveal: radius 6 on same continent)
     // 3: Peace gift of gold
-    int roll = (std::rand() % 3) + 1; // 1, 2, or 3
+    int roll = (forcedRoll >= 1 && forcedRoll <= 3) ? forcedRoll : ((std::rand() % 3) + 1); // 1, 2, or 3
     if (roll == 1 && scout->profession == 22) {
         // If scout is already a Seasoned Scout, reroll to Tales or Gift
-        roll = (std::rand() % 2) + 2; // 2 or 3
+        roll = (forcedRoll >= 2 && forcedRoll <= 3) ? forcedRoll : ((std::rand() % 2) + 2); // 2 or 3
     }
 
     if (roll == 1) {
@@ -687,7 +694,7 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
             for (int dx = -radius; dx <= radius; ++dx) {
                 int tx = vX + dx;
                 int ty = vY + dy;
-                if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) {
+                if (tx < 0 || tx >= state.getMapWidth() || ty < 0 || ty >= state.getMapHeight()) {
                     continue;
                 }
 
@@ -755,7 +762,7 @@ int NativeSystem::getVillageSkill(const GameState& state, const Colonize::GameDa
         for (int dx = -1; dx <= 1; ++dx) {
             int nx = v.x + dx;
             int ny = v.y + dy;
-            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+            if (nx >= 0 && nx < state.getMapWidth() && ny >= 0 && ny < state.getMapHeight()) {
                 if (MovementSystem::isWaterTile(state, nx, ny)) hasOcean = true;
                 const auto t0 = state.getTile(0, nx, ny);
                 if (t0.forest != 0) hasForest = true;
@@ -890,7 +897,7 @@ MissionEstablishResult NativeSystem::establishMission(
         missionVal |= 0x10; // Jesuit Missionary bit
     }
     v.mission = missionVal;
-    v.panic = (v.panic > 20) ? (v.panic - 20) : 0;
+    v.setAlarm(unit->owner, static_cast<int16_t>(v.getAlarm(unit->owner) - 20));
 
     res.success = true;
     res.advisorAsset = "MSS4.SS"; // Religious advisor portrait
@@ -1109,7 +1116,7 @@ bool NativeSystem::executeTrade(
 
     if (isGift) {
         // Gift reduces alarm and pacifies tribe
-        v.panic = (v.panic > 40) ? (v.panic - 40) : 0;
+        v.setAlarm(carrier->owner, static_cast<int16_t>(v.getAlarm(carrier->owner) - 40));
         if (auto* rel = state.getIndianRelations(indNorm)) {
             rel->aggr[carrier->owner].aggr = (rel->aggr[carrier->owner].aggr > 15)
                                              ? (rel->aggr[carrier->owner].aggr - 15) : 0;
@@ -1132,13 +1139,10 @@ bool NativeSystem::executeTrade(
     }
 
     // Deduct cargo from carrier hold
-    for (int h = 0; h < 6; ++h) {
+    const int activeHolds = carrier->getActiveCommodityHoldCount();
+    for (int h = 0; h < activeHolds; ++h) {
         if (carrier->getCargoItem(h) == cargoType && carrier->cargoHold[h] > 0) {
-            carrier->cargoHold[h] = 0;
-            carrier->setCargoItem(h, 0);
-            if (carrier->holdsOccupied > 0) {
-                carrier->holdsOccupied--;
-            }
+            carrier->removeCommodityHoldSlot(h);
             break;
         }
     }
@@ -1211,22 +1215,40 @@ bool NativeSystem::executeBuy(
     auto* carrier = state.getUnit(carrierUnitIndex);
     if (!carrier) return false;
 
+    if (carrier->owner >= Colonize::NUM_NATIONS) {
+        return false;
+    }
     auto nat = static_cast<Colonize::Nation>(carrier->owner);
-    if (state.getGold(nat) < static_cast<uint32_t>(costGold)) {
+    if (costGold < 0 || state.getGold(nat) < static_cast<uint32_t>(costGold)) {
         return false;
     }
 
-    // Deduct gold
-    state.setGold(nat, state.getGold(nat) - costGold);
-
-    // Add cargo to first empty hold
-    for (int h = 0; h < 6; ++h) {
+    // Validate capacity (including embarked passengers) and pick slot BEFORE deducting gold
+    const int cap = std::min(6, Colonize::UnitData::getDefaultCargoCapacity(carrier->type));
+    const int activeHolds = carrier->getActiveCommodityHoldCount();
+    int emptySlot = -1;
+    for (int h = 0; h < activeHolds; ++h) {
         if (carrier->cargoHold[h] == 0) {
-            carrier->setCargoItem(h, cargoType);
-            carrier->cargoHold[h] = static_cast<uint8_t>(amount);
-            carrier->holdsOccupied++;
+            emptySlot = h;
             break;
         }
+    }
+    const bool canAppend = (emptySlot < 0) &&
+                           (activeHolds < cap) &&
+                           (MovementSystem::getTotalUsedHolds(state, gameData, carrierUnitIndex) < cap);
+    if (emptySlot < 0 && !canAppend) {
+        return false;
+    }
+
+    // Deduct gold and place purchased cargo
+    state.setGold(nat, state.getGold(nat) - static_cast<uint32_t>(costGold));
+    if (emptySlot >= 0) {
+        carrier->setCargoItem(emptySlot, cargoType);
+        carrier->cargoHold[emptySlot] = static_cast<uint8_t>(amount);
+    } else {
+        carrier->setCargoItem(activeHolds, cargoType);
+        carrier->cargoHold[activeHolds] = static_cast<uint8_t>(amount);
+        carrier->holdsOccupied = static_cast<uint8_t>(activeHolds + 1);
     }
 
     return true;
@@ -1255,8 +1277,8 @@ DemandTributeResult NativeSystem::resolveDemandTribute(
     uint8_t indNorm = getNormalizedNation(village.nation);
     res.advisorAsset = getPortraitAsset(state, villageIndex, unit->owner);
 
-    // Demanding tribute always provokes tribal anger and increases panic
-    village.panic = static_cast<uint8_t>(std::min(100, village.panic + 20));
+    // Demanding tribute always provokes tribal anger and increases alarm
+    village.setAlarm(unit->owner, static_cast<int16_t>(std::min(100, village.getAlarm(unit->owner) + 20)));
 
     // Unit power factor
     int unitStrength = 1;
@@ -1283,8 +1305,8 @@ DemandTributeResult NativeSystem::resolveDemandTribute(
         return res;
     }
 
-    // 2. High pride / low panic -> refuse
-    if (village.panic < 45) {
+    // 2. High pride / low alarm -> refuse
+    if (village.getAlarm(unit->owner) < 45) {
         res.outcome = DemandTributeOutcome::Refuse;
         res.dialogName = "EXTORTNO";
         return res;

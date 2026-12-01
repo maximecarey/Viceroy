@@ -1,6 +1,7 @@
 #include "screens/EuropeScreen.h"
 #include "PaletteConstants.h"
 #include "game/MovementSystem.h"
+#include "game/TradeRouteSystem.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
 #include "managers/AssetManager.h"
@@ -17,11 +18,9 @@ namespace Viceroy {
 
 namespace {
 
-// Price floor and ceiling constants per CargoType
+// Price floor constants per CargoType (used for non-trade-goods Food)
 constexpr int kFloorPrices[16] = {1, 1, 1, 1, 1, 1, 1, 1,
                                   1, 2, 2, 2, 2, 1, 1, 2};
-constexpr int kCeilingPrices[16] = {4,  12, 12, 12, 12, 10, 10, 24,
-                                    10, 22, 22, 22, 22, 6,  12, 15};
 
 } // namespace
 
@@ -212,12 +211,13 @@ int EuropeScreen::findFirstEmptyHold(const Colonize::UnitData &ship) const {
     maxHolds = 6;
   }
 
-  for (int s = 0; s < maxHolds; ++s) {
+  const int active = ship.getActiveCommodityHoldCount();
+  for (int s = 0; s < active; ++s) {
     if (ship.cargoHold[s] == 0) {
       return s;
     }
   }
-  return -1;
+  return (active < maxHolds) ? active : -1;
 }
 
 bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
@@ -236,6 +236,12 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
   // Food cannot be bought/sold in Europe
   if (cargoIndex == 0)
     return false;
+
+  const auto& gameData = resolveGameData();
+  const int capacity = std::min(6, Colonize::UnitData::getDefaultCargoCapacity(ship->type));
+  if (MovementSystem::getTotalUsedHolds(*_gameState, gameData, _selectedShipIndex) >= capacity) {
+    return false; // Ship full (passengers + cargo)
+  }
 
   int slot = findFirstEmptyHold(*ship);
   if (slot < 0)
@@ -257,35 +263,24 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
   _gameState->setGold(nation, curGold - totalCost);
   ship->setCargoItem(slot, static_cast<uint8_t>(cargoIndex));
   ship->cargoHold[slot] = static_cast<uint8_t>(amount);
-  ship->holdsOccupied =
-      std::max<uint8_t>(ship->holdsOccupied, static_cast<uint8_t>(slot + 1));
+  const int prevActive = ship->getActiveCommodityHoldCount();
+  if (slot >= prevActive) {
+    ship->holdsOccupied = static_cast<uint8_t>(slot + 1);
+  }
   _selectedCargoHold = slot;
   _lastNetTransaction = -totalCost;
 
-  // Track dynamic price drift (importing commodity increases price)
-  int32_t tons = _gameState->getTradeTons(nation, cargo) - amount;
-  _gameState->setTradeTons(nation, cargo, tons);
-
-  // Dutch economy trait: threshold is doubled
-  const bool isDutch = (nation == Colonize::Nation::Dutch);
-  const int threshold = isDutch ? 400 : 200;
-
-  if (-tons >= threshold) {
-    uint8_t curPrice = _gameState->getEuroPrice(nation, cargo);
-    if (curPrice < kCeilingPrices[cargoIndex]) {
-      _gameState->setEuroPrice(nation, cargo, curPrice + 1);
-      _gameState->setTradeTons(nation, cargo, 0);
-    }
-  }
+  TradeRouteSystem::applyMarketVolumeDrift(*_gameState, gameData, nation, cargo, -amount);
 
   return true;
 }
 
 bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
-  if (!_gameState || _selectedShipIndex < 0 || holdSlot < 0 || holdSlot >= 6)
+  if (!_gameState || _selectedShipIndex < 0)
     return false;
   auto *ship = _gameState->getUnit(_selectedShipIndex);
-  if (!ship || ship->cargoHold[holdSlot] == 0)
+  if (!ship || holdSlot < 0 || holdSlot >= ship->getActiveCommodityHoldCount() ||
+      ship->cargoHold[holdSlot] == 0)
     return false;
 
   int cargoIdx = ship->getCargoItem(holdSlot);
@@ -308,25 +303,29 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
 
   uint32_t curGold = _gameState->getGold(nation);
   _gameState->setGold(nation, curGold + net);
+  _gameState->setTradeGold(nation, cargo, _gameState->getTradeGold(nation, cargo) + gross);
+  auto &nationData = _gameState->getNation(static_cast<int>(nation));
+  nationData.kingRefTaxPool += tax;
+  nationData.netTradeRevenue += net;
 
   ship->cargoHold[holdSlot] -= sellQty;
   if (ship->cargoHold[holdSlot] == 0) {
-    ship->setCargoItem(holdSlot, 0);
+    ship->removeCommodityHoldSlot(holdSlot);
   }
   _lastNetTransaction = net;
 
-  // Track dynamic price drift (exporting commodity decreases price)
-  int32_t tons = _gameState->getTradeTons(nation, cargo) + sellQty;
-  _gameState->setTradeTons(nation, cargo, tons);
-
-  const bool isDutch = (nation == Colonize::Nation::Dutch);
-  const int threshold = isDutch ? 400 : 200;
-
-  if (tons >= threshold) {
-    uint8_t curPrice = _gameState->getEuroPrice(nation, cargo);
-    if (curPrice > kFloorPrices[cargoIdx]) {
-      _gameState->setEuroPrice(nation, cargo, curPrice - 1);
-      _gameState->setTradeTons(nation, cargo, 0);
+  if (cargoIdx > 0) {
+    TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, cargo, sellQty);
+  } else {
+    int32_t tons = _gameState->getTradeTons(nation, cargo) + sellQty;
+    _gameState->setTradeTons(nation, cargo, tons);
+    const int threshold = (nation == Colonize::Nation::Dutch) ? 400 : 200;
+    if (tons >= threshold) {
+      uint8_t curPrice = _gameState->getEuroPrice(nation, cargo);
+      if (curPrice > kFloorPrices[cargoIdx]) {
+        _gameState->setEuroPrice(nation, cargo, curPrice - 1);
+        _gameState->setTradeTons(nation, cargo, 0);
+      }
     }
   }
 
@@ -341,7 +340,7 @@ void EuropeScreen::sellAllCargo() {
     return;
 
   bool anySkippedBoycott = false;
-  for (int s = 0; s < 6; ++s) {
+  for (int s = ship->getActiveCommodityHoldCount() - 1; s >= 0; --s) {
     if (ship->cargoHold[s] > 0) {
       const auto cargo = static_cast<Colonize::CargoType>(ship->getCargoItem(s));
       if (isBoycotted(cargo)) {
@@ -351,9 +350,7 @@ void EuropeScreen::sellAllCargo() {
       sellCommodity(s, ship->cargoHold[s]);
     }
   }
-  if (getGameData()) {
-    MovementSystem::recalculateHoldsOccupied(*_gameState, *getGameData(), _selectedShipIndex);
-  }
+  MovementSystem::recalculateHoldsOccupied(*_gameState, resolveGameData(), _selectedShipIndex);
   if (anySkippedBoycott && getDialogManager()) {
     auto dlg = getDialogManager()->createDialog("SOMEBOYCOTT");
     if (dlg) {
@@ -603,7 +600,8 @@ ScreenResult EuropeScreen::handleMouseDown(int vx, int vy, uint8_t button) {
       _selectedCargoHold = s;
       if (_selectedShipIndex >= 0) {
         const auto *ship = _gameState->getUnit(_selectedShipIndex);
-        if (ship && ship->cargoHold[s] > 0) {
+        if (ship && s < ship->getActiveCommodityHoldCount() &&
+            ship->cargoHold[s] > 0) {
           _isDragging = true;
           _dragSource = EuropeDragSource::ShipCargoHold;
           _dragSourceIndex = s;
@@ -1079,7 +1077,12 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
   const int askTools = getAskPrice(Colonize::CargoType::Tools);
   const int costTools = 100 * askTools;
   const int bidTools = getBidPrice(Colonize::CargoType::Tools);
-  const int sellTools = 100 * bidTools;
+  const int pioneerToolsToSell =
+      (u->type == static_cast<uint8_t>(Colonize::UnitType::Pioneer) &&
+       u->getPioneerTools() > 0)
+          ? static_cast<int>(u->getPioneerTools())
+          : 100;
+  const int sellTools = pioneerToolsToSell * bidTools;
 
   const int askHorses = getAskPrice(Colonize::CargoType::Horses);
   const int costHorses = 50 * askHorses;
@@ -1267,7 +1270,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
 
   spec.optionActivatedCallback = [this, colonistUnitIndex, optionActionIds,
                                   nation, costMuskets, sellMuskets, costTools,
-                                  sellTools, costHorses,
+                                  sellTools, pioneerToolsToSell, costHorses,
                                   sellHorses](Dialog &, int optIndex) {
     if (optIndex < 0 || optIndex >= static_cast<int>(optionActionIds.size())) {
       _activeDialog.reset();
@@ -1309,21 +1312,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
         } else {
           unit->type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
         }
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Muskets) - 50;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Muskets, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (-tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Muskets);
-          if (curPrice <
-              kCeilingPrices[static_cast<int>(Colonize::CargoType::Muskets)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Muskets,
-                                     curPrice + 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Muskets, 0);
-          }
-        }
+        TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Muskets, -50);
       }
       break;
     case 4: // Sell Muskets.
@@ -1334,69 +1323,23 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
       } else {
         unit->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
       }
-      {
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Muskets) + 50;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Muskets, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Muskets);
-          if (curPrice >
-              kFloorPrices[static_cast<int>(Colonize::CargoType::Muskets)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Muskets,
-                                     curPrice - 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Muskets, 0);
-          }
-        }
-      }
+      TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Muskets, 50);
       break;
     case 5: // Equip with Tools.
       if (currentGold >= static_cast<uint32_t>(costTools)) {
         _gameState->setGold(nation, currentGold - costTools);
         _lastNetTransaction = -costTools;
         unit->type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
-        unit->cargoHold[0] = 100;
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Tools) - 100;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Tools, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (-tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Tools);
-          if (curPrice <
-              kCeilingPrices[static_cast<int>(Colonize::CargoType::Tools)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Tools,
-                                     curPrice + 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Tools, 0);
-          }
-        }
+        unit->setPioneerTools(100);
+        TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Tools, -100);
       }
       break;
     case 6: // Sell Tools.
       _gameState->setGold(nation, currentGold + sellTools);
       _lastNetTransaction = sellTools;
       unit->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-      unit->cargoHold[0] = 0;
-      {
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Tools) + 100;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Tools, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Tools);
-          if (curPrice >
-              kFloorPrices[static_cast<int>(Colonize::CargoType::Tools)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Tools,
-                                     curPrice - 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Tools, 0);
-          }
-        }
-      }
+      unit->setPioneerTools(0);
+      TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Tools, pioneerToolsToSell);
       break;
     case 7: // Equip with Horses.
       if (currentGold >= static_cast<uint32_t>(costHorses)) {
@@ -1407,21 +1350,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
         } else {
           unit->type = static_cast<uint8_t>(Colonize::UnitType::Scout);
         }
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Horses) - 50;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Horses, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (-tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Horses);
-          if (curPrice <
-              kCeilingPrices[static_cast<int>(Colonize::CargoType::Horses)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Horses,
-                                     curPrice + 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Horses, 0);
-          }
-        }
+        TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Horses, -50);
       }
       break;
     case 8: // Sell Horses.
@@ -1432,23 +1361,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
       } else {
         unit->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
       }
-      {
-        int32_t tons =
-            _gameState->getTradeTons(nation, Colonize::CargoType::Horses) + 50;
-        _gameState->setTradeTons(nation, Colonize::CargoType::Horses, tons);
-        const bool isDutch = (nation == Colonize::Nation::Dutch);
-        const int threshold = isDutch ? 400 : 200;
-        if (tons >= threshold) {
-          uint8_t curPrice =
-              _gameState->getEuroPrice(nation, Colonize::CargoType::Horses);
-          if (curPrice >
-              kFloorPrices[static_cast<int>(Colonize::CargoType::Horses)]) {
-            _gameState->setEuroPrice(nation, Colonize::CargoType::Horses,
-                                     curPrice - 1);
-            _gameState->setTradeTons(nation, Colonize::CargoType::Horses, 0);
-          }
-        }
-      }
+      TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Horses, 50);
       break;
     case 9: // Bless as Missionaries.
       unit->type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
@@ -1497,8 +1410,8 @@ void EuropeScreen::openShipOptionsDialog(int shipUnitIndex) {
     if (opt == 0 && curShip && !curShip->isDamaged()) {
       openSailToAmericaDialog(shipUnitIndex);
     } else if (opt == 1) {
-      sellAllCargo();
       _activeDialog.reset();
+      sellAllCargo();
     } else {
       _activeDialog.reset();
     }
@@ -1518,12 +1431,7 @@ std::vector<int> EuropeScreen::getPendingBoardingUnits(int shipUnitIndex) const 
     const auto* shipInfo = gameData.getUnitByIndex(ship->type);
     int capacity = shipInfo ? shipInfo->cargo : 2;
 
-    int occupied = 0;
-    for (int s = 0; s < 6; ++s) {
-        if (ship->cargoHold[s] > 0) {
-            occupied++;
-        }
-    }
+    int occupied = ship->getActiveCommodityHoldCount();
     auto contained = MovementSystem::getContainedUnits(*_gameState, gameData, shipUnitIndex);
     for (int pIdx : contained) {
         const auto* pu = _gameState->getUnit(pIdx);
@@ -1636,7 +1544,7 @@ void EuropeScreen::openSailToAmericaDialog(int shipUnitIndex) {
       sidebarIcons.push_back(unitSprite);
     }
   }
-  for (int s = 0; s < 6; ++s) {
+  for (int s = 0; s < ship->getActiveCommodityHoldCount(); ++s) {
     if (ship->cargoHold[s] > 0) {
       int cargoSprite = Colonize::Icons::getCargoIcon(ship->getCargoItem(s));
       if (cargoSprite >= 0) {
@@ -1976,13 +1884,14 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
   size_t passengerIdx = 0;
 
   // 6 Cargo Hold Slots at y = 165 (MS-DOS VICEROY.EXE 0x3159c..0x3169b draws no selection border on cargo holds)
+  const int activeHolds = ship->getActiveCommodityHoldCount();
   for (int s = 0; s < 6; ++s) {
     SDL_Rect r = getHoldRect(s);
 
     if (s >= capacity) {
       drawSprite(renderer, "ICONS.SS", 122, r.x, r.y, sx, sy);
     } else {
-      if (ship->cargoHold[s] > 0) {
+      if (s < activeHolds && ship->cargoHold[s] > 0) {
         int cargoItem = ship->getCargoItem(s);
         drawSprite(renderer, "ICONS.SS", 22 + cargoItem, r.x, r.y, sx, sy);
         drawTextVirtual(std::to_string(ship->cargoHold[s]), r.x + 5, r.y + 7,
@@ -2136,7 +2045,9 @@ void EuropeScreen::renderDraggedItem(SDL_Renderer *renderer, float sx,
   } else if (_dragSource == EuropeDragSource::ShipCargoHold &&
              _selectedShipIndex >= 0) {
     const auto *ship = _gameState->getUnit(_selectedShipIndex);
-    if (ship && ship->cargoHold[_dragSourceIndex] > 0) {
+    if (ship && _dragSourceIndex >= 0 &&
+        _dragSourceIndex < ship->getActiveCommodityHoldCount() &&
+        ship->cargoHold[_dragSourceIndex] > 0) {
       spr = 22 + ship->getCargoItem(_dragSourceIndex);
     }
   } else if (_dragSource == EuropeDragSource::DockColonist) {

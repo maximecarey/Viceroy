@@ -11,29 +11,29 @@ This specification defines the planned display scaling, camera zoom, and sub-scr
 
 ### 1.1 Decentralized Pixel Multipliers
 Scaling factors are currently computed independently in multiple subsystems by dividing output or window dimensions by hardcoded `320.0f` and `200.0f` (`scaleX != scaleY` stretching on non-16:10 aspect ratios):
-- **Core Screen Layer ([Screen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/Screen.cpp)):** `Screen::getScaleX()`, `Screen::getScaleY()`, and `Screen::getScaleFactors()` compute `screenW / 320.0f` and `screenH / 200.0f` directly from `SDL_GetRendererOutputSize`. Consumed by most screens, `GameMenu`, `SidePanelWidget`, and `MiniMapWidget`.
-- **Modal Dialogs ([DialogRenderer.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/rendering/DialogRenderer.cpp)):** Maintains its own `_scaleX = width / ORIGINAL_WIDTH` and `_scaleY = height / ORIGINAL_HEIGHT` independently of `Screen`.
-- **World Map Viewport & Camera ([MapViewportWidget.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/MapViewportWidget.cpp), [MapCameraController.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/MapCameraController.cpp)):** Recompute `screenWidth / 320.0f` and `screenHeight / 200.0f` locally across rendering, zoom, hit-testing, and auto-scroll calculations, mixing `SDL_GetWindowSize` (mouse events) with `SDL_GetRendererOutputSize` (rendering).
-- **Cinematics & Special Overlays:** [OpeningCinematicScreen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/OpeningCinematicScreen.cpp), [KingAudienceScreen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/KingAudienceScreen.cpp), [WoodcutScreen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/WoodcutScreen.cpp), and [DeclarationSignatureScreen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/DeclarationSignatureScreen.cpp) locally compute letterboxed uniform scaling (`std::min` / `AnimationCompositor::calculateViewport`), whereas standard sub-screens stretch to fill `screenW x screenH`.
+- **Core Screen Layer ([Screen.cpp](../src/viceroy/src/Screen.cpp)):** `Screen::getScaleX()`, `Screen::getScaleY()`, and `Screen::getScaleFactors()` compute `screenW / 320.0f` and `screenH / 200.0f` directly from `SDL_GetRendererOutputSize`. Consumed by most screens, `GameMenu`, `SidePanelWidget`, and `MiniMapWidget`.
+- **Modal Dialogs ([DialogRenderer.cpp](../src/viceroy/src/rendering/DialogRenderer.cpp)):** Maintains its own `_scaleX = width / ORIGINAL_WIDTH` and `_scaleY = height / ORIGINAL_HEIGHT` independently of `Screen`.
+- **World Map Viewport & Camera ([MapViewportWidget.cpp](../src/viceroy/src/widgets/MapViewportWidget.cpp), [MapCameraController.cpp](../src/viceroy/src/widgets/MapCameraController.cpp)):** Recompute `screenWidth / 320.0f` and `screenHeight / 200.0f` locally across rendering, zoom, hit-testing, and auto-scroll calculations, mixing `SDL_GetWindowSize` (mouse events) with `SDL_GetRendererOutputSize` (rendering).
+- **Cinematics & Special Overlays:** [OpeningCinematicScreen.cpp](../src/viceroy/src/screens/OpeningCinematicScreen.cpp), [KingAudienceScreen.cpp](../src/viceroy/src/screens/KingAudienceScreen.cpp), [WoodcutScreen.cpp](../src/viceroy/src/screens/WoodcutScreen.cpp), and [DeclarationSignatureScreen.cpp](../src/viceroy/src/screens/DeclarationSignatureScreen.cpp) locally compute letterboxed uniform scaling (`std::min` / `AnimationCompositor::calculateViewport`), whereas standard sub-screens stretch to fill `screenW x screenH`.
 
 ### 1.2 Discrete Overworld Map Zoom
 `MapCameraController` and `MapViewportWidget` currently implement 4 discrete integer zoom steps (`GameState::getZoomLevel()`, clamped `0..3`):
 - Native tile size formula: `16 >> zoomLevel` (`16px` at level `0`, `8px` at `1`, `4px` at `2`, `2px` at `3`).
 - `MapViewportWidget::render` blits the pre-baked `928x1152` master terrain texture (`58x72` tiles @ `16x16`) into fixed virtual bounds `240x193` (`15x12`, `30x24`, `60x48`, `120x96` tiles), then overlays colony labels, unit sprites, and selection cursor scaled by `scaleX`/`scaleY`.
-- `MapViewportWidget::handleMouseWheel` steps discretely by `±1` zoom level per wheel tick, matching the `View` menu (`Zoom In`, `Zoom Out`, and the 4 named zoom levels in [GameMenu.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/GameMenu.cpp)).
+- `MapViewportWidget::handleMouseWheel` steps discretely by `±1` zoom level per wheel tick, matching the `View` menu (`Zoom In`, `Zoom Out`, and the 4 named zoom levels in [GameMenu.cpp](../src/viceroy/src/widgets/GameMenu.cpp)).
 
 ### 1.3 Completed Groundwork (`SidePanelWidget` & `MiniMapWidget`)
 `SidePanelWidget` and `MiniMapWidget` are already prepared for multi-aspect-ratio layouts:
-- [SidePanelWidget.h](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/widgets/SidePanelWidget.h) / [SidePanelWidget.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/SidePanelWidget.cpp) compute a dynamic right-edge-anchored `PanelLayout` (`screenX = screenWidth - screenW`, `screenY = lround(kVirtualY * scaleY)`, spanning full height to the bottom of the screen with `virtualHeight` expanding dynamically on taller windows).
+- [SidePanelWidget.h](../src/viceroy/include/widgets/SidePanelWidget.h) / [SidePanelWidget.cpp](../src/viceroy/src/widgets/SidePanelWidget.cpp) compute a dynamic right-edge-anchored `PanelLayout` (`screenX = screenWidth - screenW`, `screenY = lround(kVirtualY * scaleY)`, spanning full height to the bottom of the screen with `virtualHeight` expanding dynamically on taller windows).
 - All internal rendering, unit-list bottom clipping, mini-map offset placement, and settlement click hit-testing use coordinates relative to `PanelLayout`.
-- [MiniMapWidget.h](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/widgets/MiniMapWidget.h) / [MiniMapWidget.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/MiniMapWidget.cpp) expose `renderAt` / `handleEventAt` anchored to an arbitrary outer screen origin rather than hardcoded `251,8`.
+- [MiniMapWidget.h](../src/viceroy/include/widgets/MiniMapWidget.h) / [MiniMapWidget.cpp](../src/viceroy/src/widgets/MiniMapWidget.cpp) expose `renderAt` / `handleEventAt` anchored to an arbitrary outer screen origin rather than hardcoded `251,8`.
 
 ---
 
 ## 2. Architecture Goal 1: Centralized Display Scaling & Independent UI Multiplier
 
 ### 2.1 Authoritative `DisplayMetrics` / Scaling Context
-Introduce a single centralized display/scaling authority owned by `ScreenManager` ([Screen.h](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/Screen.h)) and queried consistently by `Screen`, `DialogRenderer`, `GameMenu`, `SidePanelWidget`, `MiniMapWidget`, `MapViewportWidget`, and all sub-screens:
+Introduce a single centralized display/scaling authority owned by `ScreenManager` ([Screen.h](../src/viceroy/include/Screen.h)) and queried consistently by `Screen`, `DialogRenderer`, `GameMenu`, `SidePanelWidget`, `MiniMapWidget`, `MapViewportWidget`, and all sub-screens:
 - Track physical renderer output size (`outputW x outputH`), HiDPI window-to-output ratio if applicable so mouse events (`SDL_GetWindowSize` vs `SDL_GetRendererOutputSize`) stay aligned, and configured **UI pixel multiplier (`uiScale`)**.
 - Eliminate ad-hoc `/ 320.0f` and `/ 200.0f` divisions across screens, widgets, and renderers.
 
@@ -60,7 +60,7 @@ Introduce a single centralized display/scaling authority owned by `ScreenManager
 - Dynamic `MapViewportWidget::getVisibleTilesW()` / `getVisibleTilesH()` compute visible tile spans directly from `viewportRect.w / tileScreenPixels` and `viewportRect.h / tileScreenPixels`, keeping edge scrolling, clamping, mouse picking, and `MiniMapWidget`'s white viewport rectangle exact at every continuous zoom level and window aspect ratio.
 
 ### 3.3 Preserving Classic `View` Menu Zoom Presets
-- Retain all classic entries in `GameMenu` ([GameMenu.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/widgets/GameMenu.cpp)) and `ActionId` ([GameScreen.cpp](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/screens/GameScreen.cpp)):
+- Retain all classic entries in `GameMenu` ([GameMenu.cpp](../src/viceroy/src/widgets/GameMenu.cpp)) and `ActionId` ([GameScreen.cpp](../src/viceroy/src/screens/GameScreen.cpp)):
   - `Zoom In (Z)` / `Zoom Out (X)`
   - `Zoom Level 15 x 12` (Level `0`, `16px` DOS tile equivalence)
   - `Zoom Level 30 x 24` (Level `1`, `8px` DOS tile equivalence)

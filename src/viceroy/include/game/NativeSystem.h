@@ -252,7 +252,8 @@ public:
         GameState& state,
         const Colonize::GameData& gameData,
         int unitIndex,
-        int villageIndex
+        int villageIndex,
+        int forcedRoll = -1
     );
 
     // =========================================================================

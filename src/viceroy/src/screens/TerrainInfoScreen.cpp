@@ -58,8 +58,8 @@ TerrainInfoScreen::TerrainInfoScreen(
 )
     : _gameState(gameState)
     , _gameData(gameData)
-    , _tileX(std::clamp(tileX, 0, Colonize::MAP_WIDTH - 1))
-    , _tileY(std::clamp(tileY, 0, Colonize::MAP_HEIGHT - 1)) {}
+    , _tileX(std::clamp(tileX, 0, std::max(0, static_cast<int>(gameState.getMapWidth()) - 1)))
+    , _tileY(std::clamp(tileY, 0, std::max(0, static_cast<int>(gameState.getMapHeight()) - 1))) {}
 
 std::string TerrainInfoScreen::getLabel(size_t index, const std::string& fallback) const {
     if (getLabelManager()) {
@@ -248,7 +248,7 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
         for (int dx = -1; dx <= 1; ++dx) {
             int tx = _tileX + dx;
             int ty = _tileY + dy;
-            if (tx >= 0 && tx < Colonize::MAP_WIDTH && ty >= 0 && ty < Colonize::MAP_HEIGHT) {
+            if (tx >= 0 && tx < _gameState.getMapWidth() && ty >= 0 && ty < _gameState.getMapHeight()) {
                 int vx = 9 + (dx + 1) * 16;
                 int vy = 23 + (dy + 1) * 16;
                 SDL_Rect tileDst{

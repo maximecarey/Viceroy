@@ -11,6 +11,8 @@ CTestTestfile.cmake
 _deps
 assets
 !assets/.gitkeep
+tests/fixtures/*
+!tests/fixtures/.gitkeep
 build
 build-prof
 lib

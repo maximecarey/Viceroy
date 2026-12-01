@@ -26,6 +26,7 @@ This document provides the definitive mathematical formulas, algorithms, thresho
 13. [War of Independence & Expeditionary Forces](#13-war-of-independence--expeditionary-forces)
 14. [Final Victory Score & Rating](#14-final-victory-score--rating)
 15. [Artificial Intelligence (AI) Formulas & Decision Engines](#15-artificial-intelligence-ai-formulas--decision-engines)
+    - Faction execution order & AI move visibility (`VICEROY.EXE:0x03f15a..0x03f2aa`, `0x007156`, `0x00bdf0`): Native tribes `0..7` then European AI `0..3` then REF; a move `(from, to)` is observed only when cheat reveal is active or at least one endpoint is within Chebyshev distance $\le 1$ of a human colony or non-REF human unit (combat bypasses `showIndianMoves`/`showForeignMoves`; non-combat respects them; viewport recenters only outside a 2-tile inner margin).
 16. [Music & Audio Track Selection Algorithm](#16-music--audio-track-selection-algorithm)
 17. [Water Color Cycling (`CYCLE.DAT`)](#17-water-color-cycling-cycledat)
 
@@ -66,7 +67,7 @@ $$\text{Food Surplus} = \max(0, \text{Gross Food Produced} - \text{Food Required
 
 ### Horse Breeding Formula & Pasture Capacity
 Colonies with at least $2$ horses in stock automatically breed additional horses each turn if food surplus is available:
-$$\text{Divisor} = \begin{cases} 25 & \text{if Stables constructed (`colony.buildings.stables > 0`)} \\ 50 & \text{otherwise (pasture base)} \end{cases}$$
+$$\text{Divisor} = \begin{cases} 25 & \text{if Stables constructed (colony.buildings.stables > 0)} \\ 50 & \text{otherwise (pasture base)} \end{cases}$$
 $$\text{Horse Capacity} = \left\lceil \frac{\text{Stored Horses}}{\text{Divisor}} \right\rceil \times 2 = \left\lfloor \frac{\text{Stored Horses} + \text{Divisor} - 1}{\text{Divisor}} \right\rfloor \times 2$$
 $$\text{Food Surplus} = \max(0, \text{Gross Food Produced} - 2 \times \text{Colony Population})$$
 $$\text{Horses Bred} = \min\left(\text{Horse Capacity}, \left\lfloor \frac{\text{Food Surplus} + 1}{2} \right\rfloor, \max(0, \text{Warehouse Capacity} - \text{Stored Horses})\right)$$
@@ -112,7 +113,7 @@ $$\Delta \text{Food} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 1. **Storage Capacity Limits (`Colony::getWarehouseCapacity`):**
    - Base capacity (no warehouse): $100$ tons per commodity.
    - Warehouse (`buildings.warehouse == 1`): $200$ tons per commodity.
-   - Warehouse Expansion (`buildings.warehouse == 2`): $300$ tons per commodity.
+   - Warehouse Expansion (`buildings.warehouse >= 2`, i.e., cumulative bitmask `3` or `warehouseLevel >= 2`): $300$ tons per commodity.
 2. **Turn Spoilage (`TurnSystem`):**
    - Food (`item == 0`) is explicitly exempt from warehouse capacity spoilage (accumulates up to 200 for natural population growth).
    - At turn start, non-food commodities ($1..15$) exceeding storage capacity are clamped to current capacity.
@@ -262,14 +263,14 @@ Where:
 - **Conversion Ratios:** Standard workshops convert raw goods to finished goods at a $1:1$ ratio. **Iron Works** (`blacksmithsHouse >= 4`) converts **2 Ore $\to$ 3 Tools** ($1.5\times$ yield: `maxOutput = (availableRaw * 3) / 2`, `rawNeeded = (workshopCap * 2 + 2) / 3`).
 
 ### Authentic 15-Slot PRNG Building Lot Layout (`VICEROY.EXE:0x5d9:0x144a`, `0x25c24..0x25d9f`)
-Each colony lot arranges its $15$ building chains (`0..14`) into $15$ physical screen slots (`0..6` size `23x27`, `7..10` size `44x22`, `11..12` size `53x37`, slot `13` Fortification `(123, 106)`, slot `14` Docks `(123, 55)`) deterministically from the save file tail `seedBase` (`TailData::seedBase`, `0x260..0x263`) and colony map coordinates `(x, y)`:
+Each colony lot arranges its $15$ building chains (`0..14`) into $15$ physical screen slots (`0..6` size `23x27`, `7..10` size `44x22`, `11..12` size `53x37`, slot `13` Fortification `(123, 106)`, slot `14` Docks `(123, 55)`) deterministically from the save file tail `colonyLayoutSeed` (`TailData::colonyLayoutSeed`) and colony map coordinates `(x, y)`:
 - **Seed & LCG (`0x5d9:0x144a`, `0x10f6:0x08`):**
-  $$s_0 = (\text{seedBase} + (\text{colony}.y \ll 8) + \text{colony}.x) \bmod 2^{32}$$
+  $$s_0 = (\text{colonyLayoutSeed} + (\text{colony}.y \ll 8) + \text{colony}.x) \bmod 2^{32}$$
   $$s_{k+1} = (s_k \times \texttt{0x41C64E6D} + \texttt{0x3039}) \bmod 2^{32}, \quad \text{randRange}(lo, hi) = lo + \left(\left\lfloor \frac{s_{k+1}}{2^{16}} \right\rfloor \bmod (hi - lo + 1)\right)$$
 - **Slot Permutation & Inverse Chain Mapping (`0x25caa..0x25d9a`):**
   - Size groups have counts `{7, 4, 2, 1, 1}` starting at offsets `{0, 7, 11, 13, 14}`. Each `i = 0..14` claims a random unoccupied slot `k` in its size group via retry (`while perm[k] >= 0`).
   - Chain `ch` is placed at physical slot `perm[kChainOrd[ch]]` using `kChainOrd[15] = {13, 7, 14, 11, 8, 9, 0, 1, 2, 3, 4, 5, 10, 12, 6}`.
-  - Unbuilt slots (`0..12`) render backdrop trees from `BUILDING.SS` (Sprite `44` for slots `0..6`, Sprite `43` for slots `7..10`, Sprite `42` for slots `11..12`). Synthetic test colonies with `seedBase == 0` fall back to static colony layouts.
+  - Unbuilt slots (`0..12`) render backdrop trees from `BUILDING.SS` (Sprite `44` for slots `0..6`, Sprite `43` for slots `7..10`, Sprite `42` for slots `11..12`). Synthetic test colonies with `colonyLayoutSeed == 0` fall back to static colony layouts.
 
 ### Indoor Worker Frontage & Dynamic Positioning Formula
 Indoor colonists standing in front of colony buildings are dynamically distributed across the building's frontage:
@@ -327,13 +328,13 @@ Resource icons displayed on the colony screen (settlement lot buildings, 3x3 sur
    - **Mini-Map Worked Tiles & Center Colony Tile:** On $24 \times 24$ mini-map tiles, worked tile resource icons start at $(x = \text{px} + 4, y = \text{py} + 2)$ with `availableWidth = 20`, `defaultStep = 3`, and `minStep = 1`. Large outputs (such as 20 Lumber or 14 Fish) compress to $\text{step} = 1$, tightly packing all icons into a continuous block/strip extending across the tile frontage to the worker on the right, with the count badge superimposed on top on the left. The center colony tile renders its primary food yield on the top row and secondary yield on the bottom row over the palisade base.
 
 ### Warehouse Storage Capacity, Spoilage & Expansion Formula
-Each colony has a maximum storage capacity for each of the $16$ cargo commodities, determined by effective warehouse level ($\text{level} = \max(\text{colony.unkb}[0], (\text{buildings.warehouse} \ge 2) ? 2 : (\text{buildings.warehouse} \ge 1 ? 1 : 0))$):
+Each colony has a maximum storage capacity for each of the $16$ cargo commodities, determined by effective warehouse level ($\text{level} = \max(\text{colony.warehouseLevel}, (\text{buildings.warehouse} \ge 2) ? 2 : (\text{buildings.warehouse} \ge 1 ? 1 : 0))$):
 
-$$\text{Warehouse Capacity} = (\text{level} + 1) \times 100 = \begin{cases} 100 & \text{if } \text{level} = 0 \\ 200 & \text{if Warehouse constructed ($\text{level} = 1$)} \\ 300 & \text{if Warehouse Expansion constructed ($\text{level} \ge 2$)} \end{cases}$$
+$$\text{Warehouse Capacity} = (\text{level} + 1) \times 100 = \begin{cases} 100 & \text{if } \text{level} = 0 \\ 200 & \text{if Warehouse constructed (level = 1)} \\ 300 & \text{if Warehouse Expansion constructed (level } \ge 2\text{)} \end{cases}$$
 
 - **Visual Rendering**:
   - **Shared Chain 5 Slot (Warehouse + Stables):** Warehouse and Stables occupy the same Chain 5 lot slot and render with `BUILDING.SS` Sprite `47` (combined fenced stables + warehouse) when both are present, Sprite `46` when only Stables are built, or Sprite `15` when only Warehouse is built.
-  - **Draw Order & Level Indicator:** If Stables are constructed (`colony.buildings.stables > 0`), the `horseCap` icon strip is drawn first at `(layout.stables.x, layout.stables.y + 10)`. Effective warehouse level (`std::max(colony.unkb[0], (buildings.warehouse >= 2) ? 2 : buildings.warehouse)`) is evaluated after; when $> 1$ (Warehouse Expansion), white numeral `"2"` (`PaletteIndex::White`) is rendered **on top** at `(layout.warehouse.x + 21, layout.warehouse.y + 8)` (`TextAlign::Left`, `FontType::Tiny`).
+  - **Draw Order & Level Indicator:** If Stables are constructed (`colony.buildings.stables > 0`), the `horseCap` icon strip is drawn first at `(layout.stables.x, layout.stables.y + 10)`. Effective warehouse level (`std::max(colony.warehouseLevel, (buildings.warehouse >= 2) ? 2 : buildings.warehouse)`) is evaluated after; when $> 1$ (Warehouse Expansion), white numeral `"2"` (`PaletteIndex::White`) is rendered **on top** at `(layout.warehouse.x + 21, layout.warehouse.y + 8)` (`TextAlign::Left`, `FontType::Tiny`).
 - **Warehouse Bar Rendering**:
   - If a commodity's stored quantity $\text{stock}[s] > \text{Capacity}$, the entire quantity string is displayed in `PaletteIndex::DarkRed` to warn the player of upcoming spoilage.
   - Otherwise, if a Custom House is built and commodity $s$ is checked in `colony.customHouse`, the quantity is displayed in `PaletteIndex::SelectionGreen`.
@@ -372,18 +373,18 @@ In the construction view (View Mode 2), accumulated hammers are rendered using s
   where $\text{spriteW} = 8$. Hammers stack from left to right down to a single visible pixel per hammer when $N$ is large.
 - **BUY Button Visibility & Flashing CHANGE Button**:
   - When `buildingInProduction == 255`, the `BUY` button is hidden.
-  - When `ColonyData::unk0[1] & 0x80` (`Colony::kColonyFlagFlashChange`) is set (upon building/unit completion, `ALREADYHAVE`, or `NOMOREWAGONS`), the `CHANGE` button alternates every $\frac{1}{3}$ second (`kChangeButtonFlashInterval = 1.0f / 3.0f`, matching MS-DOS 20-tick cadence) between an inverted state (`PaletteIndex::White` fill and top/left bevel, `PaletteIndex::LightBlue` text and bottom/right bevel) and its normal state (`PaletteIndex::White` text). Selecting a construction option clears bit `0x80`.
+  - When `ColonyData::statusFlags & 0x80` (`Colony::kColonyFlagFlashChange`) is set (upon building/unit completion, `ALREADYHAVE`, or `NOMOREWAGONS`), the `CHANGE` button alternates every $\frac{1}{3}$ second (`kChangeButtonFlashInterval = 1.0f / 3.0f`, matching MS-DOS 20-tick cadence) between an inverted state (`PaletteIndex::White` fill and top/left bevel, `PaletteIndex::LightBlue` text and bottom/right bevel) and its normal state (`PaletteIndex::White` text). Selecting a construction option clears bit `0x80`.
 - **Tools Requirement Display**:
   When a project is selected and $\text{Tools Required} > 0$, displays `(Requires <Tools Required> Tools)` centered at $x = 256, y = 170$ in `FontType::Tiny`.
   Color is `PaletteIndex::LightGray` (7) if $\text{Warehouse Tools} \ge \text{Tools Required}$, or `PaletteIndex::White` (15) if missing tools.
 
 ### Turn-Start Construction Alerts
-- **`@BUILT`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and all requirements are met (with Colony Advisor portrait `MSS5.SS`). Resets project (`buildingInProduction = 255`), clears `hammers` to `0`, and sets `ColonyData::unk0[1] |= 0x80` so `CHANGE` flashes until a new project is picked (hammers continue piling up on subsequent turns while idle).
+- **`@BUILT`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and all requirements are met (with Colony Advisor portrait `MSS5.SS`). Resets project (`buildingInProduction = 255`), clears `hammers` to `0`, and sets `ColonyData::statusFlags |= 0x80` so `CHANGE` flashes until a new project is picked (hammers continue piling up on subsequent turns while idle).
 - **`@NEEDTOOLS` / `@NEEDTOOLS0`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and $\text{Warehouse Tools} < \text{Tools Required}$ (portrait `MSS5.SS`).
   - `@NEEDTOOLS0`: $\text{Warehouse Tools} == 0$.
   - `@NEEDTOOLS`: $\text{Warehouse Tools} > 0$.
   - Placeholders: `%STRING0` = Colony Name, `%STRING1` = Building Name, `%NUMBER0` = Missing Tools ($\text{Tools Required} - \text{Warehouse Tools}$), `%NUMBER1` = Available Warehouse Tools.
-- **`@ALREADYHAVE`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and the colony already contains that building tier (`Colony::hasBuilding`; portrait `MSS5.SS`, sets `unk0[1] |= 0x80`).
+- **`@ALREADYHAVE`**: Triggered when $\text{Hammers} \ge \text{Project Cost}$ and the colony already contains that building tier (`Colony::hasBuilding`; portrait `MSS5.SS`, sets `statusFlags |= 0x80`).
 - **Interaction**: Dismissing any optionless turn-start construction alert (click or any non-modifier key) opens `ColonyScreen` focused on the colony with View Mode 2 (Construction tab) active.
 
 ---
@@ -456,16 +457,16 @@ Where:
 Colonies with educational institutions can train colonists into specialists by placing a student colonist and an expert instructor in the school.
 
 ### Schoolhouse Slot Layout & Memory Structure
-In the Colonization binary save layout, educational pairings are stored in `ColonyData::unk8[12]` organized into 3 faculty slots of 4 bytes each:
+In the Colonization binary save layout, educational pairings are stored in `ColonyData::schoolSlots[3]` organized into 3 faculty slots of 4 bytes each:
 - `Byte 0`: `teacherIdx` (Colonist index in population, or `255` if unoccupied)
 - `Byte 1`: `studentIdx` (Colonist index in population, or `255` if unoccupied)
 - `Byte 2`: `turnsWorked` (Accumulated turns of training)
 - `Byte 3`: `turnsRequired` (Total turns needed for completion)
 
 ### Institutional Capacity
-- **Schoolhouse (`unk1[11] == 1`):** 1 training slot. Teaches Basic skills.
-- **College (`unk1[11] == 2`):** 2 training slots. Teaches Basic and Intermediate skills.
-- **University (`unk1[11] == 3`):** 3 training slots. Teaches Basic, Intermediate, and Advanced skills.
+- **Schoolhouse (`buildings.schoolhouse == 1`):** 1 training slot. Teaches Basic skills.
+- **College (`buildings.schoolhouse == 3`):** 2 training slots. Teaches Basic and Intermediate skills.
+- **University (`buildings.schoolhouse == 7`):** 3 training slots. Teaches Basic, Intermediate, and Advanced skills.
 
 ### Graduation Turn Requirements
 
@@ -484,8 +485,8 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 - **Indian Convert (`profession == 27`):** Sprite `66` (Native convert icon).
 - **Petty Criminal (`profession == 26`):** Sprite `107` (Convict in wooden pillory/stock).
 - **Indentured Servant (`profession == 25`):** Sprite `106` (Servant in coarse clothes).
-- **Seasoned Scout on foot (`profession == 22`):** Sprite `60` (Scout without horses).
-- **Veteran Dragoon on foot (`profession == 23`):** Sprite `102` (Veteran Soldier).
+- **Seasoned Scout on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 22`):** Sprite `60` (Scout without horses; mounted `UnitType::Scout` checks `Profession::SeasonsedScout` `profession == 23` -> Sprite `103` vs regular colonist Scout `profession == 19` -> Sprite `75`).
+- **Veteran Dragoon on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 23`):** Sprite `102` (Veteran Soldier).
 - **Specialists (`profession <= 24`):** Sprite `81 + profession` (Farmer=81 .. Teacher=99, matching `NAMES.TXT @JOB`).
 - **Free Colonist (`profession == 19` or `profession == 28`):** Sprite `100` (Free Colonist in blue shirt, brown hat). In original save games (such as `COLONY04.SAV` Recife), standard unspecialized Free Colonists frequently carry innate profession ID `28`.
 
@@ -532,7 +533,7 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 - **Grass Area Demarcation:** The bottom-left grass area strictly represents internal settlement population (`colony.population`) and rebel/loyalist sentiment. Outside units never appear on the grass.
 - **Reassignment & Equipment Handling:**
   - Dragging an outside unit from the gate onto an indoor building or mini-map outdoor tile adds the unit to `colony.population` and assigns them to the job.
-  - Armed units (Soldier, Dragoon, Pioneer, Scout) automatically disarm upon joining the colony, refunding weapons/tools (50 muskets, 50 horses, 100 tools) back into colony warehouse stock.
+  - Armed units (Soldier, Dragoon, Pioneer, Scout) automatically disarm upon joining the colony, refunding weapons/tools (50 muskets, 50 horses, or remaining Pioneer tools from `UnitData::cargoHold[5]`, defaulting to 100 when unset) back into colony warehouse stock (matching founding-unit equipment deposits in `executeFoundColony`).
   - Dragging an outside unit onto a docked transport boards the ship via `MovementSystem::boardUnitOntoShip`.
 
 ---
@@ -628,14 +629,14 @@ The Continental Congress screen composites all 25 fathers onto `CCBKGD.PIK` in t
 ## 9. European Economy, Pricing & Taxes
 
 ### Market Volume & Price Fluctuation
-European commodity prices adjust dynamically based on net transaction volume tracked persistently in `TailData::commodityTradeAccumulators[15]` (`0x23E..0x25B` for Cargo 1 Sugar through Cargo 15 Muskets):
+European commodity prices adjust dynamically based on net transaction volume tracked persistently in `SaveGameHeader::europeMarketVolume[16]` (indexed by cargo ID `1..15`, Sugar through Muskets; clamped to signed `int16_t` `[-32768, 32767]`):
 
-$$\text{Price Adjustment Trigger}: \text{commodityTradeAccumulators}[\text{cargo} - 1] \ge V_{\text{threshold}}$$
+$$\text{Price Adjustment Trigger}: \text{europeMarketVolume}[\text{cargo}] \ge V_{\text{threshold}}$$
 
 - **Volume Threshold:** $V_{\text{threshold}} \approx 100 \times \text{Base Price} \times \text{Difficulty Scale}$.
 - If net exported tons exceeds threshold $\to$ Price drops by $1$ gold (down to commodity price floor), and accumulator resets.
 - If net imported tons exceeds threshold $\to$ Price rises by $1$ gold (up to commodity price ceiling), and accumulator resets.
-- **Save Game Persistence:** Persisting `commodityTradeAccumulators` in `TailData` guarantees that market volume drift is preserved across game sessions rather than resetting to zero on reload.
+- **Save Game Persistence:** Persisting `europeMarketVolume` in `SaveGameHeader` guarantees that market volume drift is preserved across game sessions rather than resetting to zero on reload.
 
 ### Price Caps & Floors
 
@@ -656,7 +657,7 @@ At periodic intervals (governed by turn count and gold in treasury):
 1. The King demands a tax increase of $\Delta \text{Tax} \in [1\%, 8\%]$.
 2. Player Choices:
    - **Accept:** Current tax rate increases: $\text{Tax Rate} \leftarrow \text{Tax Rate} + \Delta \text{Tax}$.
-   - **Refuse (Boston Tea Party):** The King institutes a **Boycott** on a specific cargo type. The player cannot buy or sell that commodity in Europe until back-taxes are paid or *Jacob Fugger* is in Congress.
+   - **Refuse (Boston Tea Party):** The King institutes a **Boycott** on a specific cargo type. The player cannot buy or sell that commodity in Europe until back-taxes are paid or *Jakob Fugger* is in Congress.
 
 ### European Dock Colonist Orders & Equipping Engine (`@EUROPEARM` / `@ARMOPTIONS`)
 When clicking an actively selected colonist or double-clicking on a dock colonist in Europe, the `@EUROPEARM` modal dialog opens displaying the unit composite icon (16×16 with national emblem badge) in the top-left of the dialog box alongside the prompt `"European dock options:"`.
@@ -665,7 +666,7 @@ All units arriving at the European dock—including recruited immigrants (`openR
 
 #### Format Token Substitutions
 - `%NUMBER0$`: If unit is Soldier or Dragoon, set to $50 \times \text{bidPrice}(\text{Muskets})$ (selling amount). Otherwise, set to $50 \times \text{askPrice}(\text{Muskets})$ (equipping cost).
-- `%NUMBER1$`: If unit is Pioneer, set to $100 \times \text{bidPrice}(\text{Tools})$ (selling amount). Otherwise, set to $100 \times \text{askPrice}(\text{Tools})$ (equipping cost).
+- `%NUMBER1$`: If unit is Pioneer, set to $\text{pioneerTools} \times \text{bidPrice}(\text{Tools})$ (selling amount for remaining tools in `cargoHold[5]`, defaulting to 100 when unset). Otherwise, set to $100 \times \text{askPrice}(\text{Tools})$ (equipping cost).
 - `%NUMBER2$`: If unit is Scout or Dragoon, set to $50 \times \text{bidPrice}(\text{Horses})$ (selling amount). Otherwise, set to $50 \times \text{askPrice}(\text{Horses})$ (equipping cost).
 
 #### Option Availability & Mutation Rules
@@ -675,7 +676,7 @@ All units arriving at the European dock—including recruited immigrants (`openR
 4. **Arm with Muskets (`actionId = 3`):** Available when `type \in {Colonist, Scout}`, `profession != IndianConvert`, and Muskets not boycotted. Costs $50 \times \text{askPrice}(\text{Muskets})$ (disabled if treasury insufficient). Colonist $\to$ Soldier; Scout $\to$ Dragoon.
 5. **Sell Muskets (`actionId = 4`):** Available when `type \in {Soldier, Dragoon}` and Muskets not boycotted. Gains $50 \times \text{bidPrice}(\text{Muskets})$. Soldier $\to$ Colonist; Dragoon $\to$ Scout.
 6. **Equip with Tools (`actionId = 5`):** Available when `type == Colonist`, `profession != IndianConvert`, and Tools not boycotted. Costs $100 \times \text{askPrice}(\text{Tools})$ (disabled if treasury insufficient). Colonist $\to$ Pioneer (tools = 100).
-7. **Sell Tools (`actionId = 6`):** Available when `type == Pioneer` and Tools not boycotted. Gains $100 \times \text{bidPrice}(\text{Tools})$. Pioneer $\to$ Colonist.
+7. **Sell Tools (`actionId = 6`):** Available when `type == Pioneer` and Tools not boycotted. Gains $\text{pioneerTools} \times \text{bidPrice}(\text{Tools})$ and adds $\text{pioneerTools}$ to European trade volume (`cargoHold[5]` reset to `0`). Pioneer $\to$ Colonist.
 8. **Equip with Horses (`actionId = 7`):** Available when `type \in {Colonist, Soldier}`, `profession != IndianConvert`, and Horses not boycotted. Costs $50 \times \text{askPrice}(\text{Horses})$ (disabled if treasury insufficient). Colonist $\to$ Scout; Soldier $\to$ Dragoon.
 9. **Sell Horses (`actionId = 8`):** Available when `type \in {Scout, Dragoon}` and Horses not boycotted. Gains $50 \times \text{bidPrice}(\text{Horses})$. Scout $\to$ Colonist; Dragoon $\to$ Soldier.
 10. **Bless as Missionaries (`actionId = 9`):** Available when `type == Colonist` and `profession != IndianConvert`. Colonist $\to$ Missionary.
@@ -741,7 +742,7 @@ $$S \leftarrow \max(0, S - C)$$
 
 #### Passability Constraints & High Seas Boundary
 - **Naval Units:** Passable only on Ocean, Sea Lane, Lake, or friendly coastal colony harbors.
-- **High Seas & Transatlantic Boundary (`TailData::mapTileBitmask`, `0x000..0x209`):** A $58 \times 72$ bitmask (4,176 bits) designating the Atlantic Ocean High Seas corridor. Ships navigating onto high seas tiles along the eastern edge receive the order/prompt to sail to Europe (`ORDERS.TXT @SAILTOEUROPE`). This bitmask also provides precomputed global connectivity for naval pathfinding.
+- **High Seas & Transatlantic Boundary:** Ships navigating onto `SeaLane` tiles in `Map` Layer 0 along the ocean edges receive the order/prompt to sail to Europe (`GAME.TXT @SAILHOME`), while coarse global naval and overland connectivity are persisted in `TailData::seaCoarseConnectivity[15][18]` and `TailData::landCoarseConnectivity[15][18]`.
 - **Land Units:** Passable on land tiles (including mountains, hills, plains, forests). Cannot enter open water unless boarding a friendly naval transport occupying the target tile.
 - **Wagon Trains:** Impassable on Mountains unless the mountain tile has a completed Road improvement.
 
@@ -769,6 +770,18 @@ $$R_{\text{sight}}(u) = \begin{cases}
 
 Upon unit positioning or step completion, all tiles within $R_{\text{sight}}$ are tagged into the Layer 3 bitmask. The first sighting of a New World land tile by a European player triggers the `discoveryOfTheNewWorld` state event and fanfare.
 
+#### New Game Starting Expedition, Sea-Lane Placement & Initial Reveal (`VICEROY.EXE:0x657ea..0x658ca`, `0x74f68..0x750ba`, `0x41a60..0x41c8b`)
+At the start of a new game (`1492`), `NewGameSetupSystem::initializeStartingExpeditions` initializes each active European power (`0..3`):
+- **Starting Units & Nation Traits:**
+  - **Ship:** `UnitType::Merchantman` ($4$ holds) for the Netherlands (`Nation::Dutch`); `UnitType::Caravel` ($2$ holds) for England, France, and Spain (`order = kOrderNone`, `moves = 0`).
+  - **Pioneer (boarded, `kOrderSentry`):** `UnitType::Pioneer` with $100$ tools (`cargoHold[5] = 100`); innate profession `HardyPioneer` for **France** (`Nation::French`), `FreeColonist` otherwise.
+  - **Soldier (boarded, `kOrderSentry`):** `UnitType::Soldier`; innate profession `VeteranSoldier` if **(human player on `Discoverer` or `Explorer`) OR (`Nation::Spanish` at any difficulty, human or AI)**, `FreeColonist` otherwise.
+- **4-Band Westernmost Sea-Lane Placement:**
+  - Each nation is assigned a distinct latitude band $b \in \{0, 1, 2, 3\}$ at $y = \operatorname{clamp}(\lfloor \text{mapHeight} / 5 \rfloor \cdot (b + 1), 1, \text{mapHeight} - 2)$ (rows `14, 28, 42, 56` on $58 \times 72$ maps). On Random Worlds (`isAmericaMap == false`), the human player is restricted to middle bands $\{1, 2\}$.
+  - Starting at $x = \text{mapWidth} - 2$ (`56`), if the tile is a Sea Lane, the scan walks west until leaving the Sea Lane and steps back east $+1$ onto the westernmost Sea Lane square (falling back to `MovementSystem::findHighSeasArrivalTile` clamped inside `[1, mapWidth - 2]` when no Sea Lanes exist). The coordinates are stored in `NationData::lastSeaLaneX/Y`.
+- **Turn-0 Arrival & Initial Map Reveal:**
+  - All 4 expeditions start in `EuropeTransitState::ExpectedSoonInAmerica` (`gotoX/Y = lastSeaLaneX/Y`); the human ship arrives immediately on Turn 0 (`findHighSeasArrivalTile`), becomes the active unit with the viewport centered on it, and reveals its ordinary $R_{\text{sight}} = 1$ ($3 \times 3$) line of sight via `FogOfWarSystem::revealTilesAround`. AI expeditions arrive on Turn 1 via `TurnSystem::advanceTurn`.
+
 #### Fog of War Shroud & Edge Blending Pipeline
 Unexplored tiles for the human player (`(vis & (0x10 << humanNation)) == 0`) are rendered on the map viewport using the authentic DOS visual pipeline (Pass 8):
 1. **Base FoW Tile Rendering:** Each shrouded tile is drawn using sprite 148 (1-indexed 149) of `PHYS0.SS` (`PhysMisc::FogOfWar`), which provides the authentic deep ocean shroud pattern over a solid black backing.
@@ -788,7 +801,7 @@ Pioneers (colonists equipped with 100 Tools) perform overland engineering improv
 | **Clear Forest** | `P` | $8$ turns | $20$ tools | Converts forest tile to unforested base; delivers $20$ Lumber to nearest colony; **land cannot be re-forested** |
 
 - **Hardy Pioneer Bonus:** Units with innate `Profession::HardyPioneer` complete improvements at double speed ($T_{\text{req}} \leftarrow \lceil T_{\text{req}} / 2 \rceil$).
-- **Tool Depletion:** Upon completing work, $20$ tools are deducted from the unit's tool pool. When tools reach $0$, the unit reverts to a Free Colonist (`UnitType::Colonist`).
+- **Tool Depletion:** Upon completing work, $20$ tools are deducted from the unit's tool pool stored in `UnitData::cargoHold[5]` (`getPioneerTools()` / `setPioneerTools()`). When tools drop below $20$ (reaching $0$), the unit reverts to `UnitType::Colonist` while preserving innate `profession` (such as `HardyPioneer`).
 
 ---
 
@@ -799,9 +812,9 @@ Pioneers (colonists equipped with 100 Tools) perform overland engineering improv
   - Galleon / Man-O-War: $6$ holds
   - Wagon Train: $2$ holds
 - **Transport Chain Traversal:**
-  Transports and co-located units maintain an intrusive doubly-linked list (`nextUnitIdx`, `prevUnitIdx`). Traversal uses bidirectional breadth-first search starting from the carrier, never traversing across another naval unit. In colonies, the chain links all units present on the colony tile; units in the settlement without `kOrderSentry` (`order != 1`, such as free colonists or military units with `order == 0`) are ground colony units stationed in the settlement and are not passengers aboard docked ships, even if linked on the tile chain. Cargo/passenger hold rendering is also guarded by `holdsOccupied`.
+  Transports and co-located units maintain an intrusive doubly-linked list (`nextUnitIdx`, `prevUnitIdx`). Traversal uses bidirectional breadth-first search starting from the carrier, never traversing across another naval unit. In colonies, the chain links all units present on the colony tile; units in the settlement without `kOrderSentry` (`order != 1`, such as free colonists or military units with `order == 0`) are ground colony units stationed in the settlement and are not passengers aboard docked ships, even if linked on the tile chain. In MS-DOS binary semantics, `holdsOccupied` strictly counts active compacted commodity slots (`0..holdsOccupied-1`), whereas passenger occupancy is derived from `transportChain` (`MovementSystem::getTotalUsedHolds`).
 - **Boarding:**
-  - **Field Move:** Moving a land unit onto an adjacent ocean tile containing a friendly naval transport with open holds loads the passenger (`unit->order = kOrderSentry`, `holdsOccupied` increments, linked into `transportChain`).
+  - **Field Move:** Moving a land unit onto an adjacent ocean tile containing a friendly naval transport with open holds loads the passenger (`unit->order = kOrderSentry`, linked into `transportChain`; `holdsOccupied` remains dedicated to commodity cargo bays).
   - **Colony / Port:** In `ColonyScreen`, selecting a military unit and clicking a docked ship loads the unit into the ship's hold.
 - **Synchronous Passenger Movement:**
   When a naval transport moves via `MovementSystem::executeMove` or multi-turn GoTo drag movement, all contained units (`getContainedUnits`) are moved synchronously to the destination `(toX, toY)` with their movement points preserved ($S_{\text{passenger}} \leftarrow S_{\text{passenger}}$).
@@ -810,7 +823,7 @@ Pioneers (colonists equipped with 100 Tools) perform overland engineering improv
 - **Multi-Ship Co-Location:**
   When multiple friendly ships occupy the same tile, each ship strictly moves only the units associated with its own transport chain. Sentry units belonging to one ship will not be moved by or transferred to another ship.
 - **Disembarkation:**
-  Disembarking onto an adjacent land tile or into a colony unlinks the unit from the transport chain, decrements `holdsOccupied`, sets `order = kOrderNone`, and exhausts remaining movement points ($S \leftarrow 0$).
+  Disembarking onto an adjacent land tile or into a colony unlinks the unit from the transport chain, sets `order = kOrderNone`, and exhausts remaining movement points ($S \leftarrow 0$), without altering commodity-only `holdsOccupied`.
 - **Coastal Landfall Prompt & Passenger Activation:**
   When a naval transport with embarked units attempts to move into an eligible coastal land tile (via directional input or GoTo move order), the ship sails to the adjacent water tile and triggers the landfall prompt featuring the Exploration Advisor portrait (`MSS3.SS`):
   $$\text{Dialog} = \begin{cases} \text{@LANDFALL2}, & \text{if tile has river and } \neg\text{allowRiverNavigation} \\ \text{@LANDFALL}, & \text{otherwise} \end{cases}$$
@@ -917,7 +930,7 @@ $$f_{\text{PIT}} = \frac{1,193,182\text{ Hz}}{1,960} \approx 608.766\text{ Hz} \
 Animation step pacing is driven by timer tick increments:
 - **Standard Frame Increment:** $+20\text{ ticks}$ (`0x0014`) $\implies \Delta t_{\text{step}} = 20 \times 1.64267\text{ ms} = 32.85\text{ ms}$. Units slide pixel by pixel across the 16 pixels of the $16\times16$ tile:
   $$T_{\text{trans, standard}} = 16 \times 32.85\text{ ms} \approx 525.6\text{ ms} \approx 0.500\text{ s}$$
-- **Fast Piece Slide Increment:** Enabled via bit 2 of `gameOptions` (`@GAMEOPTIONS` option 2), piece translation steps in 2-pixel strides (8 steps) or with halved delay:
+- **Fast Piece Slide Increment (`GameOptions::fastPieceSlide`, bit `12`):** Enabled via `@GAMEOPTIONS` option 2 (`GameOptions` bit 12), piece translation steps in 2-pixel strides (8 steps) or with halved delay:
   $$T_{\text{trans, fast}} = 8 \times 32.85\text{ ms} \approx 262.8\text{ ms} \approx 0.250\text{ s}$$
 
 #### Translation Duration
@@ -937,7 +950,7 @@ $$T_{\text{pause}} = 120 \times 1.64267\text{ ms} = 197.12\text{ ms} \approx 0.2
 
 - If remaining movement points exist and further path steps remain (e.g. multi-step GoTo order), the next tile translation initiates after $T_{\text{pause}}$ expires.
 - If no moves remain or the destination is reached, the animation completes and normal unit cycling resumes.
-- All pacing constants are defined centrally in [`MovementAnimationConstants.h`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/game/MovementAnimationConstants.h).
+- All pacing constants are defined centrally in [`MovementAnimationConstants.h`](../src/viceroy/include/game/MovementAnimationConstants.h).
 
 ---
 
@@ -1021,7 +1034,7 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
   - **Stationed Artillery Bonus:** All forts have intrinsic artillery, but stationed artillery units greatly boost strength. Each non-damaged friendly garrisoned Artillery unit adds:
     - $+4$ attack strength to a Fort.
     - $+6$ attack strength to a Fortress.
-  - **Defending Ship:** Base Defense from `NAMES.TXT @UNIT` (Frigate 16, Man-O-War 24, Merchantman 6, Privateer 8, Caravel 4, Galleon 8).
+  - **Defending Ship:** Base Defense from `NAMES.TXT @UNIT` (Frigate 16, Man-O-War 24, Merchantman 6, Privateer 8, Caravel 2, Galleon 10).
   - **Dialog & Audio Feedback:**
     - If vessel damaged: triggers `@SHIPDAMAGE` dialog (`{%STRING0 %STRING1} damaged! Ship returns to {%STRING2} for repairs.`), plays `ShipDamaged` sound, and relocates damaged ship to European home port docks for repairs.
     - If Privateer sunk: triggers `@SHIPSUNK` dialog (`{%STRING0 %STRING1 sunk} by %STRING2 %STRING3!`), plays `ShipSinking` sound, and unit is destroyed.
@@ -1098,7 +1111,7 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
 ### Tribal Alarm & Tension Formula
 $$\text{Tension} = \text{Base Aggression} + \frac{\text{Colony Population}}{\text{Distance to Village}} + \text{Armed Units Encroaching} - \text{Missionary Bonus}$$
 
-- **Global Tension Tracker (`TailData::tribeTrackers[12]`, `0x226..0x23D`):** Tracks accumulated tribal alarm, treaty friction, and barter transaction volume for each of the 8 native nations (Inca `[0]`, Aztec `[1]`, Maya `[2]`, Cherokee `[3]`, Iroquois `[4]`, Sioux `[5]`, Apache `[6]`, Tupi `[7]`). Values start at baseline levels (`2..9`) and climb into thousands (`3,000..8,500+`) in late-game sessions.
+- **Tribal Tension & Aggression Trackers (`IndianRelationsData`, `SaveGame.h`):** Accumulated tribal tension and aggression toward each European power (`0..3`) are stored per native tribe (`Inca [0]`, `Aztec [1]`, `Arawak [2]`, `Iroquois [3]`, `Cherokee [4]`, `Apache [5]`, `Sioux [6]`, `Tupi [7]` from `NAMES.TXT @TRIBES`) in `IndianRelationsData::tensionAccumulator[4]` (offset `54`, signed `int8_t`, where $\pm 8$ steps shift `aggr`), `IndianRelationsData::aggr[4]` (offset `70`, `0..255`), and `IndianRelationsData::landEncroachmentCount`.
 - **Land Encroachment:** Founding a colony or plowing within 1 tile of an Indian village increases alarm by $+20$/turn.
 - **Pocahontas:** Caps native alarm and reduces tension accumulation rate by $50\%$.
 - **Jesuit Missionary:** Stationing an Expert Jesuit Missionary in a village converts natives into **Native Converts** with rate:
@@ -1112,8 +1125,8 @@ When assigning a colonist or outside unit onto an Indian-claimed tile in `Colony
      $$\text{dist} = \max(|\Delta x|, |\Delta y|) + \left\lfloor \frac{\min(|\Delta x|, |\Delta y|)}{2} \right\rfloor$$
    - A tile is claimed only when $\text{dist} \le R(\text{level})$, where $\text{level}$ is the tribe's civilization level (`IndianRelationsData::level`):
      - Semi-Nomadic (`0`) / Agrarian (`1`): $R = 1$
-     - Civilized (`2`, e.g., Aztec): $R = 2$
-     - Advanced (`3`, e.g., Inca): $R = 3$
+     - Advanced (`2`, e.g., Aztec): $R = 2$
+     - Civilized (`3`, e.g., Inca): $R = 3$
    - **Totem Pole Icon (`ICONS.SS:108` at `(px + 8, py + 4)`):** Drawn in the colony $3\times3$ surroundings view (`ColonySurroundingsWidget.cpp`, `VICEROY.EXE:0x26479..0x264af`) when a surrounding tile is claimed. Both `@INDIANLAND` and totem pole rendering are suppressed if:
      - `Layer 1 & 0x10` is set (tile claimed/purchased by Europe, `VICEROY.EXE:0x087ba`),
      - the tribe has not yet met the colony's European nation (`(meeting[nation].met & 0x20) == 0`, `VICEROY.EXE:0x0a922..0x0a945`),
@@ -1155,7 +1168,7 @@ When assigning a colonist or outside unit onto an Indian-claimed tile in `Colony
 When a Scout enters a native village and chooses **"Ask to Speak with Chief"** (`NAMES.TXT @ACTIONS` action 3):
 
 1. **Hostile Execution Check**:
-   If the tribe's attitude is `Angry` or `War` and the village's panic level exceeds $70$, the scout may be executed for breaking taboos (`@CHIEFKILL`). The scout unit is removed.
+   If the tribe's attitude is `Angry` or `War` and the village's alarm level (`alarm[nation]`) exceeds $70$, the scout may be executed for breaking taboos (`@CHIEFKILL`). The scout unit is removed.
 
 2. **First-Time vs. Subsequent Visits (`village.state.scouted`)**:
    - **Already Scouted (`village.state.scouted == true`)**:
@@ -1191,11 +1204,11 @@ When a Scout enters a native village and chooses **"Ask to Speak with Chief"** (
 
 ### Demand Tribute (`@EXTORT`)
 When an armed unit (Artillery, Dragoon, Soldier, or Scout) enters a village and demands tribute:
-1. **Panic Provocation**: Regardless of outcome, demanding tribute always frightens and agitates the village, increasing panic by $+20$:
-   $$\text{panic} \leftarrow \min(100, \text{panic} + 20)$$
+1. **Alarm Provocation**: Regardless of outcome, demanding tribute always frightens and agitates the village toward the unit's nation, increasing `alarm[nation]` by $+20$:
+   $$\text{alarm}[\text{nation}] \leftarrow \min(100, \text{alarm}[\text{nation}] + 20)$$
 2. **Evaluation Hierarchy**:
    - **Weak Military vs. Armed Braves**: If unit strength is low ($< 2$, e.g. Scout) and the village has armed braves ($\ge 2$), the natives mock the demand with laughter (`@EXTORTLAUGH`).
-   - **High Tribal Pride / Low Panic**: If village panic is still $< 45$, braves refuse to yield tribute (`@EXTORTNO`).
+   - **High Tribal Pride / Low Alarm**: If village `alarm[nation]` is still $< 45$, braves refuse to yield tribute (`@EXTORTNO`).
    - **Nomadic Poverty**: If the tribe is semi-sedentary or nomadic, a $40\%$ roll determines that the camp has no gold to offer (`@EXTORTPOOR`).
    - **Tribute Paid**: Otherwise, the village yields gold tribute (`@EXTORTSTUFF`):
      $$\text{Tribute Gold} = \begin{cases} 400 + \text{rand}(0, 99) & \text{for advanced civilizations (Aztec/Inca)} \\ 150 + \text{rand}(0, 99) & \text{for semi-sedentary / nomadic tribes} \end{cases}$$
@@ -1219,7 +1232,7 @@ A Jesuit Missionary who has established a mission in a village can negotiate wit
 ---
 
 ### Village Alarm Exclamation Indicators ("Exclams")
-Individual village threat and exclamation markers follow the original `VICEROY.EXE` (`0x45e9a..0x46262`, `0x0407d..0x04237`) algorithm implemented in [`NativeSystem::calculateVillageThreat`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/game/NativeSystem.cpp) and [`EntityRenderer::renderIndianVillage`](file:///Users/maxime/Projects/Viceroy/src/viceroy/src/rendering/EntityRenderer.cpp):
+Individual village threat and exclamation markers follow the original `VICEROY.EXE` (`0x45e9a..0x46262`, `0x0407d..0x04237`) algorithm implemented in [`NativeSystem::calculateVillageThreat`](../src/viceroy/src/game/NativeSystem.cpp) and [`EntityRenderer::renderIndianVillage`](../src/viceroy/src/rendering/EntityRenderer.cpp):
 
 1. **Village Threat Value (`threatVal`, `0x45e9a..0x46262`)**:
    - **Nearby Military Units (`5x5` spiral)**: Non-naval European units with combat $> 1$ contribute `combat` points to `unitThreat[owner]`. Threat is halved ($\gg 1$) if stationed on a colony tile (`layer 1 & 0x02`) and halved again in the outer ring ($|\Delta x| > 1$ or $|\Delta y| > 1$).
@@ -1230,7 +1243,7 @@ Individual village threat and exclamation markers follow the original `VICEROY.E
    - **Mission Modifier (`village.mission`)**: Low 4 bits (`mission & 0x0F`) store the nation; bit `0x10` marks an expert Jesuit missionary (`profession == 24`). If the mission belongs to `bestColonyNation`, threat drops ($\gg 1$ for Jesuit, $-25\%$ otherwise); if it belongs to a rival nation, threat increases ($\ll 1$ for Jesuit, $+50\%$ otherwise).
 
 2. **Exclamation Count, Bright/Dark Tones & Glyph Layout**:
-   - Tier $\text{tier} = \max(\text{panic} \gg 5, \text{attitude}) \in [0, 3]$ selects bright base palette index: `SelectionGreen` (`10`), `ExclamCyanBright` (`11`), `ExclamYellowBright` (`14`), or `NationEngland` (`12`).
+   - Tier $\text{tier} = \max(\text{alarm}[\text{nation}] \gg 5, \text{attitude}) \in [0, 3]$ selects bright base palette index: `SelectionGreen` (`10`), `ExclamCyanBright` (`11`), `ExclamYellowBright` (`14`), or `NationEngland` (`12`).
    - If `hatedNation != humanNation`, `1` exclamation mark is rendered on the rival nation's background color. Otherwise `exclamCount = (threatVal / 4) + 1` (up to 3 marks).
    - Iterating `rem = threatVal` while `rem >= 0` (subtracting $4$ each mark, stepping `curX` from $8$ by $+2$):
      - Any mark with `rem <= 2` shifts from bright index to dark tone (`fgIdx - 8`: `SelectionGreenDark` `2`, `ExclamCyanDark` `3`, `ExclamYellowDark` `6`, or `4`).
@@ -1242,7 +1255,7 @@ Individual village threat and exclamation markers follow the original `VICEROY.E
 4. **Side Panel Village Alarm Status (`Alarmed by {Nation}`)**:
    - When inspecting an Indian village, the side panel displays an alarmed banner (`@MISC` line 39: `Alarmed by {Nation}`).
    - The alarmed nation is determined directly by `NativeSystem::calculateVillageThreat` (`threatNation >= 0` with `threatVal > 0`), reflecting local military unit proximity and colony pressure against that specific village (e.g. English pressure on the Iroquois village at `(41, 37)`).
-   - If no localized colony/unit threat exists but the village is alarmed due to artillery (`state.artillery != 0`) or panic (`panic > 0`), it falls back to the European nation with the highest global tension in `IndianRelations`.
+   - If no localized colony/unit threat exists but the village is alarmed due to artillery (`state.artillery != 0`) or `hasAnyAlarm()`, it falls back to the nation with the highest per-nation `alarm[nation]` (or global `aggr` tension in `IndianRelations`).
 
 ---
 
@@ -1270,7 +1283,7 @@ When a unit of type `Treasure` moves into a coastal European colony:
   - If $\text{Nation SoL \%} \ge 50\%$, player is prompted with `@DECLARE` confirmation dialog.
   - If independence is already declared, attempts to declare again display `@ALREADYREVOLUTION`.
 - **Ceremony & Signature Screen:**
-  - Triggers [`DeclarationSignatureScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK` (320x200), drawing the player's name in Title Case using animated calligraphic cursive strokes (`DEC-UPP*.SS` and `DEC-LOW*.SS` with palette index 255 transparent mask, starting at pen position $X=126, Y=148$, ascending with each stroke), followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`).
+  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK` (320x200), drawing the player's name in Title Case using animated calligraphic cursive strokes (`DEC-UPP*.SS` and `DEC-LOW*.SS` with palette index 255 transparent mask, starting at pen position $X=126, Y=148$, ascending with each stroke), followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`).
 - **Post-Declaration Repercussions:**
   - Sons of Liberty sentiment surges across all colonies.
   - European home ports are closed; transatlantic voyages are permanently blocked.
@@ -1283,15 +1296,15 @@ When a unit of type `Treasure` moves into a coastal European colony:
 ### King's Royal Expeditionary Force (REF) Baseline & Scaling
 
 #### 1. Baseline Initialization by Difficulty
-Initialized in `GameState::initializeNewGameHeader` (`SaveGameHeader::expeditionaryForce[4]`):
+Initialized in `GameState::initializeNewGameHeader` (`SaveGameHeader::expeditionaryForce[4]`, indexed `[0]=Regulars, [1]=Cavalry, [2]=Man-O'-War, [3]=Artillery`):
 
-| Difficulty | Regulars (Infantry) | Cavalry | Artillery | Men-O'-War | Total Units |
+| Difficulty | `[0]` Regulars (Infantry) | `[1]` Cavalry | `[2]` Men-O'-War | `[3]` Artillery | Total Units |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Discoverer** (0) | 15 | 5 | 2 | 2 | 24 |
-| **Explorer** (1) | 17 | 6 | 3 | 2 | 28 |
-| **Conquistador** (2) | 21 | 9 | 4 | 3 | 37 |
-| **Governor** (3) | 25 | 11 | 5 | 4 | 45 |
-| **Viceroy** (4) | 31 | 14 | 7 | 4 | 56 |
+| **Explorer** (1) | 17 | 6 | 2 | 3 | 28 |
+| **Conquistador** (2) | 21 | 9 | 3 | 4 | 37 |
+| **Governor** (3) | 25 | 11 | 4 | 5 | 45 |
+| **Viceroy** (4) | 31 | 14 | 4 | 7 | 56 |
 
 #### 2. Pre-Revolution Dynamic Force Scaling
 Throughout the game prior to declaring independence, every 100 national liberty bells produced triggers a royal purchase of $+1$ REF unit:
@@ -1311,7 +1324,7 @@ During the Revolutionary War, the Royal Expeditionary Force is transported by th
 In colonies where Sons of Liberty sentiment is weak ($\le 70\%$, meaning loyalist Tory presence $\ge 30\%$):
 - **Uprising Strength:**
   $$\text{ToryUnits} = \min\left(3, \max\left(1, \left\lfloor \frac{\text{Population} \times (100 - \text{SoL})}{100} \right\rfloor \right)\right)$$
-- **Execution:** Spawns Tory Militia (`ToryRegular` and `ToryCavalry` with royal marker `unk04 = 0xF`) on an adjacent land tile outside the settlement and displays the authentic `@TORYUPRISING` alert (`Tory uprising near %STRING0!  Parliament arms Tory Militia!`).
+- **Execution:** Spawns Tory Militia (`ToryRegular` and `ToryCavalry` with royal marker `royalFlags = 0xF`) on an adjacent land tile outside the settlement and displays the authentic `@TORYUPRISING` alert (`Tory uprising near %STRING0!  Parliament arms Tory Militia!`).
 
 ---
 
@@ -1321,7 +1334,7 @@ In colonies where Sons of Liberty sentiment is weak ($\le 70\%$, meaning loyalis
    - Identifies King's units across ground and naval forces:
      - `UnitType::ToryRegular` (UnitType 6)
      - `UnitType::ToryCavalry` (UnitType 8)
-     - Royal Artillery and Royal Men-O'-War marked with royal bitmask `unk04 != 0`.
+     - Royal Artillery and Royal Men-O'-War marked with royal bitmask `royalFlags != 0`.
    - Distinguishes royal forces from continental/rebel forces even when sharing the same European nation index.
 
 2. **Popular Support & Tory Support Modifiers:**
@@ -1390,7 +1403,7 @@ The player achieves total independence when **both** conditions are met in `Turn
 
 Upon victory:
 - Displays victory alert `@WINNING`.
-- Pushes [`ClosingCelebrationScreen`](file:///Users/maxime/Projects/Viceroy/src/viceroy/include/screens/ClosingCelebrationScreen.h) playing track `0x3D` and `CLOSING.TXT` cinematic sequence.
+- Pushes [`ClosingCelebrationScreen`](../src/viceroy/include/screens/ClosingCelebrationScreen.h) playing track `0x3D` and `CLOSING.TXT` cinematic sequence.
 - Calculates final score and displays `@EXPLOITS` (rating percentage and historical epitaph title).
 - Displays `@SCORED` offering options to retire to Main Menu ("That's all.") or continue playing ("Keep playing anyway.").
 
@@ -1476,159 +1489,95 @@ The final calculated score is mapped to the 24 historical ranks defined in `GAME
 
 ## 15. Artificial Intelligence (AI) Formulas & Decision Engines
 
-This section specifies the decision rules, scoring heuristics, and state machines governing both European AI competitors and Native American tribes.
+> [!NOTE]
+> The exhaustive per-overlay disassembly inventory, message-box specifications, scenario flowcharts, REF invasion mechanics, and modular C++ architecture live in **[AI Engines & Diplomacy Specification](ai-engines-specification.md)**. Below is a compact mathematical summary of the DOS `VICEROY.EXE` formulas implemented by `Viceroy::AI`.
+
+### 15.1 Leader Profiles & Diplomacy Vectors (`NAMES.TXT @LEADERNAME` / `OVL15`)
+
+Each European nation's baseline AI temperament is loaded dynamically from `NAMES.TXT @LEADERNAME` (accessible via `GameData::getLeaders()`):
+
+| Index | Nation | Historical Leader | Aggression | Expansionist | Militaristic |
+| :---: | :--- | :--- | :---: | :---: | :---: |
+| `0` | England | Walter Raleigh | `+1` | `-1` | `0` |
+| `1` | France | Jacques Cartier | `0` | `+1` | `0` |
+| `2` | Spain | Christopher Columbus | `+1` | `0` | `-1` |
+| `3` | Netherlands | Michiel De Ruyter | `-1` | `0` | `+1` |
+
+When an AI nation enters an audience with the human player (`OVL15:153e`), diplomatic disposition tracks:
+- **Reputation / Hostility score**, **Peace Cooldown** (`peaceLockTurns`), **Ceasefire / War / Trade Agreement** bits, and **Rebel Independence Flag** (`NationData::nationFlags & Colonize::kNationFlagIndependent`).
+- **Attitude shift inputs:** military ratio near borders, unresolved war state, gift/tribute gold offers, peace treaty duration, and **Spanish Succession (`OVL06:0d3c`)** when human SoL passes `50%` and colony count is `>= 3` (weakest AI European nation surrenders its colonies/units to the strongest remaining European AI).
 
 ---
 
-### 15.1 European Leader Personalities & Base Traits
+### 15.2 Colony Site Valuation (`OVL13:03ce`, `OVL13:0653`, `AI5`)
 
-Each AI leader's baseline diplomatic and strategic behavior is parameterized by three fundamental personality values ($\in \{-1, 0, +1\}$):
-
-| Nation | Leader | Aggressive ($A_{\text{lead}}$) | Expansionist ($E_{\text{lead}}$) | Militaristic ($M_{\text{lead}}$) | Strategic Focus |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **England** | Sir Walter Raleigh | $+1$ | $-1$ | $0$ | Aggressive expansion, colonial border friction |
-| **France** | Jacques Cartier | $0$ | $+1$ | $0$ | Native diplomacy, fur trade, territorial spread |
-| **Spain** | Christopher Columbus | $+1$ | $0$ | $-1$ | Native conquest (Aztec/Inca gold), treasure transport |
-| **Netherlands** | Michiel De Ruyter | $-1$ | $0$ | $+1$ | Merchant trade fleet, privateer raiding, strong defense |
-
----
-
-### 15.2 AI Colony Site Evaluation Heuristic
-
-When a European AI Pioneer or Colonist searches for a new settlement location, each prospective map tile $(x, y)$ is assigned a **Colony Site Score**:
-
-$$\text{SiteScore}(x, y) = \text{CenterYield} + \sum_{k=1}^{8} \text{TileScore}(x_k, y_k) + B_{\text{port}} - P_{\text{neighbor}} - P_{\text{native}}$$
-
-#### 1. Individual Tile Scoring
-$$\text{TileScore} = 3.0 \times \text{FoodYield} + 2.0 \times \max(\text{Sugar}, \text{Tobacco}, \text{Cotton}, \text{Furs}) + 1.5 \times \text{OreYield} + 1.0 \times \text{LumberYield} + 2.5 \times \text{SilverYield}$$
-
-#### 2. Strategic Modifiers
-- **Coastal / Port Bonus ($B_{\text{port}}$):**
-  - Coastal tile (adjacent to ocean / sea lane) $\to B_{\text{port}} = +25$.
-  - Landlocked tile $\to B_{\text{port}} = 0$ (heavily deprioritized for initial colonies).
-- **Proximity Penalty ($P_{\text{neighbor}}$):**
-  - Distance $d \le 2$ tiles from existing friendly colony $\to P_{\text{neighbor}} = \infty$ (illegal/invalid).
-  - Distance $d = 3$ tiles $\to P_{\text{neighbor}} = 15$.
-  - Distance $d \in [4, 7]$ tiles $\to P_{\text{neighbor}} = 0$ (ideal spacing).
-  - Distance $d > 10$ tiles $\to P_{\text{neighbor}} = (d - 10) \times 3$ (isolation penalty).
-- **Native Settlement Penalty ($P_{\text{native}}$):**
-  - Inside or adjacent to Indian Village $\to P_{\text{native}} = 30 \times (1 - E_{\text{lead}})$.
-
----
-
-### 15.3 AI Colony Construction Priorities
-
-The AI selects the next building to construct in a colony using a priority evaluation hierarchy:
-
-1. **Survival & Access Tier:**
-   - If Coastal and Colony has no **Docks** $\to$ Priority = $100$ (Construct Docks).
-   - If Population $\ge 3$ and Colony has no **Stockade** $\to$ Priority = $90$ (Construct Stockade).
-2. **Economic Processing Tier:**
-   - If Warehouse raw material (e.g. Sugar) accumulates $\ge 40$ tons and respective workshop (Distillery) is missing $\to$ Priority = $80$.
-   - If Warehouse total cargo $\ge 150$ tons and no **Warehouse Expansion** $\to$ Priority = $75$.
-3. **Military & Liberty Tier:**
-   - If Colony Population $\ge 4$ and at War $\to$ Priority = $70$ (Construct Armory / Fort).
-   - If Turn Count $> 150$ and Colony has no **Town Hall / Newspaper** $\to$ Priority = $65$ (Construct Printing Press).
-4. **Advanced Tier:**
-   - If Population $\ge 8$ and no **Schoolhouse / College** $\to$ Priority = $50$.
-
----
-
-### 15.4 AI Diplomatic Stance & War Decision Formula
-
-Every 4 turns, each European AI evaluates its diplomatic relationship with every other power (Human and AI).
-
-#### Tension / War Score Formula
-$$\text{WarScore} = 25 \times A_{\text{lead}} + 30 \times \left(\frac{\text{AI Military Strength}}{\text{Target Military Strength}} - 1.0\right) + \text{Friction}_{\text{border}} + \text{Tension}_{\text{treaty}} - 40 \times \text{TreatyActive}$$
-
-Where:
-- **$\text{Friction}_{\text{border}}$**: $+10$ for each colony within 6 tiles of target's colonies.
-- **$\text{Tension}_{\text{treaty}}$**: $+20$ if European Peace Treaty expired or European War event occurred in `GAME.TXT`.
-- **$\text{TreatyActive}$**: $1$ if active peace treaty exists, $0$ otherwise.
-
-#### Stance Transitions
-- If $\text{WarScore} > 40$: AI breaks treaty and **Declares War**.
-- If $15 < \text{WarScore} \le 40$: AI adopts **Hostile / Demanding Stance** (demands gold tribute or territorial concessions).
-- If $-20 \le \text{WarScore} \le 15$: AI maintains **Peaceful Stance**.
-- If $\text{WarScore} < -20$: AI is eager to sign an **Alliance / Peace Treaty**.
-
----
-
-### 15.5 AI European Transatlantic Shipping State Machine
-
-AI merchant and naval vessels operate under a deterministic mission state machine:
-
+Candidate tiles `(x, y)` (excluding water, Arctic/Tundra extremes, already owned/adjacent settlements within `<= 2` tiles, and occupied tiles) are scored across the 8 surrounding resource tiles:
 ```
-[In Port America] 
-       │ (Cargo >= 50 tons OR Hold Full)
-       ▼
-[Sailing East (Atlantic)] ───(Transit Turns = 3)───► [In Europe Port]
-                                                           │
-                                                           │ (1. Sell Cargo)
-                                                           │ (2. Buy Tools/Muskets/Horses)
-                                                           │ (3. Load Recruits)
-                                                           ▼
-[Sailing West (America)] ◄───(Transit Turns = 3)─── [Leave Europe]
+SiteScore = FoodYieldScore
+          + CashCropAndOrePotential   // Sugar, Tobacco, Cotton, Furs, Ore, Silver bonuses
+          + RiverAndPrimeResourceBonus // +Prime bonus; River connectivity bonus
+          + CoastalAccessBonus        // Required / weighted for oceanic export if inland colonies >= 2
+          - IndianClaimPenalty        // Penalized unless Native relationship allows purchase (@INDIANBUY)
 ```
-
-- **Cargo Priority for Loading in Europe:**
-  1. Recruits on Docks (Specialists $\to$ Free Colonists $\to$ Servants).
-  2. Tools (if colonial stockpiles $< 100$).
-  3. Muskets & Horses (if militaristic focus or at war).
-  4. Trade Goods (for native commerce).
+AI settlers assigned order `AI5` (`0x14`) move toward `GoalType::FoundColony` and claim/buy land or invoke `UnitActionSystem::executeFoundColony`.
 
 ---
 
-### 15.6 Native American Tribal AI & Behavior
+### 15.3 Colony Governor & 22-Step Building Queue (`OVL14:0000..035e`)
 
-#### 1. Tribe Categories & Initial Dispersal
-
-| Tribe Class | Tribes | Base Alarm ($A_0$) | Aggressiveness | Capital Gold | Skill Taught |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **Nomadic / Woodland** | Apache, Sioux, Tupi | $30$ | High ($+1$) | $50 – 200$ | Scout, Trapper, Farmer |
-| **Agrarian** | Arawak, Cherokee, Iroquois | $10$ | Medium ($0$) | $100 – 400$ | Planters (Sugar, Tobacco, Cotton) |
-| **Advanced Empire** | Aztec, Inca | $20$ | High ($+1$) | $2000 – 8000$ | Master Miner, Silver Miner |
-
-#### 2. Tribal Alarm Accumulation Formula
-Each village maintains an individual alarm level $\in [0, 100]$:
-
-$$\Delta \text{Alarm} = \frac{\text{Colony Pop}}{\max(1, \text{Distance})} + 5 \times N_{\text{Armed Units in Territory}} + 20 \times \text{PlowSacredLand} - 15 \times \text{ActiveMissionary} - 10 \times \text{PocahontasActive}$$
-
-#### 3. Native Raid Decision
-A village launches a war party/raid against a European settlement or unit if:
-
-$$\text{RaidScore} = \text{Alarm} + 20 \times \text{Aggressiveness} - 15 \times \text{ColonyGarrisonStrength} > 60$$
-
-- **Target Priority:**
-  1. Unescorted Wagon Trains or Pioneers on rural tiles.
-  2. Unfortified Colonies with Population $\le 3$.
-  3. Fortified Colonies (only if $\text{Alarm} \ge 90$ or Empire status).
-
-#### 4. Brave Upgrades & Weapon Acquisition
-When a native village acquires weapons or horses through trade or raiding:
-- $\text{Village Muskets} \ge 50 \to$ Spawns **Armed Brave** (Strength $2 \to 3$).
-- $\text{Village Horses} \ge 50 \to$ Spawns **Mounted Brave** (Strength $2 \to 4$, Movement $1 \to 4$).
-- Both Muskets $\ge 50$ and Horses $\ge 50 \to$ Spawns **Mounted & Armed Brave** (Strength $5$, Movement $4$).
-
-#### 5. Native Village Movement & Trade Interaction Rules
-- **Adjacent Stationing Rule:** Units (wagon trains, scouts, colonists, missionaries) interacting with an Indian settlement (trading, skill learning, establishing missions, or chieftain audiences) never move onto or occupy the settlement tile. They remain stationed on the adjacent tile from which the move originated (`fromX, fromY`), consuming all remaining movement points for that turn. Pathfinding treats native settlement tiles as impassable for traversal (`canTraverse = false`), preventing routes from traversing through intermediate villages.
-- **Side-by-Side Indian Leader Dialog Layout:** Indian leader portrait sprite sheets (`IND%dA%d.SS`, height $142..181\text{px}$) are full-body figures. In dialogs, they render anchored on the left side of the screen (`portraitX = 10`, `portraitY = max(6, (200 - ph)/2)`). The accompanying speech dialog box (`origWidth = 216`) is positioned to the right (`dialogX = portraitX + pw - 9`) overlapping behind the leader's right arm, vertically centered at `dialogY = (200 - origHeight)/2`, matching MS-DOS Colonization ground truth.
-- **Consecutive Trade Rejection (`@BADCARGO`):** When attempting to sell a commodity that the tribe does not currently desire or has recently purchased, the `%STRING0` placeholder in `@BADCARGO` is dynamically populated with the offered commodity name (`cargoName`), and `%STRING1..3` with alternative commodities demanded by the tribe.
+1. **Population Reassignment (`OVL14:0000`):** Every citizen is pulled off tiles/buildings and reassigned greedily:
+   - Ensure net Food surplus `>= +2` when possible (preventing starvation and feeding new colonist growth at `>= 200` food).
+   - Prioritize Liberty Bells if Rebel sentiment `< 50%` or Founding Father race demands output.
+   - Maximize Bells/Crosses/Hammers/Raw Materials according to building slots (`Carpenter's Shop`, `Town Hall`, `Church`, `Blacksmith`, refineries).
+2. **22-Step Recursive Construction Queue (`OVL14:035e`):** Evaluated top-to-bottom selecting the first missing affordable/applicable project:
+   - Defensive perimeter (`Stockade` -> `Fort` -> `Fortress` when population/aggression thresholds hold)
+   - Hammer production (`Carpenter's Shop` -> `Lumber Mill`)
+   - Storage (`Warehouse` -> `Warehouse Expansion` if commodity surplus threatens spoilage)
+   - Maritime access (`Docks` -> `Drydock` -> `Shipyard` on coastal sites)
+   - Military & tools (`Armory` -> `Magazine` -> `Arsenal`, `Blacksmith's House` -> `Shop` -> `Iron Works`, `Stable`)
+   - Education, religion, and liberty (`Town Hall`, `Printing Press` -> `Newspaper`, `Church` -> `Cathedral`, `Schoolhouse` -> `College` -> `University`)
+   - Industry & export (`Custom House`, `Weaver`, `Tobacconist`, `Rum Distiller`, `Fur Trader`, `Capitol`).
+3. **Rush Buy & Local Equipping:** If treasury reserves exceed `2 * rushCost` (or emergency defense applies), the governor rushes construction (`Colony::rushBuyConstruction`). Colonists at colonies with surplus Muskets (`>= 50`), Horses (`>= 50`), or Tools (`>= 100`) equip as Soldiers, Dragoons, or Pioneers.
 
 ---
 
-### 15.7 AI Declaration of Independence Threshold
+### 15.4 Europe Logistics, Subsidies & Fleet Procurement (`OVL13:5c8c`)
 
-AI European nations evaluate declaring independence each turn starting in **1750** (Turn 308).
+1. **Annual Royal AI Subsidy (`OVL13:5c8c`):** Starting at $\text{turn} \ge 20$, classic AI European powers receive crown liquidity scaled dynamically by colonies, era, and `difficulty` ($0..4$):
+   - $s = \text{ownColonies} + \max(0, \lfloor(\text{year} - 1500)/50\rfloor)$, doubled for $\text{year} \ge 1700$.
+   - Multiply $s$ by $\text{diff}$, apply $\times 1.5$ on Governor (`3`) or $\times 2.0$ on Viceroy (`4`), and multiply final amount by $4$ (`ClassicEuropeLogistics::applyCrownSubsidy`).
+2. **Naval Fleet Composition & Artillery Budget:** Checks owned transport vs. combat ships (`Caravel` / `Merchantman` / `Galleon` / `Privateer` / `Frigate`). Artillery purchases in Europe require $\text{turn} > 40$ and $\text{artCost} \le (10 - \text{difficulty}) \times 100$.
+3. **Arsenal & Stable Reserves & Dock Dispatch:** Recruits dock colonists via `Immigration` passage cost and dispatches ships across the High Seas (`EuropeTransitState::BoundForAmerica`).
 
-#### AI Independence Criteria
-The AI declares independence if **all** of the following conditions are met:
-1. $\text{Overall Sons of Liberty} \ge 60\%$.
-2. $\text{Total Continental Units} \ge 0.75 \times \text{King's REF Unit Count}$.
-3. $\text{Colonies with Stockade / Fort} \ge 70\%$.
-4. Total Arsenal Muskets + Equipped Soldiers $\ge 2 \times \text{Total Colonies}$.
+---
 
-Upon declaration, all AI military units immediately convert into Continental Regulars and Continental Cavalry.
+### 15.5 Continental Unit Tactics (`OVL13:09de`), Diplomacy & REF Invasion
+
+- **Per-Continent Posture & 2-Pass Unit Loop (`AI1..AI19`):** Computes allied vs. hostile land strength per continent and iterates units twice with a `20`-step runaway movement guard.
+- **European Diplomacy & Early-Game Grace (`OVL15:153e`):**
+  - Hostile tribute/war demands respect an early-game grace period $\text{turn} < (10 - \text{difficulty}) \times 10$ unless `hasGrudge == true`, and are suppressed by **Benjamin Franklin**.
+  - Treaty peace lock cooldown equals $6 - \text{difficulty}$ (with Franklin) or $2 \times (6 - \text{difficulty})$ (without).
+- **King's Foreign Wars (`OVL04:5896`):** Requires $(\text{difficulty} + 2) \times \text{turn} \ge 800$ (suppressed by Franklin); royal grants cap at $(5 - \text{difficulty}) \times 500$ gold and $6 - \text{difficulty}$ Veteran Soldiers.
+- **REF Amphibian Assault:** After Declaration of Independence (`NationData::nationFlags & 0x04` or player SoL rebellion), `Man-O-War` squadrons deploy `Tory Regulars`, `Tory Cavalry`, and `Tory Artillery` onto coastal beachheads adjacent to rebel ports.
+
+---
+
+### 15.6 Native American Tribal AI & Raids (`OVL12`, `OVL16:0eda`)
+
+1. **Village Turn Simulation & Musket Preservation (`OVL12:0000`, `152e`):**
+   - Civilization level $L \in [0, 3]$ sets cap $P_{\max} = (2L + 3) + (L + 1 \text{ if capital})$.
+   - Population growth accumulator (`growthProgress` $\mathrel{+}= \text{population}$) grows village population or spawns Braves at cap; traded muskets (`armedBraves`) only decrement with probability $\frac{1}{\text{difficulty} + 1}$.
+   - Herd breeding accumulates $\text{horsePool} = \min((\text{villages} + 25) \times 2, \text{horsePool} + \text{horseHerds})$, mounting Braves when pools permit.
+2. **Tory Revolution War Council (`OVL12:1816`):** During Revolution, provoked tribes roll alliance probability $\frac{1}{2(5 - \text{difficulty}) + 1}$ (`1/11` Discoverer .. `1/3` Viceroy), joining Tories (`armedBraves *= 4`, `+100 horsePool`, burning human missions via `@INDIANBURN` & emitting `@INDIANGRUDGE`).
+3. **9-Direction Brave AI & Difficulty-Scaled Raids (`OVL12:021a`, `OVL16:0eda`):**
+   - Peaceful braves patrol within `patrolRadius` and offer gifts/food (`@INDIANGIVEFOOD`, `@INDIANGIVESTUFF`, `@INDIANBEGFOOD`).
+   - Hostile braves execute ambush surprises (`@INDIANSURPRISE`) and raid rolls $\text{rand}(0, 12) - 1 + (\text{diff} - 2) \ge 3 \cdot \text{fortLevel} + 1$. On Discoverer/Explorer ($\text{diff} \le 1$), burning/ship raids are blocked while $\text{turn} < (2 - \text{diff}) \times 40$.
+
+---
+
+### 15.7 AI Declaration of Independence (`OVL03:1e64`, `OVL06:0d3c`)
+
+Each non-withdrawn European AI power tracks rebel supporters $\text{aiRebels} = \min(100, \lfloor \text{totalPop} \times \text{SoL\%} / 100 \rfloor)$ against the difficulty-scaled threshold $\text{requiredRebels} = (8 - \text{difficulty}) \times 10$ (`80` on Discoverer down to `40` on Viceroy), emitting `@OTHERMIGHT` / `@OTHERLESS` warnings and setting `NationData::nationFlags |= Colonize::kNationFlagIndependent`, renaming to `country.independentName`, and emitting `@OTHERGRANTED` once reached.
 
 ---
 
@@ -1665,19 +1614,19 @@ flowchart TD
     
     CheckEvent -- No --> CheckPhase{Is Independence Declared?}
     
-    CheckPhase -- Yes --> PoolIndep[Active Pool = Independence Tunes (5 Tracks)]
-    CheckPhase -- No --> CheckContext{Contextual Screen?}
+    CheckPhase -- Yes --> PoolIndep["Active Pool = Independence Tunes (5 Tracks)"]
+    CheckPhase -- No --> CheckContext{"Contextual Screen?"}
     
-    CheckContext -- Native Village / Diplomacy --> PoolNative[Active Pool = Indian Tunes (4 Tracks)]
-    CheckContext -- Combat / Siege / War --> PoolMil[Active Pool = Military Tunes (4 Tracks)]
-    CheckContext -- Standard Map / Colony --> PoolColonial[Active Pool = Colonial Tunes (12 Tracks)]
+    CheckContext -- Native Village / Diplomacy --> PoolNative["Active Pool = Indian Tunes (4 Tracks)"]
+    CheckContext -- Combat / Siege / War --> PoolMil["Active Pool = Military Tunes (4 Tracks)"]
+    CheckContext -- Standard Map / Colony --> PoolColonial["Active Pool = Colonial Tunes (12 Tracks)"]
     
-    PoolIndep --> SelectTrack[Select Random Track != Last K Played]
+    PoolIndep --> SelectTrack["Select Random Track != Last K Played"]
     PoolNative --> SelectTrack
     PoolMil --> SelectTrack
     PoolColonial --> SelectTrack
     
-    SelectTrack --> Play[Invoke Sound Driver: PlayTrack(track_id)]
+    SelectTrack --> Play["Invoke Sound Driver: PlayTrack(track_id)"]
 ```
 
 #### 1. Active Music Pool Resolution
@@ -1703,6 +1652,18 @@ When an event occurs with `Event Music` enabled:
 
 ---
 
+### 16.4 Manual Override (`PICKMUSIC`)
+
+When the user selects a track directly from the **Pick Music** menu:
+- The automatic playlist cycle is suspended.
+- The sound driver is commanded: `PlayTrack(chosen_track_id)`.
+- The chosen track loops continuously until:
+  - The player selects a different song.
+  - An event stinger interrupts it.
+  - The player resets music in `Sound Options`.
+
+---
+
 ## 17. Water Color Cycling (`CYCLE.DAT`)
 
 Original MS-DOS `VICEROY.EXE` (`0x77ad7..0x77b0f`, `19ee:000a..01a8`) animates water features continuously on the world map and colony mini-map via VGA DAC palette cycling:
@@ -1723,15 +1684,3 @@ Original MS-DOS `VICEROY.EXE` (`0x77ad7..0x77b0f`, `19ee:000a..01a8`) animates w
    - Non-map UI sprite sheets (`ICONS.SS`, `BUILDING.SS`, `WDCUT*.SS`, `CC-*.SS`, etc.) retain their static palettes unaffected.
    - `GameOptions::waterColorCycling` uses inverted DOS polarity (`0 = enabled`, `1 = disabled`); disabling immediately resets `position = 0` (`VICEROY.EXE:0x22fe9..0x22ff7`).
    - `MapViewportWidget` tracks per-tile cycling flags (`_tileHasCycling`) and incrementally re-renders only visible stale tiles inside `_masterMapTexture` using tile-clipped 8-pass updates.
-
----
-
-### 16.4 Manual Override (`PICKMUSIC`)
-
-When the user selects a track directly from the **Pick Music** menu:
-- The automatic playlist cycle is suspended.
-- The sound driver is commanded: `PlayTrack(chosen_track_id)`.
-- The chosen track loops continuously until:
-  - The player selects a different song.
-  - An event stinger interrupts it.
-  - The player resets music in `Sound Options`.

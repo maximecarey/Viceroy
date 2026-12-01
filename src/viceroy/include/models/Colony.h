@@ -40,13 +40,13 @@ public:
 
     static constexpr uint8_t kColonyFlagFlashChange = 0x80;
     static bool shouldFlashChangeButton(const Colonize::ColonyData& colony) {
-        return (colony.unk0[1] & kColonyFlagFlashChange) != 0;
+        return (colony.statusFlags & kColonyFlagFlashChange) != 0;
     }
     static void setFlashChangeButton(Colonize::ColonyData& colony, bool flash) {
         if (flash) {
-            colony.unk0[1] |= kColonyFlagFlashChange;
+            colony.statusFlags |= kColonyFlagFlashChange;
         } else {
-            colony.unk0[1] &= static_cast<uint8_t>(~kColonyFlagFlashChange);
+            colony.statusFlags &= static_cast<uint8_t>(~kColonyFlagFlashChange);
         }
     }
 
@@ -97,6 +97,9 @@ public:
     static void applyTurnProduction(Colonize::ColonyData& colony,
                                     const GameState& gameState, const Colonize::GameData* gameData);
     static void applyBuildingUpgrade(Colonize::BuildingFlags& b, int buildingIndex);
+    static int getBuildingTier(uint8_t bitmask);
+    static uint8_t downgradeBuildingMask(uint8_t bitmask);
+    static int downgradeBuilding(Colonize::ColonyData& colony, int family = -1);
 
     // --- Citizen Assignment & Specialty (Story 2.2) ---
     static bool canAssignToTile(const Colonize::ColonyData& colony, int offsetIdx, int citizenIdx,
@@ -127,6 +130,13 @@ public:
     static bool rushBuyConstruction(Colonize::ColonyData& colony, GameState& gameState, const Colonize::GameData* gameData);
 
     // --- Equipping, Arming & Changing Professions (Story 2.10) ---
+    struct UnitEquipment {
+        int tools = 0;
+        int muskets = 0;
+        int horses = 0;
+    };
+    static UnitEquipment getUnitHeldEquipment(const Colonize::UnitData& unit);
+
     static bool canArmSoldier(const Colonize::ColonyData& colony, int citizenIdx);
     static bool armSoldier(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
@@ -142,8 +152,14 @@ public:
     static bool canEquipPioneer(const Colonize::ColonyData& colony, int citizenIdx, int toolAmount = 100);
     static bool equipPioneer(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx, int toolAmount = 100);
 
+    static bool canBlessMissionary(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool blessMissionary(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
+
     static bool canDisarmUnit(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
     static bool disarmUnit(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
+
+    static bool canChangeOutsideUnitProfession(const Colonize::ColonyData& colony, const GameState& gameState, int unitIdx, Colonize::UnitType targetType);
+    static bool changeOutsideUnitProfession(Colonize::ColonyData& colony, GameState& gameState, int unitIdx, Colonize::UnitType targetType, int pioneerTools = 100);
 
     static bool canAddUnitToColony(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
     static int addUnitToColony(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);

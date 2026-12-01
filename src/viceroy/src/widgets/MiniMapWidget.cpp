@@ -58,6 +58,9 @@ MiniMapWidget::~MiniMapWidget() {
 
 void MiniMapWidget::bindGameState(GameState& gameState) {
     _gameState = &gameState;
+    _miniScrollX = 0;
+    _miniScrollY = 0;
+    _isDragging = false;
     markDirty();
 }
 
@@ -66,8 +69,8 @@ SDL_Color MiniMapWidget::getCellColor(int tileX, int tileY) const {
         return _screen.getColor(PaletteIndex::Black);
     }
 
-    const int mapWidth = Colonize::MAP_WIDTH;
-    const int mapHeight = Colonize::MAP_HEIGHT;
+    const int mapWidth = _gameState->getMapWidth();
+    const int mapHeight = _gameState->getMapHeight();
 
     if (tileX < 0 || tileX >= mapWidth || tileY < 0 || tileY >= mapHeight) {
         return _screen.getColor(PaletteIndex::Black);
@@ -189,6 +192,12 @@ bool MiniMapWidget::handleEventAt(const SDL_Event& event, int outerScreenX, int 
                 0, kInteriorHeight - 1);
             const int clickedTileX = _miniScrollX + localX;
             const int clickedTileY = _miniScrollY + localY;
+            if (_gameState &&
+                (clickedTileX < 0 || clickedTileX >= _gameState->getMapWidth() ||
+                 clickedTileY < 0 || clickedTileY >= _gameState->getMapHeight())) {
+                _isDragging = false;
+                return false;
+            }
 
             viewport.centerOnTile(clickedTileX, clickedTileY);
             return true;
@@ -206,8 +215,12 @@ bool MiniMapWidget::handleEventAt(const SDL_Event& event, int outerScreenX, int 
             const int localX = std::clamp(rawLocalX, 0, kInteriorWidth - 1);
             const int localY = std::clamp(rawLocalY, 0, kInteriorHeight - 1);
 
-            const int clickedTileX = _miniScrollX + localX;
-            const int clickedTileY = _miniScrollY + localY;
+            int clickedTileX = _miniScrollX + localX;
+            int clickedTileY = _miniScrollY + localY;
+            if (_gameState) {
+                clickedTileX = std::clamp(clickedTileX, 0, std::max(0, static_cast<int>(_gameState->getMapWidth()) - 1));
+                clickedTileY = std::clamp(clickedTileY, 0, std::max(0, static_cast<int>(_gameState->getMapHeight()) - 1));
+            }
 
             viewport.centerOnTile(clickedTileX, clickedTileY);
             return true;
@@ -254,8 +267,8 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
         return;
     }
 
-    const int mapWidth = Colonize::MAP_WIDTH;
-    const int mapHeight = Colonize::MAP_HEIGHT;
+    const int mapWidth = _gameState->getMapWidth();
+    const int mapHeight = _gameState->getMapHeight();
 
     const float scrollX = viewport.getScrollTileX();
     const float scrollY = viewport.getScrollTileY();
@@ -268,9 +281,13 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
     // 1. Calculate mini-map horizontal scroll position (supports arbitrary map width)
     if (mapWidth <= kInteriorWidth) {
         _miniScrollX = 0;
-    } else if (mapWidth == 58) {
-        // For classic 58-column map, playable columns are 1..56 (interior width = 56)
-        _miniScrollX = 1;
+    } else if (mapWidth >= kInteriorWidth + 2) {
+        // Hide 1-tile ocean borders on maps >= 58 columns wide (58 collapses to column 1)
+        _miniScrollX = std::clamp(
+            static_cast<int>(std::round(centerX - kInteriorWidth / 2.0f)),
+            1,
+            mapWidth - 1 - kInteriorWidth
+        );
     } else {
         _miniScrollX = std::clamp(
             static_cast<int>(std::round(centerX - kInteriorWidth / 2.0f)),
@@ -290,28 +307,40 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
         );
     }
 
-    // 3. Pre-map entity positions for fast lookup
-    // Colony overlay lookup: map tile -> nation
-    std::vector<int8_t> colonyGrid(mapWidth * mapHeight, -1);
+    // 3. Pre-map visible 56x39 window entity overlays on stack (zero heap alloc per frame)
+    constexpr size_t kWindowCells = static_cast<size_t>(kInteriorWidth) * static_cast<size_t>(kInteriorHeight);
+    std::array<int8_t, kWindowCells> colonyGrid;
+    colonyGrid.fill(-1);
     for (const auto& col : _gameState->getColonies()) {
-        if (col.name[0] != '\0' && col.x >= 0 && col.x < mapWidth && col.y >= 0 && col.y < mapHeight) {
-            colonyGrid[col.y * mapWidth + col.x] = static_cast<int8_t>(col.nation);
+        if (col.name[0] != '\0' && col.x < mapWidth && col.y < mapHeight) {
+            const int px = static_cast<int>(col.x) - _miniScrollX;
+            const int py = static_cast<int>(col.y) - _miniScrollY;
+            if (px >= 0 && px < kInteriorWidth && py >= 0 && py < kInteriorHeight) {
+                colonyGrid[static_cast<size_t>(py * kInteriorWidth + px)] = static_cast<int8_t>(col.nation);
+            }
         }
     }
 
-    // Indian village overlay lookup: map tile -> present
-    std::vector<bool> villageGrid(mapWidth * mapHeight, false);
+    std::array<uint8_t, kWindowCells> villageGrid{};
     for (const auto& tr : _gameState->getTribes()) {
-        if (tr.x >= 0 && tr.x < mapWidth && tr.y >= 0 && tr.y < mapHeight) {
-            villageGrid[tr.y * mapWidth + tr.x] = true;
+        if (tr.x < mapWidth && tr.y < mapHeight) {
+            const int px = static_cast<int>(tr.x) - _miniScrollX;
+            const int py = static_cast<int>(tr.y) - _miniScrollY;
+            if (px >= 0 && px < kInteriorWidth && py >= 0 && py < kInteriorHeight) {
+                villageGrid[static_cast<size_t>(py * kInteriorWidth + px)] = 1;
+            }
         }
     }
 
-    // Unit overlay lookup: map tile -> nation
-    std::vector<int8_t> unitGrid(mapWidth * mapHeight, -1);
+    std::array<int8_t, kWindowCells> unitGrid;
+    unitGrid.fill(-1);
     for (const auto& u : _gameState->getUnits()) {
-        if (u.type != 0xFF && u.x >= 0 && u.x < mapWidth && u.y >= 0 && u.y < mapHeight) {
-            unitGrid[u.y * mapWidth + u.x] = static_cast<int8_t>(u.owner);
+        if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.x < mapWidth && u.y < mapHeight) {
+            const int px = static_cast<int>(u.x) - _miniScrollX;
+            const int py = static_cast<int>(u.y) - _miniScrollY;
+            if (px >= 0 && px < kInteriorWidth && py >= 0 && py < kInteriorHeight) {
+                unitGrid[static_cast<size_t>(py * kInteriorWidth + px)] = static_cast<int8_t>(u.owner);
+            }
         }
     }
 
@@ -341,20 +370,20 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
                 if (!isVisible) {
                     color = blackCol;
                 } else {
-                    const int tileIdx = tileY * mapWidth + tileX;
+                    const size_t winIdx = static_cast<size_t>(py * kInteriorWidth + px);
 
                     // Priority 1: European Colonies
-                    if (colonyGrid[tileIdx] >= 0) {
-                        const int nation = colonyGrid[tileIdx] & 0x03;
+                    if (colonyGrid[winIdx] >= 0) {
+                        const int nation = colonyGrid[winIdx] & 0x03;
                         color = nationColors[nation];
                     }
                     // Priority 2: Indian Villages
-                    else if (villageGrid[tileIdx]) {
+                    else if (villageGrid[winIdx] != 0) {
                         color = whiteVillageCol; // White village dot (Palette index 15)
                     }
                     // Priority 3: Active / Standing Units
-                    else if (unitGrid[tileIdx] >= 0) {
-                        const int nation = unitGrid[tileIdx] & 0x03;
+                    else if (unitGrid[winIdx] >= 0) {
+                        const int nation = unitGrid[winIdx] & 0x03;
                         color = nationColors[nation];
                     }
                     // Priority 4: Base Terrain & Features

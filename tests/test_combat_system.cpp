@@ -561,7 +561,7 @@ void testIndianVillageConquestAndCortes() {
   village.x = 25;
   village.y = 25;
   village.nation = static_cast<uint8_t>(Colonize::IndianNation::Aztec);
-  village.panic = 0;
+  village.alarm[0] = 0;
   state.getTribes().push_back(village);
 
   // Attacker without Cortes
@@ -589,7 +589,7 @@ void testIndianVillageConquestAndCortes() {
   incaVillage.x = 30;
   incaVillage.y = 30;
   incaVillage.nation = static_cast<uint8_t>(Colonize::IndianNation::Inca);
-  incaVillage.panic = 0;
+  incaVillage.alarm[0] = 0;
   state.getTribes().push_back(incaVillage);
 
   const int incaIdx = static_cast<int>(state.getTribes().size()) - 1;
@@ -723,6 +723,7 @@ void testPrivateerCommerceRaiding() {
   merchant.cargoHold[1] = 100;
   merchant.setCargoItem(2, 10); // Cigars
   merchant.cargoHold[2] = 50;
+  merchant.holdsOccupied = 3;
   state.getUnits().push_back(merchant);
   const int merchantIdx = 1;
 
@@ -740,6 +741,7 @@ void testPrivateerCommerceRaiding() {
   // Privateer has 1 hold pre-filled with 100 Food -> only 1 hold remaining!
   state.getUnit(privIdx)->setCargoItem(0, 0); // Food
   state.getUnit(privIdx)->cargoHold[0] = 100;
+  state.getUnit(privIdx)->holdsOccupied = 1;
   assert(CombatSystem::getAvailableCargoHolds(state, gameData, privIdx) == 1);
 
   // Resolve combat with forced victory: 1 hold vs 3 cargoes -> requires player
@@ -755,7 +757,7 @@ void testPrivateerCommerceRaiding() {
   assert(result.victorEmptyHolds == 1);
   assert(result.seizableCargoes.size() == 3);
 
-  // Simulate player picking Silver (hold 1)
+  // Simulate player picking Silver (hold 1) -> compacts merchant's Cigars into hold 1
   int plunderedType = -1;
   int plunderedAmount = 0;
   bool transferred = CombatSystem::transferSeizedCargo(
@@ -765,10 +767,11 @@ void testPrivateerCommerceRaiding() {
   assert(plunderedAmount == 100);
   assert(state.getUnit(privIdx)->cargoHold[1] == 100);
   assert(state.getUnit(privIdx)->getCargoItem(1) == 7);
-  assert(state.getUnit(merchantIdx)->cargoHold[1] == 0);   // Silver removed
+  assert(state.getUnit(privIdx)->holdsOccupied == 2);
+  assert(state.getUnit(merchantIdx)->holdsOccupied == 2);
   assert(state.getUnit(merchantIdx)->cargoHold[0] == 100); // Rum still present
-  assert(state.getUnit(merchantIdx)->cargoHold[2] ==
-         50); // Cigars still present
+  assert(state.getUnit(merchantIdx)->cargoHold[1] == 50);  // Cigars compacted to slot 1
+  assert(state.getUnit(merchantIdx)->getCargoItem(1) == 10);
 
   // Now privateer is completely full (2/2 holds occupied)
   assert(CombatSystem::getAvailableCargoHolds(state, gameData, privIdx) == 0);
@@ -777,8 +780,11 @@ void testPrivateerCommerceRaiding() {
   // without modal prompt
   state.getUnit(privIdx)->cargoHold[0] = 0;
   state.getUnit(privIdx)->cargoHold[1] = 0;
+  state.getUnit(privIdx)->holdsOccupied = 0;
   state.getUnit(merchantIdx)->cargoHold[0] = 100;
+  state.getUnit(merchantIdx)->cargoHold[1] = 0;
   state.getUnit(merchantIdx)->cargoHold[2] = 0; // Only Rum left
+  state.getUnit(merchantIdx)->holdsOccupied = 1;
 
   result = CombatSystem::resolveCombat(state, gameData, odds, true);
   assert(result.attackerWon);
@@ -810,6 +816,7 @@ void testPrivateerCommerceRaiding() {
   playerShip.y = 20;
   playerShip.setCargoItem(0, 7); // Silver
   playerShip.cargoHold[0] = 100;
+  playerShip.holdsOccupied = 1;
   state.getUnits().push_back(playerShip);
   const int playerShipIdx = static_cast<int>(state.getUnits().size() - 1);
 

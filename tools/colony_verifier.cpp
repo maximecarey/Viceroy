@@ -328,7 +328,10 @@ int main(int argc, char* argv[]) {
 
         const auto& c = loadResult.gameState->getColonies()[colIdx];
         std::cout << "Colony: " << c.name << " at (" << (int)c.x << "," << (int)c.y << ") Pop=" << (int)c.population
-                  << " unk0=[" << (int)c.unk0[0] << "," << (int)c.unk0[1] << "," << (int)c.unk0[2] << "," << (int)c.unk0[3] << "]\n";
+                  << " layoutIndex=" << (int)c.layoutIndex
+                  << " statusFlags=" << (int)c.statusFlags
+                  << " aiColonyFlags=" << (int)c.aiColonyFlags
+                  << " aiGarrisonNeeded=" << (int)c.aiGarrisonNeeded << "\n";
         std::cout << "Buildings:\n";
         std::cout << "  townHall: " << (int)c.buildings.townHall << "\n";
         std::cout << "  furTradersHouse: " << (int)c.buildings.furTradersHouse << "\n";

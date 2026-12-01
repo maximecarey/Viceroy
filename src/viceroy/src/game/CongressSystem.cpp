@@ -155,7 +155,7 @@ void CongressSystem::electFather(
                     for (int dx = -1; dx <= 1; ++dx) {
                         int tx = col.x + dx;
                         int ty = col.y + dy;
-                        if (tx >= 0 && tx < Colonize::MAP_WIDTH && ty >= 0 && ty < Colonize::MAP_HEIGHT) {
+                        if (tx >= 0 && tx < state.getMapWidth() && ty >= 0 && ty < state.getMapHeight()) {
                             FogOfWarSystem::revealTile(state, n, tx, ty);
                         }
                     }

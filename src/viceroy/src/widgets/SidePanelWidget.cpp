@@ -404,7 +404,7 @@ std::string SidePanelWidget::getUnitDisplayName(const Colonize::UnitData& unit, 
 }
 
 std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData) {
-    if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
+    if (tileY == 0 || tileY == state.getMapHeight() - 1) {
         if (gameData && !gameData->getOtherTerrain().empty()) {
             return gameData->getOtherTerrain()[0].name;
         }
@@ -565,7 +565,7 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
                                                                     const Colonize::GameData* gameData,
                                                                     const LabelManager* labels) {
     std::vector<std::string> resources;
-    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
+    if (tileX < 1 || tileX >= state.getMapWidth() - 1 || tileY < 1 || tileY >= state.getMapHeight() - 1) {
         return resources;
     }
 
@@ -665,7 +665,7 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
                         for (int dx = -2; dx <= 2; ++dx) {
                             int nx = tileX + dx;
                             int ny = tileY + dy;
-                            if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
+                            if (nx >= 1 && nx < state.getMapWidth() - 1 && ny >= 1 && ny < state.getMapHeight() - 1) {
                                 uint8_t nTerrain = state.getTile(0, nx, ny).full;
                                 if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
                                     nearLand = true;
@@ -799,8 +799,10 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
             opts.highlightColor = opts.textColor;
             opts.shadowColor = opts.textColor;
         } else {
-            opts.highlightColor = Colonize::RGBA{121, 72, 52, 255}; // PaletteIndex::BrownHighlight
-            opts.shadowColor = Colonize::RGBA{0, 0, 0, 255};       // PaletteIndex::Black
+            const SDL_Color brown = _screen.getColor(PaletteIndex::BrownHighlight);
+            const SDL_Color black = _screen.getColor(PaletteIndex::Black);
+            opts.highlightColor = SDLUtil::toRGBA(brown);
+            opts.shadowColor = SDLUtil::toRGBA(black);
         }
 
         Colonize::RenderedText rt = font->renderText(text, opts);
@@ -1002,17 +1004,26 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
 
         if (threatNation >= 0 && threatVal > 0) {
             alarmedNation = threatNation;
-        } else if (tribe->state.artillery != 0 || tribe->panic > 0) {
+        } else if (tribe->state.artillery != 0 || tribe->hasAnyAlarm()) {
             if (threatNation >= 0) {
                 alarmedNation = threatNation;
             } else {
-                // Find threatening nation from highest aggression
-                int maxAggr = -1;
-                const auto& rel = _gameState->getIndianRelations()[std::clamp(normNat, 0, 7)];
+                int maxAlarm = 0;
                 for (int p = 0; p < 4; ++p) {
-                    if (rel.aggr[p].aggr > maxAggr && rel.aggr[p].aggr > 0) {
-                        maxAggr = rel.aggr[p].aggr;
+                    if (tribe->getAlarm(p) > maxAlarm) {
+                        maxAlarm = tribe->getAlarm(p);
                         alarmedNation = p;
+                    }
+                }
+                if (alarmedNation < 0) {
+                    // Find threatening nation from highest aggression
+                    int maxAggr = 0;
+                    const auto& rel = _gameState->getIndianRelations()[std::clamp(normNat, 0, 7)];
+                    for (int p = 0; p < 4; ++p) {
+                        if (rel.aggr[p].aggr > maxAggr) {
+                            maxAggr = rel.aggr[p].aggr;
+                            alarmedNation = p;
+                        }
                     }
                 }
             }
@@ -1131,8 +1142,9 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     if (carrierCap > 0 && _gameState && activeUnitIdx >= 0) {
         auto contained = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, activeUnitIdx)
                                   : MovementSystem::getContainedUnits(*_gameState, activeUnitIdx);
+        const int activeHolds = unit.getActiveCommodityHoldCount();
         bool hasCargo = false;
-        for (int s = 0; s < carrierCap; ++s) {
+        for (int s = 0; s < activeHolds; ++s) {
             if (unit.cargoHold[s] > 0) {
                 hasCargo = true;
                 break;
@@ -1159,7 +1171,7 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
             }
 
             if (icons) {
-                for (int s = 0; s < carrierCap; ++s) {
+                for (int s = 0; s < activeHolds; ++s) {
                     if (unit.cargoHold[s] > 0) {
                         const uint8_t cType = unit.getCargoItem(s);
                         const uint8_t qty = unit.cargoHold[s];
@@ -1214,7 +1226,7 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
         if (i == excludeUnitIdx) continue;
         if (excludeSet && excludeSet->count(i) > 0) continue;
         const auto& u = units[i];
-        if (u.type != 0xFF && u.x == tileX && u.y == tileY) {
+        if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.x == tileX && u.y == tileY) {
             tileUnitIndices.push_back(i);
         }
     }
@@ -1435,8 +1447,8 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
                                 unit, layout, curLocalY);
     } else {
         const SDL_Point selectedTile = viewport.getSelectedTile();
-        if (selectedTile.x >= 0 && selectedTile.x < Colonize::MAP_WIDTH &&
-            selectedTile.y >= 0 && selectedTile.y < Colonize::MAP_HEIGHT) {
+        if (selectedTile.x >= 0 && selectedTile.x < _gameState->getMapWidth() &&
+            selectedTile.y >= 0 && selectedTile.y < _gameState->getMapHeight()) {
             renderTileContext(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
                               selectedTile.x, selectedTile.y, layout, curLocalY);
         }

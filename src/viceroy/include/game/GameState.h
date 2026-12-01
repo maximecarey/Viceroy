@@ -38,7 +38,9 @@ public:
     static std::unique_ptr<GameState> createNewGame(
         Colonize::Difficulty difficulty,
         Colonize::Nation nation,
-        const std::string& leaderName
+        const std::string& leaderName,
+        int mapWidth = Colonize::MAP_WIDTH,
+        int mapHeight = Colonize::MAP_HEIGHT
     );
     
     /**
@@ -66,8 +68,8 @@ public:
     uint16_t getTurn() const { return _header.turn; }
     void setTurn(uint16_t turn) { _header.turn = turn; }
 
-    uint16_t getMapWidth() const { return _header.mapSizeX; }
-    uint16_t getMapHeight() const { return _header.mapSizeY; }
+    uint16_t getMapWidth() const { return static_cast<uint16_t>(_map.width); }
+    uint16_t getMapHeight() const { return static_cast<uint16_t>(_map.height); }
     
     /**
      * Advance to the next turn/season.
@@ -120,8 +122,8 @@ public:
     void setFoundingFatherOwner(int fatherIndex, int8_t nationIndex);
     void setFoundingFatherOwner(Colonize::FoundingFatherId father, int8_t nationIndex);
 
-    uint16_t getCountdown(int index) const;
-    void setCountdown(int index, uint16_t value);
+    int16_t getEuropeMarketVolume(int cargoIndex) const;
+    void setEuropeMarketVolume(int cargoIndex, int16_t value);
     
     // ========================================================================
     // Nations
@@ -256,64 +258,99 @@ public:
     uint16_t getExpeditionaryForce(int unitTypeIndex) const;
     void setExpeditionaryForce(int unitTypeIndex, uint16_t count);
 
+    uint16_t getInterventionForce(int unitTypeIndex) const;
+    void setInterventionForce(int unitTypeIndex, uint16_t count);
+
     // ========================================================================
     // Revolution & Independence State (Epic 7)
     // ========================================================================
 
-    bool isRevolution() const { return (_header.unkb[0] & 0x01) != 0; }
+    bool isRevolution() const {
+        return _header.gameOptions.revolutionActive != 0 || (_header.revolutionFlags & 0x01) != 0;
+    }
     void setRevolution(bool rev) {
-        if (rev) {
-            _header.unkb[0] |= 0x01;
-        } else {
-            _header.unkb[0] &= ~0x01;
+        _header.gameOptions.revolutionActive = rev ? 1 : 0;
+        if (!rev) {
+            _header.revolutionFlags &= ~0x01;
         }
     }
 
-    bool isIndependenceSigned() const { return (_header.unkb[0] & 0x02) != 0; }
+    bool isIndependenceSigned() const { return (_header.revolutionFlags & 0x02) != 0; }
     void setIndependenceSigned(bool signedState) {
         if (signedState) {
-            _header.unkb[0] |= 0x02;
+            _header.revolutionFlags |= 0x02;
         } else {
-            _header.unkb[0] &= ~0x02;
+            _header.revolutionFlags &= ~0x02;
         }
     }
 
-    bool isInterventionConsidered() const { return (_header.unkb[0] & 0x04) != 0; }
+    bool isInterventionConsidered() const {
+        return _header.gameOptions.interventionConsidered != 0 || (_header.revolutionFlags & 0x04) != 0;
+    }
     void setInterventionConsidered(bool v) {
-        if (v) _header.unkb[0] |= 0x04;
-        else _header.unkb[0] &= ~0x04;
+        _header.gameOptions.interventionConsidered = v ? 1 : 0;
+        if (!v) _header.revolutionFlags &= ~0x04;
     }
 
-    bool isForeignInterventionOccurred() const { return (_header.unkb[0] & 0x08) != 0; }
+    bool isForeignInterventionOccurred() const {
+        return _header.gameOptions.foreignIntervention != 0 || (_header.revolutionFlags & 0x08) != 0;
+    }
     void setForeignInterventionOccurred(bool v) {
-        if (v) _header.unkb[0] |= 0x08;
-        else _header.unkb[0] &= ~0x08;
+        _header.gameOptions.foreignIntervention = v ? 1 : 0;
+        if (v) {
+            const int human = getHumanPlayerIndex();
+            const int idx = (human >= 0 && human < Colonize::NUM_NATIONS) ? human : 0;
+            _nations[idx].libertyBellsTotal = 0;
+            _postInterventionBells = 0;
+        } else {
+            _header.revolutionFlags &= ~0x08;
+        }
     }
 
-    bool isRevolutionVictory() const { return (_header.unkb[0] & 0x10) != 0; }
+    bool isRevolutionVictory() const {
+        return _header.gameOptions.revolutionVictory != 0 || (_header.revolutionFlags & 0x10) != 0;
+    }
     void setRevolutionVictory(bool v) {
-        if (v) _header.unkb[0] |= 0x10;
-        else _header.unkb[0] &= ~0x10;
+        _header.gameOptions.revolutionVictory = v ? 1 : 0;
+        if (!v) _header.revolutionFlags &= ~0x10;
     }
 
-    bool isRevolutionDefeat() const { return (_header.unkb[0] & 0x20) != 0; }
+    bool isRevolutionDefeat() const {
+        return _header.gameOptions.revolutionDefeat != 0 || (_header.revolutionFlags & 0x20) != 0;
+    }
     void setRevolutionDefeat(bool v) {
-        if (v) _header.unkb[0] |= 0x20;
-        else _header.unkb[0] &= ~0x20;
+        _header.gameOptions.revolutionDefeat = v ? 1 : 0;
+        if (!v) _header.revolutionFlags &= ~0x20;
     }
 
-    int getPostDeclarationBells() const { return getCountdown(14); }
-    void setPostDeclarationBells(int bells) { setCountdown(14, static_cast<uint16_t>(bells)); }
-    void addPostDeclarationBells(int bells) { setCountdown(14, static_cast<uint16_t>(getPostDeclarationBells() + bells)); }
+    int getPostDeclarationBells() const { return _postDeclarationBells; }
+    void setPostDeclarationBells(int bells) {
+        _postDeclarationBells = bells;
+        if (isRevolution() && !isForeignInterventionOccurred()) {
+            const int human = getHumanPlayerIndex();
+            const int idx = (human >= 0 && human < Colonize::NUM_NATIONS) ? human : 0;
+            _nations[idx].libertyBellsTotal = static_cast<uint16_t>(std::max(0, std::min(65535, _postDeclarationBells)));
+        }
+    }
+    void addPostDeclarationBells(int bells) {
+        setPostDeclarationBells(_postDeclarationBells + bells);
+    }
 
-    int getPostInterventionBells() const { return getCountdown(13); }
-    void addPostInterventionBells(int bells) { setCountdown(13, static_cast<uint16_t>(getPostInterventionBells() + bells)); }
+    int getPostInterventionBells() const { return _postInterventionBells; }
+    void addPostInterventionBells(int bells) {
+        _postInterventionBells += bells;
+        if (isRevolution() && isForeignInterventionOccurred()) {
+            const int human = getHumanPlayerIndex();
+            const int idx = (human >= 0 && human < Colonize::NUM_NATIONS) ? human : 0;
+            _nations[idx].libertyBellsTotal = static_cast<uint16_t>(std::max(0, std::min(65535, _postInterventionBells)));
+        }
+    }
 
-    int getInterventionBellsThreshold() const { return getCountdown(15); }
-    void setInterventionBellsThreshold(int bells) { setCountdown(15, static_cast<uint16_t>(bells)); }
+    int getInterventionBellsThreshold() const { return _interventionBellsThreshold; }
+    void setInterventionBellsThreshold(int bells) { _interventionBellsThreshold = bells; }
 
-    int getLastKingBuyBells() const { return getCountdown(12); }
-    void setLastKingBuyBells(int bells) { setCountdown(12, static_cast<uint16_t>(bells)); }
+    int getLastKingBuyBells() const { return _lastKingBuyBells; }
+    void setLastKingBuyBells(int bells) { _lastKingBuyBells = bells; }
 
     /**
      * Calculate nationwide Sons of Liberty sentiment (0-100%).
@@ -336,9 +373,22 @@ public:
     
     const Colonize::MapData& getMapData() const { return _map; }
     Colonize::MapData& getMapData() { return _map; }
+    void resizeMap(int width, int height);
+    void setMapData(const Colonize::MapData& map);
     
     Colonize::MapTile getTile(int layer, int x, int y) const;
     void setTile(int layer, int x, int y, Colonize::MapTile tile);
+
+    // ========================================================================
+    // MS-DOS Derived Summary & Connectivity Sync
+    // ========================================================================
+
+    bool isDosStatsDirty() const { return _dosStatsDirty; }
+    void markDosStatsDirty(bool dirty = true) { _dosStatsDirty = dirty; }
+    bool isTailConnectivityDirty() const { return _tailConnectivityDirty; }
+    void markTailConnectivityDirty(bool dirty = true) { _tailConnectivityDirty = dirty; }
+    void refreshDosSummaryTables(const Colonize::GameData* gameData = nullptr);
+    void recomputeTailConnectivity();
     
     // ========================================================================
     // Units
@@ -429,25 +479,22 @@ public:
     
     int getViewportX() const { return _stuff.viewportX; }
     int getViewportY() const { return _stuff.viewportY; }
-    void setViewport(int x, int y) { 
-        _stuff.viewportX = static_cast<uint16_t>(x); 
-        _stuff.viewportY = static_cast<uint16_t>(y); 
-    }
-    
-    int getZoomLevel() const { return _stuff.zoomLevel; }
-    void setZoomLevel(int level) { _stuff.zoomLevel = static_cast<uint8_t>(level); }
+    void setViewport(int x, int y);
+
+    int getZoomLevel() const { return static_cast<int>(_stuff.zoomLevel); }
+    void setZoomLevel(int level);
 
     uint16_t getActiveUnitMapX() const { return _stuff.x; }
     uint16_t getActiveUnitMapY() const { return _stuff.y; }
     void setActiveUnitMapPosition(uint16_t x, uint16_t y) {
-        _stuff.x = x;
-        _stuff.y = y;
+        if (x >= 228 && x <= 247) {
+            _stuff.x = x;
+            _stuff.y = y;
+        } else {
+            _stuff.x = static_cast<uint16_t>(std::clamp<int>(x, 0, std::max(0, _map.width - 1)));
+            _stuff.y = static_cast<uint16_t>(std::clamp<int>(y, 0, std::max(0, _map.height - 1)));
+        }
     }
-
-    uint16_t getNewColonyDecreasingCounter() const { return _stuff.counterDecreasingOnNewColony; }
-    void setNewColonyDecreasingCounter(uint16_t value) { _stuff.counterDecreasingOnNewColony = value; }
-    uint16_t getNewColonyIncreasingCounter() const { return _stuff.counterIncreasingOnNewColony; }
-    void setNewColonyIncreasingCounter(uint16_t value) { _stuff.counterIncreasingOnNewColony = value; }
 
     const Colonize::StuffData& getStuff() const { return _stuff; }
     Colonize::StuffData& getStuff() { return _stuff; }
@@ -588,6 +635,12 @@ private:
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;
+    int _postDeclarationBells = 0;
+    int _postInterventionBells = 0;
+    int _interventionBellsThreshold = 0;
+    int _lastKingBuyBells = 0;
+    bool _dosStatsDirty = false;
+    bool _tailConnectivityDirty = false;
     // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
     bool _allowRiverNavigation = false;
 };

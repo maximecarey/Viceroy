@@ -100,6 +100,7 @@ add_library(viceroy_lib STATIC
     src/models/Colony.cpp
     src/game/MovementSystem.cpp
     src/game/FogOfWarSystem.cpp
+    src/game/NewGameSetupSystem.cpp
     src/game/UnitActionSystem.cpp
     src/game/ExplorationSystem.cpp
     src/game/UnitSelectionDialog.cpp
@@ -108,6 +109,16 @@ add_library(viceroy_lib STATIC
     src/game/NativeSystem.cpp
     src/game/CombatSystem.cpp
     src/game/TradeRouteSystem.cpp
+    src/game/ai/AIPersonality.cpp
+    src/game/ai/AIBlackboard.cpp
+    src/game/ai/ClassicSiteEvaluator.cpp
+    src/game/ai/ClassicColonyGovernor.cpp
+    src/game/ai/ClassicEuropeLogistics.cpp
+    src/game/ai/ClassicUnitTactics.cpp
+    src/game/ai/ClassicNativeController.cpp
+    src/game/ai/ClassicDiplomacyStrategy.cpp
+    src/game/ai/ClassicEuropeanController.cpp
+    src/game/ai/AITurnManager.cpp
 )
 
 add_dependencies(viceroy_lib viceroy_version)
@@ -119,6 +130,7 @@ target_include_directories(viceroy_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include/rendering
     ${CMAKE_CURRENT_SOURCE_DIR}/include/managers
     ${CMAKE_CURRENT_SOURCE_DIR}/include/game
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/game/ai
     ${CMAKE_CURRENT_SOURCE_DIR}/include/models
     ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )

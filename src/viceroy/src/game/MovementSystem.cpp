@@ -13,9 +13,7 @@
 
 namespace Viceroy {
 
-namespace {
-
-void unlinkUnitFromTransportChain(GameState& state, int unitIdx) {
+void MovementSystem::unlinkUnitFromTransportChain(GameState& state, int unitIdx) {
     auto* unit = state.getUnit(unitIdx);
     if (!unit) return;
     const int count = static_cast<int>(state.getUnits().size());
@@ -38,8 +36,6 @@ void unlinkUnitFromTransportChain(GameState& state, int unitIdx) {
     unit->transportChain.prevUnitIdx = -1;
     unit->transportChain.nextUnitIdx = -1;
 }
-
-} // namespace
 
 int MovementSystem::getMaxSubPoints(const Colonize::GameData& gameData, uint8_t unitType) {
     const auto* info = gameData.getUnitByIndex(unitType);
@@ -77,6 +73,10 @@ bool MovementSystem::hasMovesRemaining(const Colonize::GameData& gameData, const
     return getRemainingSubPoints(gameData, unit) > 0;
 }
 
+bool MovementSystem::hasMovesRemaining(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state) {
+    return getRemainingSubPoints(gameData, unit, state) > 0;
+}
+
 bool MovementSystem::isNavalUnit(const Colonize::GameData& gameData, uint8_t unitType) {
     const auto* info = gameData.getUnitByIndex(unitType);
     if (info) {
@@ -87,7 +87,7 @@ bool MovementSystem::isNavalUnit(const Colonize::GameData& gameData, uint8_t uni
 }
 
 bool MovementSystem::isWaterTile(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     const uint8_t l0 = state.getTile(0, x, y).full;
@@ -95,7 +95,7 @@ bool MovementSystem::isWaterTile(const GameState& state, int x, int y) {
 }
 
 bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     const uint8_t l0 = state.getTile(0, x, y).full;
@@ -105,11 +105,11 @@ bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
 
 SDL_Point MovementSystem::findHighSeasArrivalTile(const GameState& state, int owner, int prefX, int prefY) {
     if (prefX <= 0 && prefY <= 0) {
-        prefX = Colonize::MAP_WIDTH - 2;
-        prefY = Colonize::MAP_HEIGHT / 2;
+        prefX = state.getMapWidth() - 2;
+        prefY = state.getMapHeight() / 2;
     }
-    prefX = std::clamp(prefX, 0, Colonize::MAP_WIDTH - 1);
-    prefY = std::clamp(prefY, 0, Colonize::MAP_HEIGHT - 1);
+    prefX = std::clamp(prefX, 0, state.getMapWidth() - 1);
+    prefY = std::clamp(prefY, 0, state.getMapHeight() - 1);
 
     auto hasEnemyAt = [&](int x, int y) {
         for (const auto& u : state.getUnits()) {
@@ -122,14 +122,14 @@ SDL_Point MovementSystem::findHighSeasArrivalTile(const GameState& state, int ow
     };
 
     auto searchRing = [&](bool requireSeaLane) -> std::optional<SDL_Point> {
-        const int maxR = std::max(Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+        const int maxR = std::max(state.getMapWidth(), state.getMapHeight());
         for (int r = 0; r <= maxR; ++r) {
             for (int dy = -r; dy <= r; ++dy) {
                 for (int dx = -r; dx <= r; ++dx) {
                     if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
                     const int x = prefX + dx;
                     const int y = prefY + dy;
-                    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) continue;
+                    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) continue;
                     const bool validTile = requireSeaLane ? isSeaLane(state, x, y) : isWaterTile(state, x, y);
                     if (validTile && !hasEnemyAt(x, y)) {
                         return SDL_Point{x, y};
@@ -198,28 +198,53 @@ void MovementSystem::sendShipToEurope(
     }
 }
 
-void MovementSystem::recalculateHoldsOccupied(
-    GameState& state,
+int MovementSystem::getTotalUsedHolds(
+    const GameState& state,
     const Colonize::GameData& gameData,
     int unitIndex
 ) {
-    auto* unit = state.getUnit(unitIndex);
-    if (!unit || unit->type == 0xFF) return;
+    const auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) return 0;
 
-    int used = 0;
-    for (int s = 0; s < 6; ++s) {
-        if (unit->cargoHold[s] > 0) {
-            used += 1;
-        }
-    }
-    auto contained = getContainedUnits(state, gameData, unitIndex);
+    int used = unit->getActiveCommodityHoldCount();
+    const auto contained = getContainedUnits(state, gameData, unitIndex);
     for (int cargoIdx : contained) {
         const auto* cu = state.getUnit(cargoIdx);
         if (cu && cu->type != 0xFF) {
             used += (cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
         }
     }
-    unit->holdsOccupied = static_cast<uint8_t>(used);
+    return used;
+}
+
+void MovementSystem::recalculateHoldsOccupied(
+    GameState& state,
+    const Colonize::GameData& /*gameData*/,
+    int unitIndex
+) {
+    auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) return;
+    if (!Colonize::UnitData::isTransportUnitType(unit->type)) {
+        unit->holdsOccupied = 0;
+        return;
+    }
+
+    const int active = unit->getActiveCommodityHoldCount();
+    int writeIdx = 0;
+    for (int s = 0; s < active; ++s) {
+        if (unit->cargoHold[s] > 0) {
+            if (writeIdx != s) {
+                unit->cargoHold[writeIdx] = unit->cargoHold[s];
+                unit->setCargoItem(writeIdx, unit->getCargoItem(s));
+                unit->cargoHold[s] = 0;
+                unit->setCargoItem(s, 0);
+            }
+            ++writeIdx;
+        } else {
+            unit->setCargoItem(s, 0);
+        }
+    }
+    unit->holdsOccupied = static_cast<uint8_t>(writeIdx);
 }
 
 void MovementSystem::sendShipToAmerica(
@@ -241,7 +266,7 @@ void MovementSystem::sendShipToAmerica(
         }
         if (destX == 0 && destY == 0) {
             auto fallback = findHighSeasArrivalTile(
-                state, unit->owner, Colonize::MAP_WIDTH - 2, Colonize::MAP_HEIGHT / 2);
+                state, unit->owner, state.getMapWidth() - 2, state.getMapHeight() / 2);
             destX = fallback.x;
             destY = fallback.y;
         }
@@ -305,7 +330,7 @@ void MovementSystem::reverseShipVoyage(
 }
 
 bool MovementSystem::hasRiverAt(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     const uint8_t l0 = state.getTile(0, x, y).full;
@@ -313,7 +338,7 @@ bool MovementSystem::hasRiverAt(const GameState& state, int x, int y) {
 }
 
 bool MovementSystem::hasShore(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     if (isWaterTile(state, x, y)) {
@@ -324,7 +349,7 @@ bool MovementSystem::hasShore(const GameState& state, int x, int y) {
             if (dx == 0 && dy == 0) continue;
             const int nx = x + dx;
             const int ny = y + dy;
-            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+            if (nx >= 0 && nx < state.getMapWidth() && ny >= 0 && ny < state.getMapHeight()) {
                 if (isWaterTile(state, nx, ny)) {
                     return true;
                 }
@@ -335,7 +360,7 @@ bool MovementSystem::hasShore(const GameState& state, int x, int y) {
 }
 
 bool MovementSystem::canMakeLandfallAt(const GameState& state, int x, int y, uint8_t ownerNation) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     if (!hasShore(state, x, y)) {
@@ -361,7 +386,7 @@ int MovementSystem::calculateMovementCost(
     int fromX, int fromY,
     int toX, int toY
 ) {
-    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+    if (toX < 0 || toX >= state.getMapWidth() || toY < 0 || toY >= state.getMapHeight()) {
         return 999;
     }
 
@@ -463,15 +488,12 @@ bool MovementSystem::canBoardTransport(
                 const auto* shipInfo = gameData.getUnitByIndex(u.type);
                 const int capacity = shipInfo ? shipInfo->cargo : 2;
 
-                int usedHolds = 0;
+                int usedHolds = u.getActiveCommodityHoldCount();
                 for (int cIdx : cargo) {
                     const auto* cu = state.getUnit(cIdx);
                     if (cu && cu->type != 0xFF) {
                         usedHolds += (cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
                     }
-                }
-                for (int s = 0; s < 6; ++s) {
-                    if (u.cargoHold[s] > 0) usedHolds++;
                 }
 
                 if (usedHolds + requiredHolds <= capacity) {
@@ -661,7 +683,7 @@ std::vector<int> MovementSystem::getContainedUnits(
             if (isNavalUnit(gameData, u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
 
             if (u.order == UnitActionSystem::kOrderSentry) {
-                int usedHolds = 0;
+                int usedHolds = carrier->getActiveCommodityHoldCount();
                 for (int cIdx : contained) {
                     const auto* cu = state.getUnit(cIdx);
                     usedHolds += (cu && cu->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
@@ -726,17 +748,12 @@ bool MovementSystem::boardUnitOntoShip(
     const int capacity = shipInfo ? shipInfo->cargo : 2;
 
     const auto currentContained = getContainedUnits(state, gameData, shipUnitIdx);
-    int currentHoldsUsed = 0;
+    int currentHoldsUsed = ship->getActiveCommodityHoldCount();
     for (int idx : currentContained) {
         if (idx == cargoUnitIdx) continue; // Don't double count the cargo unit being boarded
         const auto* u = state.getUnit(idx);
         if (u && u->type != 0xFF) {
             currentHoldsUsed += (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
-        }
-    }
-    for (int s = 0; s < 6; ++s) {
-        if (ship->cargoHold[s] > 0) {
-            currentHoldsUsed += 1;
         }
     }
     if (currentHoldsUsed + holdsNeeded > capacity) {
@@ -777,7 +794,7 @@ bool MovementSystem::boardUnitOntoShip(
         cargo->transportChain.nextUnitIdx = -1;
     }
 
-    ship->holdsOccupied = static_cast<uint8_t>(currentHoldsUsed + holdsNeeded);
+    // DOS parity: holdsOccupied counts commodity cargo holds only; passengers track capacity via transportChain
     return true;
 }
 
@@ -796,11 +813,6 @@ bool MovementSystem::disembarkUnitFromShip(
     if (carrierIdx < 0) return false;
     auto* ship = state.getUnit(carrierIdx);
     if (!ship || ship->type == 0xFF) return false;
-
-    const int holdsNeeded = (cargo->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6 : 1;
-    if (ship->holdsOccupied >= holdsNeeded) {
-        ship->holdsOccupied -= static_cast<uint8_t>(holdsNeeded);
-    }
 
     int16_t prevIdx = cargo->transportChain.prevUnitIdx;
     int16_t nextIdx = cargo->transportChain.nextUnitIdx;
@@ -838,7 +850,7 @@ bool MovementSystem::canTraverse(
     const Colonize::UnitData& unit,
     int toX, int toY
 ) {
-    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+    if (toX < 0 || toX >= state.getMapWidth() || toY < 0 || toY >= state.getMapHeight()) {
         return false;
     }
 
@@ -908,7 +920,7 @@ MoveResult MovementSystem::executeMove(
     result.fromY = unit->y;
 
     // Check bounds & adjacency
-    if (toX < 0 || toX >= Colonize::MAP_WIDTH || toY < 0 || toY >= Colonize::MAP_HEIGHT) {
+    if (toX < 0 || toX >= state.getMapWidth() || toY < 0 || toY >= state.getMapHeight()) {
         result.status = MoveResultStatus::InvalidTarget;
         return result;
     }
@@ -920,7 +932,7 @@ MoveResult MovementSystem::executeMove(
         return result;
     }
 
-    const int maxSubPoints = getMaxSubPoints(gameData, unit->type);
+    const int maxSubPoints = getMaxSubPoints(gameData, *unit, state);
     const int remSubPoints = (unit->moves >= maxSubPoints) ? 0 : (maxSubPoints - unit->moves);
 
     // Movement points check
@@ -1088,7 +1100,7 @@ std::vector<SDL_Point> MovementSystem::findPath(
     int targetX, int targetY
 ) {
     std::vector<SDL_Point> path;
-    if (targetX < 0 || targetX >= Colonize::MAP_WIDTH || targetY < 0 || targetY >= Colonize::MAP_HEIGHT) {
+    if (targetX < 0 || targetX >= state.getMapWidth() || targetY < 0 || targetY >= state.getMapHeight()) {
         return path;
     }
     if (unit.x == targetX && unit.y == targetY) {
@@ -1104,7 +1116,8 @@ std::vector<SDL_Point> MovementSystem::findPath(
         bool operator>(const Node& other) const { return f > other.f; }
     };
 
-    auto coordKey = [](int x, int y) { return y * Colonize::MAP_WIDTH + x; };
+    const int mapW = state.getMapWidth();
+    auto coordKey = [mapW](int x, int y) { return y * mapW + x; };
 
     std::priority_queue<Node, std::vector<Node>, std::greater<Node>> openSet;
     std::unordered_map<int, int> gScore;
@@ -1142,7 +1155,7 @@ std::vector<SDL_Point> MovementSystem::findPath(
             const int nx = current.x + dxs[i];
             const int ny = current.y + dys[i];
 
-            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+            if (nx < 0 || nx >= state.getMapWidth() || ny < 0 || ny >= state.getMapHeight()) {
                 continue;
             }
 
@@ -1178,7 +1191,7 @@ std::vector<SDL_Point> MovementSystem::findPathToAdjacentWater(
     int targetX, int targetY
 ) {
     std::vector<SDL_Point> bestPath;
-    if (targetX < 0 || targetX >= Colonize::MAP_WIDTH || targetY < 0 || targetY >= Colonize::MAP_HEIGHT) {
+    if (targetX < 0 || targetX >= state.getMapWidth() || targetY < 0 || targetY >= state.getMapHeight()) {
         return bestPath;
     }
     if (!isNavalUnit(gameData, unit.type)) {
@@ -1200,7 +1213,7 @@ std::vector<SDL_Point> MovementSystem::findPathToAdjacentWater(
             if (dx == 0 && dy == 0) continue;
             const int nx = targetX + dx;
             const int ny = targetY + dy;
-            if (nx >= 0 && nx < Colonize::MAP_WIDTH && ny >= 0 && ny < Colonize::MAP_HEIGHT) {
+            if (nx >= 0 && nx < state.getMapWidth() && ny >= 0 && ny < state.getMapHeight()) {
                 if (isWaterTile(state, nx, ny) && canTraverse(state, gameData, unit, nx, ny)) {
                     auto p = findPath(state, gameData, unit, nx, ny);
                     if (!p.empty() && p.size() < minSteps) {

@@ -476,7 +476,7 @@ void ColonyMiddleSectionWidget::renderHarborPier(
         _screen.drawSprite(renderer, "ICONS.SS", 122, slotX, slotY, scaleX,
                            scaleY);
       } else {
-        if (activeUnit.cargoHold[s] > 0) {
+        if (s < activeUnit.getActiveCommodityHoldCount() && activeUnit.cargoHold[s] > 0) {
           uint8_t qty = activeUnit.cargoHold[s];
           uint8_t cargoType = activeUnit.getCargoItem(s);
           size_t resSprite = (qty >= 100) ? (22 + cargoType) : (38 + cargoType);

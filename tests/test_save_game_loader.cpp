@@ -1,11 +1,14 @@
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <cstddef>
+#include <sstream>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "Dialog.h"
+#include "TestFixturePaths.h"
 #include "DialogRenderer.h"
 #include "EntityRenderer.h"
 #include "GameState.h"
@@ -95,7 +98,7 @@ std::string getTestAssetsPath() {
   const std::vector<std::string> candidates = {
       "assets/", "../assets/", "../../assets/", "build/assets/"};
   for (const auto &candidate : candidates) {
-    std::ifstream test(candidate + "COLONY00.SAV");
+    std::ifstream test(candidate + "NAMES.TXT");
     if (test.is_open()) {
       return candidate;
     }
@@ -107,11 +110,28 @@ std::string getTestAssetsPath() {
 
 TEST(test_load_save_game_valid_file) {
   std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
   assert(result.filename == "COLONY00.SAV");
   assert(result.gameState->getYear() >= 1492);
+  const auto &hdr = result.gameState->getHeader();
+  assert(hdr.eofMarker == Colonize::kSaveEofMarker);
+  assert(hdr.saveVersion == Colonize::kSaveVersionDos);
+  static_assert(sizeof(Colonize::TailData) == 614, "TailData must be 614 bytes");
+  static_assert(sizeof(Colonize::OtherData) == 24, "OtherData must be 24 bytes");
+  result.gameState->setViewport(19, 27);
+  result.gameState->setZoomLevel(2);
+  auto roundtripSave = result.gameState->toSaveGame();
+  auto reloaded = Viceroy::GameState::loadFromSaveGame(roundtripSave);
+  assert(reloaded != nullptr);
+  int humanIdx = reloaded->getHeader().humanNation;
+  if (humanIdx < 0 || humanIdx >= 4)
+    humanIdx = 0;
+  assert(reloaded->getOther().nationViewport[humanIdx].viewportX == 19);
+  assert(reloaded->getOther().nationViewport[humanIdx].viewportY == 27);
+  assert(reloaded->getOther().nationViewport[humanIdx].zoomLevel == 2);
+  assert(reloaded->getStuff().zoomLevel == 2);
 }
 
 TEST(test_load_save_game_nonexistent_file) {
@@ -205,7 +225,7 @@ TEST(test_create_load_confirmation_dialog_placeholders) {
 
 TEST(test_enumerate_save_slots_and_create_load_dialog) {
   std::string assetsDir = getTestAssetsPath();
-  auto slots = Viceroy::enumerateSaveSlots(assetsDir, nullptr, nullptr);
+  auto slots = Viceroy::enumerateSaveSlots(ViceroyTest::getSaveFixturesDirString(), nullptr, nullptr);
   assert(!slots.empty());
 
   Viceroy::DialogManager dialogManager;
@@ -261,7 +281,7 @@ TEST(test_screen_manager_set_root_screen) {
 
 TEST(test_map_viewport_right_click_select_and_center) {
   std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -325,7 +345,7 @@ TEST(test_mini_map_geometry_and_bounds) {
 
 TEST(test_mini_map_click_and_scroll) {
   std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -397,7 +417,7 @@ TEST(test_mini_map_click_and_scroll) {
 
 TEST(test_mini_map_zoom_viewport_indicator) {
   std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -432,7 +452,7 @@ TEST(test_mini_map_zoom_viewport_indicator) {
 
 TEST(test_game_screen_escape_does_not_nudge_viewport) {
   std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -565,7 +585,7 @@ TEST(test_new_game_screen_subscreens_receive_renderer) {
 
 TEST(test_game_screen_side_panel_season_year_gold_tax) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Colonize::TextParser parser;
@@ -738,17 +758,17 @@ TEST(test_unit_sprite_index_mapping) {
 
   // Artillery: undamaged vs damaged
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
-  unit.unk05 = 0;
+  unit.statusFlags = 0;
   assert(viewport.getUnitSpriteIndex(unit) == 9);
-  unit.unk05 = 2; // Undamaged artillery with flag bits set
+  unit.statusFlags = 2; // Undamaged artillery with flag bits set
   assert(viewport.getUnitSpriteIndex(unit) == 9);
-  unit.unk05 = 14; // Undamaged artillery with flag bits set
+  unit.statusFlags = 14; // Undamaged artillery with flag bits set
   assert(viewport.getUnitSpriteIndex(unit) == 9);
-  unit.unk05 = 64; // Undamaged artillery with flag bits set
+  unit.statusFlags = 64; // Undamaged artillery with flag bits set
   assert(viewport.getUnitSpriteIndex(unit) == 9);
-  unit.unk05 = 0x80; // Damaged bit set
+  unit.statusFlags = 0x80; // Damaged bit set
   assert(viewport.getUnitSpriteIndex(unit) == 65);
-  unit.unk05 = 0xC0; // Damaged bit set with other flags
+  unit.statusFlags = 0xC0; // Damaged bit set with other flags
   assert(viewport.getUnitSpriteIndex(unit) == 65);
 
   // Ships
@@ -797,57 +817,57 @@ TEST(test_artillery_damaged_flag_and_display_name) {
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
 
   // Initial state: 0 is undamaged
-  unit.unk05 = 0;
+  unit.statusFlags = 0;
   assert(!unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Artillery");
 
-  // Various unk05 counter/flag bits (0..6) do not mark unit as damaged
-  unit.unk05 = 2;
+  // Various statusFlags counter/flag bits (0..6) do not mark unit as damaged
+  unit.statusFlags = 2;
   assert(!unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Artillery");
 
-  unit.unk05 = 14;
+  unit.statusFlags = 14;
   assert(!unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Artillery");
 
-  unit.unk05 = 64;
+  unit.statusFlags = 64;
   assert(!unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Artillery");
 
   // Bit 7 (0x80) marks unit as damaged
-  unit.unk05 = 0x80;
+  unit.statusFlags = 0x80;
   assert(unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Damaged Artillery");
 
-  unit.unk05 = 0xC0; // Bit 7 + bit 6
+  unit.statusFlags = 0xC0; // Bit 7 + bit 6
   assert(unit.isDamaged());
   assert(Viceroy::SidePanelWidget::getUnitDisplayName(unit, nullptr, nullptr) ==
          "Damaged Artillery");
 
   // Test setDamaged helper
-  unit.unk05 = 2;
+  unit.statusFlags = 2;
   unit.setDamaged(true);
   assert(unit.isDamaged());
-  assert(unit.unk05 == (0x80 | 2));
+  assert(unit.statusFlags == (0x80 | 2));
   unit.setDamaged(false);
   assert(!unit.isDamaged());
-  assert(unit.unk05 == 2);
+  assert(unit.statusFlags == 2);
 
   // Verify against real save files
   const std::string assetsDir = getTestAssetsPath();
-  auto res4 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+  auto res4 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   if (res4.gameState) {
     int healthyCount = 0;
     for (const auto &u : res4.gameState->getUnits()) {
       if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
         if (!u.isDamaged()) {
           healthyCount++;
-          assert((u.unk05 & 0x80) == 0);
+          assert((u.statusFlags & 0x80) == 0);
           assert(Viceroy::SidePanelWidget::getUnitDisplayName(
                      u, nullptr, nullptr) == "Artillery");
         }
@@ -856,7 +876,7 @@ TEST(test_artillery_damaged_flag_and_display_name) {
     assert(healthyCount > 0);
   }
 
-  auto res6 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY06.SAV");
+  auto res6 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY06.SAV"));
   if (res6.gameState) {
     int healthyCount = 0;
     int damagedCount = 0;
@@ -864,12 +884,12 @@ TEST(test_artillery_damaged_flag_and_display_name) {
       if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
         if (u.isDamaged()) {
           damagedCount++;
-          assert((u.unk05 & 0x80) != 0);
+          assert((u.statusFlags & 0x80) != 0);
           assert(Viceroy::SidePanelWidget::getUnitDisplayName(
                      u, nullptr, nullptr) == "Damaged Artillery");
         } else {
           healthyCount++;
-          assert((u.unk05 & 0x80) == 0);
+          assert((u.statusFlags & 0x80) == 0);
           assert(Viceroy::SidePanelWidget::getUnitDisplayName(
                      u, nullptr, nullptr) == "Artillery");
         }
@@ -950,35 +970,35 @@ TEST(test_unit_badge_native_offsets) {
 
   // Undamaged Artillery: centered on the 14px icon (6px left, 0px top)
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
-  unit.unk05 = 0;
+  unit.statusFlags = 0;
   SDL_Point pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 6 && pt.y == 0);
-  unit.unk05 = 2; // Common undamaged flag in real save files
+  unit.statusFlags = 2; // Common undamaged flag in real save files
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 6 && pt.y == 0);
-  unit.unk05 = 64; // Another undamaged flag
+  unit.statusFlags = 64; // Another undamaged flag
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 6 && pt.y == 0);
 
   // Damaged Artillery: aligned to the right of the icon width (10px left, 3px
   // top)
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
-  unit.unk05 = 0x80;
+  unit.statusFlags = 0x80;
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 10 && pt.y == 3);
-  unit.unk05 = 0xC0; // Damaged with flags
+  unit.statusFlags = 0xC0; // Damaged with flags
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 10 && pt.y == 3);
 
   // Wagon Train: centered on the 14px icon (6px left, 0px top)
   unit.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
-  unit.unk05 = 0;
+  unit.statusFlags = 0;
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 6 && pt.y == 0);
 
   // Treasure: centered on the 14px icon (6px left, 0px top)
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
-  unit.unk05 = 0;
+  unit.statusFlags = 0;
   pt = viewport.getUnitBadgeNativeOffset(unit, 14);
   assert(pt.x == 6 && pt.y == 0);
 
@@ -1009,7 +1029,7 @@ TEST(test_unit_badge_native_offsets) {
 
 TEST(test_unit_mouse_click_selection_and_cycle) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1056,7 +1076,7 @@ TEST(test_unit_mouse_click_selection_and_cycle) {
 
 TEST(test_map_viewport_render_units) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   SDL_Surface *surface = SDL_CreateRGBSurface(0, 320, 200, 32, 0, 0, 0, 0);
@@ -1105,7 +1125,7 @@ TEST(test_map_viewport_render_units) {
 
 TEST(test_unit_right_click_deselection) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1134,7 +1154,7 @@ TEST(test_unit_right_click_deselection) {
 
 TEST(test_unit_drop_shadow_rendering) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1433,7 +1453,7 @@ TEST(test_entity_renderer_colony_village_and_units) {
   // 2. Artillery (undamaged): (13, 0)
   Colonize::UnitData uArtillery{};
   uArtillery.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
-  uArtillery.unk05 = 2; // Undamaged artillery with flag bits set
+  uArtillery.statusFlags = 2; // Undamaged artillery with flag bits set
   uArtillery.owner = 0; // England
   uArtillery.order = 5; // Fortify ('F')
   Viceroy::EntityRenderer::renderUnitComposite(
@@ -1617,7 +1637,7 @@ TEST(test_entity_renderer_colony_village_and_units) {
 
 TEST(test_tile_selection_deselection_and_sidebar_rendering) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1732,7 +1752,7 @@ TEST(test_tile_selection_deselection_and_sidebar_rendering) {
 
 TEST(test_map_viewport_road_layering_above_mountains_and_resources) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1804,7 +1824,7 @@ TEST(test_side_panel_vertical_divider_bounds) {
   SDL_RenderClear(renderer);
 
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   Viceroy::MapViewportWidget viewport;
@@ -1850,7 +1870,7 @@ TEST(test_side_panel_vertical_divider_bounds) {
 
 TEST(test_in_game_load_save_game_rebinding_and_render) {
   std::string assetsDir = getTestAssetsPath();
-  auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(res.gameState != nullptr);
 
   SDL_Surface *surface =
@@ -2211,7 +2231,7 @@ TEST(test_music_picker_dialog_mappings_and_subdialogs) {
 
 TEST(test_colony_screen_lifecycle_and_cycling) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   // Make Dutch (nation 3) the human player to test multiple colonies cycling
@@ -2251,7 +2271,7 @@ TEST(test_colony_screen_lifecycle_and_cycling) {
 
 TEST(test_colony_screen_events) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   result.gameState->setPlayerControl(2, Colonize::PlayerControl::AI);
@@ -2329,7 +2349,7 @@ TEST(test_colony_screen_events) {
 
 TEST(test_gamescreen_click_colony_interaction) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   result.gameState->setPlayerControl(2, Colonize::PlayerControl::AI);
@@ -2365,7 +2385,7 @@ TEST(test_gamescreen_click_colony_interaction) {
 
 TEST(test_colony_screen_render_to_png) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   // Make Spanish (nation 2) human player to select Isabella (colony 5)
@@ -2608,7 +2628,7 @@ TEST(test_colony_screen_render_to_png) {
 
 TEST(test_inspect_colony_assets) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   if (result.gameState) {
     for (size_t i = 0; i < result.gameState->getColonies().size(); ++i) {
       const auto &col = result.gameState->getColonies()[i];
@@ -2770,7 +2790,7 @@ TEST(test_colony_model_yield_and_turn_production) {
   bool dataLoaded = gameData->load(assetsDir);
   assert(dataLoaded);
 
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
   result.gameState->setGameData(gameData.get());
 
@@ -2881,7 +2901,7 @@ TEST(test_colony_model_yield_and_turn_production) {
 
 TEST(test_colony_dock_units_and_cargo) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.gameState != nullptr);
 
   // 1. Test UnitData cargo item get/set
@@ -3147,7 +3167,7 @@ TEST(test_colony_dock_units_and_cargo) {
 
 TEST(test_recife_colony_screen) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(result.gameState != nullptr);
 
   int recifeIdx = -1;
@@ -3233,8 +3253,9 @@ TEST(test_recife_colony_screen) {
   const auto &privUnit = result.gameState->getUnits()[privIdx];
   assert(privUnit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer));
   assert(privUnit.holdsOccupied == 0);
-  assert(privUnit.cargoHold[0] == 0);
-  assert(privUnit.cargoHold[1] == 0);
+  assert(privUnit.getActiveCommodityHoldCount() == 0);
+  assert(privUnit.getActiveCargoAmount(0) == 0);
+  assert(privUnit.getActiveCargoAmount(1) == 0);
 
   screenManager.pushScreen(std::move(colonyScreen));
   screenManager.applyPendingTransitions();
@@ -3259,7 +3280,7 @@ TEST(test_recife_colony_screen) {
 
 TEST(test_recife_master_carpenter_and_food_deficit) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(result.gameState != nullptr);
 
   int recifeIdx = -1;
@@ -3335,7 +3356,7 @@ TEST(test_recife_master_carpenter_and_food_deficit) {
 
 TEST(test_bahia_fort_and_always_show_numbers_mode) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(result.gameState != nullptr);
 
   // Verify Bahia is a Fort (stockade == 3 -> Sprite 1)
@@ -3525,7 +3546,7 @@ TEST(test_fog_of_war_sprite_and_edge_blending) {
   assert(Colonize::PhysMisc::PlowedField == 149);
 
   std::string assetsDir = getTestAssetsPath();
-  auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(res.gameState != nullptr);
 
   SDL_Surface *surface =
@@ -3645,7 +3666,7 @@ TEST(test_render_load_and_message_boxes_to_png) {
 
   // 2. Render GameScreen with rumor dialog
   {
-    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(res.gameState != nullptr);
     auto gameScreen =
         std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
@@ -3678,7 +3699,7 @@ TEST(test_render_load_and_message_boxes_to_png) {
 
   // 3. Render GameScreen with Tile Unit Selection dialog
   {
-    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(res.gameState != nullptr);
     auto gameScreen =
         std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
@@ -3734,7 +3755,7 @@ TEST(test_render_load_and_message_boxes_to_png) {
 
   // 4. Render GameScreen with WoodcutScreen overlay
   {
-    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(res.status == Viceroy::LoadSaveGameStatus::Success);
     auto gameScreen =
         std::make_unique<Viceroy::GameScreen>(std::move(res.gameState));
@@ -4023,7 +4044,7 @@ TEST(test_tile_unit_selection_dialog) {
 
 TEST(test_trois_rivieres_layout_and_yields) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY04.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(result.gameState != nullptr);
 
   int trIdx = -1;
@@ -4147,7 +4168,7 @@ TEST(test_trois_rivieres_layout_and_yields) {
 
 TEST(test_vlissingen_colony03) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY03.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY03.SAV"));
   assert(result.gameState != nullptr);
 
   int vIdx = -1;
@@ -4162,19 +4183,18 @@ TEST(test_vlissingen_colony03) {
     std::cout << "Colony " << i << ": " << colonies[i].name << " at ("
               << (int)colonies[i].x << ", " << (int)colonies[i].y << ")"
               << " nation=" << (int)colonies[i].nation
-              << " unk0: " << (int)colonies[i].unk0[0] << " "
-              << (int)colonies[i].unk0[1] << " " << (int)colonies[i].unk0[2]
-              << " " << (int)colonies[i].unk0[3] << std::endl;
+              << " layoutIndex=" << (int)colonies[i].layoutIndex
+              << " statusFlags=" << (int)colonies[i].statusFlags
+              << " aiFlags=" << (int)colonies[i].aiColonyFlags << " aiGarrison="
+              << (int)colonies[i].aiGarrisonNeeded << std::endl;
   }
   assert(vIdx >= 0);
   const auto &col = colonies[vIdx];
   std::cout << "\n=== VLISSINGEN DETAILS ===" << std::endl;
   std::cout << "Name: " << col.name << " at (" << (int)col.x << ", "
             << (int)col.y << ")" << std::endl;
-  std::cout << "unk0: ";
-  for (int j = 0; j < 4; ++j)
-    std::cout << (int)col.unk0[j] << " ";
-  std::cout << std::endl;
+  std::cout << "layoutIndex=" << (int)col.layoutIndex
+            << " statusFlags=" << (int)col.statusFlags << std::endl;
   std::cout << "Buildings:"
             << " stockade=" << (int)col.buildings.stockade
             << " armory=" << (int)col.buildings.armory
@@ -4362,7 +4382,7 @@ TEST(test_vlissingen_colony03) {
 
 TEST(test_new_amsterdam_colony03) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY03.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY03.SAV"));
   assert(result.gameState != nullptr);
 
   int naIdx = -1;
@@ -4484,7 +4504,7 @@ TEST(test_new_amsterdam_colony03) {
 
 TEST(test_colony07_indian_villages_render) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
   assert(result.gameState != nullptr);
 
   auto gameData = std::make_shared<Colonize::GameData>();
@@ -4539,7 +4559,7 @@ TEST(test_colony07_indian_villages_render) {
 
 TEST(test_jamestown_colony07) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
   assert(result.gameState != nullptr);
 
   auto gameData = std::make_shared<Colonize::GameData>();
@@ -4681,7 +4701,7 @@ TEST(test_jamestown_colony07) {
 
 TEST(test_plymouth_colony07) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
   assert(result.gameState != nullptr);
 
   auto gameData = std::make_shared<Colonize::GameData>();
@@ -4832,7 +4852,7 @@ TEST(test_side_panel_relative_layout_and_aspect_ratios) {
 
   // 2. Software render onto widescreen 800x400 surface (2.0x uniform scale)
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -5087,11 +5107,11 @@ TEST(test_water_color_cycling_and_map_animation) {
 
   // 2. Inverted MS-DOS GameOptions::waterColorCycling bit polarity (0 = enabled, 1 = disabled)
   {
-    auto res00 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+    auto res00 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(res00.gameState != nullptr);
     assert(res00.gameState->isWaterColorCyclingEnabled() == true);
 
-    auto res07 = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    auto res07 = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
     assert(res07.gameState != nullptr);
     assert(res07.gameState->isWaterColorCyclingEnabled() == true);
 
@@ -5106,7 +5126,7 @@ TEST(test_water_color_cycling_and_map_animation) {
 
   // 3. Live AssetManager + MapViewportWidget incremental water cycling render check on COLONY07.SAV
   {
-    auto res = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY07.SAV");
+    auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
     assert(res.gameState != nullptr);
     auto& state = *res.gameState;
     state.setActiveUnitIndex(-1);
@@ -5207,7 +5227,7 @@ TEST(test_water_color_cycling_and_map_animation) {
 
 TEST(test_side_panel_end_of_turn_rendering_and_hit_test) {
   const std::string assetsDir = getTestAssetsPath();
-  auto result = Viceroy::loadSaveGameFromFile(assetsDir + "COLONY00.SAV");
+  auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
   assert(result.status == Viceroy::LoadSaveGameStatus::Success);
   assert(result.gameState != nullptr);
 
@@ -5329,6 +5349,236 @@ TEST(test_side_panel_end_of_turn_rendering_and_hit_test) {
   SDL_FreeSurface(surface);
 }
 
+TEST(test_binary_identical_dos_roundtrip) {
+  const std::string assetsDir = getTestAssetsPath();
+  auto readAllBytes = [](const std::string &path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    assert(in.is_open());
+    const std::streamsize size = in.tellg();
+    in.seekg(0, std::ios::beg);
+    std::vector<char> bytes(static_cast<size_t>(size));
+    if (size > 0) {
+      assert(in.read(bytes.data(), size).good());
+    }
+    return bytes;
+  };
+
+  int checkedCount = 0;
+  for (int slot = 0; slot < 10; ++slot) {
+    char filenameBuf[32];
+    std::snprintf(filenameBuf, sizeof(filenameBuf), "COLONY%02d.SAV", slot);
+    const std::string filename(filenameBuf);
+    const std::string savPath = ViceroyTest::getSaveFixturePath(filename);
+    if (!std::filesystem::exists(savPath)) {
+      continue;
+    }
+    ++checkedCount;
+
+    const std::vector<char> origBytes = readAllBytes(savPath);
+    assert(!origBytes.empty());
+
+    // 1. Raw Colonize::SaveGame load -> save round-trip
+    Colonize::SaveGame rawSave;
+    assert(rawSave.load(savPath) && rawSave.isValid());
+    const std::string rawTmp = getTestArtifactPath("roundtrip_raw_" + filename);
+    assert(rawSave.save(rawTmp));
+    const std::vector<char> rawOutBytes = readAllBytes(rawTmp);
+    std::filesystem::remove(rawTmp);
+    assert(rawOutBytes.size() == origBytes.size());
+    assert(rawOutBytes == origBytes);
+
+    // 2. GameState::loadFromSaveGame -> toSaveGame -> save round-trip
+    auto gs = Viceroy::GameState::loadFromSaveGame(rawSave);
+    assert(gs != nullptr);
+    assert(!gs->isDosStatsDirty());
+    Colonize::SaveGame gsSave = gs->toSaveGame();
+    const std::string gsTmp = getTestArtifactPath("roundtrip_gs_" + filename);
+    assert(gsSave.save(gsTmp));
+    const std::vector<char> gsOutBytes = readAllBytes(gsTmp);
+    std::filesystem::remove(gsTmp);
+    if (gsOutBytes != origBytes) {
+      for (size_t b = 0; b < std::min(origBytes.size(), gsOutBytes.size()); ++b) {
+        if (origBytes[b] != gsOutBytes[b]) {
+          std::cerr << filename << " first diff at byte " << b
+                    << " (orig=" << static_cast<int>(static_cast<uint8_t>(origBytes[b]))
+                    << ", out=" << static_cast<int>(static_cast<uint8_t>(gsOutBytes[b]))
+                    << ", sizes " << origBytes.size() << " vs " << gsOutBytes.size() << ")\n";
+          break;
+        }
+      }
+      assert(false && "GameState round-trip must be byte-for-byte identical to DOS .SAV");
+    }
+  }
+  assert(checkedCount > 0);
+}
+
+TEST(test_dynamic_large_map_save_roundtrip) {
+  auto state = Viceroy::GameState::createNewGame(
+      Colonize::Difficulty::Explorer, Colonize::Nation::English, "Hudson", 120, 150);
+  assert(state != nullptr);
+  assert(state->getMapWidth() == 120);
+  assert(state->getMapHeight() == 150);
+
+  Colonize::MapTile grass{};
+  grass.full = 4; // Grassland
+  state->setTile(0, 118, 148, grass);
+  Colonize::MapTile arctic{};
+  arctic.full = 0;
+  state->setTile(0, 10, 149, arctic);
+
+  Colonize::UnitData scout{};
+  scout.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  scout.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+  scout.owner = 0;
+  scout.x = 115;
+  scout.y = 140;
+  state->addUnit(scout);
+  state->recomputeTailConnectivity();
+  state->refreshDosSummaryTables(nullptr);
+
+  const std::string tmpSav = getTestArtifactPath("large_map_120x150.sav");
+  auto saveRes = Viceroy::saveGameToFile(*state, tmpSav);
+  assert(saveRes.status == Viceroy::SaveGameStatus::Success);
+
+  auto loaded = Viceroy::loadSaveGameFromFile(tmpSav);
+  std::filesystem::remove(tmpSav);
+  assert(loaded.status == Viceroy::LoadSaveGameStatus::Success);
+  assert(loaded.gameState != nullptr);
+  assert(loaded.gameState->getMapWidth() == 120);
+  assert(loaded.gameState->getMapHeight() == 150);
+  assert(loaded.gameState->getTile(0, 118, 148).full == grass.full);
+  assert(loaded.gameState->getTile(0, 10, 149).full == arctic.full);
+  assert(loaded.gameState->getUnits().size() == 1);
+  assert(loaded.gameState->getUnits()[0].x == 115);
+  assert(loaded.gameState->getUnits()[0].y == 140);
+
+  Viceroy::MapViewportWidget viewport;
+  viewport.bindGameState(*loaded.gameState);
+  viewport.initialize();
+  viewport.centerOnTile(115, 140);
+  assert(loaded.gameState->getViewportX() > 58);
+  assert(loaded.gameState->getViewportY() > 72);
+  viewport.handleRightClick(120, 100);
+  const SDL_Point sel = viewport.getSelectedTile();
+  assert(sel.x > 58 && sel.x < 120);
+  assert(sel.y > 72 && sel.y < 150);
+}
+
+TEST(test_save_game_dialog_and_slots) {
+  const std::string assetsDir = getTestAssetsPath();
+  Colonize::GameData gameData;
+  assert(gameData.load(assetsDir));
+  Viceroy::LabelManager labelManager;
+  assert(labelManager.loadFromFile(assetsDir + "LABELS.TXT"));
+  Viceroy::DialogManager dialogManager;
+  Colonize::TextParser parser;
+  auto gameTxt = parser.parseFile(assetsDir + "GAME.TXT");
+  assert(!gameTxt.getEntries().empty());
+  dialogManager.loadFromTextFile(gameTxt);
+
+  const std::filesystem::path tmpDir =
+      std::filesystem::temp_directory_path() / "viceroy_save_slot_test";
+  std::error_code ec;
+  std::filesystem::remove_all(tmpDir, ec);
+  std::filesystem::create_directories(tmpDir, ec);
+
+  auto state = Viceroy::GameState::createNewGame(
+      Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Bradford");
+  const std::string slot2Path = (tmpDir / "COLONY02.SAV").string();
+  auto saveRes = Viceroy::saveGameToFile(*state, slot2Path, &gameData, &labelManager);
+  assert(saveRes.status == Viceroy::SaveGameStatus::Success);
+  assert(saveRes.filename == "COLONY02.SAV");
+  assert(saveRes.description.find("Discoverer") != std::string::npos);
+  assert(saveRes.description.find("Bradford") != std::string::npos);
+  assert(saveRes.description.find("1492") != std::string::npos);
+
+  auto allSlots = Viceroy::enumerateAllSaveSlots(tmpDir.string(), &gameData, &labelManager);
+  assert(allSlots.size() == 10);
+  assert(!allSlots[0].occupied);
+  assert(allSlots[0].optionText == labelManager.none());
+  assert(allSlots[2].occupied);
+  assert(allSlots[2].optionText == saveRes.description);
+
+  auto saveDlg = Viceroy::createSaveGameDialog(dialogManager, allSlots);
+  assert(saveDlg != nullptr);
+  assert(saveDlg->getName() == "SAVEGAME");
+  assert(saveDlg->getOptions().size() == 10);
+  assert(saveDlg->getOptions()[0].text == "None");
+  assert(saveDlg->getOptions()[2].text == saveRes.description);
+
+  auto goodDlg = Viceroy::createSaveConfirmationDialog(
+      dialogManager, Viceroy::SaveGameStatus::Success, saveRes.filename, saveRes.description);
+  assert(goodDlg != nullptr);
+  assert(goodDlg->getName() == "SAVEGOOD");
+  std::string joinedGood;
+  for (const auto &line : goodDlg->getProcessedLines()) {
+    for (const auto &span : line.spans) {
+      joinedGood += span.text;
+    }
+  }
+  assert(joinedGood.find("COLONY02.SAV") != std::string::npos);
+  assert(joinedGood.find("Discoverer Bradford") != std::string::npos);
+  assert(joinedGood.find("of the English, Spring 1492") != std::string::npos);
+  assert(joinedGood.find("%STRING") == std::string::npos);
+
+  const std::string badPath = (tmpDir / "nonexistent_dir" / "COLONY09.SAV").string();
+  auto badRes = Viceroy::saveGameToFile(*state, badPath, &gameData, &labelManager);
+  assert(badRes.status == Viceroy::SaveGameStatus::Error);
+  auto errDlg = Viceroy::createSaveConfirmationDialog(
+      dialogManager, badRes.status, "COLONY09.SAV", badRes.description);
+  assert(errDlg != nullptr);
+  assert(errDlg->getName() == "SAVEERROR");
+  std::string joinedErr;
+  for (const auto &line : errDlg->getProcessedLines()) {
+    for (const auto &span : line.spans) {
+      joinedErr += span.text;
+    }
+  }
+  assert(joinedErr.find("COLONY09.SAV") != std::string::npos);
+
+  std::filesystem::remove_all(tmpDir, ec);
+}
+
+
+TEST(test_save_game_rejects_corrupt_header_bounds) {
+  auto state = Viceroy::GameState::createNewGame(
+      Colonize::Difficulty::Explorer, Colonize::Nation::English, "Hudson", 12, 12);
+  assert(state != nullptr);
+  const std::string tmpSav = getTestArtifactPath("bad_header_bounds.sav");
+  auto saveRes = Viceroy::saveGameToFile(*state, tmpSav);
+  assert(saveRes.status == Viceroy::SaveGameStatus::Success);
+
+  std::ifstream in(tmpSav, std::ios::binary);
+  assert(in.good());
+  std::string raw((std::istreambuf_iterator<char>(in)),
+                  std::istreambuf_iterator<char>());
+  in.close();
+  std::filesystem::remove(tmpSav);
+  assert(raw.size() >= sizeof(Colonize::SaveGameHeader));
+
+  // 1. Reject tradeRouteCount > MAX_TRADE_ROUTES (12)
+  {
+    std::string badTrade = raw;
+    uint16_t badCount = 13;
+    std::memcpy(&badTrade[offsetof(Colonize::SaveGameHeader, tradeRouteCount)],
+                &badCount, sizeof(badCount));
+    std::istringstream iss(badTrade, std::ios::binary);
+    Colonize::SaveGame sg;
+    assert(!sg.loadFromStream(iss, static_cast<std::streamoff>(badTrade.size())));
+  }
+
+  // 2. Reject mapSizeX > MAX_MAP_WIDTH (227)
+  {
+    std::string badWidth = raw;
+    uint16_t badW = 228;
+    std::memcpy(&badWidth[offsetof(Colonize::SaveGameHeader, mapSizeX)],
+                &badW, sizeof(badW));
+    std::istringstream iss(badWidth, std::ios::binary);
+    Colonize::SaveGame sg;
+    assert(!sg.loadFromStream(iss, static_cast<std::streamoff>(badWidth.size())));
+  }
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -5384,4 +5634,8 @@ void run_save_game_loader_tests() {
   test_tile_renderer_resource_rect_and_dos_colony_icons_runner r_dos_icons;
   test_water_color_cycling_and_map_animation_runner r_water_cycle;
   test_side_panel_end_of_turn_rendering_and_hit_test_runner r_end_turn;
+  test_binary_identical_dos_roundtrip_runner r_bin_roundtrip;
+  test_dynamic_large_map_save_roundtrip_runner r_large_map;
+  test_save_game_dialog_and_slots_runner r_save_dlg;
+  test_save_game_rejects_corrupt_header_bounds_runner r_bad_hdr;
 }

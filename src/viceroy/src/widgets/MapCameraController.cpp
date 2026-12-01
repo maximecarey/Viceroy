@@ -2,9 +2,9 @@
 
 namespace Viceroy {
 
-void MapCameraController::setSelectedTile(int tileX, int tileY) {
-    _selectedTileX = std::clamp(tileX, 0, 57);
-    _selectedTileY = std::clamp(tileY, 0, 71);
+void MapCameraController::setSelectedTile(int tileX, int tileY, int mapWidth, int mapHeight) {
+    _selectedTileX = std::clamp(tileX, 0, std::max(0, mapWidth - 1));
+    _selectedTileY = std::clamp(tileY, 0, std::max(0, mapHeight - 1));
     resetSelectionBlink();
 }
 
@@ -102,8 +102,8 @@ bool MapCameraController::screenPointToMapTile(int screenX, int screenY, int& ti
     const float tileXFloat = _scrollTileX + (localNativeX / static_cast<float>(getNativeTileSize(zoomLevel)));
     const float tileYFloat = _scrollTileY + (localNativeY / static_cast<float>(getNativeTileSize(zoomLevel)));
 
-    tileX = std::clamp(static_cast<int>(std::floor(tileXFloat)), 0, mapWidth - 1);
-    tileY = std::clamp(static_cast<int>(std::floor(tileYFloat)), 0, mapHeight - 1);
+    tileX = std::clamp(static_cast<int>(std::floor(tileXFloat)), 0, std::max(0, mapWidth - 1));
+    tileY = std::clamp(static_cast<int>(std::floor(tileYFloat)), 0, std::max(0, mapHeight - 1));
     return true;
 }
 

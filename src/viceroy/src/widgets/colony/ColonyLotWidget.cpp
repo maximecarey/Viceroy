@@ -274,10 +274,10 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
   }
 
   // Warehouse / Warehouse Expansion + Stables (shared Chain 5 slot, 44x22)
-  // Effective warehouse level comes from colony.unkb[0] in saves or
+  // Effective warehouse level comes from colony.warehouseLevel in saves or
   // buildings.warehouse in synthetic colonies
   const int warehouseLevel = std::max<int>(
-      colony.unkb[0],
+      colony.warehouseLevel,
       (colony.buildings.warehouse >= 2) ? 2 : colony.buildings.warehouse);
   if (warehouseLevel > 0 && colony.buildings.stables > 0) {
     _screen.drawSprite(renderer, "BUILDING.SS", 47, layout.warehouse.x,

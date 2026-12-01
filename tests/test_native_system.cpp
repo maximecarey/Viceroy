@@ -13,6 +13,7 @@
 #include "PaletteConstants.h"
 #include "colonize/GameData.h"
 #include "colonize/TextParser.h"
+#include "TestFixturePaths.h"
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -75,7 +76,7 @@ void testAlarmAndExclams() {
     village.x = 10;
     village.y = 10;
     village.nation = 2; // Arawak
-    village.panic = 0;
+    village.alarm[0] = 0;
     village.mission = -1;
     state.getTribes().push_back(village);
 
@@ -306,7 +307,7 @@ void testTradeConsecutiveRuleAndMilitarization() {
     village.y = 40;
     village.nation = 6; // Sioux
     village.lastCargoBought = -1;
-    village.panic = 50;
+    village.alarm[3] = 50;
     state.getTribes().push_back(village);
 
     Colonize::UnitData wagon{};
@@ -474,7 +475,7 @@ void testDemandTribute() {
     village.x = 20;
     village.y = 20;
     village.nation = 2; // Arawak
-    village.panic = 0;
+    village.alarm[3] = 0;
     state.getTribes().push_back(village);
 
     // Give Indian relations with armed braves
@@ -504,15 +505,15 @@ void testDemandTribute() {
     auto resLaugh = NativeSystem::resolveDemandTribute(state, gameData, scoutIdx, 0);
     assert(resLaugh.outcome == DemandTributeOutcome::Laugh);
     assert(resLaugh.dialogName == "EXTORTLAUGH");
-    assert(state.getTribes()[0].panic == 20);
+    assert(state.getTribes()[0].alarm[3] == 20);
 
-    // Now artillery demanding tribute: panic increases 20 -> 40 (< 45) -> Refuse!
+    // Now artillery demanding tribute: alarm increases 20 -> 40 (< 45) -> Refuse!
     auto resRefuse = NativeSystem::resolveDemandTribute(state, gameData, artyIdx, 0);
     assert(resRefuse.outcome == DemandTributeOutcome::Refuse);
     assert(resRefuse.dialogName == "EXTORTNO");
-    assert(state.getTribes()[0].panic == 40);
+    assert(state.getTribes()[0].alarm[3] == 40);
 
-    // Now panic is 40: artillery demanding again increases panic 40 -> 60 (>= 45) -> Paid or Poverty!
+    // Now alarm is 40: artillery demanding again increases alarm 40 -> 60 (>= 45) -> Paid or Poverty!
     auto resPaid = NativeSystem::resolveDemandTribute(state, gameData, artyIdx, 0);
     assert(resPaid.outcome == DemandTributeOutcome::Paid || resPaid.outcome == DemandTributeOutcome::Poverty);
     if (resPaid.outcome == DemandTributeOutcome::Paid) {
@@ -521,7 +522,7 @@ void testDemandTribute() {
     } else {
         assert(resPaid.dialogName == "EXTORTPOOR");
     }
-    assert(state.getTribes()[0].panic == 60);
+    assert(state.getTribes()[0].alarm[3] == 60);
 
     std::cout << "[PASS] testDemandTribute\n";
 }
@@ -624,7 +625,7 @@ void testVillageSpritesAndColony07Exclams() {
     Colonize::GameData gameData;
     assert(gameData.load("assets"));
 
-    auto res = loadSaveGameFromFile("assets/COLONY07.SAV");
+    auto res = loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
     assert(res.gameState != nullptr);
     auto& state = *res.gameState;
     state.setGameData(&gameData);
@@ -724,7 +725,7 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     SDL_Renderer* sdlRenderer = SDL_CreateSoftwareRenderer(surface);
     assert(sdlRenderer != nullptr);
 
-    auto saveRes = loadSaveGameFromFile("assets/COLONY07.SAV");
+    auto saveRes = loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
     assert(saveRes.gameState != nullptr);
 
     Viceroy::AssetManager screenAssets;
@@ -868,7 +869,7 @@ void testIndianLandClaimAndTotemFormula() {
     state.setFoundingFatherOwner(static_cast<int>(Colonize::FoundingFatherId::PeterMinuit), -1);
 
     // 3. Real save verification: COLONY00.SAV Isabella (32, 35)
-    auto saveRes = loadSaveGameFromFile("assets/COLONY00.SAV");
+    auto saveRes = loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
     assert(saveRes.gameState != nullptr);
     const Colonize::ColonyData* isabella = nullptr;
     for (const auto& c : saveRes.gameState->getColonies()) {
@@ -892,6 +893,41 @@ void testIndianLandClaimAndTotemFormula() {
     std::cout << "[PASS] testIndianLandClaimAndTotemFormula\n";
 }
 
+
+void testExecuteBuyRejectsPassengerFullShip() {
+    Colonize::GameData gameData;
+    GameState state;
+    state.setGameData(&gameData);
+    state.setGold(Colonize::Nation::English, 500);
+
+    Colonize::UnitData caravel{};
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.owner = static_cast<uint8_t>(Colonize::Nation::English);
+    caravel.x = 10;
+    caravel.y = 10;
+    int shipIdx = state.addUnit(caravel);
+
+    for (int i = 0; i < 2; ++i) {
+        Colonize::UnitData passenger{};
+        passenger.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+        passenger.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        passenger.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        passenger.x = 10;
+        passenger.y = 10;
+        int pIdx = state.addUnit(passenger);
+        assert(MovementSystem::boardUnitOntoShip(state, gameData, pIdx, shipIdx));
+    }
+    assert(MovementSystem::getTotalUsedHolds(state, gameData, shipIdx) == 2);
+
+    bool ok = NativeSystem::executeBuy(
+        state, gameData, shipIdx, 0,
+        static_cast<uint8_t>(Colonize::CargoType::Furs), 50, 100);
+    assert(!ok);
+    assert(state.getGold(Colonize::Nation::English) == 500);
+    assert(state.getUnit(shipIdx)->holdsOccupied == 0);
+    std::cout << "[PASS] testExecuteBuyRejectsPassengerFullShip\n";
+}
+
 int main() {
     std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
     testTribalAttitudeAndPortraits();
@@ -907,6 +943,7 @@ int main() {
     testVillageSpritesAndColony07Exclams();
     testWagonTrainMoveAdjacentAndChiefDialogLayout();
     testIndianLandClaimAndTotemFormula();
+    testExecuteBuyRejectsPassengerFullShip();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

@@ -8,7 +8,7 @@
 namespace Viceroy {
 
 bool ExplorationSystem::hasRumorAt(const GameState& state, int x, int y) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
 
@@ -102,11 +102,11 @@ void ExplorationSystem::escalateIndianAlarm(
             int dx = static_cast<int>(tr.x) - tileX;
             int dy = static_cast<int>(tr.y) - tileY;
             if (dx * dx + dy * dy <= 144) {
-                tr.panic = 1;
+                tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);
                 tr.state.artillery = 1;
             }
         } else {
-            tr.panic = 1;
+            tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);
         }
     }
 }
@@ -353,6 +353,10 @@ RumorResolution ExplorationSystem::resolveRumor(
         }
         default:
             break;
+    }
+
+    if (!resolution.dialogName.empty() && nation >= 0 && nation < Colonize::NUM_NATIONS) {
+        state.getPlayer(nation).discoveryFlags |= Colonize::kPlayerFlagLostCity;
     }
 
     return resolution;

@@ -35,6 +35,7 @@ struct SaveSlotInfo {
     std::string difficultyName;
     int year = 0;
     bool autumn = false;
+    bool occupied = false;
     std::string optionText;
 };
 
@@ -50,9 +51,32 @@ struct LoadSaveGameResult {
     std::string filename;
 };
 
+enum class SaveGameStatus {
+    Success,
+    Error
+};
+
+struct SaveGameResult {
+    SaveGameStatus status = SaveGameStatus::Error;
+    std::string filename;
+    std::string description;
+};
+
 bool readSaveSlotSummary(const std::string& path, SaveSlotSummary& summary);
 
+std::string formatSaveSlotDescription(
+    const SaveSlotSummary& summary,
+    const Colonize::GameData* gameData,
+    const LabelManager* labelManager
+);
+
 std::vector<SaveSlotInfo> enumerateSaveSlots(
+    const std::string& assetsPath,
+    const Colonize::GameData* gameData,
+    const LabelManager* labelManager
+);
+
+std::vector<SaveSlotInfo> enumerateAllSaveSlots(
     const std::string& assetsPath,
     const Colonize::GameData* gameData,
     const LabelManager* labelManager
@@ -63,12 +87,31 @@ std::unique_ptr<Dialog> createLoadGameDialog(
     const std::vector<SaveSlotInfo>& saveSlots
 );
 
+std::unique_ptr<Dialog> createSaveGameDialog(
+    DialogManager& dialogManager,
+    const std::vector<SaveSlotInfo>& saveSlots
+);
+
 LoadSaveGameResult loadSaveGameFromFile(const std::string& filePath);
+
+SaveGameResult saveGameToFile(
+    GameState& gameState,
+    const std::string& filePath,
+    const Colonize::GameData* gameData = nullptr,
+    const LabelManager* labelManager = nullptr
+);
 
 std::unique_ptr<Dialog> createLoadConfirmationDialog(
     DialogManager& dialogManager,
     LoadSaveGameStatus status,
     const std::string& filename
+);
+
+std::unique_ptr<Dialog> createSaveConfirmationDialog(
+    DialogManager& dialogManager,
+    SaveGameStatus status,
+    const std::string& filename,
+    const std::string& description
 );
 
 std::unique_ptr<Screen> createGameScreenFromSaveFile(const std::string& path);

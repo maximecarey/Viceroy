@@ -28,6 +28,8 @@ This guide covers everything needed to build, configure, test, and develop **Vic
 
 ## Project Architecture
 
+### Directory Structure
+
 The codebase is organized into modular components:
 
 ```
@@ -38,15 +40,15 @@ Viceroy/
 │   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
 │   ├── viceroy/        # Main game client executable & viceroy_lib static library:
 │   │   ├── widgets/    # UI widgets, map viewport, and colony sub-widgets (widgets/colony/)
-│   │   ├── rendering/  # Dialog, Entity, and Tile renderers, animation compositor, TextCache
+│   │   ├── rendering/  # Dialog, Entity, Tile, Unit, Settlement, Resource, WindowFrame renderers, animation compositor, TextCache
 │   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
 │   │   ├── models/     # Domain models (Colony economic, yield, construction, and school model)
-│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, Exploration, Turn, UnitAction systems
-│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Cinematics)
+│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction systems & game/ai/
+│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, Cinematics)
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
 │       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack)
-├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors)
-├── tests/              # Test suites (colonize_tests, movement_tests, turn_tests, colony_founding_tests)
+├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)
+├── tests/              # 13 CTest executables across 14 test source files (colonize_tests..new_game_setup_tests)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
@@ -131,8 +133,8 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests` — Automated unit test suites
-- `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors` — Diagnostic tools
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests` — Automated unit test suites
+- `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors`, `build/bin/colony_verifier` — Diagnostic tools
 
 ### CMake Build Options
 
@@ -144,7 +146,7 @@ Configure specific targets or features by passing flags to `cmake -B build`:
 | `BUILD_VICEROY` | `ON` | Build the main game client executable (`viceroy`). |
 | `BUILD_VIEWER` | `ON` | Build the standalone asset inspection tool (`viewer`). |
 | `BUILD_TOOLS` | `ON` | Build diagnostic utilities in `tools/`. |
-| `BUILD_TESTS` | `ON` | Build the automated test suite (`colonize_tests`). |
+| `BUILD_TESTS` | `ON` | Build all automated CTest executables in `tests/`. |
 | `ENABLE_SANITIZERS`| `OFF` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`). |
 
 ### Sanitizer Builds (ASan / UBSan)
@@ -184,22 +186,30 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/combat_tests
 ./build/bin/revolution_tests
 ./build/bin/reports_tests
+./build/bin/trade_route_tests
+./build/bin/ai_tests
+./build/bin/new_game_setup_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute all 10 test suites via CMake's test driver:
+Alternatively, execute all 13 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
 
+Save-game regression tests read MS-DOS reference fixtures from gitignored `tests/fixtures/COLONY00.SAV`–`COLONY09.SAV` (via `tests/TestFixturePaths.h`, falling back to `assets/` if absent), keeping active player saves in `assets/` isolated from CTest.
+
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across nine test executables:
+The test suite in `tests/` is split across thirteen test executables (14 `.cpp` files):
+- **`new_game_setup_tests` (`test_new_game_setup.cpp` / `new_game_setup_test`)**: Turn-0 New Game Expedition & Sea-Lane Initialization:
+  - Starting ships (`Caravel` vs Dutch `Merchantman`), boarded sentry `Pioneer` (100 tools, French `HardyPioneer`), and `Soldier` (`VeteranSoldier` on Discoverer/Explorer human or Spanish at any difficulty)
+  - 4-latitude-band westernmost Sea-Lane scan, Random World middle-band restriction (`{1, 2}`), empty-ocean clamped fallback, ordinary $3\times3$ (`radius = 1`) initial Fog of War reveal, and Turn-1 AI arrival via `TurnSystem`
 - **`colonize_tests` (`test_parsers.cpp`, `test_save_game_loader.cpp`)**:
   - MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
-  - Verification of `COLONY*.SAV` binary layout, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
+  - Verification of `COLONY*.SAV` binary layout, 100% byte-for-byte identical DOS `.SAV` load → save round-trip fidelity, dynamic large map (`120x150`) serialization/viewport support, `@SAVEGAME`/`@SAVEGOOD`/`@SAVEERROR` slot dialogs, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.
 - **`movement_tests` (`test_movement_system.cpp`)**: Epic 1 gameplay mechanics:
   - Unit movement allowances, sub-point tracking ($1\text{ MP} = 3\text{ subpoints}$), and terrain costs from `GameData`
   - Road / river transit discounts and guaranteed 1-step rule
@@ -216,6 +226,7 @@ The test suite in `tests/` is split across nine test executables:
   - Population growth (`@NEWCOLONIST`), starvation (`@STARVE1`), colony vanishing (`@VANISH`), and warehouse spoilage (`@SPOIL1`)
   - Sons of Liberty thresholds (`@REBELMAJORITY`, `@REBELUNANIMOUS`) and Tory inefficiency penalties (`@INEFFICIENT`, `@EFFICIENT`)
   - Schoolhouse, College, and University specialty training graduation
+  - Pioneer multi-job tool consumption (`cargoHold[5]`, `-20` tools per job until reversion to `Colonist`)
   - Woodcut milestone triggers (including Pacific Ocean contiguity detection)
 - **`colony_founding_tests` (`test_colony_founding.cpp`)**: Epic 2 colony founding & citizen management:
   - Colony founding eligibility checks (`@ONLYCOL`, `@SEACOLONY`, `@TOOMOUNTAIN`, `@TOONEAR`, `@TOOMANYCOLONIES`, `@NOPORT`, `@INDIANLAND`)
@@ -247,7 +258,7 @@ The test suite in `tests/` is split across nine test executables:
 - **`revolution_tests` (`test_revolution_system.cpp`)**: Epic 7 Declaration of Independence & The Revolutionary War:
   - Sons of Liberty prerequisites ($\ge 50\%$, `@TOOTORY`, `@DECLARE`, `@ALREADYREVOLUTION`)
   - Animated calligraphic cursive signature letter mapping (`DEC-UPP*.SS`, `DEC-LOW*.SS`, `DEC-SQIG.SS`)
-  - Savegame header `unkb[0]` revolution bitmask toggles and serialization
+  - Savegame `GameOptions` / `revolutionFlags` Revolution bitmask toggles, bell counter persistence, and `.SAV` round-trip serialization
   - Population-weighted rebel sentiment calculation with Simon Bolivar bonus (+20%)
   - Continental Army (`ContinentalArmy` type 9) and Continental Cavalry (`ContinentalCavalry` type 7) promotion/hardening from victorious veterans, and Washington non-veteran promotion
   - King's Expeditionary Force (REF) baseline difficulty initialization and dynamic bell scaling (+1 unit per 100 bells, `@KINGBUY`)
@@ -271,18 +282,22 @@ The test suite in `tests/` is split across nine test executables:
   - Land and sea BFS reachability validation (`TRADE_ROUTE_DEST_EUROPE = 999`, inland vs coastal ports)
   - Autonomous Wagon Train execution (partial-hold top-ups, delivery, `@ROUTELOOP`), transatlantic sea route to Europe (boycott skip, *Jakob Fugger* lift, `@EUROPENOTLEAVE`)
   - Custom House defaults (`0x1ED6`), threshold/retention/bid pricing, boycott bypass, market drift, unconditional spoilage (`@SPOIL1..4`), `@CARGOREADY0..2`, `@NOMOREWAGONS`, and mapboard `L`/`U`/`O` helpers
+- **`ai_tests` (`test_ai_system.cpp` / `ai_system_test`)**: Epic 8 Modular European, Native, REF & Diplomacy AI Engines:
+  - Swappable personality profiles loaded from `NAMES.TXT @LEADERNAME`, fluent Builders, and `AIPersonalityRegistry` preset switching (`hyper_aggressive` vs `peaceful_builder`, `peaceful_native`, `hostile_native`)
+  - Colony site valuation (`OVL13:03ce`), autonomous founding (`AI5` + `COLONY.TXT`), and Colony Governor (`OVL14` labor balancing, 22-step priority queue, rush buying, and local equipping)
+  - Europe logistics (`OVL13:5c8c`: subsidies, cargo liquidation, ship procurement, dock recruiting & Atlantic transit dispatch)
+  - Continental unit tactics (`AI1..AI19`, 20-step runaway guard), REF amphibious invasion, Native tribal AI (`OVL12`/`OVL16`: `@EXTINCT`, `@INDIANBURN`, `@INDIANGRUDGE`, `@INDIANGIVEFOOD`, `@INDIANSURPRISE`, `@RAID*`), European Diplomacy (`@HELLOFIRST`, `@SCOUTCOLONY`, `@TRADEATWAR`, `@KINGNEWWAR`, `@SUCCESSION`, `@OTHERGRANTED`), MS-DOS binary save-field persistence wiring (`test_dos_save_persistence_wiring`), and 25-turn multi-faction simulation
 
 ---
 
 ## Diagnostic Tools
 
-When `BUILD_TOOLS=ON` is enabled, four diagnostic tools are compiled into `build/bin/`:
+When `BUILD_TOOLS=ON` is enabled, five diagnostic tools are compiled into `build/bin/`:
 - **`font_inspector`**: Inspects `.FF` bitmap font glyph metrics, baseline alignment, and kerning.
 - **`check_font`**: Quick CLI validation of font dimensions and character set ranges.
 - **`compare_sprites`**: Compares decoded sprite sheet frames and dimensions for regression testing.
 - **`find_colors`**: Scans palettes and sprite assets to locate specific color indices and RGB mappings.
-
----
+- **`colony_verifier`**: Validates parsed colony data structures and cross-checks save-game colony fields.
 
 ---
 
@@ -315,7 +330,9 @@ To preserve architectural consistency and fidelity with original game resources,
 For deeper details on individual subsystems, see:
 - [Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md) — Comprehensive work breakdown and game mechanism specifications
 - [Architecture Overview](architecture-overview.md) — Subsystem relationships, module boundaries, and runtime flow
-- [Codebase Inconsistencies](codebase-inconsistencies.md) — Technical debt and architectural tensions
+- [Game Formulas Reference](game-formulas.md) — Production, combat, economics, AI, and sound/animation formulas
+- [AI Engines Specification](ai-engines-specification.md) — Classic DOS AI & pluggable AI strategy contracts
 - [Game State Documentation](game-state.md) — Runtime state and save game structure
+- [Codebase Inconsistencies](codebase-inconsistencies.md) — Technical debt and architectural tensions
 - [Terrain Rendering Spec](terrain-rendering-spec.md) — Map viewer tile composition and bitmask autotiling
 - [GSOUND Driver Architecture](gsound-driver-architecture.md) — MIDI sequence driver bytecode spec

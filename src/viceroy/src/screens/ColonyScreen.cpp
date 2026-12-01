@@ -346,7 +346,8 @@ bool ColonyScreen::tryUnloadCargoFromCarrier(Colonize::ColonyData &colony,
     return false;
   }
   const auto *carrier = _gameState->getUnit(carrierUnitIndex);
-  if (!carrier || carrier->type == 0xFF || slot < 0 || slot >= 6) {
+  if (!carrier || carrier->type == 0xFF || slot < 0 ||
+      slot >= carrier->getActiveCommodityHoldCount()) {
     return false;
   }
   if (carrier->cargoHold[slot] == 0) {
@@ -610,11 +611,7 @@ void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
     }
   }
 
-  bool hasCargo = (u.holdsOccupied > 0);
-  for (int s = 0; s < 6; ++s) {
-    if (u.cargoHold[s] > 0)
-      hasCargo = true;
-  }
+  bool hasCargo = (u.getActiveCommodityHoldCount() > 0);
 
   // Option 0: Move to front.
   DialogSpec::Option opt0;
@@ -683,16 +680,17 @@ void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
       } else if (optionIndex == 3) { // Anchor in harbor ("Fortify")
         ship.order = 5;
       } else if (optionIndex == 4) { // Unload all cargo
+        _activeDialog.reset();
         if (_gameState && _colonyIndex >= 0 &&
             _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
           auto &col = _gameState->getColonies()[_colonyIndex];
-          int cap = Colony::getCarrierCargoCapacity(ship, _gameData.get());
-          for (int s = 0; s < cap; ++s) {
+          for (int s = ship.getActiveCommodityHoldCount() - 1; s >= 0; --s) {
             if (ship.cargoHold[s] > 0) {
               tryUnloadCargoFromCarrier(col, carrierUnitIndex, s);
             }
           }
         }
+        return;
       }
       _activeDialog.reset();
     });
@@ -867,10 +865,7 @@ void ColonyScreen::unloadAllFromSelectedCarrier() {
   auto *s = _gameState->getUnit(carrierIdx);
   if (!s)
     return;
-  const Colonize::GameData *gd =
-      _gameData ? _gameData.get() : _gameState->getGameData();
-  int cap = Colony::getCarrierCargoCapacity(*s, gd);
-  for (int slot = 0; slot < cap; ++slot) {
+  for (int slot = s->getActiveCommodityHoldCount() - 1; slot >= 0; --slot) {
     if (s->cargoHold[slot] > 0) {
       tryUnloadCargoFromCarrier(col, carrierIdx, slot);
     }
@@ -897,8 +892,9 @@ void ColonyScreen::promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex) {
   if (cap <= 0)
     return;
 
+  const int activeHolds = carrier->getActiveCommodityHoldCount();
   int space = 0;
-  for (int s = 0; s < cap; ++s) {
+  for (int s = 0; s < activeHolds; ++s) {
     if (carrier->cargoHold[s] > 0 && carrier->getCargoItem(s) == cargoBin &&
         carrier->cargoHold[s] < 100) {
       space = 100 - carrier->cargoHold[s];
@@ -919,12 +915,7 @@ void ColonyScreen::promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex) {
                                                                             : 1;
       }
     }
-    int commodityHolds = 0;
-    for (int s = 0; s < cap; ++s) {
-      if (carrier->cargoHold[s] > 0)
-        commodityHolds++;
-    }
-    if (passengerHolds + commodityHolds < cap) {
+    if (passengerHolds + activeHolds < cap) {
       space = 100;
     }
   }
@@ -988,7 +979,8 @@ void ColonyScreen::promptHowMuchUnloadDialog(int carrierUnitIndex, int slot) {
       carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size()))
     return;
   auto *carrier = _gameState->getUnit(carrierUnitIndex);
-  if (!carrier || carrier->type == 0xFF || slot < 0 || slot >= 6)
+  if (!carrier || carrier->type == 0xFF || slot < 0 ||
+      slot >= carrier->getActiveCommodityHoldCount())
     return;
   if (carrier->cargoHold[slot] == 0)
     return;
@@ -1206,7 +1198,7 @@ BuildingLayout ColonyScreen::getColonyBuildingLayout(
     int colonyIdx, const Colonize::ColonyData &colony) const {
   uint32_t seedBase = 0;
   if (_gameState) {
-    seedBase = _gameState->getTail().seedBase;
+    seedBase = _gameState->getTail().colonyLayoutSeed;
   }
   if (_layoutOverride >= 0 || seedBase == 0) {
     return getBuildingLayout(getBuildingLayoutIndex(colonyIdx, colony));
@@ -1290,7 +1282,7 @@ BuildingLayout ColonyScreen::getColonyBuildingLayout(
       return colony.buildings.schoolhouse > 0;
     case 5:
       return colony.buildings.warehouse > 0 || colony.buildings.stables > 0 ||
-             colony.unkb[0] > 0;
+             colony.warehouseLevel > 0;
     case 6:
       return colony.buildings.customHouse > 0;
     case 7:
@@ -1798,17 +1790,18 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent &keyEvent) {
                                          : 0];
           auto *carrier = _gameState->getUnit(carrierIdx);
           if (carrier) {
+            const int activeHolds = carrier->getActiveCommodityHoldCount();
             int targetSlot = _selectedCarrierSlot;
-            if (targetSlot < 0 || targetSlot >= 6 ||
+            if (targetSlot < 0 || targetSlot >= activeHolds ||
                 carrier->cargoHold[targetSlot] == 0) {
-              for (int s = 0; s < 6; ++s) {
+              for (int s = 0; s < activeHolds; ++s) {
                 if (carrier->cargoHold[s] > 0) {
                   targetSlot = s;
                   break;
                 }
               }
             }
-            if (targetSlot >= 0 && targetSlot < 6 &&
+            if (targetSlot >= 0 && targetSlot < activeHolds &&
                 carrier->cargoHold[targetSlot] > 0) {
               promptHowMuchUnloadDialog(carrierIdx, targetSlot);
             }
@@ -1827,17 +1820,18 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent &keyEvent) {
                                          : 0];
           auto *carrier = _gameState->getUnit(carrierIdx);
           if (carrier) {
+            const int activeHolds = carrier->getActiveCommodityHoldCount();
             int targetSlot = _selectedCarrierSlot;
-            if (targetSlot < 0 || targetSlot >= 6 ||
+            if (targetSlot < 0 || targetSlot >= activeHolds ||
                 carrier->cargoHold[targetSlot] == 0) {
-              for (int s = 0; s < 6; ++s) {
+              for (int s = 0; s < activeHolds; ++s) {
                 if (carrier->cargoHold[s] > 0) {
                   targetSlot = s;
                   break;
                 }
               }
             }
-            if (targetSlot >= 0 && targetSlot < 6 &&
+            if (targetSlot >= 0 && targetSlot < activeHolds &&
                 carrier->cargoHold[targetSlot] > 0) {
               tryUnloadCargoFromCarrier(col, carrierIdx, targetSlot);
             }
@@ -1860,17 +1854,18 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent &keyEvent) {
                                        : 0];
         auto *carrier = _gameState->getUnit(carrierIdx);
         if (carrier) {
+          const int activeHolds = carrier->getActiveCommodityHoldCount();
           int targetSlot = _selectedCarrierSlot;
-          if (targetSlot < 0 || targetSlot >= 6 ||
+          if (targetSlot < 0 || targetSlot >= activeHolds ||
               carrier->cargoHold[targetSlot] == 0) {
-            for (int s = 0; s < 6; ++s) {
+            for (int s = 0; s < activeHolds; ++s) {
               if (carrier->cargoHold[s] > 0) {
                 targetSlot = s;
                 break;
               }
             }
           }
-          if (targetSlot >= 0 && targetSlot < 6 &&
+          if (targetSlot >= 0 && targetSlot < activeHolds &&
               carrier->cargoHold[targetSlot] > 0) {
             tryUnloadCargoFromCarrier(col, carrierIdx, targetSlot);
           }
@@ -1892,17 +1887,18 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent &keyEvent) {
                                        : 0];
         auto *carrier = _gameState->getUnit(carrierIdx);
         if (carrier) {
+          const int activeHolds = carrier->getActiveCommodityHoldCount();
           int targetSlot = _selectedCarrierSlot;
-          if (targetSlot < 0 || targetSlot >= 6 ||
+          if (targetSlot < 0 || targetSlot >= activeHolds ||
               carrier->cargoHold[targetSlot] == 0) {
-            for (int s = 0; s < 6; ++s) {
+            for (int s = 0; s < activeHolds; ++s) {
               if (carrier->cargoHold[s] > 0) {
                 targetSlot = s;
                 break;
               }
             }
           }
-          if (targetSlot >= 0 && targetSlot < 6 &&
+          if (targetSlot >= 0 && targetSlot < activeHolds &&
               carrier->cargoHold[targetSlot] > 0) {
             promptHowMuchUnloadDialog(carrierIdx, targetSlot);
           }
@@ -2090,49 +2086,56 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
       // 9. Click on Settlement Lot (vx in 0..199, vy in 7..127)
       if (vx >= 0 && vx < 199 && vy >= 7 && vy < 127) {
         // Check Sentry units at fortification / fence opening
+        // Pass 0 prioritizes exact sprite body bounds over adjacent shadow/padding;
+        // Pass 1 falls back to padded bounding box.
         auto gateUnits = getGateUnits(col);
         int totalGateUnits = static_cast<int>(gateUnits.size());
-        for (int i = totalGateUnits - 1; i >= 0; --i) {
-          const auto &gu = gateUnits[i];
-          SDL_Point pt = getGateUnitPosition(i, totalGateUnits, layout);
-          int sentryX = pt.x;
-          int sentryY = pt.y;
-          int unitSprite = gu.spriteIndex;
-          int sW = 8, sH = 16;
-          if (iconsSS && iconsSS->data && unitSprite >= 0 &&
-              static_cast<size_t>(unitSprite) <
-                  iconsSS->data->getSpriteCount()) {
-            sW = iconsSS->data->getSprite(static_cast<size_t>(unitSprite))
-                     .getWidth();
-            sH = iconsSS->data->getSprite(static_cast<size_t>(unitSprite))
-                     .getHeight();
-          }
-          SDL_Rect sentryRect = calculateUnitBoundingBox(sentryX, sentryY, sW,
-                                                         sH, true, 2, nullptr);
-          if (vx >= sentryRect.x - 2 && vx < sentryRect.x + sentryRect.w + 2 &&
-              vy >= sentryRect.y - 2 && vy < sentryRect.y + sentryRect.h + 2) {
-            if (gu.kind == GateUnitInfo::Kind::OutsideUnit) {
-              _activeUnitType = ActiveUnitType::MilitaryUnit;
-              _selectedMilitaryUnitIndex = gu.index;
-              _focusTarget = FocusTarget::SettlementSentry;
-              _activeViewMode = 1;
-              _isDragging = true;
-              _draggedOutsideUnitIndex = gu.globalUnitIndex;
-              _draggedCitizenIndex = -1;
-            } else {
-              _activeUnitType = ActiveUnitType::Citizen;
-              _selectedCitizenIndex = gu.index;
-              _focusTarget = FocusTarget::SettlementSentry;
-              _activeViewMode = 1;
-              _isDragging = true;
-              _draggedCitizenIndex = gu.index;
-              _draggedOutsideUnitIndex = -1;
+        for (int pass = 0; pass < 2; ++pass) {
+          for (int i = totalGateUnits - 1; i >= 0; --i) {
+            const auto &gu = gateUnits[i];
+            SDL_Point pt = getGateUnitPosition(i, totalGateUnits, layout);
+            int sentryX = pt.x;
+            int sentryY = pt.y;
+            int unitSprite = gu.spriteIndex;
+            int sW = 8, sH = 16;
+            if (iconsSS && iconsSS->data && unitSprite >= 0 &&
+                static_cast<size_t>(unitSprite) <
+                    iconsSS->data->getSpriteCount()) {
+              sW = iconsSS->data->getSprite(static_cast<size_t>(unitSprite))
+                       .getWidth();
+              sH = iconsSS->data->getSprite(static_cast<size_t>(unitSprite))
+                       .getHeight();
             }
-            _dragStartX = vx;
-            _dragStartY = vy;
-            _dragCurrentX = vx;
-            _dragCurrentY = vy;
-            return ScreenResult::Continue;
+            SDL_Rect hitRect =
+                (pass == 0)
+                    ? SDL_Rect{sentryX, sentryY, sW, sH}
+                    : calculateUnitBoundingBox(sentryX, sentryY, sW, sH, true,
+                                               2, nullptr);
+            if (vx >= hitRect.x && vx < hitRect.x + hitRect.w &&
+                vy >= hitRect.y && vy < hitRect.y + hitRect.h) {
+              if (gu.kind == GateUnitInfo::Kind::OutsideUnit) {
+                _activeUnitType = ActiveUnitType::MilitaryUnit;
+                _selectedMilitaryUnitIndex = gu.index;
+                _focusTarget = FocusTarget::SettlementSentry;
+                _activeViewMode = 1;
+                _isDragging = true;
+                _draggedOutsideUnitIndex = gu.globalUnitIndex;
+                _draggedCitizenIndex = -1;
+              } else {
+                _activeUnitType = ActiveUnitType::Citizen;
+                _selectedCitizenIndex = gu.index;
+                _focusTarget = FocusTarget::SettlementSentry;
+                _activeViewMode = 1;
+                _isDragging = true;
+                _draggedCitizenIndex = gu.index;
+                _draggedOutsideUnitIndex = -1;
+              }
+              _dragStartX = vx;
+              _dragStartY = vy;
+              _dragCurrentX = vx;
+              _dragCurrentY = vy;
+              return ScreenResult::Continue;
+            }
           }
         }
 
@@ -2427,7 +2430,8 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
           if (slot >= 0 && slot < 6) {
             _selectedCarrierSlot = slot;
             auto *ship = _gameState->getUnit(shipIdx);
-            if (ship && ship->cargoHold[slot] > 0) {
+            if (ship && slot < ship->getActiveCommodityHoldCount() &&
+                ship->cargoHold[slot] > 0) {
               _isDragging = true;
               _draggedCarrierSlot = slot;
               _draggedCarrierUnitIdx = shipIdx;
@@ -2442,8 +2446,11 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
             } else if (_gameData) {
               auto contained = MovementSystem::getContainedUnits(
                   *_gameState, *_gameData, shipIdx);
-              if (slot < static_cast<int>(contained.size())) {
-                int pUnitIdx = contained[slot];
+              const int activeHolds =
+                  ship ? ship->getActiveCommodityHoldCount() : 0;
+              const int pSlot = slot - activeHolds;
+              if (pSlot >= 0 && pSlot < static_cast<int>(contained.size())) {
+                int pUnitIdx = contained[pSlot];
                 MovementSystem::disembarkUnitFromShip(*_gameState, *_gameData,
                                                       pUnitIdx);
                 return ScreenResult::Continue;
@@ -2736,17 +2743,10 @@ ScreenResult ColonyScreen::handleClickWithoutDrag(int draggedCitizen,
   } else if (draggedOutsideUnit >= 0 && _gameState && _colonyIndex >= 0 &&
              _colonyIndex <
                  static_cast<int>(_gameState->getColonies().size())) {
-    const auto &col = _gameState->getColonies()[_colonyIndex];
-    auto militaryUnits = getColonyMilitaryUnitIndices(col);
     if (_focusTarget == FocusTarget::MilitaryTabUnit) {
       promptColonyUnitOrdersDialog(draggedOutsideUnit);
     } else if (_focusTarget == FocusTarget::SettlementSentry) {
-      if (militaryUnits.size() > 1) {
-        _selectedMilitaryUnitIndex =
-            (_selectedMilitaryUnitIndex + 1) % militaryUnits.size();
-      } else {
-        promptColonyUnitOrdersDialog(draggedOutsideUnit);
-      }
+      openOutsideUnitProfessionDialog(draggedOutsideUnit);
     }
   } else if (draggedCargo >= 0 && _gameState && _colonyIndex >= 0 &&
              _colonyIndex <
@@ -2941,7 +2941,9 @@ void ColonyScreen::render(SDL_Renderer *renderer) {
     } else if (_draggedCarrierSlot >= 0 && _draggedCarrierUnitIdx >= 0 &&
                _gameState) {
       const auto *carrier = _gameState->getUnit(_draggedCarrierUnitIdx);
-      if (carrier && carrier->cargoHold[_draggedCarrierSlot] > 0) {
+      if (carrier && _draggedCarrierSlot >= 0 &&
+          _draggedCarrierSlot < carrier->getActiveCommodityHoldCount() &&
+          carrier->cargoHold[_draggedCarrierSlot] > 0) {
         int cType = carrier->getCargoItem(_draggedCarrierSlot);
         int qty = carrier->cargoHold[_draggedCarrierSlot];
         spriteIdx = (qty >= 100) ? (22 + cType) : (38 + cType);
@@ -3395,6 +3397,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
   std::string soldierName = "Soldier";
   std::string scoutName = "Scout";
   std::string dragoonName = "Dragoon";
+  std::string missionaryName = "Missionary";
 
   std::string toolsName = "Tools";
   std::string musketsName = "Muskets";
@@ -3411,6 +3414,8 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       scoutName = p22->name;
     if (const auto *p23 = _gameData->getProfessionByIndex(23))
       dragoonName = p23->name;
+    if (const auto *p24 = _gameData->getProfessionByIndex(24))
+      missionaryName = p24->name;
 
     if (const auto *cTools = _gameData->getCargoByIndex(
             static_cast<int>(Colonize::CargoType::Tools)))
@@ -3489,13 +3494,25 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
     spec.options.push_back(opt);
   }
 
-  // Option 6: Footer with (F1 for Help) on right
+  // Optional Option 6: Missionary (only shown when Church/Cathedral is built and not Convert)
+  const bool showMissionary =
+      (colony.buildings.church >= 1 &&
+       currentProf != static_cast<uint8_t>(Colonize::Profession::IndianConvert));
+  if (showMissionary) {
+    DialogSpec::Option opt;
+    opt.text = missionaryName;
+    opt.enabled = true;
+    spec.options.push_back(opt);
+  }
+
+  // (More) Option cycling back to in-colony profession selection
+  const int moreOptionIndex = static_cast<int>(spec.options.size());
   {
     DialogSpec::Option opt;
-    opt.text = "";
+    opt.text = getLabel("CTITLE", 6, "(More)");
     opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
-    opt.enabled = false;
+    opt.enabled = true;
     spec.options.push_back(opt);
   }
 
@@ -3506,7 +3523,8 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
   dlg->useSmallFont(true);
   dlg->setSelectedIndex(0);
 
-  dlg->setOptionActivatedCallback([this, citizenIndex, pioneerTools](
+  dlg->setOptionActivatedCallback([this, citizenIndex, pioneerTools,
+                                   showMissionary, moreOptionIndex](
                                       Dialog & /*d*/, int optionIndex) {
     if (!_gameState || _colonyIndex < 0 ||
         _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
@@ -3519,9 +3537,19 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       return;
     }
 
+    if (optionIndex == moreOptionIndex) {
+      openSelectProfessionDialog(citizenIndex, 0);
+      return;
+    }
+
     if (optionIndex == 0) {
       // Stay at current assignment in colony
       _activeDialog.reset();
+      return;
+    }
+
+    if (!Colony::canRemoveColonistToBarrier(col)) {
+      promptKeepStockadeDialog();
       return;
     }
 
@@ -3540,6 +3568,8 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       Colony::equipScout(col, *_gameState, citizenIndex);
     } else if (optionIndex == 5) {
       Colony::armDragoon(col, *_gameState, citizenIndex);
+    } else if (showMissionary && optionIndex == 6) {
+      Colony::blessMissionary(col, *_gameState, citizenIndex);
     }
 
     auto outsideUnits = getColonyMilitaryUnitIndices(col);
@@ -3552,6 +3582,277 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       _selectedCitizenIndex = std::max(0, static_cast<int>(col.population) - 1);
     }
 
+    _activeDialog.reset();
+  });
+
+  _activeDialog = std::move(dlg);
+}
+
+std::string ColonyScreen::getOutsideUnitRoleName(uint8_t unitType) const {
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get()
+                : (_gameState ? _gameState->getGameData() : nullptr);
+  if (!gd) {
+    return "Colonist";
+  }
+  switch (static_cast<Colonize::UnitType>(unitType)) {
+  case Colonize::UnitType::Colonist:
+    if (const auto *p = gd->getProfessionByIndex(19))
+      return p->name;
+    return "Colonist";
+  case Colonize::UnitType::Pioneer:
+    if (const auto *p = gd->getProfessionByIndex(20))
+      return p->name;
+    return "Pioneer";
+  case Colonize::UnitType::Soldier:
+    if (const auto *p = gd->getProfessionByIndex(21))
+      return p->name;
+    return "Soldier";
+  case Colonize::UnitType::Scout:
+    if (const auto *p = gd->getProfessionByIndex(22))
+      return p->name;
+    return "Scout";
+  case Colonize::UnitType::Dragoon:
+    if (const auto *p = gd->getProfessionByIndex(23))
+      return p->name;
+    return "Dragoon";
+  case Colonize::UnitType::Missionary:
+    if (const auto *p = gd->getProfessionByIndex(24))
+      return p->name;
+    return "Missionary";
+  default:
+    if (const auto *uInfo = gd->getUnitByIndex(unitType)) {
+      if (!uInfo->name.empty()) {
+        return uInfo->name;
+      }
+    }
+    return "Colonist";
+  }
+}
+
+void ColonyScreen::openOutsideUnitProfessionDialog(int unitIndex) {
+  if (!_gameState || _colonyIndex < 0 ||
+      _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+    return;
+  }
+  const auto &colony = _gameState->getColonies()[_colonyIndex];
+  const auto *u = _gameState->getUnit(unitIndex);
+  if (!u || u->type == 0xFF || !isBarrierSentryEligible(u->type)) {
+    return;
+  }
+
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get() : _gameState->getGameData();
+
+  std::string expertTitle = "Free Colonists";
+  std::string currentRoleName = getOutsideUnitRoleName(u->type);
+  std::string colonistName = "Colonist";
+  std::string pioneerName = "Pioneer";
+  std::string soldierName = "Soldier";
+  std::string scoutName = "Scout";
+  std::string dragoonName = "Dragoon";
+  std::string missionaryName = "Missionary";
+  std::string toolsName = "Tools";
+  std::string musketsName = "Muskets";
+  std::string horsesName = "Horses";
+  std::string churchName = getBuildingName(37);
+  if (churchName.empty() || churchName == "Nothing") {
+    churchName = "Church";
+  }
+
+  if (gd) {
+    if (const auto *p19 = gd->getProfessionByIndex(19))
+      colonistName = p19->name;
+    if (const auto *p20 = gd->getProfessionByIndex(20))
+      pioneerName = p20->name;
+    if (const auto *p21 = gd->getProfessionByIndex(21))
+      soldierName = p21->name;
+    if (const auto *p22 = gd->getProfessionByIndex(22))
+      scoutName = p22->name;
+    if (const auto *p23 = gd->getProfessionByIndex(23))
+      dragoonName = p23->name;
+    if (const auto *p24 = gd->getProfessionByIndex(24))
+      missionaryName = p24->name;
+
+    if (const auto *cTools =
+            gd->getCargoByIndex(static_cast<int>(Colonize::CargoType::Tools)))
+      toolsName = cTools->name;
+    if (const auto *cMuskets =
+            gd->getCargoByIndex(static_cast<int>(Colonize::CargoType::Muskets)))
+      musketsName = cMuskets->name;
+    if (const auto *cHorses =
+            gd->getCargoByIndex(static_cast<int>(Colonize::CargoType::Horses)))
+      horsesName = cHorses->name;
+
+    int profLookup = (u->profession == 28 || u->profession == 255) ? 19 : u->profession;
+    if (const auto *pInfo = gd->getProfessionByIndex(profLookup)) {
+      if (!pInfo->expertTitle.empty()) {
+        expertTitle = pInfo->expertTitle;
+      }
+    }
+  }
+
+  std::string titlePrefix = getLabel("CTITLE", 8, "Select a Profession for");
+  if (!titlePrefix.empty() && titlePrefix.back() != ' ') {
+    titlePrefix += " ";
+  }
+  std::string dialogTitle =
+      titlePrefix + expertTitle + " (" + currentRoleName + "):";
+
+  DialogSpec spec;
+  spec.name = "SELECT_OUTSIDE_PROFESSION";
+  spec.lines.push_back(dialogTitle);
+  spec.smallFont = true;
+  spec.width = 194;
+
+  const auto held = Colony::getUnitHeldEquipment(*u);
+  const int availTools =
+      colony.stock[static_cast<int>(Colonize::CargoType::Tools)] + held.tools;
+  const int pioneerTools = std::min(100, (availTools / 20) * 20);
+
+  // Option 0: Colonist
+  {
+    DialogSpec::Option opt;
+    opt.text = colonistName;
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Colonist);
+    spec.options.push_back(opt);
+  }
+
+  // Option 1: Pioneer
+  {
+    DialogSpec::Option opt;
+    opt.text = pioneerName;
+    if (pioneerTools >= 20) {
+      opt.rightText =
+          "(" + std::to_string(pioneerTools) + " " + toolsName + ")";
+    } else {
+      opt.rightText = "(100 " + toolsName + ")";
+    }
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Pioneer);
+    spec.options.push_back(opt);
+  }
+
+  // Option 2: Soldier
+  {
+    DialogSpec::Option opt;
+    opt.text = soldierName;
+    opt.rightText = "(50 " + musketsName + ")";
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Soldier);
+    spec.options.push_back(opt);
+  }
+
+  // Option 3: Scout
+  {
+    DialogSpec::Option opt;
+    opt.text = scoutName;
+    opt.rightText = "(50 " + horsesName + ")";
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Scout);
+    spec.options.push_back(opt);
+  }
+
+  // Option 4: Dragoon
+  {
+    DialogSpec::Option opt;
+    opt.text = dragoonName;
+    opt.rightText = "(50 " + musketsName + ") (50 " + horsesName + ")";
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Dragoon);
+    spec.options.push_back(opt);
+  }
+
+  // Option 5: Missionary (requires Church or Cathedral)
+  {
+    DialogSpec::Option opt;
+    opt.text = missionaryName;
+    if (colony.buildings.church < 1 &&
+        static_cast<Colonize::UnitType>(u->type) !=
+            Colonize::UnitType::Missionary) {
+      opt.rightText = "(" + churchName + ")";
+    }
+    opt.enabled = Colony::canChangeOutsideUnitProfession(
+        colony, *_gameState, unitIndex, Colonize::UnitType::Missionary);
+    spec.options.push_back(opt);
+  }
+
+  // Option 6: (More) switches to in-colony profession selection
+  {
+    DialogSpec::Option opt;
+    opt.text = getLabel("CTITLE", 6, "(More)");
+    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
+    opt.enabled = Colony::canAddUnitToColony(colony, unitIndex, *_gameState);
+    spec.options.push_back(opt);
+  }
+
+  int defaultIdx = 0;
+  switch (static_cast<Colonize::UnitType>(u->type)) {
+  case Colonize::UnitType::Pioneer:
+    defaultIdx = 1;
+    break;
+  case Colonize::UnitType::Soldier:
+  case Colonize::UnitType::ContinentalArmy:
+  case Colonize::UnitType::ToryRegular:
+    defaultIdx = 2;
+    break;
+  case Colonize::UnitType::Scout:
+    defaultIdx = 3;
+    break;
+  case Colonize::UnitType::Dragoon:
+  case Colonize::UnitType::ContinentalCavalry:
+  case Colonize::UnitType::ToryCavalry:
+    defaultIdx = 4;
+    break;
+  case Colonize::UnitType::Missionary:
+    defaultIdx = 5;
+    break;
+  case Colonize::UnitType::Colonist:
+  default:
+    defaultIdx = 0;
+    break;
+  }
+
+  spec.defaultOption = defaultIdx + 1;
+
+  auto dlg = std::make_unique<Dialog>(spec);
+  dlg->useSmallFont(true);
+  dlg->setSelectedIndex(defaultIdx);
+
+  dlg->setOptionActivatedCallback([this, unitIndex, pioneerTools](
+                                      Dialog & /*d*/, int optionIndex) {
+    if (!_gameState || _colonyIndex < 0 ||
+        _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+      _activeDialog.reset();
+      return;
+    }
+    if (optionIndex == 6) {
+      openSelectProfessionDialogForOutsideUnit(unitIndex, 0);
+      return;
+    }
+    auto &col = _gameState->getColonies()[_colonyIndex];
+    static constexpr Colonize::UnitType kTargetTypes[] = {
+        Colonize::UnitType::Colonist, Colonize::UnitType::Pioneer,
+        Colonize::UnitType::Soldier,  Colonize::UnitType::Scout,
+        Colonize::UnitType::Dragoon,  Colonize::UnitType::Missionary,
+    };
+    if (optionIndex >= 0 && optionIndex < 6) {
+      Colony::changeOutsideUnitProfession(col, *_gameState, unitIndex,
+                                          kTargetTypes[optionIndex],
+                                          pioneerTools);
+      auto outsideUnits = getColonyMilitaryUnitIndices(col);
+      _activeUnitType = ActiveUnitType::MilitaryUnit;
+      _focusTarget = FocusTarget::SettlementSentry;
+      _activeViewMode = 1;
+      for (size_t i = 0; i < outsideUnits.size(); ++i) {
+        if (outsideUnits[i] == unitIndex) {
+          _selectedMilitaryUnitIndex = static_cast<int>(i);
+          break;
+        }
+      }
+    }
     _activeDialog.reset();
   });
 
@@ -3630,8 +3931,8 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
   Colony::getOffsetFromTileIndex(offsetIdx, dx, dy);
   int tx = col.x + dx;
   int ty = col.y + dy;
-  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
-      ty >= Colonize::MAP_HEIGHT) {
+  if (!_gameState || tx < 0 || tx >= _gameState->getMapWidth() || ty < 0 ||
+      ty >= _gameState->getMapHeight()) {
     return false;
   }
 
@@ -3823,29 +4124,62 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
 }
 
 void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
+  openInColonyProfessionDialog(citizenIndex, -1, page);
+}
+
+void ColonyScreen::openSelectProfessionDialogForOutsideUnit(int unitIndex,
+                                                            int page) {
+  openInColonyProfessionDialog(-1, unitIndex, page);
+}
+
+void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
+                                                int outsideUnitIndex,
+                                                int page) {
   if (!_gameState || _colonyIndex < 0 ||
       _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
     return;
   }
   auto &colony = _gameState->getColonies()[_colonyIndex];
-  if (citizenIndex < 0 || citizenIndex >= static_cast<int>(colony.population)) {
-    return;
+  const bool isOutsideUnit = (outsideUnitIndex >= 0);
+
+  uint8_t currentProf = 19;
+  uint8_t currentOcc = 19;
+  std::string currentOccName = "Colonist";
+
+  if (isOutsideUnit) {
+    const auto *u = _gameState->getUnit(outsideUnitIndex);
+    if (!u || u->type == 0xFF || !isBarrierSentryEligible(u->type) ||
+        !Colony::canAddUnitToColony(colony, outsideUnitIndex, *_gameState)) {
+      return;
+    }
+    currentProf = (u->profession == 28 || u->profession == 255) ? 19
+                                                                : u->profession;
+    currentOccName = getOutsideUnitRoleName(u->type);
+  } else {
+    if (citizenIndex < 0 ||
+        citizenIndex >= static_cast<int>(colony.population)) {
+      return;
+    }
+    currentProf = colony.profession[citizenIndex];
+    currentOcc = colony.occupation[citizenIndex];
   }
 
-  uint8_t currentProf = colony.profession[citizenIndex];
-  uint8_t currentOcc = colony.occupation[citizenIndex];
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get() : _gameState->getGameData();
 
   std::string expertTitle = "Free Colonists";
-  std::string currentOccName = "Colonist";
-  if (_gameData) {
-    if (const auto *pInfo = _gameData->getProfessionByIndex(currentProf)) {
+  if (gd) {
+    int profLookup = (currentProf == 28 || currentProf == 255) ? 19 : currentProf;
+    if (const auto *pInfo = gd->getProfessionByIndex(profLookup)) {
       if (!pInfo->expertTitle.empty()) {
         expertTitle = pInfo->expertTitle;
       }
     }
-    if (const auto *occInfo = _gameData->getProfessionByIndex(currentOcc)) {
-      if (!occInfo->name.empty()) {
-        currentOccName = occInfo->name;
+    if (!isOutsideUnit) {
+      if (const auto *occInfo = gd->getProfessionByIndex(currentOcc)) {
+        if (!occInfo->name.empty()) {
+          currentOccName = occInfo->name;
+        }
       }
     }
   }
@@ -3865,10 +4199,12 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
 
   // Check if citizen is working an outdoor tile currently
   int currentWorkedTile = -1;
-  for (int t = 0; t < 8; ++t) {
-    if (colony.tiles[t] == citizenIndex) {
-      currentWorkedTile = t;
-      break;
+  if (!isOutsideUnit) {
+    for (int t = 0; t < 8; ++t) {
+      if (colony.tiles[t] == citizenIndex) {
+        currentWorkedTile = t;
+        break;
+      }
     }
   }
 
@@ -3883,15 +4219,15 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
   for (uint8_t job = 0; job <= 8; ++job) {
     std::string jobName;
     std::string cargoName;
-    if (_gameData) {
-      if (const auto *pInfo = _gameData->getProfessionByIndex(job)) {
+    if (gd) {
+      if (const auto *pInfo = gd->getProfessionByIndex(job)) {
         jobName = pInfo->name;
       }
       Colonize::CargoType cType = Colony::getCargoForJob(job);
       if (job == 8) {
         cargoName = getLabel("LABELS", 0, "Fish");
       } else if (const auto *cInfo =
-                     _gameData->getCargoByIndex(static_cast<int>(cType))) {
+                     gd->getCargoByIndex(static_cast<int>(cType))) {
         cargoName = cInfo->name;
       }
     }
@@ -3903,13 +4239,13 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
     if (currentWorkedTile >= 0) {
       currentYield = Colony::calculatePotentialWorkedTileYield(
                          colony, currentWorkedTile, job, currentProf,
-                         *_gameState, _gameData.get())
+                         *_gameState, gd)
                          .count;
     }
     int maxYield = 0;
     for (int t = 0; t < 8; ++t) {
       int ty = Colony::calculatePotentialWorkedTileYield(
-                   colony, t, job, currentProf, *_gameState, _gameData.get())
+                   colony, t, job, currentProf, *_gameState, gd)
                    .count;
       maxYield = std::max(maxYield, ty);
     }
@@ -3941,12 +4277,12 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
       continue;
     std::string jobName;
     std::string cargoName;
-    if (_gameData) {
-      if (const auto *pInfo = _gameData->getProfessionByIndex(ind.occupation)) {
+    if (gd) {
+      if (const auto *pInfo = gd->getProfessionByIndex(ind.occupation)) {
         jobName = pInfo->name;
       }
       if (ind.cargoIndex >= 0) {
-        if (const auto *cInfo = _gameData->getCargoByIndex(ind.cargoIndex)) {
+        if (const auto *cInfo = gd->getCargoByIndex(ind.cargoIndex)) {
           cargoName = cInfo->name;
         }
       }
@@ -3956,56 +4292,47 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
       right = "";
     } else {
       int prod = Colony::calculateIndoorWorkerProduction(
-          colony, ind.occupation, currentProf, *_gameState, _gameData.get());
+          colony, ind.occupation, currentProf, *_gameState, gd);
       right = std::to_string(prod) + " " + cargoName;
     }
     allJobs.push_back({ind.occupation, jobName, right});
   }
 
   constexpr size_t kMaxJobsPerPage = 16;
-  bool needsPagination = (allJobs.size() > kMaxJobsPerPage);
+  const size_t startIdx =
+      static_cast<size_t>(std::max(0, page)) * kMaxJobsPerPage;
+  const size_t endIdx = std::min(allJobs.size(), startIdx + kMaxJobsPerPage);
+  const bool hasNextInColonyPage = (endIdx < allJobs.size());
 
   struct DisplayedOption {
     uint8_t occupation;
     bool isMore = false;
-    bool isPrev = false;
   };
   std::vector<DisplayedOption> dispOptions;
 
-  size_t startIdx = (needsPagination && page > 0) ? kMaxJobsPerPage : 0;
-  size_t endIdx = (needsPagination && page == 0)
-                      ? std::min(allJobs.size(), kMaxJobsPerPage)
-                      : allJobs.size();
-
   int defaultIdx = 0;
+  const uint8_t matchTarget = isOutsideUnit ? currentProf : currentOcc;
   for (size_t i = startIdx; i < endIdx; ++i) {
     DialogSpec::Option opt;
     opt.text = allJobs[i].name;
     opt.rightText = allJobs[i].rightText;
     spec.options.push_back(opt);
-    dispOptions.push_back({allJobs[i].occupation, false, false});
+    dispOptions.push_back({allJobs[i].occupation, false});
 
-    if (allJobs[i].occupation == currentOcc) {
+    if (allJobs[i].occupation == matchTarget) {
       defaultIdx = static_cast<int>(dispOptions.size() - 1);
     }
   }
 
-  if (needsPagination) {
-    if (page == 0) {
-      DialogSpec::Option opt;
-      opt.text = getLabel("CTITLE", 6, "(More)");
-      opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
-      opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
-      spec.options.push_back(opt);
-      dispOptions.push_back({255, true, false});
-    } else {
-      DialogSpec::Option opt;
-      opt.text = "(Previous)";
-      opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
-      opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
-      spec.options.push_back(opt);
-      dispOptions.push_back({255, false, true});
-    }
+  // Always include (More) to continue to next page or cycle to outside professions
+  {
+    DialogSpec::Option opt;
+    opt.text = getLabel("CTITLE", 6, "(More)");
+    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
+    opt.enabled = true;
+    spec.options.push_back(opt);
+    dispOptions.push_back({255, true});
   }
 
   spec.defaultOption = defaultIdx + 1;
@@ -4014,33 +4341,139 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
   dlg->useSmallFont(true);
   dlg->setSelectedIndex(defaultIdx);
 
-  dlg->setOptionActivatedCallback([this, citizenIndex, dispOptions,
-                                   page](Dialog & /*d*/, int optionIndex) {
+  dlg->setOptionActivatedCallback([this, citizenIndex, outsideUnitIndex,
+                                   dispOptions, page, hasNextInColonyPage](
+                                      Dialog & /*d*/, int optionIndex) {
     if (optionIndex < 0 ||
         optionIndex >= static_cast<int>(dispOptions.size())) {
       return;
     }
     const auto &opt = dispOptions[optionIndex];
     if (opt.isMore) {
-      openSelectProfessionDialog(citizenIndex, page + 1);
-      return;
-    }
-    if (opt.isPrev) {
-      openSelectProfessionDialog(citizenIndex, page - 1);
+      if (hasNextInColonyPage) {
+        openInColonyProfessionDialog(citizenIndex, outsideUnitIndex, page + 1);
+      } else if (outsideUnitIndex >= 0) {
+        openOutsideUnitProfessionDialog(outsideUnitIndex);
+      } else {
+        openBarrierProfessionDialog(citizenIndex);
+      }
       return;
     }
 
     if (!_gameState || _colonyIndex < 0 ||
         _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
+      _activeDialog.reset();
       return;
     }
     auto &colony = _gameState->getColonies()[_colonyIndex];
-    if (citizenIndex < 0 ||
-        citizenIndex >= static_cast<int>(colony.population)) {
+    const Colonize::GameData *gdLocal =
+        _gameData ? _gameData.get() : _gameState->getGameData();
+    uint8_t selectedJob = opt.occupation;
+
+    auto findBestUnworkedTile = [&](uint8_t jobForYield, uint8_t workerProf,
+                                    bool waterOnly) -> int {
+      int bestTile = -1;
+      int bestYield = -1;
+      const bool hasExemption =
+          (_gameState->hasFoundingFather(
+               colony.nation, Colonize::FoundingFatherId::PeterMinuit) ||
+           _gameState->hasFoundingFather(
+               colony.nation, Colonize::FoundingFatherId::PaulRevere));
+      for (int t = 0; t < 8; ++t) {
+        if (colony.tiles[t] != -1) {
+          continue;
+        }
+        int tdx = 0, tdy = 0;
+        Colony::getOffsetFromTileIndex(t, tdx, tdy);
+        int tx = colony.x + tdx;
+        int ty = colony.y + tdy;
+        if (waterOnly) {
+          uint8_t tl0 = _gameState->getTile(0, tx, ty).full;
+          if ((tl0 & Colonize::TerrainFeature::Sea) !=
+              Colonize::TerrainFeature::Sea) {
+            continue;
+          }
+        }
+        if (!hasExemption && tx >= 0 && tx < _gameState->getMapWidth() &&
+            ty >= 0 && ty < _gameState->getMapHeight()) {
+          const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
+          const int owner = (l2 >> 4) & 0x0F;
+          if (owner >= 4 && owner <= 11) {
+            continue;
+          }
+        }
+        int yCount = Colony::calculatePotentialWorkedTileYield(
+                         colony, t, jobForYield, workerProf, *_gameState,
+                         gdLocal)
+                         .count;
+        if (yCount > bestYield) {
+          bestYield = yCount;
+          bestTile = t;
+        }
+      }
+      return bestTile;
+    };
+
+    if (outsideUnitIndex >= 0) {
+      const auto *u = _gameState->getUnit(outsideUnitIndex);
+      if (!u || !Colony::canAddUnitToColony(colony, outsideUnitIndex,
+                                            *_gameState)) {
+        _activeDialog.reset();
+        return;
+      }
+      uint8_t unitProf =
+          (u->profession == 28 || u->profession == 255) ? 19 : u->profession;
+      if (selectedJob <= 8) {
+        int chosenTile = (selectedJob == 8)
+                             ? findBestUnworkedTile(8, unitProf, true)
+                             : findBestUnworkedTile(selectedJob, unitProf, false);
+        if (chosenTile < 0 && selectedJob == 8) {
+          chosenTile = findBestUnworkedTile(8, unitProf, false);
+        }
+        if (chosenTile < 0) {
+          _activeDialog.reset();
+          return;
+        }
+        int newIdx =
+            Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
+        if (newIdx < 0) {
+          _activeDialog.reset();
+          return;
+        }
+        Colony::assignToTile(colony, chosenTile, newIdx, *_gameState, gdLocal);
+        int cIdxDx = 0, cIdxDy = 0;
+        Colony::getOffsetFromTileIndex(chosenTile, cIdxDx, cIdxDy);
+        uint8_t cl0 = _gameState->getTile(0, colony.x + cIdxDx, colony.y + cIdxDy).full;
+        if ((cl0 & Colonize::TerrainFeature::Sea) ==
+            Colonize::TerrainFeature::Sea) {
+          colony.occupation[newIdx] = 8;
+        } else {
+          colony.occupation[newIdx] = selectedJob;
+        }
+        _selectedCitizenIndex = newIdx;
+        _focusTarget = FocusTarget::MiniMapTile;
+      } else {
+        int newIdx =
+            Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
+        if (newIdx < 0) {
+          _activeDialog.reset();
+          return;
+        }
+        Colony::assignToBuilding(colony, newIdx, selectedJob);
+        _selectedCitizenIndex = newIdx;
+        _focusTarget = FocusTarget::SettlementBuilding;
+      }
+      _activeUnitType = ActiveUnitType::Citizen;
+      _activeDialog.reset();
       return;
     }
 
-    uint8_t selectedJob = opt.occupation;
+    if (citizenIndex < 0 ||
+        citizenIndex >= static_cast<int>(colony.population)) {
+      _activeDialog.reset();
+      return;
+    }
+
     if (selectedJob <= 8) {
       // Raw resource producing job
       int currentTile = -1;
@@ -4064,33 +4497,11 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
           colony.occupation[citizenIndex] =
               8; // Colonist assigned to a sea/lake tile must be a fisherman
         } else if (selectedJob == 8) {
-          int bestWaterTile = -1;
-          int bestYield = -1;
-          for (int t = 0; t < 8; ++t) {
-            if (colony.tiles[t] == -1) {
-              int tdx = 0, tdy = 0;
-              Colony::getOffsetFromTileIndex(t, tdx, tdy);
-              uint8_t tl0 =
-                  _gameState
-                      ? _gameState->getTile(0, colony.x + tdx, colony.y + tdy)
-                            .full
-                      : 0;
-              if ((tl0 & Colonize::TerrainFeature::Sea) ==
-                  Colonize::TerrainFeature::Sea) {
-                int yCount = Colony::calculatePotentialWorkedTileYield(
-                                 colony, t, 8, colony.profession[citizenIndex],
-                                 *_gameState, _gameData.get())
-                                 .count;
-                if (yCount > bestYield) {
-                  bestYield = yCount;
-                  bestWaterTile = t;
-                }
-              }
-            }
-          }
+          int bestWaterTile = findBestUnworkedTile(
+              8, colony.profession[citizenIndex], true);
           if (bestWaterTile >= 0) {
             Colony::assignToTile(colony, bestWaterTile, citizenIndex,
-                                 *_gameState, _gameData.get());
+                                 *_gameState, gdLocal);
           } else {
             colony.occupation[citizenIndex] = selectedJob;
           }
@@ -4100,44 +4511,11 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
         _focusTarget = FocusTarget::MiniMapTile;
       } else {
         // Colonist moves to best unworked tile or first available unworked tile
-        int bestTile = -1;
-        int bestYield = -1;
-        const bool hasExemption =
-            (_gameState &&
-             (_gameState->hasFoundingFather(
-                  colony.nation, Colonize::FoundingFatherId::PeterMinuit) ||
-              _gameState->hasFoundingFather(
-                  colony.nation, Colonize::FoundingFatherId::PaulRevere)));
-        for (int t = 0; t < 8; ++t) {
-          if (colony.tiles[t] == -1) {
-            if (!hasExemption && _gameState) {
-              int tdx = 0, tdy = 0;
-              Colony::getOffsetFromTileIndex(t, tdx, tdy);
-              int tx = colony.x + tdx;
-              int ty = colony.y + tdy;
-              if (tx >= 0 && tx < Colonize::MAP_WIDTH && ty >= 0 &&
-                  ty < Colonize::MAP_HEIGHT) {
-                const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
-                const int owner = (l2 >> 4) & 0x0F;
-                if (owner >= 4 && owner <= 11) {
-                  continue;
-                }
-              }
-            }
-            int yCount =
-                Colony::calculatePotentialWorkedTileYield(
-                    colony, t, selectedJob, colony.profession[citizenIndex],
-                    *_gameState, _gameData.get())
-                    .count;
-            if (yCount > bestYield) {
-              bestYield = yCount;
-              bestTile = t;
-            }
-          }
-        }
+        int bestTile = findBestUnworkedTile(
+            selectedJob, colony.profession[citizenIndex], false);
         if (bestTile >= 0) {
           Colony::assignToTile(colony, bestTile, citizenIndex, *_gameState,
-                               _gameData.get());
+                               gdLocal);
           colony.occupation[citizenIndex] = selectedJob;
           _focusTarget = FocusTarget::MiniMapTile;
         } else {
@@ -4157,6 +4535,7 @@ void ColonyScreen::openSelectProfessionDialog(int citizenIndex, int page) {
     }
     _selectedCitizenIndex = citizenIndex;
     _activeUnitType = ActiveUnitType::Citizen;
+    _activeDialog.reset();
   });
 
   _activeDialog = std::move(dlg);

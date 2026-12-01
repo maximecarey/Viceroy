@@ -87,6 +87,7 @@ public:
      * Check if a unit has any remaining movement sub-points left this turn.
      */
     static bool hasMovesRemaining(const Colonize::GameData& gameData, const Colonize::UnitData& unit);
+    static bool hasMovesRemaining(const Colonize::GameData& gameData, const Colonize::UnitData& unit, const GameState& state);
 
     /**
      * Calculate movement sub-point cost to enter destination tile (toX, toY) from (fromX, fromY).
@@ -159,7 +160,8 @@ public:
 
     /**
      * Board a unit onto a friendly naval transport ship.
-     * Updates transport chains, holdsOccupied, and sets unit to sentry.
+     * Updates transport chains while keeping holdsOccupied strictly for commodity holds,
+     * and sets unit to sentry.
      */
     static bool boardUnitOntoShip(
         GameState& state,
@@ -171,7 +173,7 @@ public:
     /**
      * Disembark a unit from its carrier ship onto destination tile (toX, toY).
      * If toX, toY < 0, unit remains at ship's current position.
-     * Clears transport chain links, decrements holdsOccupied, and resets unit order.
+     * Clears transport chain links and resets unit order without disturbing commodity holdsOccupied.
      */
     static bool disembarkUnitFromShip(
         GameState& state,
@@ -179,6 +181,14 @@ public:
         int cargoUnitIdx,
         int toX = -1,
         int toY = -1
+    );
+
+    /**
+     * Unlink a unit from any cargo/dock doubly-linked transportChain list.
+     */
+    static void unlinkUnitFromTransportChain(
+        GameState& state,
+        int unitIdx
     );
 
     /**
@@ -250,7 +260,17 @@ public:
     );
 
     /**
-     * Recalculate holdsOccupied from cargo holds and boarded passengers.
+     * Get total cargo holds currently occupied (active commodity slots + boarded passenger slots).
+     */
+    static int getTotalUsedHolds(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex
+    );
+
+    /**
+     * Recalculate holdsOccupied strictly from active commodity cargo holds (DOS parity:
+     * passengers occupy capacity via transportChain without incrementing holdsOccupied).
      */
     static void recalculateHoldsOccupied(
         GameState& state,

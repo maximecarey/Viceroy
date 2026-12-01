@@ -49,7 +49,7 @@ bool FogOfWarSystem::isTileVisible(
     int playerNation,
     int x, int y
 ) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     if (playerNation < 0 || playerNation >= Colonize::NUM_NATIONS) {
@@ -66,7 +66,7 @@ bool FogOfWarSystem::revealTile(
     int playerNation,
     int x, int y
 ) {
-    if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
         return false;
     }
     if (playerNation < 0 || playerNation >= Colonize::NUM_NATIONS) {
@@ -107,7 +107,7 @@ bool FogOfWarSystem::revealTilesAround(
             const int tx = unit->x + dx;
             const int ty = unit->y + dy;
 
-            if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 || ty >= Colonize::MAP_HEIGHT) {
+            if (tx < 0 || tx >= state.getMapWidth() || ty < 0 || ty >= state.getMapHeight()) {
                 continue;
             }
 
@@ -130,7 +130,7 @@ bool FogOfWarSystem::revealTilesAround(
                                 if (adx == 0 && ady == 0) continue;
                                 const int atx = tx + adx;
                                 const int aty = ty + ady;
-                                if (atx >= 0 && atx < Colonize::MAP_WIDTH && aty >= 0 && aty < Colonize::MAP_HEIGHT) {
+                                if (atx >= 0 && atx < state.getMapWidth() && aty >= 0 && aty < state.getMapHeight()) {
                                     const auto at0 = state.getTile(0, atx, aty);
                                     if ((at0.full & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) {
                                         isCoastal = true;

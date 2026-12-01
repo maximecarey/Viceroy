@@ -254,6 +254,20 @@ void test_colony_founding_execution() {
     assert(col.buildings.rumDistillersHouse == 1);
     assert(col.buildings.furTradersHouse == 1);
 
+    // Partially depleted Pioneer (60 tools remaining) deposits 60 Tools
+    Colonize::UnitData partialPioneer{};
+    partialPioneer.x = 10;
+    partialPioneer.y = 10;
+    partialPioneer.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    partialPioneer.owner = 0;
+    partialPioneer.setPioneerTools(60);
+    partialPioneer.transportChain.prevUnitIdx = -1;
+    partialPioneer.transportChain.nextUnitIdx = -1;
+    const int partialIdx = state->addUnit(partialPioneer);
+    int partialColIdx = UnitActionSystem::executeFoundColony(*state, partialIdx, "Plymouth", &gameData);
+    assert(partialColIdx >= 0);
+    assert(state->getColonies()[partialColIdx].stock[static_cast<int>(Colonize::CargoType::Tools)] == 60);
+
     std::cout << "  -> Passed!" << std::endl;
 }
 
@@ -851,16 +865,24 @@ void test_colonist_profession_selection_menu() {
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
 
-    // A colony with <= 16 built jobs (Isabella has 16 jobs: 9 outdoor + 7 default indoor)
-    // must NOT display (More) or (Previous) since it does not make the messagebox taller than the screen
+    // Every page of SELECT_PROFESSION ends with an interactive "(More)" option to cycle to next page or out-of-colony professions
     const auto& initialOptions = colonyScreen.getActiveDialog()->getOptions();
-    assert(initialOptions.size() == 16);
-    for (const auto& opt : initialOptions) {
-        assert(opt.text != "(More)");
-        assert(opt.text != "(Previous)");
-    }
+    assert(initialOptions.size() == 17);
+    assert(initialOptions[16].text == "(More)");
+    assert(initialOptions[16].rightText == "(F1 for Help)");
+    assert(initialOptions[16].enabled == true);
 
-    // Now test pagination when a colony has more than 16 built jobs (e.g. 19 jobs)
+    // On a colony with 16 built jobs (1 page), activating (More) cycles to SELECT_BARRIER_PROFESSION and back
+    colonyScreen.getActiveDialog()->activateOption(16);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->getName() == "SELECT_BARRIER_PROFESSION");
+    assert(colonyScreen.getActiveDialog()->getOptions().back().text == "(More)");
+    colonyScreen.getActiveDialog()->activateOption(static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
+    assert(colonyScreen.getActiveDialog()->getOptions().size() == 17);
+
+    // Now test multi-page pagination when a colony has more than 16 built jobs (e.g. 19 jobs)
     auto& liveCol = state->getColonies()[0];
     liveCol.buildings.church = 1;
     liveCol.buildings.armory = 1;
@@ -876,19 +898,26 @@ void test_colonist_profession_selection_menu() {
     assert(paginatedPage0[16].text == "(More)");
     assert(paginatedPage0[16].rightText == "(F1 for Help)");
 
-    // Activating (More) replaces messagebox content with remaining jobs list and (Previous) in footer
+    // Activating (More) advances to page 1 (3 remaining jobs + (More) = 4 options)
     colonyScreen.getActiveDialog()->activateOption(16);
     assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
     assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
     const auto& paginatedPage1 = colonyScreen.getActiveDialog()->getOptions();
-    // Remaining jobs: 19 - 16 = 3 jobs + 1 footer option ((Previous)) = 4 options
     assert(paginatedPage1.size() == 4);
-    assert(paginatedPage1.back().text == "(Previous)");
+    assert(paginatedPage1.back().text == "(More)");
     assert(paginatedPage1.back().rightText == "(F1 for Help)");
 
-    // Activating (Previous) goes back to previous page
+    // Activating (More) on the final in-colony page cycles into SELECT_BARRIER_PROFESSION
     colonyScreen.getActiveDialog()->activateOption(3);
     assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->getName() == "SELECT_BARRIER_PROFESSION");
+    assert(colonyScreen.getActiveDialog()->getOptions().back().text == "(More)");
+
+    // Activating (More) on SELECT_BARRIER_PROFESSION cycles back to SELECT_PROFESSION Page 0
+    colonyScreen.getActiveDialog()->activateOption(static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    assert(colonyScreen.getActiveDialog() != nullptr);
+    assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
     assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
     assert(colonyScreen.getActiveDialog()->getOptions().size() == 17);
     assert(colonyScreen.getActiveDialog()->getOptions()[16].text == "(More)");
@@ -1361,19 +1390,20 @@ void test_colony_cargo_drag_and_transfer() {
     assert(!ok); // Rejected: no available space
     assert(colRef.stock[0] == 150); // Unchanged
 
-    // Unload slot 0 (Cotton 44)
+    // Unload slot 0 (Cotton 44) -> compacts remaining hold (Lumber 100) into slot 0
     ok = Colony::unloadCargoFromCarrier(colRef, state, privIdx, 0, &gameData);
     assert(ok);
     assert(colRef.stock[3] == 44); // Restored
-    assert(state.getUnits()[privIdx].cargoHold[0] == 0);
+    assert(state.getUnits()[privIdx].getCargoItem(0) == 5);
+    assert(state.getUnits()[privIdx].cargoHold[0] == 100);
     assert(state.getUnits()[privIdx].holdsOccupied == 1);
 
-    // Transfer Food (150 units) into Privateer: fills 1 hold with max 100
+    // Transfer Food (150 units) into Privateer: fills slot 1 with max 100
     ok = Colony::transferCargoToCarrier(colRef, state, 0, privIdx, -1, &gameData);
     assert(ok);
     assert(colRef.stock[0] == 50); // 150 - 100 = 50 left
-    assert(state.getUnits()[privIdx].getCargoItem(0) == 0);
-    assert(state.getUnits()[privIdx].cargoHold[0] == 100);
+    assert(state.getUnits()[privIdx].getCargoItem(1) == 0);
+    assert(state.getUnits()[privIdx].cargoHold[1] == 100);
     assert(state.getUnits()[privIdx].holdsOccupied == 2);
 
     // Add Wagon Train (capacity 2) docked at colony
@@ -1832,8 +1862,9 @@ static void test_barrier_profession_selection_dialog() {
     assert(opts[5].rightText.find("50") != std::string::npos);
     assert(opts[5].enabled == false); // Muskets < 50
 
+    assert(opts[6].text == "(More)");
     assert(opts[6].rightText.find("F1 for Help") != std::string::npos);
-    assert(opts[6].enabled == false);
+    assert(opts[6].enabled == true);
 
     // Test Option 0: Choosing Carpenter keeps citizen in colony unchanged
     dlg->activateOption(0);
@@ -1986,7 +2017,9 @@ static void test_gate_units_outside_colonists_and_reassignment() {
     u4.profession = 24;
     state.addUnit(u4);
 
+    auto dialogManager = loadDialogManager();
     ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
     screen.setGameData(std::make_shared<Colonize::GameData>(loadGameData()));
 
     // 1. Verify that all 5 outside units appear at the gate
@@ -2004,6 +2037,66 @@ static void test_gate_units_outside_colonists_and_reassignment() {
             SDL_Point prevPt = ColonyScreen::getGateUnitPosition(static_cast<int>(i - 1), static_cast<int>(gateUnits.size()), layout);
             assert(pt.x > prevPt.x);
         }
+    }
+
+    // 1b. Clicking each gate unit (without drag) must select THAT exact unit and open the outside profession menu (never cycle +1 or open COLONYUNIT)
+    for (int i : {0, 1, 2}) {
+        SDL_Point pt = ColonyScreen::getGateUnitPosition(i, static_cast<int>(gateUnits.size()), layout);
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = pt.x + 4;
+        down.button.y = pt.y + 8;
+        assert(screen.handleEvent(down) == ScreenResult::Continue);
+        assert(screen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+        assert(screen.getSelectedMilitaryUnitIndex() == i);
+        assert(screen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = pt.x + 4;
+        up.button.y = pt.y + 8;
+        assert(screen.handleEvent(up) == ScreenResult::Continue);
+        assert(screen.getSelectedMilitaryUnitIndex() == i);
+        assert(screen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
+        assert(screen.getActiveDialog() != nullptr);
+        assert(screen.getActiveDialog()->getName() == "SELECT_OUTSIDE_PROFESSION");
+
+        SDL_Event esc{};
+        esc.type = SDL_KEYDOWN;
+        esc.key.keysym.sym = SDLK_ESCAPE;
+        screen.handleEvent(esc);
+        assert(screen.getActiveDialog() == nullptr);
+    }
+
+    // 1c. Clicking a unit in the "Units Present" tab (second tab in lower right) must open COLONYUNIT
+    assert(screen.getActiveViewMode() == 1);
+    {
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = 218;
+        down.button.y = 162;
+        assert(screen.handleEvent(down) == ScreenResult::Continue);
+        assert(screen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
+        assert(screen.getSelectedMilitaryUnitIndex() == 0);
+        assert(screen.getFocusTarget() == ColonyScreen::FocusTarget::MilitaryTabUnit);
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = 218;
+        up.button.y = 162;
+        assert(screen.handleEvent(up) == ScreenResult::Continue);
+        assert(screen.getActiveDialog() != nullptr);
+        assert(screen.getActiveDialog()->getName() == "COLONYUNIT");
+
+        SDL_Event esc{};
+        esc.type = SDL_KEYDOWN;
+        esc.key.keysym.sym = SDLK_ESCAPE;
+        screen.handleEvent(esc);
+        assert(screen.getActiveDialog() == nullptr);
     }
 
     // 2. Click on the gate sentry for unit 1 (Soldier) and drag to Carpenter's Shop
@@ -2649,6 +2742,229 @@ static void test_colony_keyboard_shortcuts_and_howmuch() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+static void test_outside_unit_profession_dialog() {
+    std::cout << "Testing Outside Unit Profession Selection Dialog..." << std::endl;
+
+    GameState state;
+    auto gd = std::make_shared<Colonize::GameData>(loadGameData());
+    auto dialogManager = loadDialogManager();
+
+    Colonize::ColonyData col{};
+    std::strncpy(col.name, "Isabella", sizeof(col.name));
+    col.x = 20;
+    col.y = 20;
+    col.nation = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    col.population = 3;
+    col.occupation[0] = 0; col.profession[0] = 19;
+    col.occupation[1] = 13; col.profession[1] = 19;
+    col.occupation[2] = 17; col.profession[2] = 19;
+    col.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 0;
+    col.stock[static_cast<int>(Colonize::CargoType::Horses)] = 50;
+    col.stock[static_cast<int>(Colonize::CargoType::Tools)] = 100;
+    col.buildings.church = 0;
+    col.buildings.carpentersShop = 1;
+
+    int colIdx = state.addColony(col);
+    auto& colRef = state.getColonies()[colIdx];
+
+    // Add a Veteran Soldier outside at colony gate
+    Colonize::UnitData soldier{};
+    soldier.x = 20;
+    soldier.y = 20;
+    soldier.owner = colRef.nation;
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.profession = 21; // Veteran Soldier
+    soldier.moves = 1;
+    int soldierIdx = state.addUnit(soldier);
+
+    ColonyScreen screen(&state, colIdx);
+    screen.setDialogManager(&dialogManager);
+    screen.setGameData(gd);
+
+    const auto& layout = screen.getBuildingLayout(screen.getBuildingLayoutIndex(colIdx, colRef));
+    auto gateUnits = screen.getGateUnits(colRef);
+    assert(gateUnits.size() == 1);
+    SDL_Point pt = ColonyScreen::getGateUnitPosition(0, 1, layout);
+
+    auto clickGateUnit = [&]() {
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = pt.x + 4;
+        down.button.y = pt.y + 8;
+        assert(screen.handleEvent(down) == ScreenResult::Continue);
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = pt.x + 4;
+        up.button.y = pt.y + 8;
+        assert(screen.handleEvent(up) == ScreenResult::Continue);
+    };
+
+    // 1. Click Soldier at fence -> SELECT_OUTSIDE_PROFESSION opens (0 muskets + 50 held -> Dragoon enabled!)
+    clickGateUnit();
+    assert(screen.getActiveDialog() != nullptr);
+    assert(screen.getActiveDialog()->getName() == "SELECT_OUTSIDE_PROFESSION");
+    {
+        const auto& dlg = screen.getActiveDialog();
+        assert(!dlg->getLines().empty());
+        assert(dlg->getLines()[0].getPlainText().find("Select a Profession for") != std::string::npos);
+        assert(dlg->getLines()[0].getPlainText().find("Veteran Soldiers") != std::string::npos);
+        assert(dlg->getLines()[0].getPlainText().find("(Soldier):") != std::string::npos);
+        assert(dlg->getSelectedIndex() == 2); // Soldier
+
+        const auto& opts = dlg->getOptions();
+        assert(opts.size() == 7);
+        assert(opts[0].enabled == true);  // Colonist
+        assert(opts[1].enabled == true);  // Pioneer (100 Tools)
+        assert(opts[1].rightText.find("100") != std::string::npos);
+        assert(opts[1].rightText.find("Tools") != std::string::npos);
+        assert(opts[2].enabled == true);  // Soldier (50 held Muskets)
+        assert(opts[3].enabled == true);  // Scout (50 stock Horses)
+        assert(opts[4].enabled == true);  // Dragoon (50 held Muskets + 50 stock Horses)
+        assert(opts[5].enabled == false); // Missionary disabled without Church
+        assert(opts[5].rightText.find("Church") != std::string::npos);
+        assert(opts[6].text == "(More)");
+        assert(opts[6].rightText.find("F1 for Help") != std::string::npos);
+        assert(opts[6].enabled == true);
+
+        // Upgrade Soldier -> Dragoon (Option 4)
+        dlg->activateOption(4);
+    }
+    assert(!screen.hasActiveDialog());
+    assert(state.getUnits()[soldierIdx].type == static_cast<uint8_t>(Colonize::UnitType::Dragoon));
+    assert(state.getUnits()[soldierIdx].profession == 21);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 0);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] == 0);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Tools)] == 100);
+
+    // 1b. Bidirectional (More) cycling from SELECT_OUTSIDE_PROFESSION -> SELECT_PROFESSION -> SELECT_OUTSIDE_PROFESSION
+    clickGateUnit();
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getName() == "SELECT_OUTSIDE_PROFESSION");
+    screen.getActiveDialog()->activateOption(6); // (More) -> in-colony SELECT_PROFESSION
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getName() == "SELECT_PROFESSION");
+    assert(screen.getActiveDialog()->getLines()[0].getPlainText().find("(Dragoon):") != std::string::npos);
+    assert(screen.getActiveDialog()->getOptions().back().text == "(More)");
+    screen.getActiveDialog()->activateOption(static_cast<int>(screen.getActiveDialog()->getOptions().size()) - 1);
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getName() == "SELECT_OUTSIDE_PROFESSION");
+    screen.closeActiveDialog();
+
+    // 2. Re-open for Dragoon -> Pioneer (Option 1): returns 50 Muskets + 50 Horses, takes 100 Tools
+    clickGateUnit();
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getSelectedIndex() == 4);
+    assert(screen.getActiveDialog()->getOptions()[1].enabled == true);
+    assert(screen.getActiveDialog()->getOptions()[2].enabled == true);
+    assert(screen.getActiveDialog()->getOptions()[4].enabled == true);
+    screen.getActiveDialog()->activateOption(1);
+    assert(state.getUnits()[soldierIdx].type == static_cast<uint8_t>(Colonize::UnitType::Pioneer));
+    assert(state.getUnits()[soldierIdx].getPioneerTools() == 100);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 50);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] == 50);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Tools)] == 0);
+
+    // 3. Re-open for Pioneer -> Colonist (Option 0): returns 100 Tools
+    clickGateUnit();
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getSelectedIndex() == 1);
+    screen.getActiveDialog()->activateOption(0);
+    assert(state.getUnits()[soldierIdx].type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+    assert(state.getUnits()[soldierIdx].getPioneerTools() == 0);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Tools)] == 100);
+
+    // 4. Build Church -> Missionary enabled; activate it
+    colRef.buildings.church = 1;
+    clickGateUnit();
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getOptions()[5].enabled == true);
+    assert(screen.getActiveDialog()->getOptions()[5].rightText.empty());
+    screen.getActiveDialog()->activateOption(5);
+    assert(state.getUnits()[soldierIdx].type == static_cast<uint8_t>(Colonize::UnitType::Missionary));
+    assert(state.getUnits()[soldierIdx].profession == 21);
+
+    // 5. Continental Army <-> Continental Cavalry preservation
+    Colonize::UnitData cont{};
+    cont.x = 20;
+    cont.y = 20;
+    cont.owner = colRef.nation;
+    cont.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
+    cont.profession = 21;
+    int contIdx = state.addUnit(cont);
+    colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 0;
+    colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] = 50;
+
+    screen.openOutsideUnitProfessionDialog(contIdx);
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getSelectedIndex() == 2);
+    screen.getActiveDialog()->activateOption(4); // Dragoon -> ContinentalCavalry
+    assert(state.getUnits()[contIdx].type == static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry));
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] == 0);
+
+    screen.openOutsideUnitProfessionDialog(contIdx);
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getSelectedIndex() == 4);
+    screen.getActiveDialog()->activateOption(2); // Soldier -> ContinentalArmy
+    assert(state.getUnits()[contIdx].type == static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy));
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] == 50);
+
+    // 6. Indian Convert outside unit: only Colonist is enabled
+    Colonize::UnitData convert{};
+    convert.x = 20;
+    convert.y = 20;
+    convert.owner = colRef.nation;
+    convert.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    convert.profession = static_cast<uint8_t>(Colonize::Profession::IndianConvert);
+    int convertIdx = state.addUnit(convert);
+    colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 100;
+    colRef.stock[static_cast<int>(Colonize::CargoType::Horses)] = 100;
+    colRef.stock[static_cast<int>(Colonize::CargoType::Tools)] = 100;
+
+    screen.openOutsideUnitProfessionDialog(convertIdx);
+    assert(screen.hasActiveDialog());
+    {
+        const auto& opts = screen.getActiveDialog()->getOptions();
+        assert(opts[0].enabled == true);  // Colonist
+        assert(opts[1].enabled == false); // Pioneer
+        assert(opts[2].enabled == false); // Soldier
+        assert(opts[3].enabled == false); // Scout
+        assert(opts[4].enabled == false); // Dragoon
+        assert(opts[5].enabled == false); // Missionary
+    }
+    screen.closeActiveDialog();
+
+    // 7. Assigning an outside armed Soldier to an in-colony job via (More) joins colony and returns Muskets
+    Colonize::UnitData gatedSoldier{};
+    gatedSoldier.x = 20;
+    gatedSoldier.y = 20;
+    gatedSoldier.owner = colRef.nation;
+    gatedSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    gatedSoldier.profession = 21; // Veteran Soldier
+    int gatedSoldierIdx = state.addUnit(gatedSoldier);
+    colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 0;
+    uint8_t popBeforeJoin = colRef.population;
+
+    screen.openOutsideUnitProfessionDialog(gatedSoldierIdx);
+    assert(screen.hasActiveDialog());
+    screen.getActiveDialog()->activateOption(6); // (More) -> SELECT_PROFESSION
+    assert(screen.hasActiveDialog());
+    assert(screen.getActiveDialog()->getName() == "SELECT_PROFESSION");
+    // Option 9 is Carpenter's Shop (0..8 outdoor tiles + index 9 = Carpenter, only built indoor building)
+    assert(screen.getActiveDialog()->getOptions()[9].text == "Carpenter");
+    screen.getActiveDialog()->activateOption(9);
+    assert(!screen.hasActiveDialog());
+    assert(colRef.population == popBeforeJoin + 1);
+    assert(colRef.occupation[popBeforeJoin] == 13);
+    assert(colRef.profession[popBeforeJoin] == 21);
+    assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 50);
+    assert(state.getUnits()[gatedSoldierIdx].type == 0xFF);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -2674,6 +2990,7 @@ int main() {
     test_custom_house_export_dialog();
     test_colony_renaming_dialog();
     test_colony_keyboard_shortcuts_and_howmuch();
+    test_outside_unit_profession_dialog();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

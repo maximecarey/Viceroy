@@ -45,7 +45,8 @@ void NavalAdviserScreen::onEnter() {
 
   for (size_t uIdx = 0; uIdx < _gameState.getUnits().size(); ++uIdx) {
     const auto &u = _gameState.getUnits()[uIdx];
-    if (u.type == 0xFF || u.owner != nationIdx)
+    if (u.type == 0xFF || u.owner != nationIdx ||
+        UnitActionSystem::isREFUnit(_gameState, u))
       continue;
 
     // Check if naval unit
@@ -134,7 +135,8 @@ void NavalAdviserScreen::onEnter() {
         static_cast<uint8_t>(u.cargoItem0), static_cast<uint8_t>(u.cargoItem1),
         static_cast<uint8_t>(u.cargoItem2), static_cast<uint8_t>(u.cargoItem3),
         static_cast<uint8_t>(u.cargoItem4), static_cast<uint8_t>(u.cargoItem5)};
-    for (int h = 0; h < 6; ++h) {
+    const int activeHolds = u.getActiveCommodityHoldCount();
+    for (int h = 0; h < activeHolds; ++h) {
       if (u.cargoHold[h] > 0) {
         holdsUsed++;
         row.cargoSprites.push_back(22 + (cargoTypes[h] & 0x0F));

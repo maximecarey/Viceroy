@@ -11,6 +11,8 @@
 #include "screens/ScoreScreen.h"
 #include "screens/TerrainInfoScreen.h"
 #include "game/SaveGameLoader.h"
+#include "widgets/Dialog.h"
+#include "TestFixturePaths.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
 
@@ -88,8 +90,7 @@ void testTerrainInfoScreen() {
   assert(screen.handleEvent(clickAny) == ScreenResult::PopScreen);
 
     // Test visual render of tile (38, 38) from COLONY07.SAV
-    std::filesystem::path savPath = "assets/COLONY07.SAV";
-    if (!std::filesystem::exists(savPath)) savPath = "../assets/COLONY07.SAV";
+    std::filesystem::path savPath = ViceroyTest::getSaveFixturePath("COLONY07.SAV");
     if (std::filesystem::exists(savPath)) {
         auto res = Viceroy::loadSaveGameFromFile(savPath.string());
         if (res.gameState) {
@@ -916,6 +917,29 @@ void testColonizopediaScreen() {
   std::cout << "  ColonizopediaScreen passed.\n";
 }
 
+
+static void testDialogSelfDestructionSafety() {
+  DialogSpec spec;
+  spec.name = "SELFDESTRUCT";
+  spec.lines = {"Choose option:"};
+  DialogSpec::Option opt;
+  opt.text = "Destroy dialog";
+  spec.options.push_back(opt);
+
+  auto dlg = std::make_unique<Dialog>(spec);
+  int activatedIdx = -1;
+  dlg->setOptionActivatedCallback([&](Dialog&, int idx) {
+    activatedIdx = idx;
+    dlg.reset();
+  });
+
+  bool ok = dlg->activateOption(0);
+  assert(ok);
+  assert(activatedIdx == 0);
+  assert(dlg == nullptr);
+  std::cout << "  Dialog self-destruction safety passed.\n";
+}
+
 int main() {
   std::cout << "=== Running Epic 10 Reports & Colonizopedia Test Suite ===\n";
   testTerrainInfoScreen();
@@ -927,6 +951,7 @@ int main() {
   testIndianAdviserScreen();
   testScoreScreen();
   testColonizopediaScreen();
+  testDialogSelfDestructionSafety();
   std::cout << "=== All Epic 10 Reports & Colonizopedia Tests PASSED! ===\n";
   return 0;
 }

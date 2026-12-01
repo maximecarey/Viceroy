@@ -29,6 +29,7 @@
 #include "widgets/SidePanelWidget.h"
 #include "widgets/MiniMapWidget.h"
 #include "game/SaveGameLoader.h"
+#include "colonize/GameData.h"
 #include "colonize/TextParser.h"
 
 int gTestsRun = 0;
@@ -1277,11 +1278,57 @@ TEST(test_dialog_layout_positioning) {
     for (const auto& s : recruitWrapped[3].spans) line3Text += s.text;
     assert(line3Text == "recruit?");
 
+    // 4b. Check @PEACEMANLY formatting ("own peril." punctuation spacing),
+    // long option width expansion, and MYR0.SS portrait horizontal clamping
+    auto peaceDlg = dialogManager.createDialog("PEACEMANLY");
+    assert(peaceDlg != nullptr);
+    peaceDlg->setPortraitAsset("MYR0.SS");
+    peaceDlg->setPlaceholder("%STRING0", "Spanish");
+    peaceDlg->setPlaceholder("%STRING1", "English");
+    peaceDlg->setPlaceholder("%STRING2", "English");
+
+    auto peaceLayout = dialogRenderer.calculateDialogLayout(*peaceDlg, *normalFont);
+    assert(peaceLayout.hasPortrait);
+    assert(peaceLayout.contentOrigWidth >= 264);
+    assert(peaceLayout.dialogWidth <= 316 * 2);
+    assert(peaceLayout.dialogX >= 4 && peaceLayout.dialogX + peaceLayout.dialogWidth <= 636);
+    assert(peaceLayout.portraitX >= 4 && peaceLayout.portraitX + peaceLayout.portraitWidth <= 636);
+
+    int withdrawOptWidth = 0;
+    for (const auto& opt : peaceDlg->getOptions()) {
+        if (opt.text.find("withdraw") != std::string::npos) {
+            withdrawOptWidth = normalFont->measureTextWidth(opt.text);
+        }
+    }
+    assert(withdrawOptWidth > 220);
+    assert(withdrawOptWidth * 2 <= peaceLayout.menuWidth);
+
+    auto peaceWrapped = dialogRenderer.wrapFormattedLines(
+        peaceDlg->getProcessedLines(), peaceLayout.contentOrigWidth, *normalFont);
+    std::string peaceJoined;
+    for (const auto& line : peaceWrapped) {
+        if (!peaceJoined.empty()) peaceJoined += "\n";
+        for (const auto& span : line.spans) peaceJoined += span.text;
+    }
+    assert(peaceJoined.find("own peril.") != std::string::npos);
+    assert(peaceJoined.find("peril .") == std::string::npos);
+
+    auto oldPeaceDlg = dialogManager.createDialog("OLDPEACEMANLY");
+    assert(oldPeaceDlg != nullptr);
+    oldPeaceDlg->setPortraitAsset("MYR0.SS");
+    auto oldPeaceLayout = dialogRenderer.calculateDialogLayout(*oldPeaceDlg, *normalFont);
+    assert(oldPeaceLayout.hasPortrait);
+    assert(oldPeaceLayout.dialogWidth <= 316 * 2);
+    assert(oldPeaceLayout.dialogX >= 4 && oldPeaceLayout.dialogX + oldPeaceLayout.dialogWidth <= 636);
+    assert(oldPeaceLayout.portraitX >= 4 && oldPeaceLayout.portraitX + oldPeaceLayout.portraitWidth <= 636);
+
     // 5. Render to check stability
     dialogRenderer.renderDialog(*loadDialog, false);
     dialogRenderer.renderDialog(*lostCityDialog, true);
     dialogRenderer.renderDialog(*navalDialog, true);
     dialogRenderer.renderDialog(recruitDialog, true);
+    dialogRenderer.renderDialog(*peaceDlg, true);
+    dialogRenderer.renderDialog(*oldPeaceDlg, true);
 
     SDL_DestroyRenderer(renderer);
     SDL_FreeSurface(surface);
@@ -1381,10 +1428,38 @@ TEST(test_advisor_dialog_association_table) {
     assert(builtDlg->getAdvisorType() == Viceroy::AdvisorType::Colony);
 }
 
+TEST(test_scenario_parsing) {
+    Colonize::GameData gameData;
+    assert(gameData.load("assets/"));
+    const auto& scenarios = gameData.getScenarios();
+    assert(scenarios.size() >= 2);
+
+    const Colonize::Scenario* amer2 = nullptr;
+    const Colonize::Scenario* america = nullptr;
+    for (const auto& s : scenarios) {
+        if (s.mapFile == "AMER2") amer2 = &s;
+        if (s.mapFile == "AMERICA") america = &s;
+    }
+    assert(amer2 != nullptr);
+    assert(amer2->nationPositions[0] == std::make_pair(34, 20));
+    assert(amer2->nationPositions[1] == std::make_pair(39, 10));
+    assert(amer2->nationPositions[2] == std::make_pair(47, 61));
+    assert(amer2->nationPositions[3] == std::make_pair(50, 33));
+    assert(amer2->startX == 34 && amer2->startY == 20);
+
+    assert(america != nullptr);
+    assert(america->nationPositions[0] == std::make_pair(56, 27));
+    assert(america->nationPositions[1] == std::make_pair(67, 12));
+    assert(america->nationPositions[2] == std::make_pair(66, 42));
+    assert(america->nationPositions[3] == std::make_pair(84, 65));
+    assert(america->startX == 56 && america->startY == 27);
+}
+
 void run_save_game_loader_tests();
 
 int main() {
     test_advisor_dialog_association_table_runner r_advisor;
+    test_scenario_parsing_runner r_scenario;
     test_dialog_layout_positioning_runner r_layout;
     test_advisor_sprite_headers_runner r0;
     test_madspack_empty_stream_throws_runner r1;

@@ -24,7 +24,7 @@ public:
     int getSelectedTileX() const { return _selectedTileX; }
     int getSelectedTileY() const { return _selectedTileY; }
     SDL_Point getSelectedTile() const { return SDL_Point{_selectedTileX, _selectedTileY}; }
-    void setSelectedTile(int tileX, int tileY);
+    void setSelectedTile(int tileX, int tileY, int mapWidth, int mapHeight);
 
     int getMouseScreenX() const { return _mouseScreenX; }
     int getMouseScreenY() const { return _mouseScreenY; }
@@ -38,18 +38,18 @@ public:
     float getVisibleTilesH(int zoomLevel) const;
 
     SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
-    void clampScroll(int zoomLevel, int mapWidth = 58, int mapHeight = 72);
-    void nudgeScroll(int nativePixelsX, int nativePixelsY, int zoomLevel, int mapWidth = 58, int mapHeight = 72);
-    void centerOnTile(int tileX, int tileY, int zoomLevel, int mapWidth = 58, int mapHeight = 72);
-    void centerOnSelectedTile(int zoomLevel, int mapWidth = 58, int mapHeight = 72);
+    void clampScroll(int zoomLevel, int mapWidth, int mapHeight);
+    void nudgeScroll(int nativePixelsX, int nativePixelsY, int zoomLevel, int mapWidth, int mapHeight);
+    void centerOnTile(int tileX, int tileY, int zoomLevel, int mapWidth, int mapHeight);
+    void centerOnSelectedTile(int zoomLevel, int mapWidth, int mapHeight);
     void changeZoomLevel(int oldZoom, int newZoom, int anchorScreenX, int anchorScreenY,
-                         int screenWidth, int screenHeight, int mapWidth = 58, int mapHeight = 72);
+                         int screenWidth, int screenHeight, int mapWidth, int mapHeight);
     bool screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY,
                               int zoomLevel, int screenWidth, int screenHeight,
-                              int mapWidth = 58, int mapHeight = 72) const;
+                              int mapWidth, int mapHeight) const;
 
     void updateAutoScroll(float deltaTime, int zoomLevel, int screenWidth, int screenHeight,
-                          int mapWidth = 58, int mapHeight = 72);
+                          int mapWidth, int mapHeight);
 
     void resetSelectionBlink();
     uint32_t getSelectionBlinkBaseTime() const { return _selectionBlinkBaseTime; }

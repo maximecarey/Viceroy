@@ -187,7 +187,9 @@ public:
     std::string getLabel(const std::string& section, size_t index, const std::string& fallback = "") const;
 
     void openSelectProfessionDialog(int citizenIndex, int page = 0);
+    void openSelectProfessionDialogForOutsideUnit(int unitIndex, int page = 0);
     void openBarrierProfessionDialog(int citizenIndex);
+    void openOutsideUnitProfessionDialog(int unitIndex);
     void handleMoveColonistToBarrier(int citizenIdx);
     void openConstructionDialog(int page = 0);
     void promptColonyUnitOrdersDialog(int unitIndex);
@@ -250,6 +252,8 @@ private:
     bool isBarrierAt(int vx, int vy, const BuildingLayout& layout) const;
     void promptAbandonColonyDialog(int citizenIdx, int optionIndex = 1, int pioneerTools = 100);
     void promptKeepStockadeDialog();
+    void openInColonyProfessionDialog(int citizenIndex, int outsideUnitIndex, int page);
+    std::string getOutsideUnitRoleName(uint8_t unitType) const;
     void handleWarehouseBinCitizenInteraction(int bin, int citizenIdx);
     bool checkAndPromptIndianLandDialog(int offsetIdx, int draggedCitizen, int draggedOutsideUnit = -1);
 

@@ -169,7 +169,7 @@ int MapViewer::getBaseTerrainType(uint8_t terrainByte) const {
 
 uint8_t MapViewer::getTerrainAt(int x, int y) const {
     if (_saveGame) {
-        if (x < 0 || x >= Colonize::MAP_WIDTH || y < 0 || y >= Colonize::MAP_HEIGHT) return 0xFF;
+        if (x < 0 || x >= _saveGame->getMapWidth() || y < 0 || y >= _saveGame->getMapHeight()) return 0xFF;
         auto tile = _saveGame->getTile(0, x, y);
         return tile.full;
     } else if (_map && _map->isValid()) {
@@ -195,7 +195,7 @@ void MapViewer::renderTerrainBlending(int x, int y, int scaledTileSize, ViewerCo
     int centerType = getBaseTerrainType(centerTerrain);
     if (centerType < 0) return;
 
-    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : (_map ? _map->getHeight() : 72);
+    int mapHeight = _saveGame ? _saveGame->getMapHeight() : (_map ? _map->getHeight() : Colonize::MAP_HEIGHT);
 
     const int dx[] = {0, 1, 0, -1};
     const int dy[] = {-1, 0, 1, 0};
@@ -298,7 +298,7 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
     bool validCoord = false;
 
     if (_saveGame) {
-        if (dataX >= 0 && dataX < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT) {
+        if (dataX >= 0 && dataX < _saveGame->getMapWidth() && y >= 0 && y < _saveGame->getMapHeight()) {
             auto t = _saveGame->getTile(0, dataX, y);
             tile = t.full;
             validCoord = true;
@@ -310,7 +310,7 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
 
     if (!validCoord) return;
 
-    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    int mapHeight = _saveGame ? _saveGame->getMapHeight() : _map->getHeight();
 
     bool isWater = (tile & 0x18) == 0x18;
     bool isArctic = (y == 0 || y == mapHeight - 1);
@@ -323,7 +323,7 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
     auto hasRiverAt = [this](int rx, int ry) -> bool {
         uint8_t rtile = 0;
         if (_saveGame) {
-            if (rx < 0 || rx >= Colonize::MAP_WIDTH || ry < 0 || ry >= Colonize::MAP_HEIGHT) return false;
+            if (rx < 0 || rx >= _saveGame->getMapWidth() || ry < 0 || ry >= _saveGame->getMapHeight()) return false;
             auto rt = _saveGame->getTile(0, rx, ry);
             rtile = rt.full;
         } else if (_map) {
@@ -344,7 +344,7 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
 
         uint8_t ltile = 0;
         if (_saveGame) {
-            if (lx < 0 || lx >= Colonize::MAP_WIDTH) return {false, 0};
+            if (lx < 0 || lx >= _saveGame->getMapWidth()) return {false, 0};
             auto lt = _saveGame->getTile(0, lx, ly);
             ltile = lt.full;
         } else if (_map) {
@@ -697,8 +697,8 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
 void MapViewer::exportMapToBMP(const std::string& filename, ViewerContext& ctx) {
     if (!_map && !_saveGame) return;
 
-    int mapWidth = _saveGame ? Colonize::MAP_WIDTH : _map->getWidth();
-    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    int mapWidth = _saveGame ? _saveGame->getMapWidth() : _map->getWidth();
+    int mapHeight = _saveGame ? _saveGame->getMapHeight() : _map->getHeight();
     int tileSize = 16;
 
     int imageWidth = mapWidth * tileSize;
@@ -789,8 +789,9 @@ void MapViewer::exportMapToBMP(const std::string& filename, ViewerContext& ctx) 
     SDL_SetRenderTarget(renderer, nullptr);
 
     uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
-    std::vector<uint8_t> rgbaPixels(imageWidth * imageHeight * 4);
-    for (int i = 0; i < imageWidth * imageHeight; ++i) {
+    const size_t pixelCount = static_cast<size_t>(imageWidth) * static_cast<size_t>(imageHeight);
+    std::vector<uint8_t> rgbaPixels(pixelCount * 4);
+    for (size_t i = 0; i < pixelCount; ++i) {
         uint32_t p = pixels[i];
         rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
         rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;
@@ -889,8 +890,8 @@ void MapViewer::handleMapEvent(const SDL_Event& event, bool& running, ViewerCont
 
     int mapWidth = 0, mapHeight = 0;
     if (_saveGame) {
-        mapWidth = Colonize::MAP_WIDTH;
-        mapHeight = Colonize::MAP_HEIGHT;
+        mapWidth = _saveGame->getMapWidth();
+        mapHeight = _saveGame->getMapHeight();
     } else if (_map && _map->isValid()) {
         mapWidth = _map->getWidth() - 2;
         mapHeight = _map->getHeight();
@@ -915,8 +916,8 @@ void MapViewer::handleMapEvent(const SDL_Event& event, bool& running, ViewerCont
 void MapViewer::renderMap(ViewerContext& ctx) {
     int mapWidth = 0, mapHeight = 0;
     if (_saveGame) {
-        mapWidth = Colonize::MAP_WIDTH;
-        mapHeight = Colonize::MAP_HEIGHT;
+        mapWidth = _saveGame->getMapWidth();
+        mapHeight = _saveGame->getMapHeight();
     } else if (_map && _map->isValid()) {
         mapWidth = _map->getWidth() - 2;
         mapHeight = _map->getHeight();
@@ -1066,7 +1067,7 @@ void MapViewer::view(const std::string& mapFilePath, ViewerContext& ctx) {
             throw std::runtime_error("Failed to load save game: " + mapFilePath);
         }
         _map = std::make_unique<Colonize::Map>();
-        std::cout << "Loaded save game: " << Colonize::MAP_WIDTH << "x" << Colonize::MAP_HEIGHT << "\n";
+        std::cout << "Loaded save game: " << _saveGame->getMapWidth() << "x" << _saveGame->getMapHeight() << "\n";
         std::cout << "  Press 'R' to toggle resource display\n";
     } else {
         _map = std::make_unique<Colonize::Map>();
@@ -1112,7 +1113,7 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
         if (!_saveGame->load(mapFilePath)) {
             throw std::runtime_error("Failed to load save game: " + mapFilePath);
         }
-        std::cout << "Loaded save game: " << Colonize::MAP_WIDTH << "x" << Colonize::MAP_HEIGHT << "\n";
+        std::cout << "Loaded save game: " << _saveGame->getMapWidth() << "x" << _saveGame->getMapHeight() << "\n";
     } else {
         _map = std::make_unique<Colonize::Map>();
         if (!_map->load(mapFilePath)) {
@@ -1121,8 +1122,8 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
         std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
     }
 
-    int mapWidth = _saveGame ? Colonize::MAP_WIDTH : _map->getWidth();
-    int mapHeight = _saveGame ? Colonize::MAP_HEIGHT : _map->getHeight();
+    int mapWidth = _saveGame ? _saveGame->getMapWidth() : _map->getWidth();
+    int mapHeight = _saveGame ? _saveGame->getMapHeight() : _map->getHeight();
     int tileSize = 16;
     int scaledTileSize = tileSize * _zoomLevel;
 
@@ -1183,12 +1184,14 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
 
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, imageWidth, imageHeight, 32, SDL_PIXELFORMAT_ARGB8888);
     if (!surface) {
+        SDL_SetRenderTarget(renderer, nullptr);
         SDL_DestroyTexture(renderTarget);
         throw std::runtime_error("Failed to create surface: " + std::string(SDL_GetError()));
     }
 
     if (SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
                              surface->pixels, surface->pitch) != 0) {
+        SDL_SetRenderTarget(renderer, nullptr);
         SDL_FreeSurface(surface);
         SDL_DestroyTexture(renderTarget);
         throw std::runtime_error("Failed to read pixels: " + std::string(SDL_GetError()));
@@ -1197,8 +1200,9 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
     SDL_SetRenderTarget(renderer, nullptr);
 
     uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
-    std::vector<uint8_t> rgbaPixels(imageWidth * imageHeight * 4);
-    for (int i = 0; i < imageWidth * imageHeight; ++i) {
+    const size_t pixelCount = static_cast<size_t>(imageWidth) * static_cast<size_t>(imageHeight);
+    std::vector<uint8_t> rgbaPixels(pixelCount * 4);
+    for (size_t i = 0; i < pixelCount; ++i) {
         uint32_t p = pixels[i];
         rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
         rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;

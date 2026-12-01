@@ -51,8 +51,8 @@ bool Colony::isCoastal(const Colonize::ColonyData &colony,
         continue;
       int tx = colony.x + dx;
       int ty = colony.y + dy;
-      if (tx >= 0 && tx < Colonize::MAP_WIDTH && ty >= 0 &&
-          ty < Colonize::MAP_HEIGHT) {
+      if (tx >= 0 && tx < gameState.getMapWidth() && ty >= 0 &&
+          ty < gameState.getMapHeight()) {
         uint8_t l0 = gameState.getTile(0, tx, ty).full;
         if ((l0 & Colonize::TerrainFeature::Sea) ==
             Colonize::TerrainFeature::Sea) {
@@ -79,11 +79,11 @@ getTerrainAtTile(int tileX, int tileY, const GameState &gameState,
     gameData = gameState.getGameData();
   if (!gameData)
     return nullptr;
-  if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 ||
-      tileY >= Colonize::MAP_HEIGHT) {
+  if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 ||
+      tileY >= gameState.getMapHeight()) {
     return nullptr;
   }
-  if (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1) {
+  if (tileY == 0 || tileY == gameState.getMapHeight() - 1) {
     if (!gameData->getOtherTerrain().empty()) {
       return &gameData->getOtherTerrain()[0]; // Arctic
     }
@@ -182,11 +182,11 @@ static void getColonySentimentBonuses(const Colonize::ColonyData &colony,
                                       int &outSolBonus, int &outSolMod) {
   int solPct = calculateColonySolPct(colony, gameState);
   outSolBonus = 0;
-  if ((colony.unk0[1] & 0x06) != 0) {
-    if (colony.unk0[1] & 0x04) {
+  if ((colony.statusFlags & 0x06) != 0) {
+    if (colony.statusFlags & 0x04) {
       outSolBonus += 1;
     }
-    if (colony.unk0[1] & 0x02) {
+    if (colony.statusFlags & 0x02) {
       outSolBonus += 1;
     }
   } else {
@@ -212,8 +212,8 @@ static void getColonySentimentBonuses(const Colonize::ColonyData &colony,
 
 static int getTilePrimeResourceIndex(int tx, int ty,
                                      const GameState &gameState) {
-  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
-      ty >= Colonize::MAP_HEIGHT) {
+  if (tx < 0 || tx >= gameState.getMapWidth() || ty < 0 ||
+      ty >= gameState.getMapHeight()) {
     return -1;
   }
 
@@ -383,8 +383,8 @@ TileYield Colony::calculatePotentialWorkedTileYield(
   getOffsetFromTileIndex(offsetIdx, dx, dy);
   int tx = colony.x + dx;
   int ty = colony.y + dy;
-  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
-      ty >= Colonize::MAP_HEIGHT) {
+  if (tx < 0 || tx >= gameState.getMapWidth() || ty < 0 ||
+      ty >= gameState.getMapHeight()) {
     return {0, cargo, spriteIdx};
   }
 
@@ -466,8 +466,8 @@ TileYield Colony::calculatePotentialWorkedTileYield(
             continue;
           int ax = tx + adx;
           int ay = ty + ady;
-          if (ax >= 0 && ax < Colonize::MAP_WIDTH && ay >= 0 &&
-              ay < Colonize::MAP_HEIGHT) {
+          if (ax >= 0 && ax < gameState.getMapWidth() && ay >= 0 &&
+              ay < gameState.getMapHeight()) {
             uint8_t al0 = gameState.getTile(0, ax, ay).full;
             if ((al0 & 0x18) == 0x18) {
               adjacentWater++;
@@ -582,8 +582,8 @@ Colony::calculateCenterTileYield(const Colonize::ColonyData &colony,
   std::vector<TileYield> yields;
   int tx = colony.x;
   int ty = colony.y;
-  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
-      ty >= Colonize::MAP_HEIGHT) {
+  if (tx < 0 || tx >= gameState.getMapWidth() || ty < 0 ||
+      ty >= gameState.getMapHeight()) {
     return yields;
   }
 
@@ -595,7 +595,7 @@ Colony::calculateCenterTileYield(const Colonize::ColonyData &colony,
   getColonySentimentBonuses(colony, gameState, solBonus, solMod);
 
   int et = 0;
-  if (ty == 0 || ty == Colonize::MAP_HEIGHT - 1) {
+  if (ty == 0 || ty == gameState.getMapHeight() - 1) {
     et = 24; // Arctic
   } else if ((l0 & 0x18) == 0x18) {
     et = ((l0 & 0x07) == 2) ? 26 : 25; // Sea Lane / Ocean
@@ -1023,7 +1023,7 @@ int Colony::calculateHorseBreeding(int &outCapacity) const {
 }
 
 int Colony::getWarehouseCapacity(const Colonize::ColonyData &colony) {
-  int level = std::max<int>(colony.unkb[0],
+  int level = std::max<int>(colony.warehouseLevel,
                             (colony.buildings.warehouse >= 2)
                                 ? 2
                                 : (colony.buildings.warehouse >= 1 ? 1 : 0));
@@ -1274,6 +1274,135 @@ void Colony::applyBuildingUpgrade(Colonize::BuildingFlags &b,
   setBuildingFamilyLevel(b, def.family, def.tier);
 }
 
+int Colony::getBuildingTier(uint8_t bitmask) {
+  if (bitmask & 4)
+    return 3;
+  if (bitmask & 2)
+    return 2;
+  if (bitmask & 1)
+    return 1;
+  return 0;
+}
+
+uint8_t Colony::downgradeBuildingMask(uint8_t bitmask) {
+  const int tier = getBuildingTier(bitmask);
+  if (tier >= 3)
+    return 3;
+  if (tier == 2)
+    return 1;
+  return 0;
+}
+
+int Colony::downgradeBuilding(Colonize::ColonyData &colony, int family) {
+  auto downgradeFamily = [&](BuildingFamily fam) -> int {
+    const int curRaw = getBuildingFamilyLevel(colony.buildings, fam);
+    const int tier = getBuildingTier(static_cast<uint8_t>(curRaw));
+    if (tier <= 0)
+      return -1;
+
+    int destroyedIdx = -1;
+    switch (fam) {
+    case BuildingFamily::Stockade:
+      destroyedIdx = tier - 1;
+      colony.buildings.stockade = downgradeBuildingMask(colony.buildings.stockade);
+      break;
+    case BuildingFamily::Armory:
+      destroyedIdx = 2 + tier;
+      colony.buildings.armory = downgradeBuildingMask(colony.buildings.armory);
+      break;
+    case BuildingFamily::Docks:
+      destroyedIdx = 5 + tier;
+      colony.buildings.docks = downgradeBuildingMask(colony.buildings.docks);
+      break;
+    case BuildingFamily::TownHall:
+      destroyedIdx = 8 + tier;
+      colony.buildings.townHall = downgradeBuildingMask(colony.buildings.townHall);
+      break;
+    case BuildingFamily::Schoolhouse:
+      destroyedIdx = 11 + tier;
+      colony.buildings.schoolhouse = downgradeBuildingMask(colony.buildings.schoolhouse);
+      break;
+    case BuildingFamily::Warehouse:
+      destroyedIdx = 14 + tier;
+      colony.buildings.warehouse = downgradeBuildingMask(colony.buildings.warehouse);
+      colony.warehouseLevel = static_cast<uint8_t>(getBuildingTier(colony.buildings.warehouse));
+      break;
+    case BuildingFamily::Stables:
+      destroyedIdx = 17;
+      colony.buildings.stables = downgradeBuildingMask(colony.buildings.stables);
+      break;
+    case BuildingFamily::CustomHouse:
+      destroyedIdx = 18;
+      colony.buildings.customHouse = downgradeBuildingMask(colony.buildings.customHouse);
+      break;
+    case BuildingFamily::PrintingPress:
+      destroyedIdx = 18 + tier;
+      colony.buildings.printingPress = downgradeBuildingMask(colony.buildings.printingPress);
+      break;
+    case BuildingFamily::WeaversHouse:
+      destroyedIdx = 20 + tier;
+      colony.buildings.weaversHouse = downgradeBuildingMask(colony.buildings.weaversHouse);
+      break;
+    case BuildingFamily::TobacconistsHouse:
+      destroyedIdx = 23 + tier;
+      colony.buildings.tobacconistsHouse = downgradeBuildingMask(colony.buildings.tobacconistsHouse);
+      break;
+    case BuildingFamily::RumDistillersHouse:
+      destroyedIdx = 26 + tier;
+      colony.buildings.rumDistillersHouse = downgradeBuildingMask(colony.buildings.rumDistillersHouse);
+      break;
+    case BuildingFamily::Capitol:
+      destroyedIdx = 29 + tier;
+      colony.buildings.capitol = downgradeBuildingMask(colony.buildings.capitol);
+      break;
+    case BuildingFamily::FurTradersHouse:
+      destroyedIdx = 31 + tier;
+      colony.buildings.furTradersHouse = downgradeBuildingMask(colony.buildings.furTradersHouse);
+      break;
+    case BuildingFamily::CarpentersShop:
+      destroyedIdx = 34 + tier;
+      colony.buildings.carpentersShop = downgradeBuildingMask(colony.buildings.carpentersShop);
+      break;
+    case BuildingFamily::Church:
+      destroyedIdx = 36 + tier;
+      colony.buildings.church = downgradeBuildingMask(colony.buildings.church);
+      break;
+    case BuildingFamily::BlacksmithsHouse:
+      destroyedIdx = 38 + tier;
+      colony.buildings.blacksmithsHouse = downgradeBuildingMask(colony.buildings.blacksmithsHouse);
+      break;
+    }
+    return destroyedIdx;
+  };
+
+  if (family >= 0 && family <= static_cast<int>(BuildingFamily::BlacksmithsHouse)) {
+    return downgradeFamily(static_cast<BuildingFamily>(family));
+  }
+
+  static constexpr BuildingFamily kRaidBurnPriority[] = {
+      BuildingFamily::WeaversHouse,
+      BuildingFamily::TobacconistsHouse,
+      BuildingFamily::RumDistillersHouse,
+      BuildingFamily::FurTradersHouse,
+      BuildingFamily::BlacksmithsHouse,
+      BuildingFamily::Armory,
+      BuildingFamily::Warehouse,
+      BuildingFamily::Church,
+      BuildingFamily::Schoolhouse,
+      BuildingFamily::PrintingPress,
+      BuildingFamily::Stables,
+      BuildingFamily::Docks,
+      BuildingFamily::CarpentersShop,
+  };
+  for (BuildingFamily fam : kRaidBurnPriority) {
+    int idx = downgradeFamily(fam);
+    if (idx >= 0) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
 bool Colony::canAssignToTile(const Colonize::ColonyData &colony, int offsetIdx,
                              int citizenIdx, const GameState &gameState,
                              const Colonize::GameData * /*gameData*/) {
@@ -1286,8 +1415,8 @@ bool Colony::canAssignToTile(const Colonize::ColonyData &colony, int offsetIdx,
   getOffsetFromTileIndex(offsetIdx, dx, dy);
   int tx = colony.x + dx;
   int ty = colony.y + dy;
-  if (tx < 0 || tx >= Colonize::MAP_WIDTH || ty < 0 ||
-      ty >= Colonize::MAP_HEIGHT)
+  if (tx < 0 || tx >= gameState.getMapWidth() || ty < 0 ||
+      ty >= gameState.getMapHeight())
     return false;
 
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
@@ -1749,35 +1878,73 @@ static int spawnEquippedUnit(Colonize::ColonyData &colony, GameState &gameState,
   unit.transportChain.prevUnitIdx = -1;
 
   int newIdx = gameState.addUnit(unit);
-  gameState.setActiveUnitIndex(newIdx);
+  if (newIdx >= 0 && static_cast<int>(colony.nation) == gameState.getHumanPlayerIndex()) {
+    gameState.setActiveUnitIndex(newIdx);
+  }
 
   removeCitizenFromColonyInternal(colony, citizenIdx);
   return newIdx;
 }
 
-static bool returnUnitEquipmentToColony(Colonize::ColonyData &colony,
-                                        Colonize::UnitType type) {
+static Colony::UnitEquipment getUnitEquipmentCost(Colonize::UnitType type,
+                                                  int pioneerTools) {
   switch (type) {
   case Colonize::UnitType::Dragoon:
   case Colonize::UnitType::ContinentalCavalry:
   case Colonize::UnitType::ToryCavalry:
-    colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] += 50;
-    colony.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
-    return true;
+    return {0, 50, 50};
   case Colonize::UnitType::Soldier:
   case Colonize::UnitType::ContinentalArmy:
   case Colonize::UnitType::ToryRegular:
-    colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] += 50;
-    return true;
+    return {0, 50, 0};
   case Colonize::UnitType::Pioneer:
-    colony.stock[static_cast<int>(Colonize::CargoType::Tools)] += 100;
-    return true;
+    return {pioneerTools > 0 ? pioneerTools : 100, 0, 0};
   case Colonize::UnitType::Scout:
-    colony.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
-    return true;
+    return {0, 0, 50};
   default:
+    return {0, 0, 0};
+  }
+}
+
+static Colonize::UnitType
+resolveOutsideTargetType(Colonize::UnitType currentType,
+                         Colonize::UnitType targetType) {
+  if (currentType == Colonize::UnitType::ContinentalArmy ||
+      currentType == Colonize::UnitType::ContinentalCavalry) {
+    if (targetType == Colonize::UnitType::Soldier)
+      return Colonize::UnitType::ContinentalArmy;
+    if (targetType == Colonize::UnitType::Dragoon)
+      return Colonize::UnitType::ContinentalCavalry;
+  } else if (currentType == Colonize::UnitType::ToryRegular ||
+             currentType == Colonize::UnitType::ToryCavalry) {
+    if (targetType == Colonize::UnitType::Soldier)
+      return Colonize::UnitType::ToryRegular;
+    if (targetType == Colonize::UnitType::Dragoon)
+      return Colonize::UnitType::ToryCavalry;
+  }
+  return targetType;
+}
+
+Colony::UnitEquipment
+Colony::getUnitHeldEquipment(const Colonize::UnitData &unit) {
+  return getUnitEquipmentCost(static_cast<Colonize::UnitType>(unit.type),
+                              unit.getPioneerTools());
+}
+
+static bool returnUnitEquipmentToColony(Colonize::ColonyData &colony,
+                                        Colonize::UnitType type,
+                                        int pioneerTools = 100) {
+  const auto eq = getUnitEquipmentCost(type, pioneerTools);
+  if (eq.tools == 0 && eq.muskets == 0 && eq.horses == 0) {
     return false;
   }
+  colony.stock[static_cast<int>(Colonize::CargoType::Tools)] +=
+      static_cast<int16_t>(eq.tools);
+  colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] +=
+      static_cast<int16_t>(eq.muskets);
+  colony.stock[static_cast<int>(Colonize::CargoType::Horses)] +=
+      static_cast<int16_t>(eq.horses);
+  return true;
 }
 
 bool Colony::canArmSoldier(const Colonize::ColonyData &colony, int citizenIdx) {
@@ -1881,7 +2048,34 @@ bool Colony::equipPioneer(Colonize::ColonyData &colony, GameState &gameState,
 
   colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
       static_cast<int16_t>(toolsUsed);
-  spawnEquippedUnit(colony, gameState, citizenIdx, Colonize::UnitType::Pioneer);
+  int newIdx =
+      spawnEquippedUnit(colony, gameState, citizenIdx, Colonize::UnitType::Pioneer);
+  if (auto *u = gameState.getUnit(newIdx)) {
+    u->setPioneerTools(static_cast<uint8_t>(toolsUsed));
+    u->cargoHold[2] = 0xFF;
+  }
+  return true;
+}
+
+bool Colony::canBlessMissionary(const Colonize::ColonyData &colony,
+                                  int citizenIdx) {
+  if (citizenIdx < 0 || citizenIdx >= colony.population)
+    return false;
+  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+    return false;
+  if (colony.buildings.church < 1)
+    return false;
+  return colony.profession[citizenIdx] !=
+         static_cast<uint8_t>(Colonize::Profession::IndianConvert);
+}
+
+bool Colony::blessMissionary(Colonize::ColonyData &colony, GameState &gameState,
+                             int citizenIdx) {
+  if (!canBlessMissionary(colony, citizenIdx))
+    return false;
+
+  spawnEquippedUnit(colony, gameState, citizenIdx,
+                    Colonize::UnitType::Missionary);
   return true;
 }
 
@@ -1914,7 +2108,8 @@ int Colony::addUnitToColony(Colonize::ColonyData &colony, GameState &gameState,
     return -1;
 
   // Return military/specialist equipment to colony warehouse stock
-  returnUnitEquipmentToColony(colony, static_cast<Colonize::UnitType>(u->type));
+  returnUnitEquipmentToColony(colony, static_cast<Colonize::UnitType>(u->type),
+                              u->getPioneerTools());
 
   int newIdx = colony.population;
   colony.occupation[newIdx] = 19;
@@ -1956,14 +2151,146 @@ bool Colony::disarmUnit(Colonize::ColonyData &colony, GameState &gameState,
     return false;
 
   auto t = static_cast<Colonize::UnitType>(u->type);
-  if (!returnUnitEquipmentToColony(colony, t)) {
+  if (!returnUnitEquipmentToColony(colony, t, u->getPioneerTools())) {
     return false;
   }
 
+  if (t == Colonize::UnitType::Pioneer) {
+    u->setPioneerTools(0);
+  }
   u->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
   u->moves = 1;
   u->order = 0;
   gameState.setActiveUnitIndex(unitIdx);
+  return true;
+}
+
+bool Colony::canChangeOutsideUnitProfession(const Colonize::ColonyData &colony,
+                                            const GameState &gameState,
+                                            int unitIdx,
+                                            Colonize::UnitType targetType) {
+  if (unitIdx < 0 || unitIdx >= static_cast<int>(gameState.getUnits().size()))
+    return false;
+  const auto &u = gameState.getUnits()[unitIdx];
+  if (u.type == 0xFF || u.x != colony.x || u.y != colony.y)
+    return false;
+  if (isCarrierUnit(u.type, gameState.getGameData()) ||
+      u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
+      u.type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) {
+    return false;
+  }
+
+  const auto currentType = static_cast<Colonize::UnitType>(u.type);
+  const auto resolvedTarget = resolveOutsideTargetType(currentType, targetType);
+  const auto held = getUnitHeldEquipment(u);
+  const int availTools =
+      colony.stock[static_cast<int>(Colonize::CargoType::Tools)] + held.tools;
+  const int availMuskets =
+      colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] +
+      held.muskets;
+  const int availHorses =
+      colony.stock[static_cast<int>(Colonize::CargoType::Horses)] + held.horses;
+  const bool isConvert =
+      (u.profession ==
+       static_cast<uint8_t>(Colonize::Profession::IndianConvert));
+
+  switch (resolvedTarget) {
+  case Colonize::UnitType::Colonist:
+    return true;
+  case Colonize::UnitType::Pioneer:
+    return !isConvert && availTools >= 20;
+  case Colonize::UnitType::Soldier:
+  case Colonize::UnitType::ContinentalArmy:
+  case Colonize::UnitType::ToryRegular:
+    return !isConvert && availMuskets >= 50;
+  case Colonize::UnitType::Scout:
+    return !isConvert && availHorses >= 50;
+  case Colonize::UnitType::Dragoon:
+  case Colonize::UnitType::ContinentalCavalry:
+  case Colonize::UnitType::ToryCavalry:
+    return !isConvert && availMuskets >= 50 && availHorses >= 50;
+  case Colonize::UnitType::Missionary:
+    return !isConvert && (colony.buildings.church >= 1 ||
+                          currentType == Colonize::UnitType::Missionary);
+  default:
+    return false;
+  }
+}
+
+bool Colony::changeOutsideUnitProfession(Colonize::ColonyData &colony,
+                                         GameState &gameState, int unitIdx,
+                                         Colonize::UnitType targetType,
+                                         int pioneerTools) {
+  if (!canChangeOutsideUnitProfession(colony, gameState, unitIdx, targetType))
+    return false;
+  auto *u = gameState.getUnit(unitIdx);
+  if (!u)
+    return false;
+
+  const auto currentType = static_cast<Colonize::UnitType>(u->type);
+  const auto resolvedTarget = resolveOutsideTargetType(currentType, targetType);
+
+  if (resolvedTarget == currentType) {
+    if (resolvedTarget == Colonize::UnitType::Pioneer) {
+      returnUnitEquipmentToColony(colony, currentType, u->getPioneerTools());
+      const int stock =
+          colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
+      int toolsUsed = std::min(pioneerTools, stock);
+      toolsUsed = std::min(100, (toolsUsed / 20) * 20);
+      if (toolsUsed < 20)
+        return false;
+      colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
+          static_cast<int16_t>(toolsUsed);
+      u->setPioneerTools(static_cast<uint8_t>(toolsUsed));
+      u->cargoHold[2] = 0xFF;
+    }
+    return true;
+  }
+
+  returnUnitEquipmentToColony(colony, currentType, u->getPioneerTools());
+  if (currentType == Colonize::UnitType::Pioneer) {
+    u->setPioneerTools(0);
+  }
+
+  switch (resolvedTarget) {
+  case Colonize::UnitType::Pioneer: {
+    const int stock =
+        colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
+    int toolsUsed = std::min(pioneerTools, stock);
+    toolsUsed = std::min(100, (toolsUsed / 20) * 20);
+    if (toolsUsed < 20)
+      return false;
+    colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
+        static_cast<int16_t>(toolsUsed);
+    u->setPioneerTools(static_cast<uint8_t>(toolsUsed));
+    u->cargoHold[2] = 0xFF;
+    break;
+  }
+  case Colonize::UnitType::Soldier:
+  case Colonize::UnitType::ContinentalArmy:
+  case Colonize::UnitType::ToryRegular:
+    colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
+    break;
+  case Colonize::UnitType::Scout:
+    colony.stock[static_cast<int>(Colonize::CargoType::Horses)] -= 50;
+    break;
+  case Colonize::UnitType::Dragoon:
+  case Colonize::UnitType::ContinentalCavalry:
+  case Colonize::UnitType::ToryCavalry:
+    colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
+    colony.stock[static_cast<int>(Colonize::CargoType::Horses)] -= 50;
+    break;
+  case Colonize::UnitType::Colonist:
+  case Colonize::UnitType::Missionary:
+  default:
+    break;
+  }
+
+  u->type = static_cast<uint8_t>(resolvedTarget);
+  u->order = 0;
+  if (static_cast<int>(colony.nation) == gameState.getHumanPlayerIndex()) {
+    gameState.setActiveUnitIndex(unitIdx);
+  }
   return true;
 }
 
@@ -2035,27 +2362,13 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     }
   }
 
-  int commodityHolds = 0;
-  for (int s = 0; s < capacity; ++s) {
-    if (carrier->cargoHold[s] > 0) {
-      commodityHolds++;
-    }
-  }
-
-  auto updateHoldsOccupied = [&]() {
-    int ch = 0;
-    for (int s = 0; s < 6; ++s) {
-      if (carrier->cargoHold[s] > 0)
-        ch++;
-    }
-    carrier->holdsOccupied =
-        static_cast<uint8_t>(std::min(6, passengerHolds + ch));
-  };
+  const int cap = std::min(6, capacity);
+  const int commodityHolds = carrier->getActiveCommodityHoldCount();
 
   // 1. If a specific target slot was requested (e.g. dropped on a specific hold
   // bay)
-  if (targetSlot >= 0 && targetSlot < capacity) {
-    if (carrier->cargoHold[targetSlot] > 0 &&
+  if (targetSlot >= 0 && targetSlot < cap) {
+    if (targetSlot < commodityHolds && carrier->cargoHold[targetSlot] > 0 &&
         carrier->getCargoItem(targetSlot) == cargoBin &&
         carrier->cargoHold[targetSlot] < 100) {
       int space = 100 - carrier->cargoHold[targetSlot];
@@ -2065,27 +2378,29 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
       if (moveAmt >= 1) {
         carrier->cargoHold[targetSlot] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
-        updateHoldsOccupied();
         return true;
       }
-    } else if (carrier->cargoHold[targetSlot] == 0) {
-      if (passengerHolds + commodityHolds < capacity) {
-        int moveAmt = std::min(100, availableStock);
-        if (customAmount > 0)
-          moveAmt = std::min(moveAmt, customAmount);
-        if (moveAmt >= 1) {
-          carrier->setCargoItem(targetSlot, static_cast<uint8_t>(cargoBin));
-          carrier->cargoHold[targetSlot] = static_cast<uint8_t>(moveAmt);
-          colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
-          updateHoldsOccupied();
-          return true;
+    } else if ((targetSlot < commodityHolds && carrier->cargoHold[targetSlot] == 0) ||
+               (targetSlot >= commodityHolds && passengerHolds + commodityHolds < cap)) {
+      const int writeSlot =
+          (targetSlot < commodityHolds) ? targetSlot : commodityHolds;
+      int moveAmt = std::min(100, availableStock);
+      if (customAmount > 0)
+        moveAmt = std::min(moveAmt, customAmount);
+      if (moveAmt >= 1) {
+        carrier->setCargoItem(writeSlot, static_cast<uint8_t>(cargoBin));
+        carrier->cargoHold[writeSlot] = static_cast<uint8_t>(moveAmt);
+        colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
+        if (writeSlot >= commodityHolds) {
+          carrier->holdsOccupied = static_cast<uint8_t>(writeSlot + 1);
         }
+        return true;
       }
     }
   }
 
   // 2. Check if carrier already has a partial hold of the SAME cargo type
-  for (int s = 0; s < capacity; ++s) {
+  for (int s = 0; s < commodityHolds; ++s) {
     if (carrier->cargoHold[s] > 0 && carrier->getCargoItem(s) == cargoBin &&
         carrier->cargoHold[s] < 100) {
       int space = 100 - carrier->cargoHold[s];
@@ -2095,27 +2410,35 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
       if (moveAmt >= 1) {
         carrier->cargoHold[s] += static_cast<uint8_t>(moveAmt);
         colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
-        updateHoldsOccupied();
         return true;
       }
     }
   }
 
   // 3. Otherwise, if total holds used < capacity, allocate a new empty hold
-  if (passengerHolds + commodityHolds < capacity) {
-    for (int s = 0; s < capacity; ++s) {
+  if (passengerHolds + commodityHolds < cap) {
+    int writeSlot = -1;
+    for (int s = 0; s < commodityHolds; ++s) {
       if (carrier->cargoHold[s] == 0) {
-        int moveAmt = std::min(100, availableStock);
-        if (customAmount > 0)
-          moveAmt = std::min(moveAmt, customAmount);
-        if (moveAmt >= 1) {
-          carrier->setCargoItem(s, static_cast<uint8_t>(cargoBin));
-          carrier->cargoHold[s] = static_cast<uint8_t>(moveAmt);
-          colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
-          updateHoldsOccupied();
-          return true;
-        }
+        writeSlot = s;
+        break;
       }
+    }
+    const bool appending = (writeSlot < 0);
+    if (appending) {
+      writeSlot = commodityHolds;
+    }
+    int moveAmt = std::min(100, availableStock);
+    if (customAmount > 0)
+      moveAmt = std::min(moveAmt, customAmount);
+    if (moveAmt >= 1) {
+      carrier->setCargoItem(writeSlot, static_cast<uint8_t>(cargoBin));
+      carrier->cargoHold[writeSlot] = static_cast<uint8_t>(moveAmt);
+      colony.stock[cargoBin] -= static_cast<uint16_t>(moveAmt);
+      if (appending) {
+        carrier->holdsOccupied = static_cast<uint8_t>(writeSlot + 1);
+      }
+      return true;
     }
   }
 
@@ -2125,11 +2448,8 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
 bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
                                     GameState &gameState, int carrierUnitIndex,
                                     int slot,
-                                    const Colonize::GameData *gameData,
+                                    const Colonize::GameData * /*gameData*/,
                                     int customAmount) {
-  if (!gameData) {
-    gameData = gameState.getGameData();
-  }
   if (carrierUnitIndex < 0 ||
       carrierUnitIndex >= static_cast<int>(gameState.getUnits().size())) {
     return false;
@@ -2137,7 +2457,7 @@ bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
   auto *carrier = gameState.getUnit(carrierUnitIndex);
   if (!carrier || carrier->type == 0xFF)
     return false;
-  if (slot < 0 || slot >= 6)
+  if (slot < 0 || slot >= carrier->getActiveCommodityHoldCount())
     return false;
   if (carrier->cargoHold[slot] == 0)
     return false;
@@ -2153,30 +2473,8 @@ bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
   }
   carrier->cargoHold[slot] -= actualAmt;
   if (carrier->cargoHold[slot] == 0) {
-    carrier->setCargoItem(slot, 0);
+    carrier->removeCommodityHoldSlot(slot);
   }
-
-  auto contained =
-      gameData ? MovementSystem::getContainedUnits(gameState, *gameData,
-                                                   carrierUnitIndex)
-               : MovementSystem::getContainedUnits(gameState, carrierUnitIndex);
-
-  int passengerHolds = 0;
-  for (int pIdx : contained) {
-    const auto *u = gameState.getUnit(pIdx);
-    if (u && u->type != 0xFF) {
-      passengerHolds +=
-          (u->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) ? 6
-                                                                          : 1;
-    }
-  }
-  int commodityHolds = 0;
-  for (int s = 0; s < 6; ++s) {
-    if (carrier->cargoHold[s] > 0)
-      commodityHolds++;
-  }
-  carrier->holdsOccupied =
-      static_cast<uint8_t>(std::min(6, passengerHolds + commodityHolds));
   return true;
 }
 
@@ -2194,10 +2492,10 @@ Colony::SchoolSlot Colony::getSchoolSlot(const Colonize::ColonyData &colony,
                                          int slotIndex) {
   SchoolSlot s;
   if (slotIndex >= 0 && slotIndex < 3) {
-    s.teacherIdx = colony.unk8[slotIndex * 4 + 0];
-    s.studentIdx = colony.unk8[slotIndex * 4 + 1];
-    s.turnsWorked = colony.unk8[slotIndex * 4 + 2];
-    s.turnsRequired = colony.unk8[slotIndex * 4 + 3];
+    s.teacherIdx = colony.schoolSlots[slotIndex].teacherIdx;
+    s.studentIdx = colony.schoolSlots[slotIndex].studentIdx;
+    s.turnsWorked = colony.schoolSlots[slotIndex].turnsWorked;
+    s.turnsRequired = colony.schoolSlots[slotIndex].turnsRequired;
   }
   return s;
 }
@@ -2205,10 +2503,10 @@ Colony::SchoolSlot Colony::getSchoolSlot(const Colonize::ColonyData &colony,
 void Colony::setSchoolSlot(Colonize::ColonyData &colony, int slotIndex,
                            const SchoolSlot &slot) {
   if (slotIndex >= 0 && slotIndex < 3) {
-    colony.unk8[slotIndex * 4 + 0] = slot.teacherIdx;
-    colony.unk8[slotIndex * 4 + 1] = slot.studentIdx;
-    colony.unk8[slotIndex * 4 + 2] = slot.turnsWorked;
-    colony.unk8[slotIndex * 4 + 3] = slot.turnsRequired;
+    colony.schoolSlots[slotIndex].teacherIdx = slot.teacherIdx;
+    colony.schoolSlots[slotIndex].studentIdx = slot.studentIdx;
+    colony.schoolSlots[slotIndex].turnsWorked = slot.turnsWorked;
+    colony.schoolSlots[slotIndex].turnsRequired = slot.turnsRequired;
   }
 }
 

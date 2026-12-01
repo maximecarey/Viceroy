@@ -6,6 +6,7 @@
 #include "game/MovementSystem.h"
 #include "game/TradeRouteSystem.h"
 #include "game/UnitSelectionDialog.h"
+#include "game/ai/AITurnManager.h"
 #include "models/Colony.h"
 #include "rendering/LabelManager.h"
 #include "rendering/RenderUtils.h"
@@ -179,7 +180,12 @@ void GameScreen::openPickIndianDialog() {
 }
 
 void GameScreen::openSaveGameDialog() {
-    openDialogByName(kSaveGameDialog);
+    if (!getDialogManager()) {
+        return;
+    }
+
+    _saveSlots = enumerateAllSaveSlots(getAssetsPath(), getGameData().get(), getLabelManager());
+    _activeDialog = createSaveGameDialog(*getDialogManager(), _saveSlots);
 }
 
 void GameScreen::openLoadGameDialog() {
@@ -311,10 +317,10 @@ void GameScreen::promptIndianLandOrColonyName(int unitIndex, const UnitActionSys
                     tribeName = getGameData()->getTribes()[check.indianTribeId].singularName;
                 }
                 dlg->setPlaceholder("%STRING0", tribeName);
-                const int compensation = 100;
+                constexpr int compensation = 100;
                 dlg->setPlaceholder("%NUMBER1", std::to_string(compensation));
 
-                dlg->setOptionActivatedCallback([this, unitIndex, compensation](Dialog&, int optionIndex) {
+                dlg->setOptionActivatedCallback([this, unitIndex](Dialog&, int optionIndex) {
                     if (optionIndex == 0) {
                         // "Very well, we shall respect your wishes." -> cancels
                         return;
@@ -948,27 +954,7 @@ void GameScreen::openBeginTradeRouteDialog() {
             if (!TradeRouteSystem::assignUnitToTradeRoute(gameState(), active, chosenRouteIdx, stopIdx)) {
                 return;
             }
-            const auto execRes = TradeRouteSystem::executeUnitTradeRoute(gameState(), *getGameData(), active, true);
-            if (execRes.routeLoopTriggered) {
-                auto loopDlg = getDialogManager()->createDialog("ROUTELOOP");
-                if (loopDlg) {
-                    loopDlg->setPlaceholder("%STRING0", execRes.routeName);
-                    loopDlg->setOptionActivatedCallback([this](Dialog&, int) {
-                        closeActiveDialog();
-                        focusNextMovableUnit();
-                    });
-                    _pendingDialog = std::move(loopDlg);
-                }
-            } else if (execRes.revolutionBlockedEurope) {
-                auto revDlg = getDialogManager()->createDialog("EUROPENOTLEAVE");
-                if (revDlg) {
-                    revDlg->setOptionActivatedCallback([this](Dialog&, int) {
-                        closeActiveDialog();
-                        focusNextMovableUnit();
-                    });
-                    _pendingDialog = std::move(revDlg);
-                }
-            } else {
+            if (!startTradeRouteUnitMove(active, true, /*usePendingDialog=*/true)) {
                 focusNextMovableUnit();
                 _mapViewport.markMapDirty();
             }
@@ -997,7 +983,8 @@ void GameScreen::openOverboardDialog() {
         if (entry->ui.width.has_value()) spec.width = entry->ui.width;
     }
 
-    for (int s = 0; s < 6; ++s) {
+    const int activeHolds = u->getActiveCommodityHoldCount();
+    for (int s = 0; s < activeHolds; ++s) {
         if (u->cargoHold[s] == 0) continue;
         const uint8_t cargoIdx = u->getCargoItem(s);
         std::string cName = (cargoIdx < getGameData()->getCargos().size())
@@ -1244,11 +1231,22 @@ void GameScreen::closeActiveDialog() {
             if (!loadedUnit || loadedUnit->type == 0xFF || loadedUnit->isInEuropeOrTransit()) {
                 UnitActionSystem::focusNextMovableUnit(*_gameState);
             }
+            if (_aiTurnManager && _gameState && getGameData()) {
+                _aiTurnManager->initializeDefaults(*_gameState, *getGameData());
+            }
+            _turnAlerts.clear();
+            _currentTurnAlert.reset();
+            _queuedWoodcuts.clear();
+            _processingTurnAlerts = false;
+            _processingAutoMoves = false;
+            cancelAITurnPhase();
+            finishUnitMoveAnimation();
             _canAutoEndTurn = false;
             syncEndOfTurnState();
             updateMenuItemState();
         }
 
+        _activeDialogOnDismiss = nullptr;
         _activeDialog.reset();
     }
     _pendingLoadedGameState.reset();
@@ -1403,6 +1401,26 @@ void GameScreen::onPickIndianDialogActivated(Dialog& dialog, int optionIndex) {
 
 void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+
+    if (optionIndex < 0 || optionIndex >= static_cast<int>(_saveSlots.size())) {
+        closeActiveDialog();
+        return;
+    }
+
+    const auto& slot = _saveSlots[optionIndex];
+    auto saveResult = saveGameToFile(gameState(), slot.filePath, getGameData().get(), getLabelManager());
+
+    if (getDialogManager()) {
+        const std::string filename = saveResult.filename.empty() ? slot.filename : saveResult.filename;
+        _pendingDialog = createSaveConfirmationDialog(
+            *getDialogManager(),
+            saveResult.status,
+            filename,
+            saveResult.description
+        );
+    } else {
+        closeActiveDialog();
+    }
 }
 
 void GameScreen::onLoadGameDialogActivated(Dialog& dialog, int optionIndex) {
@@ -2108,7 +2126,8 @@ void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
     int cargoHoldSlot = -1;
     uint8_t cargoType = 0;
     int amount = 0;
-    for (int h = 0; h < 6; ++h) {
+    const int activeHolds = unit->getActiveCommodityHoldCount();
+    for (int h = 0; h < activeHolds; ++h) {
         if (unit->cargoHold[h] > 0) {
             cargoHoldSlot = h;
             cargoType = unit->getCargoItem(h);

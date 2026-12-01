@@ -9,7 +9,7 @@ The runtime `GameState` class represents the complete state of a running Coloniz
 > `GameState` stores **only mutable session state** (player possessions, colony structures present, unit locations, current cargo counts, diplomacy standings, fog of war).
 > - All static game rules, unit combat statistics, movement points, terrain yields, building construction costs, tool requirements, market price drift tables, and text strings **must never be duplicated or hardcoded** in `GameState`.
 > - Gameplay services query static parameters dynamically through `Colonize::GameData` and `Colonize::TextParser`.
-> - See [Gameplay Mechanics, Epics & Stories](file:///Users/maxime/Projects/Viceroy/docs/gameplay-mechanics-epics-stories.md) for full architecture detailing the relationship between `GameState`, `GameData`, and Domain Simulation Services.
+> - See [Gameplay Mechanics, Epics & Stories](gameplay-mechanics-epics-stories.md) for full architecture detailing the relationship between `GameState`, `GameData`, and Domain Simulation Services.
 > - Palette/color ownership is handled by `ScreenManager` (`getColor(PaletteIndex)`) using indices from `PaletteConstants.h` and `VICEROY.PAL`.
 
 The save file format and the runtime state are intentionally aligned so that:
@@ -22,7 +22,7 @@ The save file format and the runtime state are intentionally aligned so that:
 `GameState` now exposes both:
 
 - Structural parity access for all mirrored save blocks (`Header`, `Players`, `Other`, `Nations`, `Units`, `Colonies`, `Tribes`, `IndianRelations`, `Stuff`, `Map`, `Tail`, `TradeRoutes`).
-- Convenience helpers for frequently used gameplay fields (tax, boycott flags per cargo, recruit slots, liberty bells, expeditionary force, founding father ownership, nation relations, countdown timers, and viewport/active-unit map position).
+- Convenience helpers for frequently used gameplay fields (tax, boycott flags per cargo, recruit slots, liberty bells, expeditionary force, founding father ownership, nation relations, European market volume drift counters, and viewport/active-unit map position).
 
 This means consumers can choose between:
 
@@ -42,12 +42,17 @@ Additional helper groups now include:
 ## Constants
 
 ```cpp
-// Map dimensions
-constexpr int MAP_WIDTH = 58;           // Full map width including border
-constexpr int MAP_HEIGHT = 72;          // Full map height including border
-constexpr int MAP_VISIBLE_WIDTH = 56;   // Playable area width
-constexpr int MAP_VISIBLE_HEIGHT = 70;  // Playable area height
-constexpr int MAP_SIZE = 58 * 72;       // 4176 tiles
+// Classic MS-DOS default map dimensions (runtime MapData dimensions are dynamic via
+// SaveGameHeader::mapSizeX x SaveGameHeader::mapSizeY, e.g., 58x72 classic or larger)
+constexpr int MIN_MAP_WIDTH = 4;        // Minimum dynamic map width
+constexpr int MIN_MAP_HEIGHT = 4;       // Minimum dynamic map height
+constexpr int MAX_MAP_WIDTH = 227;      // Below Europe/High Seas sentinel X coords (228..247)
+constexpr int MAX_MAP_HEIGHT = 255;     // Maximum dynamic map height (uint8_t Y coord)
+constexpr int MAP_WIDTH = 58;           // Classic full map width including border
+constexpr int MAP_HEIGHT = 72;          // Classic full map height including border
+constexpr int MAP_VISIBLE_WIDTH = 56;   // Classic playable area width
+constexpr int MAP_VISIBLE_HEIGHT = 70;  // Classic playable area height
+constexpr int MAP_SIZE = 58 * 72;       // Classic 4176 tiles
 
 // Entity limits
 constexpr int MAX_UNITS = 300;
@@ -62,6 +67,9 @@ constexpr int NUM_FOUNDING_FATHERS = 25;
 constexpr int NUM_CARGO_TYPES = 16;
 ```
 
+> [!NOTE]
+> `MAX_MAP_WIDTH = 227` and `MAX_MAP_HEIGHT = 255` are structural MS-DOS `.SAV` binary format limits (`uint8_t` coordinates across `UnitData`/`ColonyData`/`TribeData`, plus `UnitData::x` values `228..247` overloaded for `EuropeTransitState`). Unlocking larger maps (alongside `> 10` save slots) is tracked for Post-1.0 via a dedicated native Viceroy save format in [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md) and [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) (Stories 14.3–14.4).
+
 ---
 
 ## State Categories
@@ -73,16 +81,29 @@ Core game progression and settings.
 | Field | Type | Description |
 |-------|------|-------------|
 | `year` | uint16_t | Current game year (starts at 1492) |
-| `autumn` | bool | Season: false = Spring, true = Autumn |
+| `autumn` | uint16_t | Season: `0` = Spring, non-zero = Autumn |
 | `turn` | uint16_t | Turn counter |
-| `difficulty` | Difficulty | Game difficulty (0-4) |
+| `difficulty` | Difficulty (`uint8_t`) | Game difficulty (0-4) |
 | `activeUnit` | uint16_t | Index of currently selected unit |
 | `foundingFather[25]` | int8_t[] | Nation owning each father (-1 = unclaimed) |
-| `nationRelation[4]` | int16_t[] | Diplomacy between European nations |
-| `expeditionaryForce[4]` | uint16_t[] | King's expeditionary force: Regulars, Cavalry, Man-O-War, Artillery |
-| `countdown[16]` | uint16_t[] | Various game timers |
+| `nationRelation[4]` | int16_t[] | Per-nation diplomatic relation reference (`-1` = unmet / no audience, `0` = combat war trigger, `> 0` = `turn + 16` peace treaty expiry ref) |
+| `eofMarker` | uint8_t | DOS text EOF sentinel (`kSaveEofMarker = 0x1A`) |
+| `saveVersion` | uint16_t | Authentic save format version (`kSaveVersionDos = 73`) |
+| `isRandomMap` | int16_t | `0` = America map, non-zero = generated random New World |
+| `viewMode` | int16_t | Active UI viewport/panel mode (`0` = Move Pieces, `1` = View Map) |
+| `currentNation`, `viewingNation`, `humanNation` | int16_t | Active turn nation, displayed nation, and human player index |
+| `cheatMapRevealed`, `cheatViewingNation` | int16_t | Cheat reveal toggle and inspected nation (`-1` if none) |
+| `kingWifeOrIndepCentury`, `kingWarOrIndepYearMod100` | uint8_t | Royal event / Independence year tracking |
+| `gameActive`, `endOfTurnPending`, `humanTurnFlag` | uint16_t | Main loop turn/session flags |
+| `rebelSentimentPercent` | int16_t | Global human colonial Rebel Sentiment percentage |
+| `kingRefNation`, `interventionAllyNation`, `secondaryForeignNation` | int16_t | Active King REF / Foreign Intervention / secondary foreign nation indices (`-1` if inactive) |
+| `rebelTierNotified` | int16_t | Highest Rebel Sentiment milestone notification tier emitted |
+| `expeditionaryForce[4]` | uint16_t[] | King's expeditionary force: `[0]=Regulars`, `[1]=Cavalry`, `[2]=Man-O-War`, `[3]=Artillery` |
+| `interventionForce[4]` | uint16_t[] | Foreign Intervention force counts (`interventionForce`) |
+| `europeMarketVolume[16]` | int16_t[] | Persistent European net commodity market volume accumulators per cargo (`0..15`, Sugar..Muskets trigger price drift) |
 | `events` | EventFlags | Woodcut events that have been shown |
-| `unkb[2]` | uint8_t[] | Revolution flags and status byte (`unkb[0]` bitmask: Revolution active, Intervention, Victory/Defeat) |
+| `revolutionFlags` | uint8_t | Legacy Revolution status fallback bitmask (complemented by MS-DOS `GameOptions` low bits `0..6` `DS:0x533a`) |
+| `headerReserved` | uint8_t | Reserved header padding byte |
 
 #### Difficulty Enum
 
@@ -96,17 +117,24 @@ Core game progression and settings.
 
 #### GameOptions Bitfield
 
-| Flag | Description |
-|------|-------------|
-| `tutorialHints` | Show tutorial hints |
-| `waterColorCycling` | Animate water tiles (inverted MS-DOS polarity in `VICEROY.EXE:0x22f1b`, `0x22fb6`, `0x75a00`: `0 = enabled`, `1 = disabled`) |
-| `combatAnalysis` | Show combat odds |
-| `autosave` | Auto-save each turn |
-| `endOfTurn` | End-of-turn pause prompt (`0 = auto-end after last movable unit` [default], `1 = pause and flash "End of Turn" in right sidebar`; `VICEROY.EXE:0x21d41`, `0x22eef`) |
-| `fastPieceSlide` | Fast unit movement animation |
-| `cheat` | Cheat mode enabled |
-| `showForeignMoves` | Show other European moves |
-| `showIndianMoves` | Show Indian moves |
+| Flag | Bit | Description |
+|------|:---:|-------------|
+| `revolutionActive` | 0 | Revolution declared (`DS:0x533a` `0x01`) |
+| `foreignIntervention` | 1 | Foreign intervention occurred (`DS:0x533a` `0x02`) |
+| `interventionConsidered` | 2 | Foreign intervention warning emitted (`DS:0x533a` `0x04`) |
+| `dosRevFlag3` | 3 | MS-DOS revolution state flag (`DS:0x533a` `0x08`) |
+| `revolutionVictory` | 4 | War of Independence won (`DS:0x533a` `0x10`) |
+| `revolutionDefeat` | 5 | War of Independence lost (`DS:0x533a` `0x20`) |
+| `dosRevFlag6` | 6 | MS-DOS revolution state flag (`DS:0x533a` `0x40`) |
+| `tutorialHints` | 7 | Show tutorial hints |
+| `waterColorCycling` | 8 | Animate water tiles (inverted MS-DOS polarity in `VICEROY.EXE:0x22f1b`, `0x22fb6`, `0x75a00`: `0 = enabled`, `1 = disabled`) |
+| `combatAnalysis` | 9 | Show combat odds |
+| `autosave` | 10 | Auto-save each turn |
+| `endOfTurn` | 11 | End-of-turn pause prompt (`0 = auto-end after last movable unit` [default], `1 = pause and flash "End of Turn" in right sidebar`; `VICEROY.EXE:0x21d41`, `0x22eef`) |
+| `fastPieceSlide` | 12 | Fast unit movement animation |
+| `cheat` | 13 | Cheat mode enabled |
+| `showForeignMoves` | 14 | Show other European moves |
+| `showIndianMoves` | 15 | Show Indian moves |
 
 #### ColonyReportOptions Bitfield
 
@@ -141,13 +169,14 @@ Core game progression and settings.
 | `colonyDestroyed` | Colony destroyed |
 | `indianRaid` | Indian raid occurred |
 
-#### Revolution Status Flags (`unkb[0]`)
+#### Revolution Status Flags (`revolutionFlags`)
 
 | Mask | Flag / Accessor | Description |
 |:---:|---|---|
 | `0x01` | `isRevolution()` / `setRevolution()` | Set when Declaration of Independence is declared. Closes European docks; begins War of Independence. |
-| `0x02` | `isIndependenceSigned()` / `isForeignInterventionOccurred()` | Set when Declaration ceremony is signed or French alliance active. |
+| `0x02` | `isIndependenceSigned()` | Set when Declaration of Independence ceremony signature is completed (`kRevFlagSigned`). |
 | `0x04` | `isInterventionConsidered()` | Set when post-declaration bells reach 75% of threshold, prompting royal concern alert `@CONSIDER`. |
+| `0x08` | `isForeignInterventionOccurred()` | Set when French Foreign Intervention alliance triggers (complementing `GameOptions::foreignIntervention`). |
 | `0x10` | `isRevolutionVictory()` | Set when all colonies are liberated and all REF ground units are defeated (`@WINNING`). |
 | `0x20` | `isRevolutionDefeat()` | Set when REF conquers all colonies, all ports, or $\ge 90\%$ population (`@LOSING1`..`@LOSING3`). |
 
@@ -164,6 +193,11 @@ One `PlayerData` per nation, tracks identity and control.
 | `control` | PlayerControl | 1 | Human (0), AI (1), or Withdrawn (2) |
 | `foundedColonies` | uint8_t | 1 | Counter for colony naming |
 | `diplomacy` | uint8_t | 1 | Diplomacy stance |
+| `discoveryFlags` | uint8_t | 1 | Persistent exploration flags (`kPlayerFlagLostCity = 0x40`, `kPlayerFlagLandfall = 0x80`) |
+
+#### OtherData (`nationViewport[4]`, 24 bytes)
+
+Stores per-European-nation camera state (`NationViewport nationViewport[4]`): `viewportX`, `viewportY`, and `zoomLevel` (active nation viewport/zoom synced with `StuffData` and `GameState::setViewport`/`setZoomLevel`).
 
 #### PlayerControl Enum
 
@@ -188,12 +222,21 @@ One `NationData` per nation, tracks economy and progress.
 | `libertyBellsLastTurn` | uint16_t | Bells produced last turn |
 | `nextFoundingFather` | int16_t | Father being recruited (-1 = none) |
 | `foundingFatherCount` | uint16_t | Number of founding fathers obtained |
+| `foundingFatherBitmap[5]` | uint8_t[5] | Per-nation claimed Founding Father bitmask (synced with `SaveGameHeader::foundingFather[25]`) |
+| `taxIncreaseCount` | uint8_t | Number of royal tax increases issued |
+| `rebelPercent` | uint8_t | Cached per-nation Rebel Sentiment percentage |
 | `villagesBurned` | uint8_t | Indian villages destroyed |
 | `artilleryCount` | uint16_t | Artillery penalty counter |
 | `boycottBitmap` | uint16_t | 16-bit flags for boycotted goods |
 | `gold` | uint32_t | Treasury amount |
-| `crosses` | uint16_t | Accumulated crosses for immigration |
+| `crosses`, `crossesNeeded` | uint16_t | Accumulated crosses and next immigration threshold (`crossesNeeded` initialized to `10`) |
+| `kingRefTaxPool`, `netTradeRevenue` | int16_t | Crown tax revenue & net European trade revenue accumulators |
 | `lastSeaLaneX`, `lastSeaLaneY` | uint8_t | Last High Seas departure coordinates (`NationData` offsets 50–51, `VICEROY.EXE [bx-0x7820]`), inherited by newly purchased ships in Europe |
+| `treatyCooldown[4]` | uint8_t[] | Per-nation peace treaty lock duration (synced with `AIBlackboard` `peaceLockTurns`) |
+| `fatherOfferState`, `fatherOfferOffset` | uint8_t / int8_t | Congress selection UI/offer progression state |
+| `lastColonyActionTurn` | uint16_t | Last turn this nation performed AI colony logic |
+| `aiFreeBuyCredits`, `aiEuropeMusketsReserve`, `aiEuropeHorsesReserve` | uint8_t | AI European reserve/procurement budgets |
+| `euroRelation[4]` | uint8_t[] | Bilateral European diplomatic status bitmask vs. powers `0..3`: `0x01` = broken/expired treaty (`kEuroRelBrokenTreaty`), `0x02` = hostile/grudge (`kEuroRelHostile`), `0x08` = war intent (`kEuroRelWarIntent`), `0x10` = King's European war (`kEuroRelKingsWar`), `0x20` = first contact met (`kEuroRelMet`), `0x40` = active peace treaty (`kEuroRelPeaceTreaty`), `0x80` = Privateer piracy suspicion (`kEuroRelPiracy`, NOT war) |
 | `indianRelation[8]` | uint8_t[] | Relation with each Indian nation |
 | `trade` | TradeData | Economic/trade statistics |
 
@@ -222,13 +265,18 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `x`, `y` | uint8_t | Position on map |
 | `type` | UnitType | Unit type (0-22) |
 | `owner` | uint8_t (4 bits) | Owner nation (0-3 European, 4-11 Indian) |
+| `royalFlags` | uint8_t (4 bits) | In MS-DOS `.SAV` files, high nibble encodes `seenByNationMask` (`1 << nation` for spotting European nations); synthetically set to `0xF` on REF Artillery / Men-O'-War during Independence. Viceroy distinguishes REF/Tory units via `UnitActionSystem::isREFUnit(state, unit)` (`ToryRegular`/`ToryCavalry`, or `state.isRevolution() && (Artillery || ManOWar) && royalFlags != 0`) rather than testing raw `royalFlags != 0` |
+| `statusFlags` | uint8_t | Unit flags (`0x80` Damaged, bits `4..6` transatlantic transit turns countdown) |
 | `moves` | uint8_t | Accumulated movement sub-points spent this turn ($0$ = fresh turn / unmoved; $S_{\text{max}} = \text{baseMovement} \times 3$; moves remaining = $\max(0, S_{\text{max}} - \text{moves})$) |
 | `order` | UnitOrder | Current order |
-| `holdsOccupied` | uint8_t | Cargo slots used (0-6 for ships) |
-| `cargoItem[0-5]` | uint8_t (4 bits each) | Cargo type in each hold |
-| `cargoHold[6]` | uint8_t[] | Quantity in each hold |
+| `gotoX`, `gotoY` | uint8_t | GoTo target coordinates / High Seas departure coordinates |
+| `holdsOccupied` | uint8_t | Active compacted commodity bays used (`0..holdsOccupied-1`; passengers do NOT increment `holdsOccupied`, counted separately via `transportChain`) |
+| `cargoItem[0-5]` | uint8_t (4 bits each) | Cargo type in each bay |
+| `cargoHold[6]` | uint8_t[] | Quantity in active bays `0..holdsOccupied-1`, plus overloaded MS-DOS metadata: `cargoHold[5]` = Pioneer tools (`0..100`, `20` per job), `[2..3]` = native brave LE turn stamp, `[4]` = Wagon Train state flag |
 | `turnsWorked` | uint8_t | Turns spent on current task |
 | `profession` | Profession | Innate profession (or treasure value × 100) |
+| `homeSettlementIdx` | int8_t | Origin colony (European) or village (Native) index (`-1` if none/cleared) |
+| `aiRole`, `lastMoveDir` | uint8_t | Persistent AI role assignment & last movement direction |
 | `transportChain` | TransportChain | Linked list (`prevUnitIdx`, `nextUnitIdx`, carrier flags) for units aboard transports |
 
 #### Unit Orders (`NAMES.TXT @ORDERS` & `UnitActionSystem`)
@@ -238,7 +286,7 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `0` | `kOrderNone` | **No Orders** | `-` | Unit is active and ready to receive commands |
 | `1` | `kOrderSentry` | **Sentry** | `S` | Unit rests (or rides in a carrier transport), skipped in active unit cycling until awakened |
 | `2` | `kOrderTradeRoute` | **Trade Route** | `T` | Wagon train or merchant ship follows an automated trade route |
-| `3` | `kOrderGoTo` | **GoTo** | `G` | Unit follows an A* path toward target coordinates `(getGotoX(), getGotoY())` in `unk08[0..1]` |
+| `3` | `kOrderGoTo` | **GoTo** | `G` | Unit follows an A* path toward target coordinates `(getGotoX(), getGotoY())` in `gotoX` / `gotoY` |
 | `4` | `kOrderLiveInVillage` | **Live in Village** | `L` | Colonist living among natives to learn a specialty skill |
 | `5` | `kOrderFortify` | **Fortifying** | `F` | Unit begins preparing defenses (takes 1 full turn before becoming `Fortified`; order badge text is black; $+0\%$ bonus) |
 | `6` | `kOrderFortified` | **Fortified** | `F` | Unit defense rating increased by $+50\%$ (`+0.5f`); order badge text color changes from black to nation's dark tone; skipped in turn cycling |
@@ -269,7 +317,7 @@ Transports maintain an intrusive doubly-linked list of passengers and cargo (`tr
   - **Unit Activation**: Clicking on a unit that has no active order activates it, closes the message box, and centers the viewport if required.
 - **Save Game State Lifecycle**: When loading saves via `GameScreenDialogs`, `GameState::setGameData` is bound immediately upon transfer to ensure carrier lookups, unit movement rules, and viewport rendering have full access to unit definitions.
 - **Boarding Sources**: Units may board ships via field movement onto a transport's tile, dock interactions in `ColonyScreen`, or initial savegame/Europe placement.
-- **Disembarkation**: Disembarkation unlinks the unit from the transport chain, decrements carrier `holdsOccupied`, resets unit order to `kOrderNone` (`0`), and exhausts remaining movement points ($S \leftarrow 0$).
+- **Disembarkation**: Disembarkation unlinks the unit from the transport chain, resets unit order to `kOrderNone` (`0`), and exhausts remaining movement points ($S \leftarrow 0$); commodity-only `holdsOccupied` is unchanged.
 
 #### Unit Location States
 
@@ -277,16 +325,16 @@ Units can exist in several location contexts:
 
 | Location | Description | Position Values |
 |----------|-------------|-----------------|
-| **On Map** | Walking/sailing on the world map | `x`, `y` = map coordinates (0-57, 0-71) |
+| **On Map** | Walking/sailing on the world map | `x`, `y` = dynamic map coordinates (`0..mapSizeX-1`, `0..mapSizeY-1`; classic default `0-57`, `0-71`) |
 | **In Colony** | Working or garrisoned in a colony | `x`, `y` = colony coordinates |
 | **On Transport** | Aboard a ship or wagon train | `x`, `y` = transport's coordinates, linked via `transportChain` |
-| **Expected Soon in America** | Approaching American sea lanes (1 turn away; displayed in `Bound For`) | $x = y = 228 + \text{nation}$; transit turns in `unk05 >> 4` |
-| **Bound for America** | Sailing westward across the Atlantic (2+ turns; displayed in `Bound For`) | $x = y = 232 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Expected Soon in America** | Approaching American sea lanes (1 turn away; displayed in `Bound For`) | $x = y = 228 + \text{nation}$; transit turns in `statusFlags >> 4` |
+| **Bound for America** | Sailing westward across the Atlantic (2+ turns; displayed in `Bound For`) | $x = y = 232 + \text{nation}$; transit turns in `statusFlags >> 4` |
 | **In Europe (Harbor / Docks)** | Ships docked in Harbor Basin & non-naval units on Docks | $x = y = 236 + \text{nation}$ |
-| **Expected Soon in Europe** | Approaching European harbor (1 turn away; displayed in `Expected Soon`) | $x = y = 240 + \text{nation}$; transit turns in `unk05 >> 4` |
-| **Bound for Europe** | Sailing eastward across the Atlantic (2+ turns; displayed in `Expected Soon`) | $x = y = 244 + \text{nation}$; transit turns in `unk05 >> 4` |
+| **Expected Soon in Europe** | Approaching European harbor (1 turn away; displayed in `Expected Soon`) | $x = y = 240 + \text{nation}$; transit turns in `statusFlags >> 4` |
+| **Bound for Europe** | Sailing eastward across the Atlantic (2+ turns; displayed in `Expected Soon`) | $x = y = 244 + \text{nation}$; transit turns in `statusFlags >> 4` |
 
-*Note: In authentic MicroProse save files, European entity locations are encoded via $x = y = 228 + 4 \times \text{state} + \text{nation}$. Bits 4–6 of `unk05` (`(unk05 >> 4) & 0x07`) track remaining transit voyage turns; `unk08[0]` and `unk08[1]` store the ship's High Seas departure/return square (defaulting to `NationData::lastSeaLaneX` / `lastSeaLaneY` for newly purchased ships). Upon transatlantic completion in `TurnSystem::advanceTurn`, `MovementSystem::findHighSeasArrivalTile` returns the ship to that High Seas square or the nearest unblocked Sea Lane tile if an enemy occupies it.*
+*Note: In authentic MicroProse save files, European entity locations are encoded via $x = y = 228 + 4 \times \text{state} + \text{nation}$. Bits 4–6 of `statusFlags` (`(statusFlags >> 4) & 0x07`) track remaining transit voyage turns; `gotoX` and `gotoY` store the ship's High Seas departure/return square (defaulting to `NationData::lastSeaLaneX` / `lastSeaLaneY` for newly purchased ships). Upon transatlantic completion in `TurnSystem::advanceTurn`, `MovementSystem::findHighSeasArrivalTile` returns the ship to that High Seas square or the nearest unblocked Sea Lane tile if an enemy occupies it.*
 
 #### Unit Equipment & Transformation
 
@@ -432,20 +480,20 @@ Each hold can contain:
 - **Cargo goods**: 100 units of any cargo type (0-15)
 - **Units**: One colonist/soldier/etc. per slot used
 
-The `cargoItem[0-5]` and `cargoHold[6]` arrays track what's in each slot:
-- For goods: `cargoItem[n]` = cargo type, `cargoHold[n]` = quantity (1-100)
-- For units: Tracked via `transportChain` linked list, `holdsOccupied` counts slots used
+The `cargoItem[0-5]` and `cargoHold[6]` arrays track active compacted commodity holds in `0..holdsOccupied-1` plus overloaded unit state:
+- For goods: `cargoItem[0..holdsOccupied-1]` = cargo type, `cargoHold[0..holdsOccupied-1]` = quantity (`1..100`, compacted left on unload; unloaded tail slots `>= holdsOccupied` may contain stale DOS scratch values or overloaded state)
+- For units: Tracked strictly via `transportChain` linked list without incrementing `holdsOccupied`; combined load is checked via `MovementSystem::getTotalUsedHolds`
 
 ##### Cargo Drag-and-Drop & Transfer Mechanics (`Colony::transferCargoToCarrier`)
 - **Drag Source**: Warehouse bottom bar (16 cargo bins, `stock[0..15]`).
 - **Drop Target**: Harbor dock area (docked ships, wagon trains, or pier cargo bay slots).
 - **Hold Allocation & Capacity Rules**:
   - The carrier's capacity is determined dynamically from game data (or unit defaults: Wagon Train: 2, Caravel: 2, Merchantman: 4, Galleon: 6, Privateer: 2, Frigate: 4, Man-O-War: 6).
-  - Embarked units (passengers) occupy holds (1 hold each, Treasure occupies 6).
-  - If a carrier already holds a partially filled bay of the same commodity (`cargoHold[s] < 100`), additional stock is topped up into that bay up to the 100-unit cap.
-  - If no matching partial bay exists and total holds used (`passengers + commodities`) is below capacity, a new empty bay slot is allocated.
+  - Embarked units (passengers) occupy capacity conceptually via `transportChain` (1 hold each, Treasure occupies 6) without incrementing `holdsOccupied`.
+  - If a carrier already holds a partially filled active bay of the same commodity (`cargoHold[s] < 100` for `s < holdsOccupied`), additional stock is topped up into that bay up to the 100-unit cap.
+  - If no matching partial bay exists and total holds used (`passengers + commodities`) is below capacity, a new commodity bay is appended at `holdsOccupied++`.
   - Transfer amount is between 1 and 100 units (`std::min(colonyStock, remainingHoldCapacity)`).
-  - Colony warehouse stock is debited by the exact transferred amount, and the carrier's `cargoItem`, `cargoHold`, and `holdsOccupied` are updated synchronously in `GameState`.
+  - Colony warehouse stock is debited by the exact transferred amount, and the carrier's `cargoItem`, `cargoHold`, and commodity-only `holdsOccupied` are updated synchronously in `GameState`.
 - **Cargo Unloading (`Colony::unloadCargoFromCarrier`)**:
   - Clicking on an occupied cargo bay on the pier or dragging it back to the warehouse bar unloads the commodity into the colony stock and frees the carrier's cargo hold.
 - **Side Panel Transport Unit Display (`SidePanelWidget::renderActiveUnitContext`)**:
@@ -499,7 +547,8 @@ Each colony tracks buildings, population, and production.
 | `x`, `y` | uint8_t | Map position |
 | `name` | char[24] | Colony name |
 | `nation` | uint8_t | Owning nation (0-3) |
-| `unk0[4]` | uint8_t[] | Settlement flags: `unk0[0]` encodes settlement building layout index (`196 (0xC4)` = Layout 0 [Isabella], `216 (0xD8)` = Layout 1 [Recife], `16 (0x10)` = Layout 2 [Trois-Rivières]) |
+| `layoutIndex` | uint8_t | Settlement building visual layout index (`196 (0xC4)` = Layout 0 [Isabella], `216 (0xD8)` = Layout 1 [Recife], `16 (0x10)` = Layout 2 [Trois-Rivières]) |
+| `statusFlags` | uint8_t | Settlement flags (`0x80` flash CHANGE button, `0x02`/`0x04` SoL production bonus overrides) |
 | `population` | uint8_t | Number of colonists |
 | `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Student, 19=Grass) |
 | `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
@@ -508,10 +557,16 @@ Each colony tracks buildings, population, and production.
 | `customHouse` | CustomHouseFlags | Auto-export settings |
 | `hammers` | uint16_t | Accumulated production hammers |
 | `buildingInProduction` | uint8_t | Building or unit being constructed (0-41 = buildings, 42 = Wagon Train, 43 = Artillery, 44 = Caravel, 45 = Merchantman, 46 = Galleon, 47 = Privateer, 48 = Frigate, 255 = none) |
+| `warehouseLevel` | uint8_t | Effective warehouse level stored in saves (`0`=none, `1`=Warehouse, `2`=Warehouse Expansion) |
 | `stock[16]` | int16_t[] | Cargo stockpiles (can be negative) |
 | `rebelDividend` | uint32_t | Rebel sentiment numerator |
 | `rebelDivisor` | uint32_t | Rebel sentiment denominator |
-| `unk8[12]` | uint8_t[12] | School faculty slots: 3 slots of 4 bytes (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`) |
+| `aiColonyFlags`, `aiGarrisonNeeded` | uint8_t | Persistent AI colony flags (`kColonyAiFlagEarlyGrowth = 0x80`) & garrison demand |
+| `colonistSkillProgress[16]` | uint8_t[] | Packed 4-bit training/field experience nibbles (`get/setColonistSkillProgress`) |
+| `turnsSinceAIReeval`, `aiPrimaryExportCargo`, `aiExtraDefendersNeeded`, `turnsSinceShipVisit` | uint8_t | Persistent AI colony export, defense, and shipping cadence |
+| `warehouseOverflowMask`, `capitolCount`, `colonyTickAccum`, `rushedOrBonusHammers` | uint8_t / uint16_t | Overflow notifications, Capitol count, tick accumulator, rushed/bonus hammers |
+| `seenPopulation[4]`, `seenFortLevel[4]` | uint8_t[] | Last scouting/visibility snapshot of colony population & fort tier per foreign nation |
+| `schoolSlots[3]` | SchoolSlotData[3] | School faculty slots: 3 slots of 4 bytes (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`) |
 
 #### BuildingFlags
 
@@ -543,9 +598,9 @@ One bit per cargo type (0-15), indicating auto-export when a Custom House is bui
 
 #### Tile Assignment
 
-The 8 tiles surrounding a colony are indexed 0-7 (clockwise from north). `tiles[i]` contains the colonist slot index working that tile, or -1 if unworked.
+The 8 tiles surrounding a colony are indexed 0-7 in compass-axis order (`0:N, 1:E, 2:S, 3:W, 4:NW, 5:NE, 6:SE, 7:SW`). `tiles[i]` contains the colonist slot index working that tile, or -1 if unworked.
 
-#### Education Slots (`unk8[12]`)
+#### Education Slots (`schoolSlots[3]`)
 
 Educational pairings are tracked in 3 slots of 4 bytes:
 - `Slot 0`: Bytes 0-3 (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`)
@@ -555,10 +610,10 @@ Available slots depend on institution tier: Schoolhouse (1 slot), College (2 slo
 
 #### Settlement Building Layouts
 
-The settlement screen lot displays buildings and natural scenery according to 5 authentic spatial layout variants determined by `unk0[0]` and settlement name:
-- **Layout 0 (`unk0[0] == 196`)**: Default layout (e.g. Isabella). Town Hall at `{87, 12}`, Carpenters Shop at `{15, 103}`, Weavers House at `{67, 55}`, Tobacconists House at `{56, 14}`, Stables at `{68, 97}`.
-- **Layout 1 (`unk0[0] == 216`)**: Recife layout. Town Hall at `{66, 87}`, Carpenters Shop at `{10, 76}`, Blacksmiths House at `{96, 53}`, dense trees at top-center `{87, 11}`.
-- **Layout 2 (`unk0[0] == 16`)**: Trois-Rivières layout. Town Hall at `{66, 87}`, Stables at `{10, 76}`, Carpenters Shop at `{128, 53}`, Blacksmiths House at `{56, 13}`, Tobacconists House at `{173, 18}`, Fur Traders House at `{8, 41}`, Weavers House at `{37, 45}`, Rum Distillers at `{145, 15}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{6, 14}` and `{15, 102}`, Sprite 42 (Dense trees) at `{87, 11}`, Sprite 44 (Tree clusters) at `{67, 54}` and `{96, 53}`.
+The settlement screen lot displays buildings and natural scenery according to 6 fallback static spatial layout variants (`0..5`: Isabella, Recife, Trois-Rivières, Vlissingen, New Amsterdam, Roanoke) when `TailData::colonyLayoutSeed == 0` or overridden, alongside the authentic DOS 15-slot PRNG layout generator driven by `TailData::colonyLayoutSeed`:
+- **Layout 0 (`layoutIndex == 196`)**: Default layout (e.g. Isabella). Town Hall at `{87, 12}`, Carpenters Shop at `{15, 103}`, Weavers House at `{67, 55}`, Tobacconists House at `{56, 14}`, Stables at `{68, 97}`.
+- **Layout 1 (`layoutIndex == 216`)**: Recife layout. Town Hall at `{66, 87}`, Carpenters Shop at `{10, 76}`, Blacksmiths House at `{96, 53}`, dense trees at top-center `{87, 11}`.
+- **Layout 2 (`layoutIndex == 16`)**: Trois-Rivières layout. Town Hall at `{66, 87}`, Stables at `{10, 76}`, Carpenters Shop at `{128, 53}`, Blacksmiths House at `{56, 13}`, Tobacconists House at `{173, 18}`, Fur Traders House at `{8, 41}`, Weavers House at `{37, 45}`, Rum Distillers at `{145, 15}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{6, 14}` and `{15, 102}`, Sprite 42 (Dense trees) at `{87, 11}`, Sprite 44 (Tree clusters) at `{67, 54}` and `{96, 53}`.
 - **Layout 3**: Vlissingen layout variant. Town Hall at `{66, 87}`, Carpenters Shop at `{6, 14}`, Blacksmiths House at `{8, 41}`, Weavers House at `{173, 18}`, Tobacconists House at `{96, 53}`, Rum Distillers at `{56, 13}`, Fur Traders House at `{37, 45}`, Warehouse at `{10, 76}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{128, 53}` and `{15, 102}`, Sprite 42 (Dense trees) at `{87, 11}`, Sprite 44 (Tree clusters) at `{145, 15}` and `{67, 54}`.
 - **Layout 4**: New Amsterdam layout variant. Church at `{87, 12}`, Armory at `{6, 14}`, Blacksmiths House at `{145, 15}`, Tobacconists House at `{173, 18}`, Fur Traders House at `{8, 41}`, Weavers House at `{37, 45}`, Carpenters Shop / Lumber Mill at `{128, 53}`, Schoolhouse at `{15, 77}`, Stables at `{10, 102}`, Town Hall at `{66, 87}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{15, 102}` and `{128, 53}`, Sprite 42 (Dense trees) behind Church at `{87, 11}`, Sprite 44 (Tree clusters) at `{56, 13}` and `{96, 53}`, Sprite 47 (Arbor) at `{67, 54}`.
 - **Layout 5**: Roanoke layout variant. Town Hall at `{66, 87}`, Church at `{87, 12}`, Carpenters Shop at `{15, 102}`, Blacksmiths House at `{173, 18}`, Tobacconists House at `{145, 15}`, Rum Distillers at `{56, 13}`, Fur Traders House at `{96, 53}`, Weavers House at `{37, 45}`, Warehouse at `{128, 53}`, Stables at `{68, 97}`, Custom House at `{170, 55}`, Fortification at `{123, 106}`, Docks at `{123, 55}`. Natural scenery: Sprite 43 (Rolling hills) at `{6, 14}` and `{10, 76}`, Sprite 44 (Tree clusters) at `{56, 13}`, `{145, 15}`, `{8, 41}`, `{37, 45}`, and `{67, 54}`.
@@ -576,10 +631,11 @@ Each village tracks population and relations.
 | `state` | TribeState | State flags |
 | `population` | uint8_t | Village population |
 | `mission` | int8_t | Mission owner (-1 = none, 0-3 = nation) |
+| `growthProgress` | uint8_t | Population growth accumulator (`+population` per turn; `>= 20` grows village or spawns a Brave at cap) |
 | `lastCargoBought` | int8_t | Last cargo type bought (-1 = none) |
 | `lastCargoSold` | int8_t | Last cargo type sold (-1 = none) |
-| `panic` | uint8_t | Panic level |
-| `populationLoss` | uint8_t | Deaths this turn |
+| `refusedTradeCargo` | int8_t | Haggle/trade rejection state (-1=none, -2=angry/refused, 0..15=cargo rejected) |
+| `alarm[4]` | int16_t[4] | Per-European-nation alarm level (`0..3`; accessed via `getAlarm`, `setAlarm`, `hasAnyAlarm`) |
 
 #### IndianNation Enum
 
@@ -614,7 +670,14 @@ Global relations between Indian nations and European powers.
 | `level` | uint8_t | Civilization level |
 | `armedBraves` | uint8_t | +2 per 100 muskets sold to tribe |
 | `horseHerds` | uint8_t | Horse population from trades |
+| `aiFlags` | uint8_t | Tribal AI persistent bitflags (`0x20` joined Tories in Revolution [`kIndianAiFlagJoinedTories`], `0x40` permanent war grudge toward human [`kIndianAiFlagGrudge`], `0x80` extinction notification emitted [`kIndianAiFlagExtinct`]) |
+| `horsePool` | int16_t | Tribal horse pool reserve (`TribeAIState::horsePool`; 25 horses mount 1 Brave) |
+| `capitalX`, `capitalY` | uint8_t | Coordinates of the tribe's capital village |
+| `landEncroachmentCount` | uint8_t | Accumulated colonial land encroachment counter |
+| `tribalGoldTreasury` | int16_t | Tribe's accumulated treasury for trade/tribute |
 | `stock[16]` | int16_t[] | Trading stock per cargo (can be negative) |
+| `turnContactState[4]` | int16_t[4] | Per-nation turn contact flags |
+| `tensionAccumulator[4]` | int8_t[4] | Global per-nation tension accumulator |
 | `meeting[4]` | MeetingStatus[] | Met each European nation |
 | `aggr[4]` | AggressionLevel[] | Aggression toward each nation |
 
@@ -689,58 +752,25 @@ The map consists of 4 layers of tile data.
 | 0x80 | Mountain |
 | 0xC0 | Major River |
 
-#### Tail Data & Dynamic Map Generation (`TailData`)
+#### Tail Data (`TailData`, 614 bytes) & StuffData (`StuffData`, 727 bytes)
 
-`TailData` is a 614-byte block situated immediately after `MapData` (16,704 bytes) and preceding optional `TradeRouteData`. In original MS-DOS `VICEROY.EXE`, it is loaded into DGROUP at offset `0x8AC6..0x8D2B`.
+`TailData` is a 614-byte block situated immediately after `MapData` ($4 \times \text{mapSizeX} \times \text{mapSizeY}$ bytes; `16,704` bytes for classic $58 \times 72$) and preceding optional `TradeRouteData`. Unmodified MS-DOS `.SAV` loads preserve `StuffData` and `TailData` verbatim for byte-for-byte identical round-trips (`_dosStatsDirty == false`), while turn advance / explicit saves refresh summary tables on demand (`recomputeTailConnectivity()` and `refreshDosSummaryTables()`). Disassembly of MS-DOS `VICEROY.EXE` (`LoadGame` / `SaveGame`) identified the exact DGROUP fields serialized across `StuffData` (30 UI/engine globals plus `uint16_t zoomLevel`) and `TailData`:
 
-| Field | Type | Offset | Size | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `mapTileBitmask` | `uint8_t[522]` | `0x000` | 522 B | **Global Map Tile Bitmask (4,176 bits)**: Exactly $58 \times 72 = 4,176$ bits (1 bit per tile). Initialized at world generation (~1,662 bits set) and acts as the naval Atlantic High Seas boundary mask (tiles where ships can execute `ORDERS.TXT @SAILTOEUROPE`) as well as a precomputed pathfinding connectivity mask. |
-| `reservedPadding` | `uint8_t[19]` | `0x20A` | 19 B | **Reserved / Alignment Padding**: Unused zero bytes across standard save games. |
-| `sessionCounters` | `uint8_t[9]` | `0x21D` | 9 B | **Session & Discovery State Counters**: 16-bit and 8-bit counters tracking global discovery milestones, turns elapsed since key events, and metrics fed into the Final Victory Score calculation. |
-| `tribeTrackers` | `uint16_t[12]` | `0x226` | 24 B | **Native Tribe Relations & Alarm Trackers**: 16-bit word array tracking tribal tensions and accumulated barter volume across native nations: indices `0..7` map to Inca (`0`), Aztec (`1`), Maya (`2`), Cherokee (`3`), Iroquois (`4`), Sioux (`5`), Apache (`6`), Tupi (`7`). |
-| `commodityTradeAccumulators` | `uint16_t[15]` | `0x23E` | 30 B | **Commodity Market & Price Drift Accumulators**: 16-bit trade volume accumulators for each of the 15 European trade commodities (Cargo 1 Sugar through Cargo 15 Muskets, omitting Cargo 0 Food). Governs price drops and rises when trade volume crosses $V_{\text{threshold}}$. |
-| `engineFlags` | `uint8_t[4]` | `0x25C` | 4 B | **Engine State & Rules Configuration**: Engine state flags (`0x25C` state, `0x25D` constant `0xBF`, `0x25E` difficulty modifier, `0x25F` constant `0x72`). |
-| `seedBase` | `uint32_t` | `0x260` | 4 B | **PRNG Seed Base**: Master 32-bit unsigned seed for procedural colony building lot permutations (`s = seedBase + (colony.y << 8) + colony.x`). |
-| `mapFeatureSeed` | `uint8_t` | `0x264` | 1 B | **Natural Resource & Lost City Rumors Seed**: Master seed for procedural $8 \times 8$ grid feature placement: `prime_offset = mapFeatureSeed & 0x0F`, `lcr_offset = (mapFeatureSeed >> 4) & 0x0F` (with fallback to `mapTileBitmask[0x6C]` if 0). |
-| `checksum` | `uint8_t` | `0x265` | 1 B | **Checksum / Trailing State Byte**. |
+| Field | Size | Description |
+| :--- | :--- | :--- |
+| `seaCoarseConnectivity[15][18]` | 270 B | **Coarse Naval Connectivity Grid**: $15 \times 18$ coarse region sea reachability matrix (covering scaled blocks across `mapSizeX x mapSizeY`, $4 \times 4$ tiles at $58 \times 72$). |
+| `landCoarseConnectivity[15][18]` | 270 B | **Coarse Land Connectivity Grid**: $15 \times 18$ coarse region continent/land reachability matrix. |
+| `continentFertileTiles[16]` | 16 B (`uint8_t[16]`) | **Continent Fertile Tiles**: Plains/Prairie/Grassland/Savannah tile counts per continent. |
+| `continentStatsExtra[16]` | 16 B (`uint8_t[16]`) | **Companion Continent Metrics**: Secondary continent terrain counters. |
+| `continentTotalTiles[16]` | 32 B (`uint16_t[16]`) | **Continent Total Tiles**: Total land tiles per continent. |
+| `prngState` | 4 B | **PRNG State**: Persisted MS-DOS pseudorandom generator state. |
+| `colonyLayoutSeed` | 4 B | **Colony Layout Seed**: Master 32-bit unsigned seed for procedural colony building lot permutations (`s = colonyLayoutSeed + (colony.y << 8) + colony.x`). |
+| `mapFeatureSeed` | 2 B (`uint16_t`) | **Natural Resource & Lost City Rumors Seed**: Master 16-bit seed for procedural $8 \times 8$ grid feature placement (`prime_offset = mapFeatureSeed & 0x0F`, `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`). |
 
-##### Commodity Trade Accumulators Index Mapping (`0x23E..0x25B`)
-| Index | Cargo Type | Initial Value | Description |
-| :--- | :--- | :--- | :--- |
-| `[0]` | Sugar (`1`) | ~12–37,577 | European net volume accumulator for Sugar |
-| `[1]` | Tobacco (`2`) | ~1–72 | European net volume accumulator for Tobacco |
-| `[2]` | Cotton (`3`) | ~3–229 | European net volume accumulator for Cotton |
-| `[3]` | Furs (`4`) | ~3–41 | European net volume accumulator for Furs |
-| `[4]` | Lumber (`5`) | ~2–134 | European net volume accumulator for Lumber |
-| `[5]` | Ore (`6`) | ~1–167 | European net volume accumulator for Ore |
-| `[6]` | Silver (`7`) | ~1–80 | European net volume accumulator for Silver |
-| `[7]` | Horses (`8`) | ~1–12 | European net volume accumulator for Horses |
-| `[8]` | Rum (`9`) | ~1–253 | European net volume accumulator for Rum |
-| `[9]` | Cigars (`10`) | ~2–56 | European net volume accumulator for Cigars |
-| `[10]` | Cloth (`11`) | ~1–17 | European net volume accumulator for Cloth |
-| `[11]` | Coats (`12`) | ~1–83 | European net volume accumulator for Coats |
-| `[12]` | Trade Goods (`13`) | ~1–39 | European net volume accumulator for Trade Goods |
-| `[13]` | Tools (`14`) | ~1–71 | European net volume accumulator for Tools |
-| `[14]` | Muskets (`15`) | ~0–80 | European net volume accumulator for Muskets |
-
-*(Note: Cargo 0 / Food is not tradeable in European ports and has no accumulator slot).*
-
-##### Native Tribe Trackers Index Mapping (`0x226..0x23D`)
-| Index | Native Tribe | Starting Value | Late Game Value | Role |
-| :--- | :--- | :--- | :--- | :--- |
-| `[0]` | Inca | 3 | ~3,335 | Global tension, alarm, and barter transaction tracker |
-| `[1]` | Aztec | 9 | ~8,452 | Global tension, alarm, and barter transaction tracker |
-| `[2]` | Maya | 3 | ~6,400 | Global tension, alarm, and barter transaction tracker |
-| `[3]` | Cherokee | 3 | ~0–500 | Global tension, alarm, and barter transaction tracker |
-| `[4]` | Iroquois | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
-| `[5]` | Sioux | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
-| `[6]` | Apache | 2 | ~0–500 | Global tension, alarm, and barter transaction tracker |
-| `[7]` | Tupi | 3 | ~0–500 | Global tension, alarm, and barter transaction tracker |
-| `[8..11]` | Auxiliary / Unused | 0–2 | 0 | Reserved nation / auxiliary tracking words |
+*(Note: European commodity net volume accumulators reside in `SaveGameHeader::europeMarketVolume[16]`, not `TailData`.)*
 
 ##### Dynamic Feature Placement Formula
-Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using `TailData::mapFeatureSeed` (`0x264`):
+Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using `TailData::mapFeatureSeed`:
 - `prime_offset = mapFeatureSeed & 0x0F`
 - `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`
 
@@ -784,7 +814,7 @@ Camera and view settings.
 | Field | Type | Description |
 |-------|------|-------------|
 | `x`, `y` | uint16_t | Active unit position |
-| `zoomLevel` | uint8_t | Map zoom: 0=15×12, 1=30×24, 2=60×48, 3=120×96 |
+| `zoomLevel` | uint16_t | Map zoom: 0=15×12, 1=30×24, 2=60×48, 3=120×96 |
 | `viewportX`, `viewportY` | uint16_t | Camera position |
 
 ---
@@ -856,7 +886,9 @@ public:
     static std::unique_ptr<GameState> createNewGame(
         Colonize::Difficulty difficulty,
         Colonize::Nation nation,
-        const std::string& leaderName
+        const std::string& leaderName,
+        int mapWidth = Colonize::MAP_WIDTH,
+        int mapHeight = Colonize::MAP_HEIGHT
     );
     
     static std::unique_ptr<GameState> loadFromSaveGame(
@@ -884,10 +916,18 @@ public:
     uint32_t getGold(Colonize::Nation nation) const;
     
     // Map
+    uint16_t getMapWidth() const;
+    uint16_t getMapHeight() const;
     const Colonize::MapData& getMapData() const;
     Colonize::MapData& getMapData();
+    void resizeMap(int width, int height);
+    void setMapData(const Colonize::MapData& map);
     Colonize::MapTile getTile(int layer, int x, int y) const;
     void setTile(int layer, int x, int y, Colonize::MapTile tile);
+    bool isDosStatsDirty() const;
+    void markDosStatsDirty(bool dirty = true);
+    void recomputeTailConnectivity();
+    void refreshDosSummaryTables(const Colonize::GameData* gameData = nullptr);
     void setGameData(const Colonize::GameData* gameData);
     const Colonize::GameData* getGameData() const;
     
@@ -991,3 +1031,15 @@ When `createNewGame()` is called:
 7. **Tribes**: Generated based on map (placeholder: none)
 
 8. **Trade Routes**: Empty
+
+---
+
+### 11. AI Engines State (`NationData`, Unit AI Orders & `AIBlackboard`)
+
+Beyond the persistent save blocks above, `VICEROY.EXE` and `Viceroy::AI` track autonomous state across European AI nations, Native villages, and Royal Expeditionary Force landings:
+
+1. **Independence & Rebel Bit (`NationData::nationFlags`)**:
+   - Bit `0x04` on `NationData::nationFlags` (`Colonize::NationData::nationFlags & Colonize::kNationFlagIndependent`) denotes that the European power has declared independence (switching displayed name to `Country::independentName` from `NAMES.TXT @INDEPENDENT`).
+2. **DOS Internal AI Unit Orders (`AI1`–`AI19` / `UnitData::order` `0x10..0x22`)**:
+   - Standard user orders occupy `0x00..0x0F`, whereas autonomous European AI task assignments use `0x10` (`AI1`) through `0x22` (`AI19`): defense/garrison (`AI1`, `AI2`, `AI6`, `AI7`), scouting (`AI3`), pioneering (`AI4`), colony founding (`AI5`), naval transport & trade (`AI8`–`AI11`, `AI18`–`AI19`), warship patrol & privateering (`AI12`, `AI13`), land warfare (`AI14`, `AI15`), missionary (`AI16`), and inland wagon hauling (`AI17`).
+   - Transient runtime goal, continent posture, diplomatic reputation/cooldown, and Native ambush/grudge bookkeeping reside in `Viceroy::AI::AIBlackboard` (see [AI Engines & Diplomacy Specification](ai-engines-specification.md)).

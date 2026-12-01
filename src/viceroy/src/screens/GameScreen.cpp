@@ -4,6 +4,7 @@
 #include "FogOfWarSystem.h"
 #include "MovementSystem.h"
 #include "UnitActionSystem.h"
+#include "game/ai/AITurnManager.h"
 #include "colonize/SpriteSheet.h"
 #include "game/CongressSystem.h"
 #include "game/UnitSelectionDialog.h"
@@ -59,6 +60,8 @@ void GameScreen::onEnter() {
 
   if (getGameData()) {
     gameState().setGameData(getGameData().get());
+    _aiTurnManager = std::make_unique<AI::AITurnManager>();
+    _aiTurnManager->initializeDefaults(gameState(), *getGameData());
   }
 
   initCursors();
@@ -102,7 +105,7 @@ void GameScreen::onEnter() {
 }
 
 void GameScreen::onResume() {
-  if (!_processingTurnAlerts) {
+  if (!_processingTurnAlerts && !_processingAutoMoves && !_aiPlayback.active) {
     syncEndOfTurnState();
   }
   _mapViewport.markMapDirty();
@@ -110,6 +113,8 @@ void GameScreen::onResume() {
 }
 
 void GameScreen::onExit() {
+  _processingAutoMoves = false;
+  cancelAITurnPhase();
   finishUnitMoveAnimation();
   cleanupCursors();
   _sidePanel.getMiniMap().cancelDrag();
@@ -207,8 +212,14 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       if (_pendingDialog) {
         _activeDialog = std::move(_pendingDialog);
       } else {
+        auto dismissCb = std::move(_activeDialogOnDismiss);
+        _activeDialogOnDismiss = nullptr;
         closeActiveDialog();
-        handleAlertClose();
+        if (dismissCb) {
+          dismissCb();
+        } else {
+          handleAlertClose();
+        }
       }
     };
     auto onActivated = [this, currentDialogPtr,
@@ -223,6 +234,10 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       }
     };
     handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
+    return ScreenResult::Continue;
+  }
+
+  if (_aiPlayback.active) {
     return ScreenResult::Continue;
   }
 
@@ -437,11 +452,135 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
         const int targetX = u->x + dx;
         const int targetY = u->y + dy;
-        if (targetX >= 0 && targetX < Colonize::MAP_WIDTH && targetY >= 0 &&
-            targetY < Colonize::MAP_HEIGHT) {
+        if (targetX >= 0 && targetX < gameState().getMapWidth() &&
+            targetY >= 0 && targetY < gameState().getMapHeight()) {
           const CombatIntent intent = CombatSystem::checkCombatIntent(
               gameState(), *getGameData(), activeUnit, targetX, targetY);
           if (intent.status == CombatIntentStatus::PeaceTreatyPrompt) {
+            if (intent.targetColonyIndex >= 0 && _aiTurnManager && getGameData()) {
+              auto focusScoutOrVisitorIfDone = [this, activeUnit]() {
+                const auto *su = gameState().getUnit(activeUnit);
+                const auto gd = getGameData();
+                const int maxSP =
+                    (su && gd)
+                        ? MovementSystem::getMaxSubPoints(*gd, *su, gameState())
+                        : 0;
+                if (!su || su->type == 0xFF || su->moves >= maxSP) {
+                  focusNextMovableUnit();
+                }
+              };
+              if (u->type == static_cast<uint8_t>(Colonize::UnitType::Scout)) {
+                auto rep = _aiTurnManager->handleScoutColonyEntry(
+                    gameState(), *getGameData(), activeUnit, intent.targetColonyIndex);
+                if (!rep.prompts.empty()) {
+                  auto prompt = rep.prompts.front();
+                  auto origOnResponse = prompt.onResponse;
+                  prompt.onResponse = [this, activeUnit, targetX, targetY, intent,
+                                       origOnResponse,
+                                       focusScoutOrVisitorIfDone](int opt) {
+                    if (opt == 0 && _aiTurnManager && getGameData()) {
+                      if (origOnResponse) {
+                        origOnResponse(0);
+                      }
+                      if (gameState().isRevolution()) {
+                        auto msg = getDialogManager()
+                                       ? getDialogManager()->createDialog("NOMAYORSDURINGREV")
+                                       : nullptr;
+                        if (msg) {
+                          msg->setPortraitAsset("MSS3.SS");
+                          _activeDialog = std::move(msg);
+                        }
+                        focusScoutOrVisitorIfDone();
+                        return;
+                      }
+                      auto aud = _aiTurnManager->openEuropeanAudience(
+                          gameState(), *getGameData(), intent.targetNation,
+                          gameState().getHumanPlayerIndex());
+                      if (!aud.prompts.empty()) {
+                        presentAIDiplomacyPrompt(aud.prompts.front(),
+                                                 focusScoutOrVisitorIfDone);
+                      } else {
+                        focusScoutOrVisitorIfDone();
+                      }
+                    } else if (opt == 1) {
+                      if (origOnResponse) {
+                        origOnResponse(1);
+                      }
+                      const int humanNation = gameState().getHumanPlayerIndex();
+                      if (_aiTurnManager && humanNation >= 0 &&
+                          intent.targetNation < 4) {
+                        const auto& dlgKey =
+                            _aiTurnManager->getBlackboard()
+                                .nations[intent.targetNation]
+                                .diplomacyWith[humanNation]
+                                .lastOutcomeDialog;
+                        if (dlgKey == "LOSTOURSCOUTS") {
+                          AI::AIDiplomacyPrompt lost;
+                          lost.kind = AI::AIDiplomacyPromptKind::EuropeanTradeVisit;
+                          lost.dialogName = "LOSTOURSCOUTS";
+                          lost.advisorAsset = "MSS3.SS";
+                          if (getGameData()) {
+                            const auto* c = getGameData()->getCountryByIndex(
+                                intent.targetNation);
+                            const auto* col = gameState().getColony(
+                                intent.targetColonyIndex);
+                            lost.stringTokens = {
+                                c ? c->nationality : "",
+                                col ? col->name : ""};
+                          }
+                          presentAIDiplomacyPrompt(lost,
+                                                   focusScoutOrVisitorIfDone);
+                          return;
+                        }
+                      }
+                      focusScoutOrVisitorIfDone();
+                    } else if (opt == 2) {
+                      if (gameState().isRevolution()) {
+                        if (origOnResponse) origOnResponse(2);
+                        auto msg = getDialogManager()
+                                       ? getDialogManager()->createDialog("NOWARSDURINGREV")
+                                       : nullptr;
+                        if (msg) {
+                          msg->setPortraitAsset("MSS3.SS");
+                          _activeDialog = std::move(msg);
+                        }
+                        focusScoutOrVisitorIfDone();
+                        return;
+                      }
+                      CombatSystem::setWar(gameState(),
+                                           static_cast<uint8_t>(gameState().getHumanNation()),
+                                           intent.targetNation, true);
+                      executeCombatEncounter(activeUnit, targetX, targetY, intent);
+                    } else {
+                      if (origOnResponse) {
+                        origOnResponse(opt);
+                      } else if (auto *sc = gameState().getUnit(activeUnit)) {
+                        sc->moves = 255;
+                      }
+                      focusScoutOrVisitorIfDone();
+                    }
+                  };
+                  presentAIDiplomacyPrompt(prompt);
+                  return true;
+                }
+              } else {
+                const auto ut = static_cast<Colonize::UnitType>(u->type);
+                const bool isUnarmedTransport =
+                    ut == Colonize::UnitType::WagonTrain ||
+                    ut == Colonize::UnitType::Caravel ||
+                    ut == Colonize::UnitType::Merchantman ||
+                    ut == Colonize::UnitType::Galleon;
+                if (isUnarmedTransport) {
+                  auto rep = _aiTurnManager->handleMerchantColonyEntry(
+                      gameState(), *getGameData(), activeUnit, intent.targetColonyIndex);
+                  if (!rep.prompts.empty()) {
+                    presentAIDiplomacyPrompt(rep.prompts.front(),
+                                             focusScoutOrVisitorIfDone);
+                    return true;
+                  }
+                }
+              }
+            }
             promptPeaceTreatyDialog(activeUnit, targetX, targetY, intent);
             return true;
           }
@@ -695,10 +834,22 @@ ScreenResult GameScreen::update(float deltaTime) {
     return ScreenResult::Continue;
   }
 
+  if (_aiPlayback.active) {
+    if (_aiPlayback.animatingMove) {
+      updateAIMoveAnimation(deltaTime);
+    } else {
+      advanceAITurnPhase();
+    }
+    return ScreenResult::Continue;
+  }
+
   if (isUnitMoveAnimating()) {
     updateUnitMoveAnimation(deltaTime);
   } else if (gameState().hasPendingNewWorldDiscovery()) {
     triggerNewWorldDiscovery();
+    return ScreenResult::Continue;
+  } else if (_processingAutoMoves) {
+    processNextAutoMoveUnit();
     return ScreenResult::Continue;
   }
 
@@ -1075,8 +1226,10 @@ void GameScreen::reduce(const Action &action) {
     const int humanNation = gameState().getHumanPlayerIndex();
     if (humanNation >= 0) {
       const uint8_t mask = static_cast<uint8_t>(1 << humanNation);
-      for (int ty = 0; ty < Colonize::MAP_HEIGHT; ++ty) {
-        for (int tx = 0; tx < Colonize::MAP_WIDTH; ++tx) {
+      const int mapW = gameState().getMapWidth();
+      const int mapH = gameState().getMapHeight();
+      for (int ty = 0; ty < mapH; ++ty) {
+        for (int tx = 0; tx < mapW; ++tx) {
           auto t2 = gameState().getTile(2, tx, ty);
           t2.full |= mask;
           gameState().setTile(2, tx, ty, t2);
@@ -1221,11 +1374,14 @@ void GameScreen::executeDragMove(int targetX, int targetY) {
   const bool isNaval = MovementSystem::isNavalUnit(*getGameData(), u->type);
   const bool targetIsLand =
       !MovementSystem::isWaterTile(gameState(), targetX, targetY);
+  const auto *targetColony = gameState().getColonyAt(targetX, targetY);
+  const bool isFriendlyColony =
+      (targetColony != nullptr && targetColony->nation == u->owner);
   auto contained = isNaval ? MovementSystem::getContainedUnits(
                                  gameState(), *getGameData(), activeUnit)
                            : std::vector<int>{};
 
-  if (isNaval && targetIsLand && !contained.empty() &&
+  if (isNaval && targetIsLand && !isFriendlyColony && !contained.empty() &&
       MovementSystem::canMakeLandfallAt(gameState(), targetX, targetY,
                                         u->owner)) {
     if (std::abs(static_cast<int>(u->x) - targetX) <= 1 &&
@@ -1278,7 +1434,7 @@ void GameScreen::startUnitMoveAnimation(
     int unitIndex, int fromX, int fromY, int toX, int toY,
     const std::vector<SDL_Point> &remainingSteps, bool isGoTo, int gotoTargetX,
     int gotoTargetY, bool isLandfall, int landfallTargetX,
-    int landfallTargetY) {
+    int landfallTargetY, bool isTradeRoute, bool tradeRouteToEurope) {
   _moveAnim.unitIndex = unitIndex;
   _moveAnim.fromX = fromX;
   _moveAnim.fromY = fromY;
@@ -1290,11 +1446,25 @@ void GameScreen::startUnitMoveAnimation(
   _moveAnim.pauseDuration = kUnitMoveStepPauseDurationSec;
   _moveAnim.remainingSteps = remainingSteps;
   _moveAnim.isGoTo = isGoTo;
+  _moveAnim.isTradeRoute = isTradeRoute;
+  _moveAnim.tradeRouteToEurope = tradeRouteToEurope;
+  _moveAnim.wasBlocked = false;
   _moveAnim.gotoTargetX = (gotoTargetX >= 0) ? gotoTargetX : toX;
   _moveAnim.gotoTargetY = (gotoTargetY >= 0) ? gotoTargetY : toY;
   _moveAnim.isLandfall = isLandfall;
   _moveAnim.landfallTargetX = landfallTargetX;
   _moveAnim.landfallTargetY = landfallTargetY;
+  _moveAnim.pendingRumor = {};
+  _moveAnim.pendingVillageIndex = -1;
+  _moveAnim.villageUnitIndex = -1;
+  _moveAnim.pendingSailHome = false;
+  _moveAnim.sailHomeUnitIndex = -1;
+  _moveAnim.pendingLandfall = false;
+  _moveAnim.landfallUnitIndex = -1;
+  _moveAnim.pendingTreasureUnitIndex = -1;
+  _moveAnim.pendingTreasureColonyIndex = -1;
+  _moveAnim.pendingBombardment = false;
+  _moveAnim.pendingBombardResult = {};
   _moveAnim.phase = UnitMoveAnimation::Phase::Translating;
 
   // Unit begins translating from current cell; do not advance selection or mark
@@ -1374,7 +1544,8 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
         if (res.status == MoveResultStatus::LostCityDiscovered) {
           _moveAnim.pendingRumor = res.rumor;
         }
-        if (res.reachedHighSeas) {
+        if (res.reachedHighSeas &&
+            !(_moveAnim.isTradeRoute && _moveAnim.tradeRouteToEurope)) {
           _moveAnim.pendingSailHome = true;
           _moveAnim.sailHomeUnitIndex = _moveAnim.unitIndex;
         }
@@ -1408,6 +1579,7 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
         _moveAnim.remainingSteps.clear();
         finishUnitMoveAnimation();
       } else {
+        _moveAnim.wasBlocked = true;
         _moveAnim.remainingSteps.clear();
         finishUnitMoveAnimation();
       }
@@ -1420,13 +1592,22 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
     } else {
       // Pause completed at reached cell: check for next step in path
       u = gameState().getUnit(_moveAnim.unitIndex);
-      if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u) &&
+      if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState()) &&
           !_moveAnim.remainingSteps.empty()) {
         SDL_Point nextStep = _moveAnim.remainingSteps.front();
         _moveAnim.remainingSteps.erase(_moveAnim.remainingSteps.begin());
 
-        if (MovementSystem::canTraverse(gameState(), *getGameData(), *u,
-                                        nextStep.x, nextStep.y)) {
+        bool stepAllowed = MovementSystem::canTraverse(
+            gameState(), *getGameData(), *u, nextStep.x, nextStep.y);
+        if (stepAllowed && (_moveAnim.isGoTo || _moveAnim.isTradeRoute)) {
+          const CombatIntent intent = CombatSystem::checkCombatIntent(
+              gameState(), *getGameData(), _moveAnim.unitIndex, nextStep.x,
+              nextStep.y);
+          if (intent.status != CombatIntentStatus::None) {
+            stepAllowed = false;
+          }
+        }
+        if (stepAllowed) {
           _moveAnim.fromX = _moveAnim.toX;
           _moveAnim.fromY = _moveAnim.toY;
           _moveAnim.toX = nextStep.x;
@@ -1443,6 +1624,7 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
                                         static_cast<float>(_moveAnim.fromY));
           return;
         }
+        _moveAnim.wasBlocked = true;
       }
 
       finishUnitMoveAnimation();
@@ -1451,6 +1633,11 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
 }
 
 void GameScreen::finishUnitMoveAnimation() {
+  if (!_moveAnim.isActive()) {
+    _mapViewport.clearAnimatingUnit();
+    return;
+  }
+
   _mapViewport.clearAnimatingUnit();
 
   auto rumor = _moveAnim.pendingRumor;
@@ -1484,10 +1671,29 @@ void GameScreen::finishUnitMoveAnimation() {
   _moveAnim.pendingBombardment = false;
   _moveAnim.pendingBombardResult = {};
 
+  const bool isGoTo = _moveAnim.isGoTo;
+  const bool isTradeRoute = _moveAnim.isTradeRoute;
+  const bool wasBlocked = _moveAnim.wasBlocked;
+  const int gotoTargetX = _moveAnim.gotoTargetX;
+  const int gotoTargetY = _moveAnim.gotoTargetY;
+  const int finishedUnitIndex = _moveAnim.unitIndex;
+
+  _moveAnim.phase = UnitMoveAnimation::Phase::None;
+  _moveAnim.unitIndex = -1;
+  _moveAnim.remainingSteps.clear();
+  _moveAnim.isGoTo = false;
+  _moveAnim.isTradeRoute = false;
+  _moveAnim.tradeRouteToEurope = false;
+  _moveAnim.wasBlocked = false;
+
+  bool shouldFocusNext = false;
+  bool pushedWoodcut = false;
+  TradeRouteExecResult tradeRouteRes;
+
   auto *u =
       (bombarded && bombardResult.defenderLoss == CombatLossType::SunkPrivateer)
           ? nullptr
-          : gameState().getUnit(_moveAnim.unitIndex);
+          : gameState().getUnit(finishedUnitIndex);
   if (u) {
     if (bombarded) {
       if (bombardResult.defenderLoss != CombatLossType::DamagedShip) {
@@ -1501,6 +1707,7 @@ void GameScreen::finishUnitMoveAnimation() {
           TurnSystem::checkMapExploreMilestones(gameState(), u->x, u->y);
       if (optWc.has_value()) {
         pushScreen(std::make_unique<WoodcutScreen>(*optWc));
+        pushedWoodcut = true;
       }
     }
 
@@ -1509,57 +1716,127 @@ void GameScreen::finishUnitMoveAnimation() {
       u->setGotoTarget(0, 0);
     }
 
-    if (!sailHome && !landfall && !bombarded) {
-      if (_moveAnim.isGoTo) {
-        if (u->x == _moveAnim.gotoTargetX && u->y == _moveAnim.gotoTargetY) {
+    const bool interrupted = sailHome || landfall || bombarded ||
+                             villageIdx >= 0 ||
+                             rumor.type != RumorOutcomeType::None ||
+                             treasureUnit >= 0 || wasBlocked;
+
+    if (isTradeRoute) {
+      if (getGameData()) {
+        tradeRouteRes = TradeRouteSystem::completeUnitTradeRouteArrival(
+            gameState(), *getGameData(), finishedUnitIndex,
+            wasBlocked || bombarded);
+      }
+    } else if (!sailHome && !landfall && !bombarded) {
+      if (isGoTo) {
+        if (interrupted) {
+          u->order = UnitActionSystem::kOrderNone;
+          u->setGotoTarget(0, 0);
+          if (!_processingAutoMoves && villageIdx < 0 &&
+              rumor.type == RumorOutcomeType::None && treasureUnit < 0 &&
+              !MovementSystem::hasMovesRemaining(*getGameData(), *u,
+                                                 gameState())) {
+            shouldFocusNext = true;
+          }
+        } else if (u->x == gotoTargetX && u->y == gotoTargetY) {
           // Reached destination within turn!
           u->order = UnitActionSystem::kOrderNone;
           u->setGotoTarget(0, 0);
-          if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
-            focusNextMovableUnit();
+          if (!_processingAutoMoves &&
+              !MovementSystem::hasMovesRemaining(*getGameData(), *u,
+                                                 gameState())) {
+            shouldFocusNext = true;
           }
         } else {
           // Did not reach destination within turn: spend all remaining move
           // points
           if (u->order == UnitActionSystem::kOrderGoTo) {
             const int maxSub =
-                MovementSystem::getMaxSubPoints(*getGameData(), u->type);
+                MovementSystem::getMaxSubPoints(*getGameData(), *u, gameState());
             u->moves = static_cast<uint8_t>(maxSub);
           }
-          focusNextMovableUnit();
+          if (!_processingAutoMoves) {
+            shouldFocusNext = true;
+          }
         }
       } else {
         // Single-step keyboard move
-        if (!MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
-          focusNextMovableUnit();
+        if (!_processingAutoMoves &&
+            !MovementSystem::hasMovesRemaining(*getGameData(), *u,
+                                               gameState())) {
+          shouldFocusNext = true;
         }
       }
+    } else if (isGoTo && interrupted) {
+      u->order = UnitActionSystem::kOrderNone;
+      u->setGotoTarget(0, 0);
     }
   } else {
     // Unit vanished or was disbanded
-    if (!sailHome && !landfall && !bombarded) {
-      focusNextMovableUnit();
+    if (!sailHome && !landfall && !bombarded && !_processingAutoMoves) {
+      shouldFocusNext = true;
     }
   }
 
-  _moveAnim.phase = UnitMoveAnimation::Phase::None;
-  _moveAnim.unitIndex = -1;
-  _moveAnim.remainingSteps.clear();
-
+  bool openedModal = pushedWoodcut;
   if (bombarded) {
+    openedModal = true;
     presentCombatResultDialog(bombardResult);
   } else if (sailHome && sailHomeUnit >= 0) {
+    openedModal = true;
     promptSailHomeDialog(sailHomeUnit);
   } else if (landfall && landfallUnit >= 0) {
+    openedModal = true;
     promptLandfallDialog(landfallUnit, landfallTargetX, landfallTargetY);
   } else if (villageIdx >= 0 && villageUnit >= 0) {
+    openedModal = true;
     promptIndianVillageDialog(villageUnit, villageIdx);
   } else if (treasureUnit >= 0 && treasureColony >= 0) {
+    openedModal = true;
     promptKingGalleonTreasureDialog(treasureUnit, treasureColony);
   } else if (rumor.type != RumorOutcomeType::None) {
+    openedModal = true;
     presentRumorDialog(rumor);
   } else if (gameState().hasPendingNewWorldDiscovery()) {
+    openedModal = true;
     triggerNewWorldDiscovery();
+  } else if (tradeRouteRes.routeLoopTriggered ||
+             tradeRouteRes.revolutionBlockedEurope) {
+    openedModal = true;
+    presentTradeRouteAlert(
+        tradeRouteRes,
+        _processingAutoMoves
+            ? std::function<void()>()
+            : std::function<void()>([this]() { focusNextMovableUnit(); }),
+        false);
+  } else if (_aiTurnManager && finishedUnitIndex >= 0 && getGameData()) {
+    const auto enc = _aiTurnManager->handleEuropeanLandEncounter(
+        gameState(), *getGameData(), finishedUnitIndex);
+    if (!enc.prompts.empty()) {
+      openedModal = true;
+      auto presentNext = std::make_shared<std::function<void(size_t)>>();
+      *presentNext = [this, prompts = enc.prompts, presentNext](size_t idx) {
+        if (idx >= prompts.size()) {
+          return;
+        }
+        const size_t next = idx + 1;
+        presentAIDiplomacyPrompt(
+            prompts[idx],
+            (next < prompts.size())
+                ? std::function<void()>([presentNext, next]() { (*presentNext)(next); })
+                : std::function<void()>());
+      };
+      (*presentNext)(0);
+    }
+  }
+
+  if (_processingAutoMoves) {
+    if (!openedModal) {
+      processNextAutoMoveUnit();
+    }
+  } else if (!openedModal && !_aiPlayback.active &&
+             (shouldFocusNext || isTradeRoute)) {
+    focusNextMovableUnit();
   }
 }
 
@@ -1604,7 +1881,208 @@ void GameScreen::syncEndOfTurnState() {
   }
 }
 
+void GameScreen::presentTradeRouteAlert(
+    const TradeRouteExecResult &res, std::function<void()> onDone,
+    bool usePendingDialog) {
+  if (!getDialogManager()) {
+    if (onDone) {
+      onDone();
+    }
+    return;
+  }
+
+  std::unique_ptr<Dialog> dlg;
+  if (res.routeLoopTriggered) {
+    dlg = getDialogManager()->createDialog("ROUTELOOP");
+    if (dlg) {
+      dlg->setPlaceholder("%STRING0", res.routeName);
+    }
+  } else if (res.revolutionBlockedEurope) {
+    dlg = getDialogManager()->createDialog("EUROPENOTLEAVE");
+  }
+
+  if (!dlg) {
+    if (onDone) {
+      onDone();
+    }
+    return;
+  }
+
+  dlg->setOptionActivatedCallback([this, onDone](Dialog &, int) {
+    _activeDialogOnDismiss = nullptr;
+    closeActiveDialog();
+    if (onDone) {
+      onDone();
+    }
+  });
+  _activeDialogOnDismiss = onDone;
+  if (usePendingDialog && _activeDialog) {
+    _pendingDialog = std::move(dlg);
+  } else {
+    _activeDialog = std::move(dlg);
+  }
+  _mapViewport.markMapDirty();
+}
+
+bool GameScreen::startTradeRouteUnitMove(int unitIndex, bool forceUpdateTarget,
+                                         bool usePendingDialog) {
+  if (!getGameData()) {
+    return false;
+  }
+
+  TradeRouteMovePlan plan = TradeRouteSystem::prepareUnitTradeRouteMove(
+      gameState(), *getGameData(), unitIndex, forceUpdateTarget);
+  if (plan.execResult.routeLoopTriggered ||
+      plan.execResult.revolutionBlockedEurope) {
+    presentTradeRouteAlert(
+        plan.execResult,
+        _processingAutoMoves
+            ? std::function<void()>()
+            : std::function<void()>([this]() { focusNextMovableUnit(); }),
+        usePendingDialog);
+    return true;
+  }
+
+  auto *u = gameState().getUnit(unitIndex);
+  if (!u || u->type == 0xFF) {
+    return false;
+  }
+
+  if (!plan.path.empty() && !u->isInEuropeOrTransit() &&
+      MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+    const auto firstStep = plan.path.front();
+    const CombatIntent intent = CombatSystem::checkCombatIntent(
+        gameState(), *getGameData(), unitIndex, firstStep.x, firstStep.y);
+    if (intent.status != CombatIntentStatus::None) {
+      u->order = UnitActionSystem::kOrderNone;
+      return false;
+    }
+
+    std::vector<SDL_Point> remainingSteps(plan.path.begin() + 1, plan.path.end());
+    gameState().setActiveUnitIndex(unitIndex);
+    gameState().setActiveUnitMapPosition(u->x, u->y);
+    _mapViewport.setSelectedTile(u->x, u->y);
+    _mapViewport.centerOnSelectedTile();
+    setAwaitingEndOfTurn(false);
+    _mapViewport.markMapDirty();
+
+    startUnitMoveAnimation(unitIndex, u->x, u->y, firstStep.x, firstStep.y,
+                           remainingSteps, false, plan.targetX, plan.targetY,
+                           false, -1, -1, true, plan.sailingToEurope);
+    return true;
+  }
+
+  if (u->order == UnitActionSystem::kOrderTradeRoute &&
+      !u->isInEuropeOrTransit()) {
+    u->moves = static_cast<uint8_t>(
+        MovementSystem::getMaxSubPoints(*getGameData(), *u, gameState()));
+  }
+  return false;
+}
+
+void GameScreen::processNextAutoMoveUnit() {
+  if (!_processingAutoMoves || !getGameData() || isUnitMoveAnimating() ||
+      _activeDialog || _pendingDialog || _menu.isOpen()) {
+    return;
+  }
+
+  const int humanNation = gameState().getHumanPlayerIndex();
+  const size_t unitCount = gameState().getUnits().size();
+
+  for (size_t i = 0; i < unitCount; ++i) {
+    auto *u = gameState().getUnit(static_cast<int>(i));
+    if (!u || u->type == 0xFF || UnitActionSystem::isREFUnit(gameState(), *u)) {
+      continue;
+    }
+    if (humanNation >= 0 && u->owner != static_cast<uint8_t>(humanNation)) {
+      continue;
+    }
+
+    if (u->order == UnitActionSystem::kOrderGoTo) {
+      if (u->isInEuropeOrTransit() ||
+          !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+        continue;
+      }
+
+      const int targetX = u->getGotoX();
+      const int targetY = u->getGotoY();
+      if (u->x == targetX && u->y == targetY) {
+        u->order = UnitActionSystem::kOrderNone;
+        u->setGotoTarget(0, 0);
+        continue;
+      }
+
+      auto path = MovementSystem::findPath(gameState(), *getGameData(), *u,
+                                           targetX, targetY);
+      if (path.empty()) {
+        u->order = UnitActionSystem::kOrderNone;
+        u->setGotoTarget(0, 0);
+        continue;
+      }
+
+      const auto firstStep = path.front();
+      const CombatIntent intent = CombatSystem::checkCombatIntent(
+          gameState(), *getGameData(), static_cast<int>(i), firstStep.x,
+          firstStep.y);
+      if (intent.status != CombatIntentStatus::None) {
+        u->order = UnitActionSystem::kOrderNone;
+        u->setGotoTarget(0, 0);
+        continue;
+      }
+
+      std::vector<SDL_Point> remainingSteps(path.begin() + 1, path.end());
+      gameState().setActiveUnitIndex(static_cast<int>(i));
+      gameState().setActiveUnitMapPosition(u->x, u->y);
+      _mapViewport.setSelectedTile(u->x, u->y);
+      _mapViewport.centerOnSelectedTile();
+      setAwaitingEndOfTurn(false);
+      _mapViewport.markMapDirty();
+
+      startUnitMoveAnimation(static_cast<int>(i), u->x, u->y, firstStep.x,
+                             firstStep.y, remainingSteps, true, targetX,
+                             targetY);
+      return;
+    }
+
+    if (u->order == UnitActionSystem::kOrderTradeRoute) {
+      const bool readyInPort =
+          (u->getEuropeTransitState() == Colonize::EuropeTransitState::InPort &&
+           !u->isDamaged());
+      const bool readyOnMap =
+          (!u->isInEuropeOrTransit() &&
+           MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState()));
+      if (!readyInPort && !readyOnMap) {
+        continue;
+      }
+
+      if (startTradeRouteUnitMove(static_cast<int>(i), false, false)) {
+        return;
+      }
+    }
+  }
+
+  _processingAutoMoves = false;
+  const int curActive = gameState().getActiveUnitIndex();
+  if (curActive >= 0 &&
+      UnitActionSystem::isUnitMovable(gameState(), curActive)) {
+    _canAutoEndTurn = true;
+    setAwaitingEndOfTurn(false);
+    if (const auto *au = gameState().getUnit(curActive)) {
+      _mapViewport.setSelectedTile(au->x, au->y);
+      _mapViewport.centerOnSelectedTile();
+    }
+    _mapViewport.markMapDirty();
+  } else {
+    focusNextMovableUnit();
+  }
+  updateMenuItemState();
+}
+
 void GameScreen::focusNextMovableUnit() {
+  if (_processingAutoMoves) {
+    processNextAutoMoveUnit();
+    return;
+  }
   const int nextUnit = UnitActionSystem::focusNextMovableUnit(gameState());
   if (nextUnit >= 0) {
     _canAutoEndTurn = true;
@@ -1626,14 +2104,273 @@ void GameScreen::focusNextMovableUnit() {
   _mapViewport.markMapDirty();
 }
 
+void GameScreen::cancelAITurnPhase() {
+  _aiPlayback.active = false;
+  _aiPlayback.advancing = false;
+  _aiPlayback.animatingMove = false;
+  _aiPlayback.pendingFactions.clear();
+  _aiPlayback.pendingMoves.clear();
+  _aiPlayback.pendingPrompts.clear();
+  _aiPlayback.playbackUnits.clear();
+  _aiPlayback.hiddenPlaybackIdx = -1;
+  _mapViewport.setUnitRenderOverride(nullptr);
+  _mapViewport.clearAnimatingUnit();
+}
+
+void GameScreen::startAITurnPhase() {
+  cancelAITurnPhase();
+  if (!_aiTurnManager || !getGameData()) {
+    _processingTurnAlerts = true;
+    processNextTurnAlert();
+    return;
+  }
+
+  for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
+    _aiPlayback.pendingFactions.push_back(
+        {AIPlaybackState::AIFactionKind::NativeTribe, t});
+  }
+  for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+    _aiPlayback.pendingFactions.push_back(
+        {AIPlaybackState::AIFactionKind::EuropeanNation, n});
+  }
+  if (gameState().isRevolution()) {
+    _aiPlayback.pendingFactions.push_back(
+        {AIPlaybackState::AIFactionKind::REF, 0});
+  }
+  _aiPlayback.pendingFactions.push_back(
+      {AIPlaybackState::AIFactionKind::MacroEvents, 0});
+
+  gameState().setActiveUnitIndex(-1);
+  setAwaitingEndOfTurn(false);
+  _aiPlayback.active = true;
+  advanceAITurnPhase();
+}
+
+void GameScreen::advanceAITurnPhase() {
+  if (!_aiPlayback.active || _aiPlayback.advancing ||
+      _aiPlayback.animatingMove || _activeDialog || _pendingDialog ||
+      !getGameData() || !_aiTurnManager) {
+    return;
+  }
+
+  struct AdvanceGuard {
+    bool &flag;
+    ~AdvanceGuard() { flag = false; }
+  } guard{_aiPlayback.advancing};
+  _aiPlayback.advancing = true;
+
+  auto findPlaybackUnitIndex = [this](const AI::AIMoveEvent &ev) -> int {
+    const auto &units = _aiPlayback.playbackUnits;
+    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+      const auto &u = units[i];
+      if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.owner == ev.owner &&
+          u.type == ev.unitSnapshot.type && u.x == ev.fromX && u.y == ev.fromY) {
+        return i;
+      }
+    }
+    if (ev.unitIndex >= 0 && ev.unitIndex < static_cast<int>(units.size())) {
+      const auto &u = units[ev.unitIndex];
+      if (u.type != 0xFF && u.owner == ev.owner &&
+          u.type == ev.unitSnapshot.type) {
+        return ev.unitIndex;
+      }
+    }
+    return -1;
+  };
+
+  while (_aiPlayback.active) {
+    if (!_aiPlayback.pendingMoves.empty()) {
+      AI::AIMoveEvent ev = std::move(_aiPlayback.pendingMoves.front());
+      _aiPlayback.pendingMoves.pop_front();
+
+      const int matchIdx = findPlaybackUnitIndex(ev);
+      if (!ev.visibleToHuman) {
+        if (!ev.isCombat) {
+          if (matchIdx >= 0) {
+            _aiPlayback.playbackUnits[matchIdx].x = static_cast<uint8_t>(ev.toX);
+            _aiPlayback.playbackUnits[matchIdx].y = static_cast<uint8_t>(ev.toY);
+          } else if (ev.unitSnapshot.type != 0xFF) {
+            auto copy = ev.unitSnapshot;
+            copy.x = static_cast<uint8_t>(ev.toX);
+            copy.y = static_cast<uint8_t>(ev.toY);
+            _aiPlayback.playbackUnits.push_back(copy);
+          }
+        }
+        continue;
+      }
+
+      _mapViewport.setUnitRenderOverride(&_aiPlayback.playbackUnits);
+      _mapViewport.ensureMoveVisibleInViewport(ev.fromX, ev.fromY, ev.toX,
+                                               ev.toY);
+      _aiPlayback.animatingMove = true;
+      _aiPlayback.currentMove = ev;
+      _aiPlayback.hiddenPlaybackIdx = matchIdx;
+      _aiPlayback.elapsed = 0.0f;
+      _aiPlayback.duration = getUnitMoveTranslationDurationSec(
+          gameState().isFastPieceSlideEnabled());
+
+      _mapViewport.setAnimatingUnitSnapshot(ev.unitSnapshot,
+                                            static_cast<float>(ev.fromX),
+                                            static_cast<float>(ev.fromY),
+                                            matchIdx);
+      _mapViewport.markMapDirty();
+      return;
+    }
+
+    _mapViewport.setUnitRenderOverride(nullptr);
+    _mapViewport.clearAnimatingUnit();
+
+    if (!_aiPlayback.pendingPrompts.empty()) {
+      AI::AIDiplomacyPrompt prompt =
+          std::move(_aiPlayback.pendingPrompts.front());
+      _aiPlayback.pendingPrompts.pop_front();
+
+      if (prompt.colonyIndex >= 0) {
+        if (const auto *col = gameState().getColony(prompt.colonyIndex)) {
+          _mapViewport.setSelectedTile(col->x, col->y);
+          _mapViewport.centerOnSelectedTile();
+        }
+      } else if (prompt.unitIndex >= 0) {
+        if (const auto *u = gameState().getUnit(prompt.unitIndex)) {
+          if (!u->isInEuropeOrTransit()) {
+            _mapViewport.setSelectedTile(u->x, u->y);
+            _mapViewport.centerOnSelectedTile();
+          }
+        }
+      } else if (prompt.villageIndex >= 0 &&
+                 prompt.villageIndex <
+                     static_cast<int>(gameState().getTribes().size())) {
+        const auto &tr = gameState().getTribes()[prompt.villageIndex];
+        _mapViewport.setSelectedTile(tr.x, tr.y);
+        _mapViewport.centerOnSelectedTile();
+      }
+
+      presentAIDiplomacyPrompt(prompt, [this]() {
+        if (!_aiPlayback.advancing) {
+          advanceAITurnPhase();
+        }
+      });
+      if (!_activeDialog && !_pendingDialog) {
+        continue;
+      }
+      return;
+    }
+
+    if (_aiPlayback.pendingFactions.empty()) {
+      _aiPlayback.active = false;
+      _aiPlayback.playbackUnits.clear();
+      _mapViewport.setUnitRenderOverride(nullptr);
+      _mapViewport.clearAnimatingUnit();
+      gameState().markDosStatsDirty(true);
+      gameState().refreshDosSummaryTables(getGameData().get());
+      _processingTurnAlerts = true;
+      processNextTurnAlert();
+      return;
+    }
+
+    const auto step = _aiPlayback.pendingFactions.front();
+    _aiPlayback.pendingFactions.pop_front();
+
+    _aiPlayback.playbackUnits = gameState().getUnits();
+    const bool cheatReveal = _mapViewport.isShowingHiddenTerrain();
+    AI::AITurnReport rep;
+    switch (step.kind) {
+    case AIPlaybackState::AIFactionKind::NativeTribe:
+      rep = _aiTurnManager->executeNativeTribeTurn(
+          gameState(), *getGameData(), step.id, nullptr, cheatReveal);
+      break;
+    case AIPlaybackState::AIFactionKind::EuropeanNation:
+      rep = _aiTurnManager->executeEuropeanNationTurn(
+          gameState(), *getGameData(), step.id, nullptr, cheatReveal);
+      break;
+    case AIPlaybackState::AIFactionKind::REF:
+      rep = _aiTurnManager->executeREFTurn(gameState(), *getGameData(), nullptr,
+                                           cheatReveal);
+      break;
+    case AIPlaybackState::AIFactionKind::MacroEvents:
+      rep = _aiTurnManager->executeMacroEvents(gameState(), *getGameData(),
+                                               nullptr, cheatReveal);
+      break;
+    }
+
+    const bool anyVisibleMove = std::any_of(
+        rep.visibleMoves.begin(), rep.visibleMoves.end(),
+        [](const AI::AIMoveEvent &ev) { return ev.visibleToHuman; });
+    if (anyVisibleMove) {
+      for (const auto &ev : rep.visibleMoves) {
+        _aiPlayback.pendingMoves.push_back(ev);
+      }
+    }
+    for (const auto &p : rep.prompts) {
+      _aiPlayback.pendingPrompts.push_back(p);
+    }
+  }
+}
+
+void GameScreen::updateAIMoveAnimation(float deltaTime) {
+  if (!_aiPlayback.active || !_aiPlayback.animatingMove) {
+    return;
+  }
+
+  _aiPlayback.elapsed += deltaTime;
+  if (_aiPlayback.elapsed < _aiPlayback.duration &&
+      _aiPlayback.duration > 0.0f) {
+    const float alpha =
+        std::clamp(_aiPlayback.elapsed / _aiPlayback.duration, 0.0f, 1.0f);
+    const float curX =
+        static_cast<float>(_aiPlayback.currentMove.fromX) +
+        alpha * static_cast<float>(_aiPlayback.currentMove.toX -
+                                   _aiPlayback.currentMove.fromX);
+    const float curY =
+        static_cast<float>(_aiPlayback.currentMove.fromY) +
+        alpha * static_cast<float>(_aiPlayback.currentMove.toY -
+                                   _aiPlayback.currentMove.fromY);
+    _mapViewport.setAnimatingUnitSnapshot(_aiPlayback.currentMove.unitSnapshot,
+                                          curX, curY,
+                                          _aiPlayback.hiddenPlaybackIdx);
+    return;
+  }
+
+  if (!_aiPlayback.currentMove.isCombat) {
+    if (_aiPlayback.hiddenPlaybackIdx >= 0 &&
+        _aiPlayback.hiddenPlaybackIdx <
+            static_cast<int>(_aiPlayback.playbackUnits.size())) {
+      _aiPlayback.playbackUnits[_aiPlayback.hiddenPlaybackIdx].x =
+          static_cast<uint8_t>(_aiPlayback.currentMove.toX);
+      _aiPlayback.playbackUnits[_aiPlayback.hiddenPlaybackIdx].y =
+          static_cast<uint8_t>(_aiPlayback.currentMove.toY);
+    } else if (_aiPlayback.currentMove.unitSnapshot.type != 0xFF) {
+      auto copy = _aiPlayback.currentMove.unitSnapshot;
+      copy.x = static_cast<uint8_t>(_aiPlayback.currentMove.toX);
+      copy.y = static_cast<uint8_t>(_aiPlayback.currentMove.toY);
+      _aiPlayback.playbackUnits.push_back(copy);
+    }
+  }
+
+  _aiPlayback.animatingMove = false;
+  _aiPlayback.hiddenPlaybackIdx = -1;
+  _mapViewport.clearAnimatingUnit();
+  _mapViewport.markMapDirty();
+  advanceAITurnPhase();
+}
+
 void GameScreen::endTurn() {
   if (!isLocalTurn()) {
     return;
   }
 
-  finishUnitMoveAnimation();
   _canAutoEndTurn = false;
+  _processingAutoMoves = false;
+  _processingTurnAlerts = false;
+  _currentTurnAlert.reset();
+  _turnAlerts.clear();
+  _queuedWoodcuts.clear();
+  _activeDialogOnDismiss = nullptr;
+  _pendingDialog.reset();
+  closeActiveDialog();
+  cancelAITurnPhase();
   setAwaitingEndOfTurn(false);
+  finishUnitMoveAnimation();
 
   if (!getGameData()) {
     gameState().advanceTurn();
@@ -1643,8 +2380,14 @@ void GameScreen::endTurn() {
     return;
   }
 
-  TurnExecutionResult result =
-      TurnSystem::advanceTurn(gameState(), *getGameData());
+  if (!_aiTurnManager) {
+    _aiTurnManager = std::make_unique<AI::AITurnManager>();
+    _aiTurnManager->initializeDefaults(gameState(), *getGameData());
+  }
+
+  TurnExecutionResult result = TurnSystem::advanceTurn(
+      gameState(), *getGameData(), nullptr,
+      /*deferHumanAutoMoves=*/true, /*deferAITurn=*/true);
 
   for (auto wc : result.woodcutEvents) {
     _queuedWoodcuts.push_back(wc);
@@ -1654,8 +2397,76 @@ void GameScreen::endTurn() {
   }
   enqueueStatusMessages(result.statusMessages);
 
-  _processingTurnAlerts = true;
-  processNextTurnAlert();
+  startAITurnPhase();
+}
+
+void GameScreen::presentAIDiplomacyPrompt(
+    const AI::AIDiplomacyPrompt &prompt, std::function<void()> onDone) {
+  auto invokeDone = [this, onDone]() {
+    if (_currentTurnAlert && _currentTurnAlert->kind == TurnAlertKind::AIEvent) {
+      _currentTurnAlert.reset();
+    }
+    if (onDone) {
+      onDone();
+    }
+  };
+
+  if (!getDialogManager() || prompt.dialogName.empty()) {
+    if (prompt.onResponse) {
+      prompt.onResponse(0);
+    }
+    invokeDone();
+    return;
+  }
+
+  auto dlg = getDialogManager()->createDialog(prompt.dialogName);
+  if (!dlg) {
+    if (prompt.onResponse) {
+      prompt.onResponse(0);
+    }
+    invokeDone();
+    return;
+  }
+
+  if (!prompt.advisorAsset.empty()) {
+    dlg->setPortraitAsset(prompt.advisorAsset);
+  }
+  for (size_t i = 0; i < prompt.stringTokens.size(); ++i) {
+    dlg->setPlaceholder("%STRING" + std::to_string(i), prompt.stringTokens[i]);
+  }
+  for (size_t i = 0; i < prompt.numberTokens.size(); ++i) {
+    const std::string valStr = std::to_string(prompt.numberTokens[i]);
+    dlg->setPlaceholder("%NUMBER" + std::to_string(i) + "$", valStr);
+    dlg->setPlaceholder("%NUMBER" + std::to_string(i), valStr);
+  }
+
+  auto cb = prompt.onResponse;
+  Dialog *promptDlgPtr = dlg.get();
+  dlg->setOptionActivatedCallback(
+      [this, cb, invokeDone, promptDlgPtr](Dialog &, int optIdx) {
+        _activeDialogOnDismiss = nullptr;
+        if (_activeDialog.get() == promptDlgPtr) {
+          closeActiveDialog();
+        }
+        if (cb) {
+          cb(optIdx);
+        }
+        _mapViewport.markMapDirty();
+        if (!_activeDialog && !_pendingDialog) {
+          invokeDone();
+        }
+      });
+
+  _activeDialogOnDismiss = [this, cb, invokeDone]() {
+    if (cb) {
+      cb(0);
+    }
+    if (!_activeDialog && !_pendingDialog) {
+      invokeDone();
+    }
+  };
+  _activeDialog = std::move(dlg);
+  _mapViewport.markMapDirty();
 }
 
 void GameScreen::processNextTurnAlert() {
@@ -1987,6 +2798,10 @@ void GameScreen::processNextTurnAlert() {
           }));
         });
       }
+    } else if (alert.kind == TurnAlertKind::AIEvent && alert.aiPrompt.has_value()) {
+      presentAIDiplomacyPrompt(*alert.aiPrompt,
+                               [this]() { processNextTurnAlert(); });
+      return;
     } else if (!alert.dialogName.empty() && getDialogManager()) {
       dlg = getDialogManager()->createDialog(alert.dialogName);
       if (dlg) {
@@ -2061,7 +2876,8 @@ void GameScreen::processNextTurnAlert() {
   }
 
   _processingTurnAlerts = false;
-  focusNextMovableUnit();
+  _processingAutoMoves = true;
+  processNextAutoMoveUnit();
   _mapViewport.markMapDirty();
   updateMenuItemState();
 }

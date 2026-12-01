@@ -11,9 +11,11 @@
 #include "game/NativeSystem.h"
 #include "SaveGameLoader.h"
 #include "game/MovementAnimationConstants.h"
+#include "game/TradeRouteSystem.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/CombatSystem.h"
+#include "game/ai/AIEventSink.h"
 #include "rendering/UnitRenderer.h"
 
 #include <deque>
@@ -22,6 +24,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace Viceroy::AI {
+class AITurnManager;
+struct AIDiplomacyPrompt;
+}
 
 namespace Viceroy {
 
@@ -88,7 +95,10 @@ public:
     void openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices);
     void promptLandfallDialog(int shipUnitIndex, int targetX, int targetY);
     bool isAwaitingEndOfTurn() const { return _awaitingEndOfTurn; }
+    bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
+    bool isProcessingAITurn() const { return _aiPlayback.active; }
     void endTurn();
+    void executeDragMove(int targetX, int targetY);
 
 private:
     void openGameOptionsDialog();
@@ -160,7 +170,6 @@ private:
     void updateMenuItemState();
     void initCursors();
     void cleanupCursors();
-    void executeDragMove(int targetX, int targetY);
 
     struct UnitMoveAnimation {
         enum class Phase {
@@ -181,6 +190,9 @@ private:
 
         std::vector<SDL_Point> remainingSteps;
         bool isGoTo = false;
+        bool isTradeRoute = false;
+        bool tradeRouteToEurope = false;
+        bool wasBlocked = false;
         int gotoTargetX = -1;
         int gotoTargetY = -1;
         bool isLandfall = false;
@@ -218,18 +230,29 @@ private:
         }
     };
 
-    bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
     void startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
                                 const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
                                 int gotoTargetX = -1, int gotoTargetY = -1,
-                                bool isLandfall = false, int landfallTargetX = -1, int landfallTargetY = -1);
+                                bool isLandfall = false, int landfallTargetX = -1, int landfallTargetY = -1,
+                                bool isTradeRoute = false, bool tradeRouteToEurope = false);
     void updateUnitMoveAnimation(float deltaTime);
     void finishUnitMoveAnimation();
+    void processNextAutoMoveUnit();
+    void presentTradeRouteAlert(const TradeRouteExecResult& res, std::function<void()> onDone, bool usePendingDialog = false);
+    bool startTradeRouteUnitMove(int unitIndex, bool forceUpdateTarget, bool usePendingDialog = false);
+    void startAITurnPhase();
+    void advanceAITurnPhase();
+    void updateAIMoveAnimation(float deltaTime);
+    void cancelAITurnPhase();
     void focusNextMovableUnit();
     void setAwaitingEndOfTurn(bool awaiting);
     void syncEndOfTurnState();
 
     void processNextTurnAlert();
+    void presentAIDiplomacyPrompt(
+        const AI::AIDiplomacyPrompt& prompt,
+        std::function<void()> onDone = nullptr
+    );
 
     void presentRumorDialog(const RumorResolution& rumor);
     void presentBurialDialog(const RumorResolution& rumor);
@@ -258,6 +281,7 @@ private:
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
     std::unique_ptr<Dialog> _activeDialog;
+    std::function<void()> _activeDialogOnDismiss;
     std::unique_ptr<Dialog> _pendingDialog;
     std::optional<CombatOdds> _activeCombatOdds;
     std::optional<CombatIntent> _activeCombatIntent;
@@ -280,14 +304,42 @@ private:
     int _dragMouseDownTileX = -1;
     int _dragMouseDownTileY = -1;
 
+    struct AIPlaybackState {
+        enum class AIFactionKind {
+            NativeTribe,
+            EuropeanNation,
+            REF,
+            MacroEvents
+        };
+        struct AIFactionStep {
+            AIFactionKind kind = AIFactionKind::NativeTribe;
+            int id = 0;
+        };
+
+        bool active = false;
+        bool advancing = false;
+        std::deque<AIFactionStep> pendingFactions;
+        std::vector<Colonize::UnitData> playbackUnits;
+        std::deque<AI::AIMoveEvent> pendingMoves;
+        std::deque<AI::AIDiplomacyPrompt> pendingPrompts;
+        bool animatingMove = false;
+        AI::AIMoveEvent currentMove{};
+        int hiddenPlaybackIdx = -1;
+        float elapsed = 0.0f;
+        float duration = kUnitMoveTranslationDurationSec;
+    };
+
     UnitMoveAnimation _moveAnim;
+    AIPlaybackState _aiPlayback;
     std::vector<TurnAlert> _turnAlerts;
     std::optional<TurnAlert> _currentTurnAlert;
+    std::unique_ptr<AI::AITurnManager> _aiTurnManager;
     std::vector<WoodcutEvent> _queuedWoodcuts;
     std::deque<std::string> _statusMessageQueue;
     std::string _activeStatusMessage;
     float _statusMessageTimer = 0.0f;
     bool _processingTurnAlerts = false;
+    bool _processingAutoMoves = false;
     bool _canAutoEndTurn = false;
     bool _awaitingEndOfTurn = false;
 };

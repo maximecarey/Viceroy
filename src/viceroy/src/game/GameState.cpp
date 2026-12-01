@@ -3,10 +3,62 @@
 #include "UnitActionSystem.h"
 #include "game/TurnSystem.h"
 #include "game/TradeRouteSystem.h"
+#include "colonize/GameData.h"
 #include "colonize/Map.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <queue>
+#include <vector>
 
 namespace Viceroy {
+
+namespace {
+
+// Assigns connected-component region IDs across a tile grid matching water vs land.
+std::vector<int> buildConnectedComponents(const Colonize::MapData& map, bool matchWater) {
+    const int w = std::max(1, map.width);
+    const int h = std::max(1, map.height);
+    std::vector<int> comp(static_cast<size_t>(w) * static_cast<size_t>(h), -1);
+    std::queue<int> q;
+    int nextId = 0;
+
+    static const int kDx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int kDy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (comp[idx] >= 0) continue;
+            const bool isWater = (map.get(0, x, y).water != 0);
+            if (isWater != matchWater) continue;
+
+            const int id = nextId++;
+            comp[idx] = id;
+            q.push(static_cast<int>(idx));
+            while (!q.empty()) {
+                const int cur = q.front();
+                q.pop();
+                const int cx = cur % w;
+                const int cy = cur / w;
+                for (int d = 0; d < 8; ++d) {
+                    const int nx = cx + kDx[d];
+                    const int ny = cy + kDy[d];
+                    if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+                    const size_t nIdx = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                    if (comp[nIdx] >= 0) continue;
+                    const bool nWater = (map.get(0, nx, ny).water != 0);
+                    if (nWater != matchWater) continue;
+                    comp[nIdx] = id;
+                    q.push(static_cast<int>(nIdx));
+                }
+            }
+        }
+    }
+    return comp;
+}
+
+} // namespace
 
 // Default leader names for each nation
 static const char* DEFAULT_LEADER_NAMES[] = {
@@ -33,25 +85,38 @@ static const uint32_t STARTING_GOLD[] = {
 };
 
 GameState::GameState() {
+    _header.cheatViewingNation = -1;
+    _header.kingRefNation = -1;
+    _header.interventionAllyNation = -1;
+    _header.secondaryForeignNation = -1;
     for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
         _header.foundingFather[i] = -1;
     }
     for (int i = 0; i < Colonize::NUM_NATIONS; ++i) {
         _nations[i].nextFoundingFather = -1;
+        _nations[i].crossesNeeded = 10;
     }
 }
 
 std::unique_ptr<GameState> GameState::createNewGame(
     Colonize::Difficulty difficulty,
     Colonize::Nation nation,
-    const std::string& leaderName
+    const std::string& leaderName,
+    int mapWidth,
+    int mapHeight
 ) {
     auto state = std::make_unique<GameState>();
     
     state->initializeNewGameHeader(difficulty);
+    state->_header.currentNation = static_cast<int16_t>(nation);
+    state->_header.viewingNation = static_cast<int16_t>(nation);
+    state->_header.humanNation = static_cast<int16_t>(nation);
     state->initializePlayers(nation, leaderName);
     state->initializeNations(difficulty);
+    state->resizeMap(mapWidth, mapHeight);
     state->generateEmptyOceanMap();
+    state->recomputeTailConnectivity();
+    state->refreshDosSummaryTables();
     
     return state;
 }
@@ -75,14 +140,22 @@ std::unique_ptr<GameState> GameState::loadFromSaveGame(const Colonize::SaveGame&
     state->_colonies = save.getColonies();
     state->_tribes = save.getTribes();
 
-    // Sanitize unit cargo hold data: in DOS Colonization, any slots at or beyond
-    // holdsOccupied are unallocated and may contain stale memory buffer artifacts
-    for (auto& unit : state->_units) {
-        for (int s = unit.holdsOccupied; s < 6; ++s) {
-            unit.cargoHold[s] = 0;
-            unit.setCargoItem(s, 0);
-        }
+    // Hydrate runtime-only Revolution bell trackers from NationData::libertyBellsTotal
+    // without mutating any serialized structs so immediate load -> save stays byte-identical.
+    const int human = state->getHumanPlayerIndex();
+    const int humanIdx = (human >= 0 && human < Colonize::NUM_NATIONS) ? human : 0;
+    const int bells = static_cast<int>(state->_nations[humanIdx].libertyBellsTotal);
+    const int clampedDiff = std::clamp(static_cast<int>(state->_header.difficulty), 0, 4);
+    if (state->isRevolution() && !state->isForeignInterventionOccurred()) {
+        state->_postDeclarationBells = bells;
+        state->_interventionBellsThreshold = 100 * (clampedDiff + 1);
+    } else if (state->isRevolution() && state->isForeignInterventionOccurred()) {
+        state->_postInterventionBells = bells;
+    } else {
+        state->_lastKingBuyBells = (bells / 100) * 100;
     }
+    state->_dosStatsDirty = false;
+    state->_tailConnectivityDirty = false;
     
     return state;
 }
@@ -157,18 +230,18 @@ void GameState::setPlayerControl(int index, Colonize::PlayerControl control) {
     _players[index].control = static_cast<uint8_t>(control);
 }
 
-uint16_t GameState::getCountdown(int index) const {
-    if (index < 0 || index >= 16) {
+int16_t GameState::getEuropeMarketVolume(int cargoIndex) const {
+    if (cargoIndex < 0 || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return 0;
     }
-    return _header.countdown[index];
+    return _header.europeMarketVolume[cargoIndex];
 }
 
-void GameState::setCountdown(int index, uint16_t value) {
-    if (index < 0 || index >= 16) {
+void GameState::setEuropeMarketVolume(int cargoIndex, int16_t value) {
+    if (cargoIndex < 0 || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _header.countdown[index] = value;
+    _header.europeMarketVolume[cargoIndex] = value;
 }
 
 uint8_t GameState::getRecruit(Colonize::Nation nation, int slotIndex) const {
@@ -331,6 +404,41 @@ void GameState::setExpeditionaryForce(int unitTypeIndex, uint16_t count) {
     _header.expeditionaryForce[unitTypeIndex] = count;
 }
 
+uint16_t GameState::getInterventionForce(int unitTypeIndex) const {
+    if (unitTypeIndex < 0 || unitTypeIndex >= 4) {
+        return 0;
+    }
+    return _header.interventionForce[unitTypeIndex];
+}
+
+void GameState::setInterventionForce(int unitTypeIndex, uint16_t count) {
+    if (unitTypeIndex < 0 || unitTypeIndex >= 4) {
+        return;
+    }
+    _header.interventionForce[unitTypeIndex] = count;
+}
+
+void GameState::setViewport(int x, int y) {
+    const int clampedX = std::clamp(x, 0, std::max(0, _map.width - 1));
+    const int clampedY = std::clamp(y, 0, std::max(0, _map.height - 1));
+    _stuff.viewportX = static_cast<uint16_t>(clampedX);
+    _stuff.viewportY = static_cast<uint16_t>(clampedY);
+    const int human = getHumanPlayerIndex();
+    if (human >= 0 && human < Colonize::NUM_NATIONS) {
+        _other.nationViewport[human].viewportX = static_cast<int16_t>(clampedX);
+        _other.nationViewport[human].viewportY = static_cast<int16_t>(clampedY);
+    }
+}
+
+void GameState::setZoomLevel(int level) {
+    const int clamped = std::clamp(level, 0, 3);
+    _stuff.zoomLevel = static_cast<uint16_t>(clamped);
+    const int human = getHumanPlayerIndex();
+    if (human >= 0 && human < Colonize::NUM_NATIONS) {
+        _other.nationViewport[human].zoomLevel = static_cast<int16_t>(clamped);
+    }
+}
+
 const Colonize::IndianRelationsData* GameState::getIndianRelations(int tribeIndex) const {
     if (tribeIndex < 0 || tribeIndex >= Colonize::NUM_INDIAN_NATIONS) {
         return nullptr;
@@ -365,6 +473,9 @@ void GameState::setFoundingFatherOwner(int fatherIndex, int8_t nationIndex) {
         return;
     }
     _header.foundingFather[fatherIndex] = nationIndex;
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        _nations[n].setFoundingFatherBit(fatherIndex, n == static_cast<int>(nationIndex));
+    }
 }
 
 void GameState::setFoundingFatherOwner(Colonize::FoundingFatherId father, int8_t nationIndex) {
@@ -416,22 +527,63 @@ void GameState::setWoodcutEventShown(int eventIndex, bool shown) {
     }
 }
 
-Colonize::MapTile GameState::getTile(int layer, int x, int y) const {
-    if (layer < 0 || layer >= 4 || 
-        x < 0 || x >= Colonize::MAP_WIDTH || 
-        y < 0 || y >= Colonize::MAP_HEIGHT) {
-        return Colonize::MapTile{0};
+void GameState::resizeMap(int width, int height) {
+    const int w = std::clamp(width, Colonize::MIN_MAP_WIDTH, Colonize::MAX_MAP_WIDTH);
+    const int h = std::clamp(height, Colonize::MIN_MAP_HEIGHT, Colonize::MAX_MAP_HEIGHT);
+    _map.resize(w, h);
+    _header.mapSizeX = static_cast<uint16_t>(w);
+    _header.mapSizeY = static_cast<uint16_t>(h);
+    _dosStatsDirty = true;
+    _tailConnectivityDirty = true;
+}
+
+void GameState::setMapData(const Colonize::MapData& map) {
+    const int w = std::clamp(map.width, Colonize::MIN_MAP_WIDTH, Colonize::MAX_MAP_WIDTH);
+    const int h = std::clamp(map.height, Colonize::MIN_MAP_HEIGHT, Colonize::MAX_MAP_HEIGHT);
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h);
+    bool exactMatch = (w == map.width && h == map.height);
+    if (exactMatch) {
+        for (int l = 0; l < 4; ++l) {
+            if (map.layer[l].size() != expected) {
+                exactMatch = false;
+                break;
+            }
+        }
     }
-    return _map.layer[layer][y * Colonize::MAP_WIDTH + x];
+    if (exactMatch) {
+        _map = map;
+    } else {
+        Colonize::MapData validated(w, h);
+        const int copyW = std::min(w, std::max(0, map.width));
+        const int copyH = std::min(h, std::max(0, map.height));
+        for (int l = 0; l < 4; ++l) {
+            for (int y = 0; y < copyH; ++y) {
+                for (int x = 0; x < copyW; ++x) {
+                    const size_t srcIdx = static_cast<size_t>(y) * static_cast<size_t>(map.width) + static_cast<size_t>(x);
+                    if (srcIdx < map.layer[l].size()) {
+                        validated.set(l, x, y, map.layer[l][srcIdx]);
+                    }
+                }
+            }
+        }
+        _map = std::move(validated);
+    }
+    _header.mapSizeX = static_cast<uint16_t>(_map.width);
+    _header.mapSizeY = static_cast<uint16_t>(_map.height);
+    _dosStatsDirty = true;
+    _tailConnectivityDirty = true;
+}
+
+Colonize::MapTile GameState::getTile(int layer, int x, int y) const {
+    return _map.get(layer, x, y);
 }
 
 void GameState::setTile(int layer, int x, int y, Colonize::MapTile tile) {
-    if (layer < 0 || layer >= 4 || 
-        x < 0 || x >= Colonize::MAP_WIDTH || 
-        y < 0 || y >= Colonize::MAP_HEIGHT) {
-        return;
+    _map.set(layer, x, y, tile);
+    _dosStatsDirty = true;
+    if (layer == 0) {
+        _tailConnectivityDirty = true;
     }
-    _map.layer[layer][y * Colonize::MAP_WIDTH + x] = tile;
 }
 
 const Colonize::UnitData* GameState::getUnit(int index) const {
@@ -449,11 +601,13 @@ Colonize::UnitData* GameState::getUnit(int index) {
 }
 
 int GameState::addUnit(const Colonize::UnitData& unit) {
-    if (_units.size() >= Colonize::MAX_UNITS) {
+    const size_t limit = std::min<size_t>(_maxUnits, Colonize::MAX_UNITS);
+    if (_units.size() >= limit) {
         return -1;
     }
     _units.push_back(unit);
     _header.unitCount = static_cast<uint16_t>(_units.size());
+    _dosStatsDirty = true;
     return static_cast<int>(_units.size()) - 1;
 }
 
@@ -500,6 +654,7 @@ void GameState::removeUnit(int index) {
     } else if (currentActive > index) {
         setActiveUnitIndex(currentActive - 1);
     }
+    _dosStatsDirty = true;
 }
 
 const Colonize::ColonyData* GameState::getColony(int index) const {
@@ -555,11 +710,13 @@ Colonize::TribeData* GameState::getTribeAt(int x, int y) {
 }
 
 int GameState::addColony(const Colonize::ColonyData& colony) {
-    if (_colonies.size() >= Colonize::MAX_COLONIES) {
+    const size_t limit = std::min<size_t>(_maxColonies, Colonize::MAX_COLONIES);
+    if (_colonies.size() >= limit) {
         return -1;
     }
     _colonies.push_back(colony);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
+    _dosStatsDirty = true;
     return static_cast<int>(_colonies.size()) - 1;
 }
 
@@ -569,15 +726,32 @@ void GameState::removeColony(int index) {
     }
     _colonies.erase(_colonies.begin() + index);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
+    for (auto& u : _units) {
+        if (u.type != 0xFF && u.owner < Colonize::NUM_NATIONS) {
+            if (u.homeSettlementIdx == index) {
+                u.homeSettlementIdx = -1;
+            } else if (u.homeSettlementIdx > index) {
+                --u.homeSettlementIdx;
+            }
+        }
+    }
     TradeRouteSystem::onColonyRemoved(*this, index);
+    _dosStatsDirty = true;
 }
 
 void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     // Clear header
     std::memset(&_header, 0, sizeof(_header));
     
-    // Set signature
+    // Set signature & DOS header metadata
     std::strncpy(_header.signature, "COLONIZE", 9);
+    _header.eofMarker = Colonize::kSaveEofMarker;
+    _header.saveVersion = Colonize::kSaveVersionDos;
+    _header.cheatViewingNation = -1;
+    _header.gameActive = 1;
+    _header.kingRefNation = -1;
+    _header.interventionAllyNation = -1;
+    _header.secondaryForeignNation = -1;
     
     // Map size
     _header.mapSizeX = Colonize::MAP_WIDTH;
@@ -604,6 +778,11 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; i++) {
         _header.foundingFather[i] = -1;
     }
+
+    // Initialize European diplomatic relation refs to -1 (unmet / never held audience, VICEROY.EXE:0x74d67)
+    for (int i = 0; i < Colonize::NUM_NATIONS; i++) {
+        _header.nationRelation[i] = -1;
+    }
     
     // Default game options
     _header.gameOptions.tutorialHints = 1;
@@ -616,19 +795,20 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     _header.colonyReportOptions.reportRawMaterialsShortages = 1;
 
     // Baseline Royal Expeditionary Force scaled by difficulty
+    // DOS SaveGameHeader slot order: [0]=Regulars, [1]=Cavalry, [2]=Man-O-War, [3]=Artillery
     int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
     static const uint16_t kDefRegulars[]  = {15, 17, 21, 25, 31};
     static const uint16_t kDefCavalry[]   = { 5,  6,  9, 11, 14};
-    static const uint16_t kDefArtillery[] = { 2,  3,  4,  5,  7};
     static const uint16_t kDefManOfWar[]  = { 2,  2,  3,  4,  4};
+    static const uint16_t kDefArtillery[] = { 2,  3,  4,  5,  7};
     _header.expeditionaryForce[0] = kDefRegulars[diff];
     _header.expeditionaryForce[1] = kDefCavalry[diff];
-    _header.expeditionaryForce[2] = kDefArtillery[diff];
-    _header.expeditionaryForce[3] = kDefManOfWar[diff];
-    _header.numbers07[0] = kDefRegulars[diff];
-    _header.numbers07[1] = kDefCavalry[diff];
-    _header.numbers07[2] = kDefArtillery[diff];
-    _header.numbers07[3] = kDefManOfWar[diff];
+    _header.expeditionaryForce[2] = kDefManOfWar[diff];
+    _header.expeditionaryForce[3] = kDefArtillery[diff];
+    _header.interventionForce[0] = 0;
+    _header.interventionForce[1] = 0;
+    _header.interventionForce[2] = 0;
+    _header.interventionForce[3] = 0;
 }
 
 void GameState::initializePlayers(Colonize::Nation humanNation, const std::string& leaderName) {
@@ -659,7 +839,8 @@ void GameState::initializePlayers(Colonize::Nation humanNation, const std::strin
 }
 
 void GameState::initializeNations(Colonize::Difficulty difficulty) {
-    uint32_t startingGold = STARTING_GOLD[static_cast<int>(difficulty)];
+    const int diffIdx = std::clamp(static_cast<int>(difficulty), 0, 4);
+    uint32_t startingGold = STARTING_GOLD[diffIdx];
     
     for (int i = 0; i < Colonize::NUM_NATIONS; i++) {
         std::memset(&_nations[i], 0, sizeof(Colonize::NationData));
@@ -669,6 +850,7 @@ void GameState::initializeNations(Colonize::Difficulty difficulty) {
         _nations[i].boycottBitmap = 0;
         _nations[i].nextFoundingFather = -1;
         _nations[i].foundingFatherCount = 0;
+        _nations[i].crossesNeeded = 10;
         
         // Initialize recruit pool with random colonists
         // For now, use free colonists
@@ -688,8 +870,9 @@ void GameState::generateEmptyOceanMap() {
     Colonize::MapTile oceanTile;
     oceanTile.full = Colonize::TerrainFeature::Sea | 0x01; // Ocean type
     
+    const int tileCount = _map.tileCount();
     for (int layer = 0; layer < 4; layer++) {
-        for (int i = 0; i < Colonize::MAP_SIZE; i++) {
+        for (int i = 0; i < tileCount; i++) {
             if (layer == 0) {
                 _map.layer[layer][i] = oceanTile;
             } else {
@@ -809,6 +992,295 @@ int GameState::calculateEpitaphRank(int score) const {
     // 24 ranks (0..23). Rating percentage typically 0..150%+, clamp score / 45 to 0..23
     int rank = score / 45;
     return std::clamp(rank, 0, 23);
+}
+
+void GameState::recomputeTailConnectivity() {
+    const int w = std::max(1, _map.width);
+    const int h = std::max(1, _map.height);
+
+    std::memset(_tail.seaCoarseConnectivity, 0, sizeof(_tail.seaCoarseConnectivity));
+    std::memset(_tail.landCoarseConnectivity, 0, sizeof(_tail.landCoarseConnectivity));
+    std::memset(_tail.continentFertileTiles, 0, sizeof(_tail.continentFertileTiles));
+    std::memset(_tail.continentStatsExtra, 0, sizeof(_tail.continentStatsExtra));
+    std::memset(_tail.continentTotalTiles, 0, sizeof(_tail.continentTotalTiles));
+
+    const auto seaComp = buildConnectedComponents(_map, true);
+    const auto landComp = buildConnectedComponents(_map, false);
+
+    bool hasLayer2Continents = false;
+    for (int y = 0; y < h && !hasLayer2Continents; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (_map.get(0, x, y).water == 0 && (_map.get(2, x, y).full & 0x0F) != 0) {
+                hasLayer2Continents = true;
+                break;
+            }
+        }
+    }
+
+    // Populate per-continent tile counts & fertile counts (open Plains/Prairie/Grassland/Savannah, excluding Hills/Mountains)
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const int cid = landComp[idx];
+            if (cid < 0) continue;
+            int cSlot = hasLayer2Continents ? static_cast<int>(_map.get(2, x, y).full & 0x0F) : 0;
+            if (cSlot <= 0) {
+                cSlot = std::min(15, cid + 1);
+            }
+            if (_tail.continentTotalTiles[cSlot] < 65535) {
+                ++_tail.continentTotalTiles[cSlot];
+            }
+            const auto tile = _map.get(0, x, y);
+            const bool isHill = (tile.full & Colonize::TerrainFeature::Hills) != 0;
+            const bool isMountainNoMajorRiver = (tile.full & 0xC0) == Colonize::TerrainFeature::Mountain;
+            if (!isHill && !isMountainNoMajorRiver && !tile.forest && tile.tile >= 2 && tile.tile <= 5) {
+                if (_tail.continentFertileTiles[cSlot] < 255) {
+                    ++_tail.continentFertileTiles[cSlot];
+                }
+            }
+        }
+    }
+
+    // Populate 15x18 coarse sea & land 8-direction connectivity bitmasks
+    const int stepX = std::max(4, (w + 14) / 15);
+    const int stepY = std::max(4, (h + 17) / 18);
+    static const int kDirDx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const int kDirDy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+
+    std::array<std::vector<int>, 15 * 18> cellSeaComps;
+    std::array<std::vector<int>, 15 * 18> cellLandComps;
+    for (int gx = 0; gx < 15; ++gx) {
+        const int x0 = gx * stepX;
+        const int x1 = std::min(w, x0 + stepX);
+        if (x0 >= x1) continue;
+        for (int gy = 0; gy < 18; ++gy) {
+            const int y0 = gy * stepY;
+            const int y1 = std::min(h, y0 + stepY);
+            if (y0 >= y1) continue;
+            auto& seaList = cellSeaComps[static_cast<size_t>(gx * 18 + gy)];
+            auto& landList = cellLandComps[static_cast<size_t>(gx * 18 + gy)];
+            for (int ty = y0; ty < y1; ++ty) {
+                for (int tx = x0; tx < x1; ++tx) {
+                    const size_t idx = static_cast<size_t>(ty) * static_cast<size_t>(w) + static_cast<size_t>(tx);
+                    if (seaComp[idx] >= 0) seaList.push_back(seaComp[idx]);
+                    if (landComp[idx] >= 0) landList.push_back(landComp[idx]);
+                }
+            }
+            std::sort(seaList.begin(), seaList.end());
+            seaList.erase(std::unique(seaList.begin(), seaList.end()), seaList.end());
+            std::sort(landList.begin(), landList.end());
+            landList.erase(std::unique(landList.begin(), landList.end()), landList.end());
+        }
+    }
+
+    auto sharesComponent = [](const std::vector<int>& a, const std::vector<int>& b) -> bool {
+        if (a.empty() || b.empty()) return false;
+        size_t i = 0, j = 0;
+        while (i < a.size() && j < b.size()) {
+            if (a[i] == b[j]) return true;
+            if (a[i] < b[j]) ++i;
+            else ++j;
+        }
+        return false;
+    };
+
+    for (int gx = 0; gx < 15; ++gx) {
+        for (int gy = 0; gy < 18; ++gy) {
+            const auto& seaHere = cellSeaComps[static_cast<size_t>(gx * 18 + gy)];
+            const auto& landHere = cellLandComps[static_cast<size_t>(gx * 18 + gy)];
+            for (int d = 0; d < 8; ++d) {
+                const int nx = gx + kDirDx[d];
+                const int ny = gy + kDirDy[d];
+                if (nx < 0 || nx >= 15 || ny < 0 || ny >= 18) continue;
+                const size_t nCell = static_cast<size_t>(nx * 18 + ny);
+                if (sharesComponent(seaHere, cellSeaComps[nCell])) {
+                    _tail.seaCoarseConnectivity[gx][gy] |= static_cast<uint8_t>(1u << d);
+                }
+                if (sharesComponent(landHere, cellLandComps[nCell])) {
+                    _tail.landCoarseConnectivity[gx][gy] |= static_cast<uint8_t>(1u << d);
+                }
+            }
+        }
+    }
+
+    if (_tail.prngState == 0) {
+        _tail.prngState = 0x9E3779B9u;
+    }
+    if (_tail.colonyLayoutSeed == 0) {
+        _tail.colonyLayoutSeed = 0x12345678u;
+    }
+    if (_tail.mapFeatureSeed == 0) {
+        _tail.mapFeatureSeed = 0x0078; // Default DOS prime=8, lcr=7
+    }
+    _tailConnectivityDirty = false;
+}
+
+void GameState::refreshDosSummaryTables(const Colonize::GameData* gameData) {
+    if (!gameData) {
+        gameData = _gameData;
+    }
+
+    auto satU8 = [](int v) -> uint8_t {
+        return static_cast<uint8_t>(std::clamp(v, 0, 255));
+    };
+
+    if (gameData) {
+        const auto& leaders = gameData->getLeaders();
+        for (int n = 0; n < Colonize::NUM_NATIONS && n < static_cast<int>(leaders.size()); ++n) {
+            _stuff.leaderTraits[n][0] = static_cast<uint8_t>(static_cast<int8_t>(leaders[n].aggressive));
+            _stuff.leaderTraits[n][1] = static_cast<uint8_t>(static_cast<int8_t>(leaders[n].expansionist));
+            _stuff.leaderTraits[n][2] = static_cast<uint8_t>(static_cast<int8_t>(leaders[n].militaristic));
+        }
+    }
+
+    std::memset(_stuff.nationUnitCount, 0, sizeof(_stuff.nationUnitCount));
+    std::memset(_stuff.nationColonyCount, 0, sizeof(_stuff.nationColonyCount));
+    std::memset(_stuff.nationColonistUnitCount, 0, sizeof(_stuff.nationColonistUnitCount));
+    std::memset(_stuff.nationTotalColonyPop, 0, sizeof(_stuff.nationTotalColonyPop));
+    std::memset(_stuff.nationTotalPopulation, 0, sizeof(_stuff.nationTotalPopulation));
+    std::memset(_stuff.nationLandPower, 0, sizeof(_stuff.nationLandPower));
+    std::memset(_stuff.nationNavalCargoCap, 0, sizeof(_stuff.nationNavalCargoCap));
+    std::memset(_stuff.nationShipCount, 0, sizeof(_stuff.nationShipCount));
+    std::memset(_stuff.nationDefensePower, 0, sizeof(_stuff.nationDefensePower));
+    std::memset(_stuff.nationWarshipCount, 0, sizeof(_stuff.nationWarshipCount));
+    std::memset(_stuff.nationVeteranWeight, 0, sizeof(_stuff.nationVeteranWeight));
+    std::memset(_stuff.nationMobilePower, 0, sizeof(_stuff.nationMobilePower));
+    std::memset(_stuff.nationUnitTypeCount, 0, sizeof(_stuff.nationUnitTypeCount));
+    std::memset(_stuff.continentVillageCount, 0, sizeof(_stuff.continentVillageCount));
+    std::memset(_stuff.continentPresenceFlags, 0, sizeof(_stuff.continentPresenceFlags));
+    std::memset(_stuff.nationContinentUnits, 0, sizeof(_stuff.nationContinentUnits));
+    std::memset(_stuff.nationContinentColonies, 0, sizeof(_stuff.nationContinentColonies));
+    std::memset(_stuff.nationContinentMobilePower, 0, sizeof(_stuff.nationContinentMobilePower));
+    std::memset(_stuff.nationContinentPop, 0, sizeof(_stuff.nationContinentPop));
+    std::memset(_stuff.nationContinentLandPower, 0, sizeof(_stuff.nationContinentLandPower));
+    std::memset(_stuff.nationContinentDefensePower, 0, sizeof(_stuff.nationContinentDefensePower));
+    std::memset(_stuff.nationTotalColonyPop16, 0, sizeof(_stuff.nationTotalColonyPop16));
+    std::memset(_stuff.tribeMilitaryPower, 0, sizeof(_stuff.tribeMilitaryPower));
+    std::memset(_stuff.tribeTotalPopulation, 0, sizeof(_stuff.tribeTotalPopulation));
+    std::memset(_stuff.tribeVillageCount, 0, sizeof(_stuff.tribeVillageCount));
+    std::memset(_stuff.tribeContinentPower, 0, sizeof(_stuff.tribeContinentPower));
+
+    const auto landComp = buildConnectedComponents(_map, false);
+    const int w = std::max(1, _map.width);
+    const int h = std::max(1, _map.height);
+    bool hasLayer2Continents = false;
+    for (int y = 0; y < h && !hasLayer2Continents; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (_map.get(0, x, y).water == 0 && (_map.get(2, x, y).full & 0x0F) != 0) {
+                hasLayer2Continents = true;
+                break;
+            }
+        }
+    }
+    auto continentAt = [&](int x, int y) -> int {
+        if (x < 0 || x >= w || y < 0 || y >= h) return -1;
+        const int cid = landComp[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+        if (cid < 0) return -1;
+        if (hasLayer2Continents) {
+            const int l2 = static_cast<int>(_map.get(2, x, y).full & 0x0F);
+            if (l2 > 0) return l2;
+        }
+        return std::min(15, cid + 1);
+    };
+
+    for (const auto& col : _colonies) {
+        if (col.nation >= Colonize::NUM_NATIONS) continue;
+        const int n = col.nation;
+        _stuff.nationColonyCount[n] = satU8(_stuff.nationColonyCount[n] + 1);
+        _stuff.nationTotalColonyPop[n] = satU8(_stuff.nationTotalColonyPop[n] + col.population);
+        _stuff.nationTotalPopulation[n] = satU8(_stuff.nationTotalPopulation[n] + col.population);
+        const uint32_t pop16 = static_cast<uint32_t>(_stuff.nationTotalColonyPop16[n]) + col.population;
+        _stuff.nationTotalColonyPop16[n] = static_cast<uint16_t>(std::min<uint32_t>(65535u, pop16));
+
+        const int cid = continentAt(col.x, col.y);
+        if (cid >= 0) {
+            _stuff.nationContinentColonies[n][cid] = satU8(_stuff.nationContinentColonies[n][cid] + 1);
+            _stuff.nationContinentPop[n][cid] = satU8(_stuff.nationContinentPop[n][cid] + col.population);
+            _stuff.continentPresenceFlags[cid] |= 0x04;
+        }
+    }
+
+    for (const auto& u : _units) {
+        if (u.type == 0xFF) continue;
+        const int owner = static_cast<int>(u.owner);
+        const int attackPower = (gameData && gameData->getUnitByIndex(u.type))
+                                    ? std::max(0, gameData->getUnitByIndex(u.type)->attack)
+                                    : (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ? 7 : 1);
+        const int defPower = (gameData && gameData->getUnitByIndex(u.type))
+                                 ? std::max(0, gameData->getUnitByIndex(u.type)->combat)
+                                 : 1;
+        const int cid = u.isInEuropeOrTransit() ? -1 : continentAt(u.x, u.y);
+
+        if (owner < Colonize::NUM_NATIONS) {
+            _stuff.nationUnitCount[owner] = satU8(_stuff.nationUnitCount[owner] + 1);
+            if (u.type < 19) {
+                _stuff.nationUnitTypeCount[owner][u.type] = satU8(_stuff.nationUnitTypeCount[owner][u.type] + 1);
+            }
+            if (u.type == 0) {
+                _stuff.nationColonistUnitCount[owner] = satU8(_stuff.nationColonistUnitCount[owner] + 1);
+            }
+            if (u.type <= 9) {
+                _stuff.nationTotalPopulation[owner] = satU8(_stuff.nationTotalPopulation[owner] + 1);
+            }
+            const bool isShip = (u.type >= 13 && u.type <= 18);
+            if (isShip) {
+                const int cargoCap = (gameData && gameData->getUnitByIndex(u.type))
+                                         ? gameData->getUnitByIndex(u.type)->cargo
+                                         : Colonize::UnitData::getDefaultCargoCapacity(u.type);
+                _stuff.nationShipCount[owner] = satU8(_stuff.nationShipCount[owner] + 1);
+                _stuff.nationNavalCargoCap[owner] = satU8(_stuff.nationNavalCargoCap[owner] + std::max(0, cargoCap));
+                if (u.type == 16 || u.type == 17 || u.type == 18) {
+                    _stuff.nationWarshipCount[owner] = satU8(_stuff.nationWarshipCount[owner] + 1);
+                }
+            } else {
+                _stuff.nationLandPower[owner] = satU8(_stuff.nationLandPower[owner] + attackPower);
+                _stuff.nationDefensePower[owner] = static_cast<uint16_t>(
+                    std::min<int>(65535, static_cast<int>(_stuff.nationDefensePower[owner]) + defPower));
+                if (u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                    u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+                    _stuff.nationVeteranWeight[owner] = satU8(_stuff.nationVeteranWeight[owner] + 1);
+                }
+                const bool isFortified = (u.order == 5 || u.order == 6);
+                if (!isFortified) {
+                    _stuff.nationMobilePower[owner] = satU8(_stuff.nationMobilePower[owner] + attackPower);
+                }
+            }
+
+            if (cid >= 0) {
+                _stuff.nationContinentUnits[owner][cid] = satU8(_stuff.nationContinentUnits[owner][cid] + 1);
+                _stuff.continentPresenceFlags[cid] |= 0x02;
+                if (!isShip) {
+                    _stuff.nationContinentLandPower[owner][cid] = satU8(_stuff.nationContinentLandPower[owner][cid] + attackPower);
+                    _stuff.nationContinentDefensePower[owner][cid] = satU8(_stuff.nationContinentDefensePower[owner][cid] + defPower);
+                    if (u.order == 5 || u.order == 6) {
+                        _stuff.continentPresenceFlags[cid] |= 0x08;
+                    } else {
+                        _stuff.nationContinentMobilePower[owner][cid] = satU8(_stuff.nationContinentMobilePower[owner][cid] + attackPower);
+                    }
+                }
+            }
+        } else if (owner >= 4 && owner < 12) {
+            const int tIdx = owner - 4;
+            _stuff.tribeMilitaryPower[tIdx] = satU8(_stuff.tribeMilitaryPower[tIdx] + std::max(1, attackPower));
+            if (cid >= 0) {
+                _stuff.tribeContinentPower[tIdx][cid] = satU8(_stuff.tribeContinentPower[tIdx][cid] + std::max(1, attackPower));
+            }
+        }
+    }
+
+    for (const auto& v : _tribes) {
+        if (v.population == 0) continue;
+        const int tIdx = (v.nation >= 4 && v.nation < 12) ? (v.nation - 4)
+                       : (v.nation < 8 ? static_cast<int>(v.nation) : -1);
+        if (tIdx < 0 || tIdx >= Colonize::NUM_INDIAN_NATIONS) continue;
+        _stuff.tribeVillageCount[tIdx] = satU8(_stuff.tribeVillageCount[tIdx] + 1);
+        _stuff.tribeTotalPopulation[tIdx] = satU8(_stuff.tribeTotalPopulation[tIdx] + v.population);
+        const int cid = continentAt(v.x, v.y);
+        if (cid >= 0) {
+            _stuff.continentVillageCount[cid] = satU8(_stuff.continentVillageCount[cid] + 1);
+        }
+    }
+    _dosStatsDirty = false;
 }
 
 } // namespace Viceroy

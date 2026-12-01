@@ -5,7 +5,7 @@
 namespace Viceroy {
 
 bool RoadRenderer::isRoadAt(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return false;
     }
     const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
@@ -18,7 +18,7 @@ bool RoadRenderer::isRoadAt(const GameState& gameState, int tileX, int tileY) {
 }
 
 bool RoadRenderer::isRoadOrColonyAt(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return false;
     }
     if (isRoadAt(gameState, tileX, tileY)) {

@@ -118,7 +118,7 @@ std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&&
 }
 
 template <typename TileLookup>
-int calculateResourceSprite(TileLookup&& getTile0, uint8_t terrainByte, uint8_t l1, uint8_t l2, uint8_t offsetByte, int tileX, int tileY) {
+int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, uint8_t terrainByte, uint8_t l1, uint8_t l2, uint8_t offsetByte, int tileX, int tileY) {
     const uint8_t forestBits = terrainByte & Colonize::TerrainFeature::ForestMask;
     const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
     const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
@@ -204,7 +204,7 @@ int calculateResourceSprite(TileLookup&& getTile0, uint8_t terrainByte, uint8_t 
                     for (int dx = -2; dx <= 2; ++dx) {
                         int nx = tileX + dx;
                         int ny = tileY + dy;
-                        if (nx >= 1 && nx < Colonize::MAP_WIDTH - 1 && ny >= 1 && ny < Colonize::MAP_HEIGHT - 1) {
+                        if (nx >= 1 && nx < mapWidth - 1 && ny >= 1 && ny < mapHeight - 1) {
                             uint8_t nTerrain = getTile0(nx, ny);
                             if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
                                 nearLand = true;
@@ -281,14 +281,14 @@ int TileRenderer::getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHei
 bool TileRenderer::hasFeatureAt(const GameState& gameState, int tileX, int tileY, uint8_t featureMask) {
     return hasFeatureAtGeneric(
         [&](int x, int y) { return gameState.getTile(0, x, y).full; },
-        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        [&](int x, int y) { return x >= 0 && x < gameState.getMapWidth() && y >= 0 && y < gameState.getMapHeight(); },
         tileX, tileY, featureMask);
 }
 
 bool TileRenderer::hasFeatureAt(const Colonize::SaveGame& saveGame, int tileX, int tileY, uint8_t featureMask) {
     return hasFeatureAtGeneric(
         [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
-        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        [&](int x, int y) { return x >= 0 && x < saveGame.getMapWidth() && y >= 0 && y < saveGame.getMapHeight(); },
         tileX, tileY, featureMask);
 }
 
@@ -302,14 +302,14 @@ bool TileRenderer::hasFeatureAt(const Colonize::Map& map, int tileX, int tileY, 
 std::vector<int> TileRenderer::getPhysSpriteIndices(const GameState& gameState, int tileX, int tileY) {
     return getPhysSpriteIndicesGeneric(
         [&](int x, int y) { return gameState.getTile(0, x, y).full; },
-        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        [&](int x, int y) { return x >= 0 && x < gameState.getMapWidth() && y >= 0 && y < gameState.getMapHeight(); },
         tileX, tileY);
 }
 
 std::vector<int> TileRenderer::getPhysSpriteIndices(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
     return getPhysSpriteIndicesGeneric(
         [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
-        [](int x, int y) { return x >= 0 && x < Colonize::MAP_WIDTH && y >= 0 && y < Colonize::MAP_HEIGHT; },
+        [&](int x, int y) { return x >= 0 && x < saveGame.getMapWidth() && y >= 0 && y < saveGame.getMapHeight(); },
         tileX, tileY);
 }
 
@@ -321,7 +321,7 @@ std::vector<int> TileRenderer::getPhysSpriteIndices(const Colonize::Map& map, in
 }
 
 int TileRenderer::getImprovementSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= saveGame.getMapWidth() || tileY < 0 || tileY >= saveGame.getMapHeight()) {
         return -1;
     }
     const uint8_t l1 = saveGame.getTile(1, tileX, tileY).full;
@@ -352,7 +352,7 @@ int TileRenderer::getImprovementSpriteIndex(const Colonize::SaveGame& saveGame, 
 }
 
 int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return -1;
     }
     const uint8_t l1 = gameState.getTile(1, tileX, tileY).full;
@@ -383,12 +383,15 @@ int TileRenderer::getImprovementSpriteIndex(const GameState& gameState, int tile
 }
 
 int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, int tileY) {
-    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
+    const int mapWidth = gameState.getMapWidth();
+    const int mapHeight = gameState.getMapHeight();
+    if (tileX < 1 || tileX >= mapWidth - 1 || tileY < 1 || tileY >= mapHeight - 1) {
         return -1;
     }
 
     return calculateResourceSprite(
         [&](int x, int y) { return gameState.getTile(0, x, y).full; },
+        mapWidth, mapHeight,
         gameState.getTile(0, tileX, tileY).full,
         gameState.getTile(1, tileX, tileY).full,
         gameState.getTile(2, tileX, tileY).full,
@@ -397,12 +400,15 @@ int TileRenderer::getResourceSpriteIndex(const GameState& gameState, int tileX, 
 }
 
 int TileRenderer::getResourceSpriteIndex(const Colonize::SaveGame& saveGame, int tileX, int tileY) {
-    if (tileX < 1 || tileX >= Colonize::MAP_WIDTH - 1 || tileY < 1 || tileY >= Colonize::MAP_HEIGHT - 1) {
+    const int mapWidth = saveGame.getMapWidth();
+    const int mapHeight = saveGame.getMapHeight();
+    if (tileX < 1 || tileX >= mapWidth - 1 || tileY < 1 || tileY >= mapHeight - 1) {
         return -1;
     }
 
     return calculateResourceSprite(
         [&](int x, int y) { return saveGame.getTile(0, x, y).full; },
+        mapWidth, mapHeight,
         saveGame.getTile(0, tileX, tileY).full,
         saveGame.getTile(1, tileX, tileY).full,
         saveGame.getTile(2, tileX, tileY).full,
@@ -435,7 +441,7 @@ void TileRenderer::renderTile(SDL_Renderer* renderer,
                               bool renderImprovements,
                               bool renderResources,
                               int virtualTileSize) {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return;
     }
 
@@ -448,7 +454,7 @@ void TileRenderer::renderTile(SDL_Renderer* renderer,
     const uint8_t terrainByte = gameState.getTile(0, tileX, tileY).full;
 
     // 1. Base terrain
-    int baseIndex = getTerrainTileIndex(terrainByte, tileY);
+    int baseIndex = getTerrainTileIndex(terrainByte, tileY, gameState.getMapHeight());
     SDL_Texture* baseTex = terrainSS->getSprite(static_cast<size_t>(baseIndex));
     if (baseTex) {
         SDL_RenderCopy(renderer, baseTex, nullptr, &dstRect);

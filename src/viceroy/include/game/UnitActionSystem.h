@@ -86,6 +86,14 @@ public:
     static int focusNextMovableUnit(GameState& state);
 
     /**
+     * Check if a unit belongs to the Royal Expeditionary Force / Tory forces.
+     */
+    static bool isREFUnit(
+        const GameState& state,
+        const Colonize::UnitData& unit
+    );
+
+    /**
      * Check if a unit is currently eligible for active turn movement.
      */
     static bool isUnitMovable(
@@ -122,7 +130,8 @@ public:
      */
     static void advanceTurnUnits(
         GameState& state,
-        const Colonize::GameData& gameData
+        const Colonize::GameData& gameData,
+        bool executeHumanGoTo = true
     );
 
     /**

@@ -679,20 +679,35 @@ void GameData::parseColorsEntry(const TextEntry& entry) {
 
 void GameData::parseScenarioEntry(const TextEntry& entry) {
     for (const auto& row : entry.tableRows) {
-        if (row.size() >= 10) {
+        if (row.size() >= 11) {
             Scenario scenario;
             scenario.mapFile = row[0];
             scenario.startX = parseInt(row[1]);
             scenario.startY = parseInt(row[2]);
-            
-            // Parse nation starting positions
+
+            // Explicit startX, startY followed by 4 (x, y) pairs
             for (int i = 0; i < 4 && (3 + i * 2 + 1) < static_cast<int>(row.size()); ++i) {
                 scenario.nationPositions[i] = {
                     parseInt(row[3 + i * 2]),
                     parseInt(row[4 + i * 2])
                 };
             }
-            
+
+            scenarios_.push_back(scenario);
+        } else if (row.size() >= 9) {
+            Scenario scenario;
+            scenario.mapFile = row[0];
+
+            // Standard NAMES.TXT @SCENARIO format: mapFile + 4 (x, y) nation pairs
+            for (int i = 0; i < 4; ++i) {
+                scenario.nationPositions[i] = {
+                    parseInt(row[1 + i * 2]),
+                    parseInt(row[2 + i * 2])
+                };
+            }
+            scenario.startX = scenario.nationPositions[0].first;
+            scenario.startY = scenario.nationPositions[0].second;
+
             scenarios_.push_back(scenario);
         }
     }

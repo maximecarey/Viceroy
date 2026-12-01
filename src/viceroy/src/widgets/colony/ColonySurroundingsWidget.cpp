@@ -50,7 +50,8 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
       // Render map tile with full authentic rendering pipeline (base, blending,
       // shorelines, features, improvements, prime resources, roads)
       if (_screen._gameState && _screen._assetManager && tx >= 0 &&
-          tx < Colonize::MAP_WIDTH && ty >= 0 && ty < Colonize::MAP_HEIGHT) {
+          tx < _screen._gameState->getMapWidth() && ty >= 0 &&
+          ty < _screen._gameState->getMapHeight()) {
         TileRenderer::renderTile(renderer, *_screen._assetManager,
                                  *_screen._gameState, _screen._terrainBlender,
                                  tx, ty, tileDst, true, true, true, 24);

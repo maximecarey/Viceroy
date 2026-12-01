@@ -3,6 +3,7 @@
 #include "GameState.h"
 #include "colonize/GameData.h"
 #include "colonize/SaveGame.h"
+#include <SDL2/SDL.h>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,15 @@ struct TradeRouteExecResult {
     int unitIndex = -1;
     int tileX = -1;
     int tileY = -1;
+};
+
+struct TradeRouteMovePlan {
+    TradeRouteExecResult execResult;
+    std::vector<SDL_Point> path;
+    int targetX = -1;
+    int targetY = -1;
+    bool sailingToEurope = false;
+    int stopIndex = 0;
 };
 
 /**
@@ -171,6 +181,20 @@ public:
         uint16_t dest
     );
 
+    static TradeRouteMovePlan prepareUnitTradeRouteMove(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex,
+        bool forceUpdateTarget = false
+    );
+
+    static TradeRouteExecResult completeUnitTradeRouteArrival(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex,
+        bool wasBlocked = false
+    );
+
     static TradeRouteExecResult executeUnitTradeRoute(
         GameState& state,
         const Colonize::GameData& gameData,
@@ -180,7 +204,8 @@ public:
 
     static std::vector<TradeRouteExecResult> advanceTradeRouteUnits(
         GameState& state,
-        const Colonize::GameData& gameData
+        const Colonize::GameData& gameData,
+        bool includeHuman = true
     );
 
     // --- Mapboard Manual Cargo Orders (L, U, O) ---

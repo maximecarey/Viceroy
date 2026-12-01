@@ -73,8 +73,10 @@ void MapViewportWidget::clearTextureCaches() {
     }
     _terrainBlender.clearCache();
     _unitRenderer.clearCache();
-    _tileHasCycling.fill(0);
-    _tileCycleGen.fill(0);
+    _masterMapWidth = 0;
+    _masterMapHeight = 0;
+    std::fill(_tileHasCycling.begin(), _tileHasCycling.end(), 0);
+    std::fill(_tileCycleGen.begin(), _tileCycleGen.end(), 0);
     _mapDirty = true;
 }
 
@@ -83,17 +85,19 @@ void MapViewportWidget::initialize() {
 
     int targetTileX = gameState().getActiveUnitMapX();
     int targetTileY = gameState().getActiveUnitMapY();
-    if (targetTileX <= 0 && targetTileY <= 0) {
+    if (targetTileX >= 228 || (targetTileX <= 0 && targetTileY <= 0)) {
         targetTileX = gameState().getViewportX();
         targetTileY = gameState().getViewportY();
     }
-    if (targetTileX <= 0 && targetTileY <= 0) {
-        targetTileX = Colonize::MAP_WIDTH / 2;
-        targetTileY = Colonize::MAP_HEIGHT / 2;
+    if (targetTileX >= 228 || (targetTileX <= 0 && targetTileY <= 0)) {
+        targetTileX = gameState().getMapWidth() / 2;
+        targetTileY = gameState().getMapHeight() / 2;
     }
 
-    _camera.setSelectedTile(std::clamp(targetTileX, 0, Colonize::MAP_WIDTH - 1),
-                            std::clamp(targetTileY, 0, Colonize::MAP_HEIGHT - 1));
+    const int mapW = gameState().getMapWidth();
+    const int mapH = gameState().getMapHeight();
+    _camera.setSelectedTile(std::clamp(targetTileX, 0, std::max(0, mapW - 1)),
+                            std::clamp(targetTileY, 0, std::max(0, mapH - 1)), mapW, mapH);
 
     centerOnTile(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 
@@ -124,7 +128,7 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
     int tileX = 0;
     int tileY = 0;
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
-        _camera.setSelectedTile(tileX, tileY);
+        _camera.setSelectedTile(tileX, tileY, gameState().getMapWidth(), gameState().getMapHeight());
 
         // Select / cycle through player's units at this tile
         const int humanNation = gameState().getHumanPlayerIndex();
@@ -134,7 +138,7 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
             const auto& units = gameState().getUnits();
             for (int i = 0; i < static_cast<int>(units.size()); ++i) {
                 const auto& u = units[i];
-                if (u.type != 0xFF && u.x == tileX && u.y == tileY && u.owner == static_cast<uint8_t>(humanNation)) {
+                if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.x == tileX && u.y == tileY && u.owner == static_cast<uint8_t>(humanNation)) {
                     if (gd) {
                         if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
                             continue;
@@ -180,14 +184,42 @@ void MapViewportWidget::handleRightClick(int screenX, int screenY) {
     int tileX = 0;
     int tileY = 0;
     if (screenPointToMapTile(screenX, screenY, tileX, tileY)) {
-        _camera.setSelectedTile(tileX, tileY);
+        _camera.setSelectedTile(tileX, tileY, gameState().getMapWidth(), gameState().getMapHeight());
         gameState().setActiveUnitIndex(-1);
         centerOnSelectedTile();
     }
 }
 
+void MapViewportWidget::ensureMoveVisibleInViewport(int fromX, int fromY, int toX, int toY) {
+    if (!_gameState) {
+        return;
+    }
+    const int minX = std::min(fromX, toX);
+    const int maxX = std::max(fromX, toX);
+    const int minY = std::min(fromY, toY);
+    const int maxY = std::max(fromY, toY);
+
+    const float scrollX = getScrollTileX();
+    const float scrollY = getScrollTileY();
+    const float visW = getVisibleTilesW();
+    const float visH = getVisibleTilesH();
+    const int mapW = gameState().getMapWidth();
+    const int mapH = gameState().getMapHeight();
+
+    const bool outLeft = (static_cast<float>(minX) < scrollX + 2.0f) && (scrollX > 1.0f);
+    const bool outTop = (static_cast<float>(minY) < scrollY + 2.0f) && (scrollY > 1.0f);
+    const bool outRight = (static_cast<float>(maxX) > scrollX + visW - 2.0f) &&
+                          (scrollX + visW < static_cast<float>(mapW - 1));
+    const bool outBottom = (static_cast<float>(maxY) > scrollY + visH - 2.0f) &&
+                           (scrollY + visH < static_cast<float>(mapH - 1));
+
+    if (outLeft || outTop || outRight || outBottom) {
+        centerOnTile(fromX, fromY);
+    }
+}
+
 void MapViewportWidget::nudgeScroll(int nativePixelsX, int nativePixelsY) {
-    _camera.nudgeScroll(nativePixelsX, nativePixelsY, gameState().getZoomLevel());
+    _camera.nudgeScroll(nativePixelsX, nativePixelsY, gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
     syncViewportState();
 }
 
@@ -203,7 +235,7 @@ void MapViewportWidget::updateAutoScroll(float deltaTime) {
 
     const float oldX = _camera.getScrollTileX();
     const float oldY = _camera.getScrollTileY();
-    _camera.updateAutoScroll(deltaTime, gameState().getZoomLevel(), screenWidth, screenHeight);
+    _camera.updateAutoScroll(deltaTime, gameState().getZoomLevel(), screenWidth, screenHeight, gameState().getMapWidth(), gameState().getMapHeight());
     if (_camera.getScrollTileX() != oldX || _camera.getScrollTileY() != oldY) {
         syncViewportState();
     }
@@ -255,7 +287,12 @@ void MapViewportWidget::renderTileBaseAndFeaturesToMaster(SDL_Renderer* renderer
 void MapViewportWidget::renderFogOfWarTileToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                                    SDL_Texture* fowSprite, int tileX, int tileY, uint8_t playerMask) {
     const SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
+    if (const auto pal = assetManager.getDefaultPalette()) {
+        const auto c = pal->getColor(PaletteIndex::Black);
+        blackCol = SDL_Color{c.r, c.g, c.b, 255};
+    }
+    SDL_SetRenderDrawColor(renderer, blackCol.r, blackCol.g, blackCol.b, blackCol.a);
     SDL_RenderFillRect(renderer, &dstRect);
     if (fowSprite) {
         SDL_RenderCopy(renderer, fowSprite, nullptr, &dstRect);
@@ -277,7 +314,7 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
         for (int dir = 0; dir < 4; ++dir) {
             const int nx = tileX + dx[dir];
             const int ny = tileY + dy[dir];
-            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+            if (nx < 0 || nx >= gameState().getMapWidth() || ny < 0 || ny >= gameState().getMapHeight()) {
                 continue;
             }
             if ((gameState().getTile(3, nx, ny).full & playerMask) != 0) {
@@ -303,17 +340,17 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
         }
     }
 
-    const bool isArctic = (tileY == 0 || tileY == Colonize::MAP_HEIGHT - 1);
+    const bool isArctic = (tileY == 0 || tileY == gameState().getMapHeight() - 1);
     const bool isWater = !isArctic && ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
 
     if (!isWater) {
         for (int dir = 0; dir < 4; ++dir) {
             const int nx = tileX + dx[dir];
             const int ny = tileY + dy[dir];
-            if (nx < 0 || nx >= Colonize::MAP_WIDTH || ny < 0 || ny >= Colonize::MAP_HEIGHT) {
+            if (nx < 0 || nx >= gameState().getMapWidth() || ny < 0 || ny >= gameState().getMapHeight()) {
                 continue;
             }
-            const bool nArctic = (ny == 0 || ny == Colonize::MAP_HEIGHT - 1);
+            const bool nArctic = (ny == 0 || ny == gameState().getMapHeight() - 1);
             const uint8_t nL0 = getTerrainByte(nx, ny);
             const bool nWater = !nArctic && ((nL0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
             if (!nWater && terrain.hasCycledSprite(static_cast<size_t>(getTerrainTileIndex(nL0, ny)))) {
@@ -322,8 +359,8 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
         }
     } else if (phys) {
         auto isLandAt = [&](int x, int y) {
-            if (y < 0 || y >= Colonize::MAP_HEIGHT) return true;
-            if (x < 0 || x >= Colonize::MAP_WIDTH) return false;
+            if (y < 0 || y >= gameState().getMapHeight()) return true;
+            if (x < 0 || x >= gameState().getMapWidth()) return false;
             const uint8_t t = getTerrainByte(x, y);
             return (t & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea;
         };
@@ -357,31 +394,62 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         return;
     }
 
-    // Allocate or reallocate the 928x1152 master texture (58x72 tiles @ 16x16)
-    if (!_masterMapTexture) {
+    const int mapW = gameState().getMapWidth();
+    const int mapH = gameState().getMapHeight();
+    if (!_masterMapTexture || _masterMapWidth != mapW || _masterMapHeight != mapH) {
+        if (_masterMapTexture) {
+            SDL_DestroyTexture(_masterMapTexture);
+            _masterMapTexture = nullptr;
+        }
+        _masterMapWidth = 0;
+        _masterMapHeight = 0;
+
+        SDL_RendererInfo rendererInfo{};
+        if (SDL_GetRendererInfo(renderer, &rendererInfo) == 0) {
+            const int texW = mapW * 16;
+            const int texH = mapH * 16;
+            if ((rendererInfo.max_texture_width > 0 && texW > rendererInfo.max_texture_width) ||
+                (rendererInfo.max_texture_height > 0 && texH > rendererInfo.max_texture_height)) {
+                std::cerr << "MapViewportWidget: map texture " << texW << "x" << texH
+                          << " exceeds renderer limit " << rendererInfo.max_texture_width
+                          << "x" << rendererInfo.max_texture_height << "\n";
+                return;
+            }
+        }
+
         _masterMapTexture = SDL_CreateTexture(
             renderer,
             SDL_PIXELFORMAT_RGBA8888,
             SDL_TEXTUREACCESS_TARGET,
-            Colonize::MAP_WIDTH * 16,
-            Colonize::MAP_HEIGHT * 16
+            mapW * 16,
+            mapH * 16
         );
         if (!_masterMapTexture) {
             std::cerr << "MapViewportWidget: failed to create master texture: " << SDL_GetError() << "\n";
             return;
         }
+        _masterMapWidth = mapW;
+        _masterMapHeight = mapH;
     }
+    const size_t tileTotal = static_cast<size_t>(mapW) * static_cast<size_t>(mapH);
+    _tileHasCycling.assign(tileTotal, 0);
+    _tileCycleGen.assign(tileTotal, 0);
 
     SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
     SDL_SetRenderTarget(renderer, _masterMapTexture);
 
-    // Clear background to black
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    // Clear background to palette black
+    SDL_Color clearBlack = _screen.getColor(PaletteIndex::Black);
+    if (const auto pal = assetManager.getDefaultPalette()) {
+        const auto c = pal->getColor(PaletteIndex::Black);
+        clearBlack = SDL_Color{c.r, c.g, c.b, 255};
+    }
+    SDL_SetRenderDrawColor(renderer, clearBlack.r, clearBlack.g, clearBlack.b, clearBlack.a);
     SDL_RenderClear(renderer);
 
     // 1. Render base terrain tiles (Pass 1)
-    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+    for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+        for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
             const uint8_t terrainByte = getTerrainByte(tileX, tileY);
             const int spriteIndex = getTerrainTileIndex(terrainByte, tileY);
 
@@ -394,16 +462,16 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
     }
 
     // 2. Render terrain blending (Pass 2)
-    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+    for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+        for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
             renderTerrainBlendingToMaster(renderer, assetManager, tileX, tileY);
         }
     }
 
     // 3. Render shorelines and river mouths (Pass 3)
     if (phys) {
-        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+        for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+            for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
                 renderShorelinesToMaster(renderer, assetManager, tileX, tileY, *phys);
             }
         }
@@ -411,8 +479,8 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
 
     // 4. Render physical features: hills, mountains, forests, and inland rivers (Pass 4)
     if (phys) {
-        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+        for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+            for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
                 SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
                 for (int physIndex : getPhysSpriteIndices(tileX, tileY)) {
                     SDL_Texture* texture = phys->getSprite(static_cast<size_t>(physIndex));
@@ -426,8 +494,8 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
 
     // 5. Render tile improvements & prime resources
     if (phys) {
-        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+        for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+            for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
                 SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
 
                 // Plowed fields / mines
@@ -453,8 +521,8 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
 
     // 6. Render roads
     if (phys) {
-        for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-            for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+        for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+            for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
                 SDL_Rect dstRect{tileX * 16, tileY * 16, 16, 16};
 
                 // Roads (center hub + 8 directional spokes)
@@ -481,8 +549,8 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         if (humanNation >= 0) {
             const uint8_t playerMask = static_cast<uint8_t>(0x10 << humanNation);
             SDL_Texture* fowSprite = phys ? phys->getSprite(static_cast<size_t>(Colonize::PhysMisc::FogOfWar)) : nullptr;
-            for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-                for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
+            for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+                for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
                     const uint8_t vis = gameState().getTile(3, tileX, tileY).full;
                     if ((vis & playerMask) == 0) {
                         renderFogOfWarTileToMaster(renderer, assetManager, fowSprite, tileX, tileY, playerMask);
@@ -492,13 +560,13 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         }
     }
 
-    for (int tileY = 0; tileY < Colonize::MAP_HEIGHT; ++tileY) {
-        for (int tileX = 0; tileX < Colonize::MAP_WIDTH; ++tileX) {
-            const size_t idx = static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX);
-            _tileHasCycling[idx] = computeTileHasCycling(tileX, tileY, *terrain, phys.get()) ? 1 : 0;
+    for (int tileY = 0; tileY < gameState().getMapHeight(); ++tileY) {
+        for (int tileX = 0; tileX < gameState().getMapWidth(); ++tileX) {
+            const size_t idx = static_cast<size_t>(tileY) * static_cast<size_t>(gameState().getMapWidth()) + static_cast<size_t>(tileX);
+            if (idx < _tileHasCycling.size()) _tileHasCycling[idx] = computeTileHasCycling(tileX, tileY, *terrain, phys.get()) ? 1 : 0;
         }
     }
-    _tileCycleGen.fill(assetManager.getWaterColorCycleGeneration());
+    std::fill(_tileCycleGen.begin(), _tileCycleGen.end(), assetManager.getWaterColorCycleGeneration());
 
     SDL_SetRenderTarget(renderer, prevTarget);
     _mapDirty = false;
@@ -514,13 +582,15 @@ void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, Asset
     std::vector<std::pair<int, int>> staleTiles;
     const int minX = std::max(0, startTileX);
     const int minY = std::max(0, startTileY);
-    const int maxX = std::min(Colonize::MAP_WIDTH, endTileX);
-    const int maxY = std::min(Colonize::MAP_HEIGHT, endTileY);
+    const int maxX = std::min<int>(gameState().getMapWidth(), endTileX);
+    const int maxY = std::min<int>(gameState().getMapHeight(), endTileY);
 
+    const int mapW = gameState().getMapWidth();
     for (int tileY = minY; tileY < maxY; ++tileY) {
         for (int tileX = minX; tileX < maxX; ++tileX) {
-            const size_t idx = static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX);
-            if (_tileHasCycling[idx] != 0 && _tileCycleGen[idx] != curGen) {
+            const size_t idx = static_cast<size_t>(tileY) * static_cast<size_t>(mapW) + static_cast<size_t>(tileX);
+            if (idx < _tileHasCycling.size() && idx < _tileCycleGen.size() &&
+                _tileHasCycling[idx] != 0 && _tileCycleGen[idx] != curGen) {
                 staleTiles.emplace_back(tileX, tileY);
             }
         }
@@ -581,7 +651,8 @@ void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, Asset
             renderFogOfWarTileToMaster(renderer, assetManager, fowSprite, tileX, tileY, playerMask);
         }
 
-        _tileCycleGen[static_cast<size_t>(tileY * Colonize::MAP_WIDTH + tileX)] = curGen;
+        const size_t idx = static_cast<size_t>(tileY) * static_cast<size_t>(mapW) + static_cast<size_t>(tileX);
+        if (idx < _tileCycleGen.size()) _tileCycleGen[idx] = curGen;
     }
 
     SDL_RenderSetClipRect(renderer, hadClip ? &prevClip : nullptr);
@@ -592,7 +663,7 @@ void MapViewportWidget::renderIndianVillageAtIndexToMaster(SDL_Renderer* rendere
                                                            size_t villageIndex, int humanNation,
                                                            const Colonize::GameData* gd, const Colonize::Palette* pal) {
     const auto& tr = gameState().getTribes()[villageIndex];
-    if (tr.x >= Colonize::MAP_WIDTH || tr.y >= Colonize::MAP_HEIGHT) {
+    if (tr.x >= gameState().getMapWidth() || tr.y >= gameState().getMapHeight()) {
         return;
     }
 
@@ -639,7 +710,7 @@ void MapViewportWidget::renderIndianVillagesToMaster(SDL_Renderer* renderer, con
 
 void MapViewportWidget::renderColonyToMaster(SDL_Renderer* renderer, const CachedSpriteSheet& iconTextures,
                                              const Colonize::ColonyData& col) {
-    if (col.x >= Colonize::MAP_WIDTH || col.y >= Colonize::MAP_HEIGHT) {
+    if (col.x >= gameState().getMapWidth() || col.y >= gameState().getMapHeight()) {
         return;
     }
     ColonyRenderOptions opts;
@@ -687,8 +758,8 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
 
     const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)) - 1);
     const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)) - 1);
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
+    const int endTileX = std::min<int>(gameState().getMapWidth(), static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min<int>(gameState().getMapHeight(), static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
 
     for (const auto& col : gameState().getColonies()) {
         if (col.x < startTileX || col.x >= endTileX || col.y < startTileY || col.y >= endTileY) {
@@ -711,14 +782,13 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
             const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
             const bool majorityRebels = (solPct >= 50);
 
-            Colonize::RGBA numColor{255, 255, 255, 255};
-            if (majorityRebels) {
-                if (fontManager->getPalette()) {
-                    auto c = fontManager->getPalette()->getColor(PaletteIndex::SelectionGreen);
-                    numColor = Colonize::RGBA{c.r, c.g, c.b, 255};
-                } else {
-                    numColor = Colonize::RGBA{85, 255, 85, 255};
-                }
+            const auto fallbackSdl = _screen.getColor(
+                majorityRebels ? PaletteIndex::SelectionGreen : PaletteIndex::White);
+            Colonize::RGBA numColor{fallbackSdl.r, fallbackSdl.g, fallbackSdl.b, fallbackSdl.a};
+            if (const auto pal = fontManager->getPalette()) {
+                const auto c = pal->getColor(
+                    majorityRebels ? PaletteIndex::SelectionGreen : PaletteIndex::White);
+                numColor = Colonize::RGBA{c.r, c.g, c.b, 255};
             }
 
             Colonize::TextRenderOptions popOptions;
@@ -771,7 +841,12 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
             std::string nameStr(col.name);
             if (!nameStr.empty()) {
                 Colonize::TextRenderOptions nameOptions;
-                nameOptions.textColor = Colonize::RGBA{255, 255, 255, 255};
+                const auto fallbackWhite = _screen.getColor(PaletteIndex::White);
+                nameOptions.textColor = Colonize::RGBA{fallbackWhite.r, fallbackWhite.g, fallbackWhite.b, fallbackWhite.a};
+                if (const auto pal = fontManager->getPalette()) {
+                    const auto c = pal->getColor(PaletteIndex::White);
+                    nameOptions.textColor = Colonize::RGBA{c.r, c.g, c.b, 255};
+                }
                 nameOptions.highlightColor = Colonize::RGBA{0, 0, 0, 0}; // No highlights
                 nameOptions.shadowColor = Colonize::RGBA{0, 0, 0, 0};    // No internal glyph shadows
                 Colonize::RenderedText renderedName = regularFont->renderText(nameStr, nameOptions);
@@ -861,25 +936,25 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
     const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)) - 1);
     const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)) - 1);
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
+    const int endTileX = std::min<int>(gameState().getMapWidth(), static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min<int>(gameState().getMapHeight(), static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
 
     if (pass != UnitRenderPass::ActiveOnly) {
         _colonyTileIndices.clear();
         for (const auto& col : gameState().getColonies()) {
-            if (col.x >= 0 && col.x < Colonize::MAP_WIDTH && col.y >= 0 && col.y < Colonize::MAP_HEIGHT) {
-                _colonyTileIndices.insert(col.y * Colonize::MAP_WIDTH + col.x);
+            if (col.x < gameState().getMapWidth() && col.y < gameState().getMapHeight()) {
+                _colonyTileIndices.insert(col.y * gameState().getMapWidth() + col.x);
             }
         }
 
         _tileGroups.clear();
 
-        const auto& units = gameState().getUnits();
-        const int activeUnitIdx = gameState().getActiveUnitIndex();
+        const auto& units = _unitRenderOverride ? *_unitRenderOverride : gameState().getUnits();
+        const int activeUnitIdx = _unitRenderOverride ? -1 : gameState().getActiveUnitIndex();
 
         for (int i = 0; i < static_cast<int>(units.size()); ++i) {
             const auto& u = units[i];
-            if (u.type == 0xFF || u.x >= Colonize::MAP_WIDTH || u.y >= Colonize::MAP_HEIGHT) {
+            if (u.type == 0xFF || u.isInEuropeOrTransit() || u.x >= gameState().getMapWidth() || u.y >= gameState().getMapHeight()) {
                 continue;
             }
             if (i == _animatingUnitIdx) {
@@ -909,7 +984,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
                 continue;
             }
 
-            const int tileIdx = u.y * Colonize::MAP_WIDTH + u.x;
+            const int tileIdx = u.y * gameState().getMapWidth() + u.x;
             auto& group = _tileGroups[tileIdx];
             group.unitCount++;
 
@@ -942,7 +1017,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         }
     }
 
-    const auto& units = gameState().getUnits();
+    const auto& units = _unitRenderOverride ? *_unitRenderOverride : gameState().getUnits();
     const bool blinkVisible = isSelectionBlinkVisible();
 
     auto getScreenX = [&](float tileCoord) {
@@ -972,8 +1047,8 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
             continue;
         }
 
-        const int tileX = tileIdx % Colonize::MAP_WIDTH;
-        const int tileY = tileIdx / Colonize::MAP_WIDTH;
+        const int tileX = tileIdx % gameState().getMapWidth();
+        const int tileY = tileIdx / gameState().getMapWidth();
 
         const int screenX0 = getScreenX(static_cast<float>(tileX));
         const int screenY0 = getScreenY(static_cast<float>(tileY));
@@ -1004,8 +1079,10 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
     }
 
     // Render smooth animating unit at floating interpolated tile coordinates
-    if (pass != UnitRenderPass::InactiveOnly && _animatingUnitIdx >= 0 && _animatingUnitIdx < static_cast<int>(units.size())) {
-        const auto& animUnit = units[_animatingUnitIdx];
+    if (pass != UnitRenderPass::InactiveOnly &&
+        (_hasAnimatingSnapshot ||
+         (_animatingUnitIdx >= 0 && _animatingUnitIdx < static_cast<int>(units.size())))) {
+        const auto& animUnit = _hasAnimatingSnapshot ? _animatingUnitSnapshot : units[_animatingUnitIdx];
         if (animUnit.type != 0xFF) {
             const int screenX0 = getScreenX(_animatingUnitTileX);
             const int screenY0 = getScreenY(_animatingUnitTileY);
@@ -1051,7 +1128,9 @@ void MapViewportWidget::render(SDL_Renderer* renderer) {
 }
 
 void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager) {
-    if (_mapDirty || !_masterMapTexture) {
+    if (_mapDirty || !_masterMapTexture ||
+        _masterMapWidth != gameState().getMapWidth() ||
+        _masterMapHeight != gameState().getMapHeight()) {
         buildMasterMapTexture(renderer, assetManager);
     }
 
@@ -1075,8 +1154,8 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     const int visibleMinX = std::max(0, static_cast<int>(std::floor(scrollX)));
     const int visibleMinY = std::max(0, static_cast<int>(std::floor(scrollY)));
-    const int visibleMaxX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)));
-    const int visibleMaxY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)));
+    const int visibleMaxX = std::min<int>(gameState().getMapWidth(), static_cast<int>(std::ceil(scrollX + visibleTilesW)));
+    const int visibleMaxY = std::min<int>(gameState().getMapHeight(), static_cast<int>(std::ceil(scrollY + visibleTilesH)));
     refreshVisibleCyclingTiles(renderer, assetManager, visibleMinX, visibleMinY, visibleMaxX, visibleMaxY);
 
     SDL_Rect srcRect{
@@ -1088,14 +1167,14 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     if (srcRect.x < 0) srcRect.x = 0;
     if (srcRect.y < 0) srcRect.y = 0;
-    if (srcRect.x + srcRect.w > Colonize::MAP_WIDTH * 16) {
-        srcRect.w = (Colonize::MAP_WIDTH * 16) - srcRect.x;
+    if (srcRect.x + srcRect.w > gameState().getMapWidth() * 16) {
+        srcRect.w = (gameState().getMapWidth() * 16) - srcRect.x;
     }
-    if (srcRect.y + srcRect.h > Colonize::MAP_HEIGHT * 16) {
-        srcRect.h = (Colonize::MAP_HEIGHT * 16) - srcRect.y;
+    if (srcRect.y + srcRect.h > gameState().getMapHeight() * 16) {
+        srcRect.h = (gameState().getMapHeight() * 16) - srcRect.y;
     }
 
-    SDL_Color blackColor{0, 0, 0, 255};
+    SDL_Color blackColor = _screen.getColor(PaletteIndex::Black);
     if (const auto pal = assetManager.getDefaultPalette()) {
         const auto c = pal->getColor(PaletteIndex::Black);
         blackColor = SDL_Color{c.r, c.g, c.b, 255};
@@ -1103,7 +1182,13 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     drawFilledRect(renderer, blackColor, viewportRect);
     SDL_RenderSetClipRect(renderer, &viewportRect);
 
-    SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &viewportRect);
+    const SDL_Rect dstMapRect{
+        viewportRect.x,
+        viewportRect.y,
+        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.w) / 16.0f) * static_cast<float>(nativeTileSize) * scaleX))),
+        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.h) / 16.0f) * static_cast<float>(nativeTileSize) * scaleY)))
+    };
+    SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &dstMapRect);
 
     // Draw dynamic colony labels (population count + colony name)
     renderColonyLabels(renderer, fontManager, viewportRect, scaleX, scaleY);
@@ -1114,8 +1199,8 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
     // Draw selection frame on top
     const int startTileX = std::max(0, static_cast<int>(std::floor(scrollX)));
     const int startTileY = std::max(0, static_cast<int>(std::floor(scrollY)));
-    const int endTileX = std::min(Colonize::MAP_WIDTH, static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
-    const int endTileY = std::min(Colonize::MAP_HEIGHT, static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
+    const int endTileX = std::min<int>(gameState().getMapWidth(), static_cast<int>(std::ceil(scrollX + visibleTilesW)) + 1);
+    const int endTileY = std::min<int>(gameState().getMapHeight(), static_cast<int>(std::ceil(scrollY + visibleTilesH)) + 1);
 
     const int activeUnitIdx = gameState().getActiveUnitIndex();
     const auto* activeUnit = gameState().getUnit(activeUnitIdx);
@@ -1139,7 +1224,7 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
             getScreenX(static_cast<float>(selX + 1)) - getScreenX(static_cast<float>(selX)),
             getScreenY(static_cast<float>(selY + 1)) - getScreenY(static_cast<float>(selY))
         };
-        SDL_Color selectionColor = {255, 255, 255, 255};
+        SDL_Color selectionColor = _screen.getColor(PaletteIndex::White);
         if (const auto pal = assetManager.getDefaultPalette()) {
             const auto c = pal->getColor(PaletteIndex::White);
             selectionColor = SDL_Color{c.r, c.g, c.b, 255};
@@ -1165,18 +1250,19 @@ void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int
     }
 
     _camera.changeZoomLevel(gameState().getZoomLevel(), clampedZoomLevel,
-                            anchorScreenX, anchorScreenY, screenWidth, screenHeight);
+                            anchorScreenX, anchorScreenY, screenWidth, screenHeight,
+                            gameState().getMapWidth(), gameState().getMapHeight());
     gameState().setZoomLevel(clampedZoomLevel);
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnTile(int tileX, int tileY) {
-    _camera.centerOnTile(tileX, tileY, gameState().getZoomLevel());
+    _camera.centerOnTile(tileX, tileY, gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnSelectedTile() {
-    _camera.centerOnSelectedTile(gameState().getZoomLevel());
+    _camera.centerOnSelectedTile(gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
     syncViewportState();
 }
 
@@ -1193,14 +1279,16 @@ int MapViewportWidget::getNativeTileSize() const {
 }
 
 void MapViewportWidget::clampScroll() {
-    _camera.clampScroll(gameState().getZoomLevel());
+    _camera.clampScroll(gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
 }
 
 void MapViewportWidget::syncViewportState() {
     const float halfVisibleTilesX = (static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize())) * 0.5f;
     const float halfVisibleTilesY = (static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize())) * 0.5f;
-    const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, Colonize::MAP_WIDTH - 1);
-    const int centerTileY = std::clamp(static_cast<int>(std::round(_camera.getScrollTileY() + halfVisibleTilesY)), 0, Colonize::MAP_HEIGHT - 1);
+    const int maxX = std::max(0, static_cast<int>(gameState().getMapWidth()) - 1);
+    const int maxY = std::max(0, static_cast<int>(gameState().getMapHeight()) - 1);
+    const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, maxX);
+    const int centerTileY = std::clamp(static_cast<int>(std::round(_camera.getScrollTileY() + halfVisibleTilesY)), 0, maxY);
     gameState().setViewport(centerTileX, centerTileY);
     gameState().setActiveUnitMapPosition(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 }
@@ -1212,7 +1300,8 @@ bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tile
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
     }
     return _camera.screenPointToMapTile(screenX, screenY, tileX, tileY,
-                                        gameState().getZoomLevel(), windowWidth, windowHeight);
+                                        gameState().getZoomLevel(), windowWidth, windowHeight,
+                                        gameState().getMapWidth(), gameState().getMapHeight());
 }
 
 bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) {
@@ -1236,11 +1325,11 @@ bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) 
 }
 
 int MapViewportWidget::getBaseTerrainType(uint8_t terrainByte, int tileY) const {
-    return TerrainBlender::getBaseTerrainType(terrainByte, tileY);
+    return TerrainBlender::getBaseTerrainType(terrainByte, tileY, gameState().getMapHeight());
 }
 
 int MapViewportWidget::getAssignedLandTileIndex(uint8_t terrainByte, int tileY) const {
-    return TerrainBlender::getAssignedLandTileIndex(terrainByte, tileY);
+    return TerrainBlender::getAssignedLandTileIndex(terrainByte, tileY, gameState().getMapHeight());
 }
 
 int MapViewportWidget::getNeighborBlendTerrainType(int fromTileX, int fromTileY, int neighborTileX, int neighborTileY, int centerType) const {
@@ -1248,14 +1337,14 @@ int MapViewportWidget::getNeighborBlendTerrainType(int fromTileX, int fromTileY,
 }
 
 uint8_t MapViewportWidget::getTerrainByte(int tileX, int tileY) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState().getMapWidth() || tileY < 0 || tileY >= gameState().getMapHeight()) {
         return 0xFF;
     }
     return gameState().getTile(0, tileX, tileY).full;
 }
 
 uint8_t MapViewportWidget::getLayer1Byte(int tileX, int tileY) const {
-    if (tileX < 0 || tileX >= Colonize::MAP_WIDTH || tileY < 0 || tileY >= Colonize::MAP_HEIGHT) {
+    if (tileX < 0 || tileX >= gameState().getMapWidth() || tileY < 0 || tileY >= gameState().getMapHeight()) {
         return 0;
     }
     return gameState().getTile(1, tileX, tileY).full;
@@ -1274,7 +1363,7 @@ std::vector<int> MapViewportWidget::getRoadSpriteIndices(int tileX, int tileY) c
 }
 
 int MapViewportWidget::getTerrainTileIndex(uint8_t terrainByte, int tileY) const {
-    return TileRenderer::getTerrainTileIndex(terrainByte, tileY);
+    return TileRenderer::getTerrainTileIndex(terrainByte, tileY, gameState().getMapHeight());
 }
 
 bool MapViewportWidget::hasFeatureAt(int tileX, int tileY, uint8_t featureMask) const {
