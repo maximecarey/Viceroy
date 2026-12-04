@@ -415,14 +415,15 @@ Where $K_{\text{diff}}$ difficulty divisor:
 - Viceroy: $K = 40$
 
 ### Effects of Rebel Sentiment
-- **Rebel Majority ($\text{SoL} \ge 50\%$):** $+1$ to all colony production tiles and factory lines (`REBELMAJORITY`).
-- **Rebel Unanimous ($\text{SoL} = 100\%$):** $+2$ to all colony production tiles and factory lines (`REBELUNANIMOUS`).
-- **Tory Inefficiency Penalty:**
-  Per `GAME.TXT @INEFFICIENT`, when rebel sentiment is low in larger colonies, Tory colonists produce a production penalty:
-  $$\text{Tories} = \max\left(0, \text{Population} - \left\lfloor \frac{\text{Population} \times \text{SoL}}{100} \right\rfloor\right)$$
-  $$\text{Threshold} = \text{clamp}(10 - \text{Difficulty}, 6, 10) \quad (\text{Discoverer: 10 down to Viceroy: 6})$$
-  $$\text{Penalty} = \begin{cases} \left\lfloor \frac{\text{Tories}}{\text{Threshold}} \right\rfloor & \text{if } \text{Tories} \ge \text{Threshold} \\ 0 & \text{otherwise} \end{cases}$$
-  Applies $-1$ production penalty per threshold exceeded across worked resource tiles and indoor workshops.
+- **Rebel Majority / Unanimous Flag Bits & Hysteresis (`VICEROY.EXE 0x2DA80..0x2DC55`):**
+  - **Rebel Majority (`statusFlags & 0x04`):** Set when $\text{SoL} \ge 50\%$ (`REBELMAJORITY`, $+1$ production); cleared when $\text{SoL} < 50\%$ (`TORYMAJORITY`).
+  - **Rebel Unanimous (`statusFlags & 0x02`):** Set when $\text{SoL} \ge 100\%$ (`REBELUNANIMOUS`, additional $+1$ production for $+2$ total); cleared with hysteresis only once $\text{SoL} < 95\%$ (`TORYMINORITY`).
+  - **10% Milestone Alerts (`@SONSUP` / `@SONSDOWN`):** When no majority bit changed, emits `@SONSUP` when $\lfloor \text{SoL}_{\text{post}} / 10 \rfloor > \lfloor \text{SoL}_{\text{pre}} / 10 \rfloor$, and emits `@SONSDOWN` with a 4% downward hysteresis when $\lfloor (\text{SoL}_{\text{post}} + 4) / 10 \rfloor < \lfloor \text{SoL}_{\text{pre}} / 10 \rfloor$.
+- **Tory Inefficiency Penalty (`statusFlags & 0x08`):**
+  Per `GAME.TXT @INEFFICIENT` (`VICEROY.EXE 0x2DBAC`), when rebel sentiment is low in larger colonies, Tory colonists produce a production penalty:
+  $$\text{Tories} = \left\lfloor \frac{\text{Population} \times (100 - \text{SoL})}{100} \right\rfloor$$
+  $$\text{Threshold} = 10 - \text{Difficulty} \quad (\text{Discoverer: 10 down to Viceroy: 6})$$
+  `statusFlags & 0x08` (`Colony::kColonyFlagToryInefficient`) tracks transitions across $\text{Tories} \ge \text{Threshold}$, emitting `@INEFFICIENT` (`%NUMBER0` = `Threshold`) on entry and `@EFFICIENT` on recovery. Applies $-1$ production penalty per threshold exceeded across worked resource tiles and indoor workshops.
   > [!NOTE]
   > **Authentic Food Exemption**: In authentic DOS Colonization (`CODE_22:FUN_15d9_18c0` and Instruction Manual p. 57), raw land food farming (`job == 0` / Farmer) is strictly exempt from the Tory Inefficiency penalty ("Each colonist produces one less unit of everything except food"). Farmers always harvest their full yield regardless of Tory unrest. Other outdoor resource gathering (including Ocean fishing `job == 8`, lumberjacking `job == 5`, and mining `job == 6`) and indoor workshops suffer the Tory penalty when Tory sentiment is high. Furthermore, raw forested center tiles produce their exact base terrain yield (e.g. Boreal Forest base = 3 Furs, Wetland base = 2 Furs) without artificial adjustments.
 
@@ -652,12 +653,27 @@ $$\text{Price Adjustment Trigger}: \text{europeMarketVolume}[\text{cargo}] \ge V
 | Horses | 2 – 4 | 1 | 10 |
 | Trade Goods | 2 – 3 | 1 | 6 |
 
-### King's Tax Hike Algorithm
-At periodic intervals (governed by turn count and gold in treasury):
-1. The King demands a tax increase of $\Delta \text{Tax} \in [1\%, 8\%]$.
-2. Player Choices:
-   - **Accept:** Current tax rate increases: $\text{Tax Rate} \leftarrow \text{Tax Rate} + \Delta \text{Tax}$.
-   - **Refuse (Boston Tea Party):** The King institutes a **Boycott** on a specific cargo type. The player cannot buy or sell that commodity in Europe until back-taxes are paid or *Jakob Fugger* is in Congress.
+### King's Tax Hike, Crown Petition & Royal Grant Algorithms (`VICEROY.EXE 0x35F73..0x361D6`, `0x348CA..0x34A0B`)
+1. **Royal Tax Check Cadence (`TurnSystem::calculateRoyalTaxInterval`, `0x35F73`):**
+   Runs for active colonial players when $\text{turn} \ge 30$, $\text{taxRate} \le 85\%$, and $\text{turn} \bmod \text{Interval} == 0$:
+   - Base interval starts at $18$ ($\le 1600$), drops to $15$ ($> 1600$), $-3$ after $1700$, $-3$ after $1750$; adjusted for human players by $-2 \times (\text{Difficulty} - 2)$ (minimum $1$).
+2. **Royal Tax Pressure & Tax Hike Type (`TurnSystem::calculateRoyalTaxPressure`, `0x36002`):**
+   $$\text{Pressure} = \text{rand}(1..1000) + \left\lfloor \frac{\text{Gold}}{100} \right\rfloor + 5 \times (2 \times \text{Rebel\%} - \text{TaxRate}) + \text{ColonyCount} + \left\lfloor \frac{\text{Turn}}{30} \right\rfloor$$
+   - $< 100$: `@KINGVICTORY` lowers tax by $2\text{--}5\%$ (`RoyalEvent`).
+   - $100\text{--}649$ (if `kingWifeOrIndepCentury < 30`): `@KINGWIFE` $+1\%$.
+   - $650\text{--}949$: `@KINGWAR` $+2\%$.
+   - $950\text{--}1099$: `@KINGNAVACT` $+3\text{--}4\%$.
+   - $\ge 1100$: `@KINGSTAMPACT` $+5\text{--}8\%$.
+   - **Accept:** $\text{TaxRate} \leftarrow \min(85, \text{TaxRate} + \Delta \text{Tax})$.
+   - **Refuse (Boston Tea Party):** Boycott declared on a target commodity until back-taxes are paid or *Jakob Fugger* is in Congress.
+   - **Active War Opponent (`@KINGVICTORY`):** Uses the Crown's active European war target (`kingWarOrIndepYearMod100 - 1` into `COUNTRIES`) from the prior `@KINGWAR` declaration.
+3. **Royal Grant (`TurnSystem::calculateRoyalGrant`, `0x348CA`), Tax Petition (`TurnSystem::evaluateRoyalTaxPetition`, `0x3496E`) & Royal Frigate (`0x2F176`):**
+   - `@KINGFUND` (`Gold < 500`): $\text{Grant} = \max(1, 6 - \lfloor (\text{grantCount} + 1)/2 \rfloor - \text{diffPenalty}) \times 100$ gold; accepting raises tax by $\text{grantCount} + \lfloor \text{Difficulty}/2 \rfloor + 5$ and increments `taxIncreaseCount`.
+   - Crown Petition: With $\text{baseStep} = 4 + 2(\text{Difficulty} \mathbin{\&} \sim 1)$ and $\text{threshold} = \text{baseStep} \times (\lfloor \text{turn}/400 \rfloor + 1)$, $\text{taxRate} \le 1$ or $\le \text{threshold} + 5$ triggers `@KINGRAISE` ($+2 \times \text{rand}(1..\max(1, \text{Difficulty}))\%$); higher tax rolls $1/(\text{Difficulty}+1)$ chance of `@KINGLOWER` ($-\text{rand}(1..\max(1, 5 - \text{Difficulty}))\%$), otherwise `@KINGNOTHING`.
+   - `@KINGFRIGATE`: Every $8$ pre-revolution turns when the player has colonies, $0$ warships (`Frigate`, `Privateer`, `Galleon`), and enemy powers have at least one `Privateer` or $> 3$ warships on the map.
+
+### Silver Mine Depletion (`VICEROY.EXE 0x2E952..0x2E98D`, `0x2D1FA..0x2D2B5`)
+Per turn, for each unit of silver produced by a colony, if $\text{rand}() \bmod (\text{Difficulty} + 2) \ne 0$, increment `ColonyData::colonyTickAccum`. Once `colonyTickAccum >= 50`, subtract $50$ and scan worked colony tiles (`occupation == 6` or `7`) with prime resource `6` or `12`, marking the first matching tile depleted (`layer1 |= 0x04`) and queuing `@DEPLETION`.
 
 ### European Dock Colonist Orders & Equipping Engine (`@EUROPEARM` / `@ARMOPTIONS`)
 When clicking an actively selected colonist or double-clicking on a dock colonist in Europe, the `@EUROPEARM` modal dialog opens displaying the unit composite icon (16×16 with national emblem badge) in the top-left of the dialog box alongside the prompt `"European dock options:"`.
@@ -1444,13 +1460,15 @@ Preceded by progressive royal warning alerts: `@WARN1` (ports threatened), `@WAR
 
 ---
 
-### Official Scoring Algorithm (`GameState::calculateFinalScore`)
+### Official Scoring Algorithm (`GameState::calculateFinalScore`, `VICEROY.EXE 0x3A240..0x3A722`)
 
 $$\text{Base Score} = \text{Score}_{\text{pop}} + \text{Score}_{\text{fathers}} + \text{Score}_{\text{treasury}} + \text{Score}_{\text{rebel}} - \text{Penalty}_{\text{native}}$$
 
-$$\text{Independence Score} = \text{Base Score} \times 2.0 + \text{PostInterventionBells} + \text{EarlyBonus}$$
+$$\text{Subtotal} = \max(0,\ \text{Base Score} + \text{PostInterventionBells} + \text{EarlyBonus})$$
 
-$$\text{Final Score} = \left\lfloor \text{Independence Score} \times M_{\text{difficulty}} \right\rfloor$$
+$$\text{Final Score} = \begin{cases} \left\lfloor \dfrac{\text{Subtotal} \times \left(8 + (8 \gg \text{IndependenceOrder})\right)}{8} \right\rfloor & \text{if War of Independence won} \\ \text{Subtotal} & \text{otherwise} \end{cases}$$
+
+*(Difficulty does **not** multiply Total Score; it is applied afterward in `GameState::calculateColonizationRating`.)*
 
 #### Component Breakdown:
 1. **Population Points ($\text{Score}_{\text{pop}}$):**
@@ -1465,52 +1483,31 @@ $$\text{Final Score} = \left\lfloor \text{Independence Score} \times M_{\text{di
    - $+1$ point per $1\%$ nationwide population-weighted Sons of Liberty sentiment ($100$ max).
 5. **Indian Destruction Penalty ($\text{Penalty}_{\text{native}}$):**
    - $-(\text{difficulty} + 1)$ points for each Native American village burned or destroyed.
-6. **Revolution Multiplier:**
-   - Score is doubled ($\times 2.0$) upon achieving independence.
-7. **Post-Intervention Bells:**
-   - $+1$ point per liberty bell produced after the French intervention fleet arrives.
-8. **Early Declaration Bonus ($\text{EarlyBonus}$):**
-   - $+2$ points per year declared before 1780:
-     $$\text{EarlyBonus} = \max(0, (1780 - \text{yearDeclared}) \times 2)$$
-9. **Difficulty Multiplier ($M_{\text{difficulty}}$):**
-   - Discoverer (0): $1.0\times$ ($100\%$)
-   - Explorer (1): $1.25\times$ ($125\%$)
-   - Conquistador (2): $1.5\times$ ($150\%$)
-   - Governor (3): $1.75\times$ ($175\%$)
-   - Viceroy (4): $2.0\times$ ($200\%$)
+6. **Revolution Independence Bonus (`0x3A6F4`):**
+   - Scales by how many other European powers already won independence (`IndependenceOrder` $\in [0..3]$): $+100\%$ ($\times 2.0$) if 1st, $+50\%$ ($\times 1.5$) if 2nd, $+25\%$ ($\times 1.25$) if 3rd, $+12.5\%$ ($\times 1.125$) if 4th.
+7. **Post-Intervention Bells (`0x3A544`):**
+   - $+1$ point per $100$ liberty bells accumulated after declaring independence, capped at $100$ ($\min(100,\ \lfloor \text{bells} / 100 \rfloor)$).
+8. **Early Victory Bonus ($\text{EarlyBonus}$):**
+   - $+2$ points per year won before 1780:
+     $$\text{EarlyBonus} = \max(0,\ (1780 - \text{yearWon}) \times 2)$$
 
 ---
 
-### Historical Epitaph Rank Mapping (`GameState::calculateEpitaphRank`)
+### Colonization Rating % & Historical Epitaph Rank (`VICEROY.EXE 0x3A84A..0x3A8C6`)
 
-The final calculated score is mapped to the 24 historical ranks defined in `GAME.TXT @SCORE`:
+In `GameState::calculateColonizationRating` and `GameState::calculateEpitaphRank`, raw `finalScore` and difficulty level `d` (`0..4`) map via integer division to the Rating percentage and `@SCORE` rank index (`-1..23`):
 
-| Rank Index | Historical Epitaph Title |
-| :---: | :--- |
-| **0** | George Washington |
-| **1** | Thomas Jefferson |
-| **2** | Alexander Hamilton |
-| **3** | Benjamin Franklin |
-| **4** | John Adams |
-| **5** | James Madison |
-| **6** | John Jay |
-| **7** | Thomas Paine |
-| **8** | Patrick Henry |
-| **9** | Paul Revere |
-| **10** | John Hancock |
-| **11** | Nathanael Greene |
-| **12** | Nathan Hale |
-| **13** | John Paul Jones |
-| **14** | Ethan Allen |
-| **15** | Samuel Adams |
-| **16** | Francis Marion |
-| **17** | Marquis de Lafayette |
-| **18** | Baron von Steuben |
-| **19** | Thaddeus Kosciuszko |
-| **20** | Casimir Pulaski |
-| **21** | Betsy Ross |
-| **22** | Crispus Attucks |
-| **23** | Benedict Arnold |
+1. **Difficulty Multiplier Coefficient (`mult`):**
+   $$M = [4,\ 5,\ 6,\ 8,\ 10] \quad (\text{Discoverer } 0 \to 4,\ \text{Explorer } 1 \to 5,\ \text{Conquistador } 2 \to 6,\ \text{Governor } 3 \to 8,\ \text{Viceroy } 4 \to 10)$$
+2. **Doubled Rating Value (`doubled`) & Rating Percentage (`ratingPercent`):**
+   $$\text{doubled} = \left\lfloor \frac{M \times \max(0, \text{score})}{100} \right\rfloor, \qquad \text{ratingPercent} = \left\lfloor \frac{\text{doubled}}{2} \right\rfloor$$
+3. **Epitaph Rank Index (`rankIndex`, `-1..23`):**
+   Largest $i - 1$ for $i \in \{1..24\}$ such that $\left\lfloor \frac{i^2}{3} \right\rfloor < \text{doubled}$ (or `-1` if $\text{doubled} \le 0$).
+   - Maps to line `rankIndex` of `GAME.TXT @SCORE` (split on `,` into the bottom-right rank ladder label and the `%STRING0` dedication caption under `SCORE%02d.SS`), where index `0` is `An Infectious Disease` (`SCORE01.SS`) through index `23` (`A CONTINENT!`, `SCORE24.SS`).
+   - Verified against DOS `assets/HALLFAME.DAT` & screenshots: Discoverer (`M=4`), score `210` $\implies$ `doubled=8`, `rating=4%`, $i=4$ ($\lfloor 16/3 \rfloor = 5 < 8$) $\implies$ `rankIndex=3` (`A Venomous Snake`, `SCORE04.SS`); score `88` $\implies$ `1%`, `rankIndex=1`; score `5` $\implies$ `0%`, `rankIndex=-1`.
+
+#### Pre-Revolution Total Elimination (`@LOSENOCOLONIES`, `VICEROY.EXE 0x2F2CF`)
+When `year >= 1600`, `!isRevolution()`, and human colony count equals `0`, triggers `@LOSENOCOLONIES` campaign defeat (regardless of remaining units).
 
 ---
 

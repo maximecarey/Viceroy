@@ -64,21 +64,21 @@ void WoodcutScreen::onEnter() {
     if (_soundManager) {
         switch (_eventType) {
             case WoodcutEvent::FountainOfYouth:
-                _soundManager->playMusic(Colonize::MusicId::FountainOfYouth, false);
+                _soundManager->playEventMusic(Colonize::MusicId::FountainOfYouth);
                 break;
             case WoodcutEvent::TheAztecEmpire:
-                _soundManager->playMusic(Colonize::MusicId::Tenochtitlan, false);
+                _soundManager->playEventMusic(Colonize::MusicId::Tenochtitlan);
                 break;
             case WoodcutEvent::TheIncaNation:
-                _soundManager->playMusic(Colonize::MusicId::PizarroAtCuzco, false);
+                _soundManager->playEventMusic(Colonize::MusicId::PizarroAtCuzco);
                 break;
             case WoodcutEvent::MeetingTheNatives:
             case WoodcutEvent::EnteringIndianVillage:
             case WoodcutEvent::IndianRaid:
-                _soundManager->playMusic(Colonize::MusicId::Natives, false);
+                _soundManager->playEventMusic(Colonize::MusicId::Natives);
                 break;
             default:
-                _soundManager->playMusic(Colonize::MusicId::SuccessfulCampaign, false);
+                _soundManager->playEventMusic(Colonize::MusicId::SuccessfulCampaign);
                 break;
         }
     }

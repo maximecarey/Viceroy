@@ -1447,7 +1447,8 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
     int curLocalY = kContextStartOffsetY;
 
     const int activeUnitIdx = _gameState->getActiveUnitIndex();
-    if (activeUnitIdx >= 0 && activeUnitIdx < static_cast<int>(_gameState->getUnits().size()) &&
+    if (_gameState->getHeader().viewMode == 0 &&
+        activeUnitIdx >= 0 && activeUnitIdx < static_cast<int>(_gameState->getUnits().size()) &&
         _gameState->getUnits()[activeUnitIdx].type != 0xFF) {
         const auto& unit = _gameState->getUnits()[activeUnitIdx];
         renderActiveUnitContext(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,

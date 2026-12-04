@@ -65,7 +65,7 @@ bool buyShipIfAffordable(
     if (gold < cost + reserveGold) {
         return false;
     }
-    if (state.getUnits().size() >= state.getMaxUnits()) {
+    if (!state.canCreateUnit()) {
         return false;
     }
     state.setGold(nEnum, gold - cost);
@@ -252,7 +252,7 @@ void ClassicEuropeLogistics::recruitAndLoadDockUnits(
     }
     if (dockedLandUnits.size() < 2 &&
         ctx.state.getGold(nEnum) >= passageCost + reserve &&
-        units.size() < ctx.state.getMaxUnits()) {
+        ctx.state.canCreateUnit()) {
         uint8_t prof = ctx.state.getRecruit(nEnum, 0);
         if (prof >= static_cast<uint8_t>(Colonize::Profession::Count)) {
             prof = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
@@ -334,7 +334,7 @@ void ClassicEuropeLogistics::recruitAndLoadDockUnits(
     if (ctx.state.getTurn() >= 50 && (ctx.state.getTurn() % 7) == 0 &&
         dockedLandUnits.size() < 3 &&
         ctx.state.getGold(nEnum) >= jesuitCost + reserve &&
-        units.size() < ctx.state.getMaxUnits()) {
+        ctx.state.canCreateUnit()) {
         bool hasUnmissionedVillage = false;
         for (const auto& v : ctx.state.getTribes()) {
             if (v.population > 0 && (v.mission < 0 || (v.mission & 0x0F) != nation)) {
@@ -365,7 +365,7 @@ void ClassicEuropeLogistics::recruitAndLoadDockUnits(
         artCost <= maxDosArtCost &&
         ctx.state.getGold(nEnum) >= static_cast<uint32_t>(artCost) + reserve * 3 &&
         dockedLandUnits.size() < 3 &&
-        ctx.state.getUnits().size() < ctx.state.getMaxUnits()) {
+        ctx.state.canCreateUnit()) {
         ctx.state.setGold(nEnum, ctx.state.getGold(nEnum) - static_cast<uint32_t>(artCost));
         ctx.state.setArtilleryCount(nEnum, static_cast<uint16_t>(ctx.state.getArtilleryCount(nEnum) + 1));
         int addedIdx = ctx.state.addUnit(makeEuropeUnit(

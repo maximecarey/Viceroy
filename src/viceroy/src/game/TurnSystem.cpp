@@ -1,5 +1,6 @@
 #include "game/TurnSystem.h"
 #include "game/CongressSystem.h"
+#include "game/ExplorationSystem.h"
 #include "game/NativeSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
@@ -30,14 +31,11 @@ void TurnSystem::advanceCalendar(GameState& state) {
 
 bool TurnSystem::isGameOver(const GameState& state) {
     const uint16_t year = state.getYear();
-    if (year >= 1850) {
-        return true;
+    if (state.isRevolution()) {
+        return year >= 1850;
     }
-    // Normal cutoff at 1800 (turn 508)
-    if (year >= 1800) {
-        return true;
-    }
-    return false;
+    // Normal cutoff at 1800 unless War of Independence has begun
+    return year >= 1800;
 }
 
 bool TurnSystem::hasMovableUnits(const GameState& state, const Colonize::GameData* /*gameData*/) {
@@ -78,12 +76,15 @@ TurnExecutionResult TurnSystem::advanceTurn(
         auto& col = colonies[cIdx];
         const bool isHumanColony = (humanNation >= 0 && col.nation == static_cast<uint8_t>(humanNation));
 
-        // Pre-turn SoL and Tory tracking
+        // Pre-turn SoL and Tory tracking (DOS 0x2DA80)
+        const int diffIdx = std::clamp(static_cast<int>(state.getDifficulty()), 0, 4);
+        const int toryThreshold = 10 - diffIdx;
         uint32_t rebelsPre = col.rebelDividend;
         uint32_t divisorPre = col.rebelDivisor;
         int solPctPre = (divisorPre > 0) ? static_cast<int>(rebelsPre * 100 / divisorPre) : 0;
-        int toriesPre = static_cast<int>(col.population) - (static_cast<int>(col.population) * solPctPre / 100);
-        bool inefficientPre = (col.population >= 6 && toriesPre >= 6);
+        const bool hadSol100 = ((col.statusFlags & Colony::kColonyFlagSol100) != 0) || (solPctPre >= 100);
+        const bool hadSol50 = ((col.statusFlags & Colony::kColonyFlagSol50) != 0) || (solPctPre >= 50);
+        const bool wasInefficient = (col.statusFlags & Colony::kColonyFlagToryInefficient) != 0;
 
         // Save pre-turn stock and deltas for food & cargo-ready checks
         int16_t prevStock[16];
@@ -92,6 +93,41 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
         // Apply turn production to cargo stocks, hammers, and bell accumulation
         Colony::applyTurnProduction(col, state, &gameData);
+
+        // Silver mine depletion (DOS 0x2E952 & 0x2D1FA): colonyTickAccum mod 50
+        const int silverProduced = deltas[static_cast<size_t>(Colonize::CargoType::Silver)];
+        for (int s = 0; s < silverProduced; ++s) {
+            if ((std::rand() % (diffIdx + 2)) != 0) {
+                col.colonyTickAccum = static_cast<uint8_t>(std::min<int>(255, col.colonyTickAccum + 1));
+            }
+        }
+        if (col.colonyTickAccum >= 50) {
+            col.colonyTickAccum = static_cast<uint8_t>(col.colonyTickAccum - 50);
+            for (int dir = 0; dir < 8; ++dir) {
+                const int8_t workerIdx = col.tiles[dir];
+                if (workerIdx >= 0 && workerIdx < 32 &&
+                    (col.occupation[workerIdx] == 6 || col.occupation[workerIdx] == 7)) {
+                    int dx = 0, dy = 0;
+                    Colony::getOffsetFromTileIndex(dir, dx, dy);
+                    const int tx = col.x + dx;
+                    const int ty = col.y + dy;
+                    const int prime = Colony::getPrimeResourceAtTile(tx, ty, state, &gameData);
+                    if (prime == 6 || prime == 12) {
+                        if (depleteSilverMine(state, tx, ty) && isHumanColony) {
+                            TurnAlert depAlert;
+                            depAlert.kind = TurnAlertKind::MineDepleted;
+                            depAlert.dialogName = "DEPLETION";
+                            depAlert.placeholderString0 = std::string(col.name);
+                            depAlert.colonyIndex = static_cast<int>(cIdx);
+                            depAlert.tileX = tx;
+                            depAlert.tileY = ty;
+                            result.alerts.push_back(depAlert);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
 
         // Cross accumulation (Story 2.8)
         int crosses = Colony::calculateCrossProduction(col, state, &gameData);
@@ -113,25 +149,20 @@ TurnExecutionResult TurnSystem::advanceTurn(
             col.buildings.stockade = 1;
         }
 
-        // Post-turn SoL and Tory tracking (Story 2.7)
+        // Post-turn SoL and Tory tracking (DOS 0x2DA80..0x2DC55)
         uint32_t rebelsPost = col.rebelDividend;
         uint32_t divisorPost = col.rebelDivisor;
         int solPctPost = (divisorPost > 0) ? static_cast<int>(rebelsPost * 100 / divisorPost) : 0;
-        int toriesPost = static_cast<int>(col.population) - (static_cast<int>(col.population) * solPctPost / 100);
-        bool inefficientPost = (col.population >= 6 && toriesPost >= 6);
+        int toriesPost = (static_cast<int>(col.population) * (100 - solPctPost)) / 100;
+        bool isInefficientPost = (toriesPost >= toryThreshold);
 
-        if (isHumanColony) {
-            if (solPctPre < 50 && solPctPost >= 50) {
-                TurnAlert alert;
-                alert.kind = TurnAlertKind::RebelMajority;
-                alert.dialogName = "REBELMAJORITY";
-                alert.placeholderString0 = std::string(col.name);
-                alert.colonyIndex = static_cast<int>(cIdx);
-                alert.tileX = col.x;
-                alert.tileY = col.y;
-                result.alerts.push_back(alert);
-            }
-            if (solPctPre < 100 && solPctPost >= 100) {
+        bool majorityChanged = false;
+        const auto* cInfoSoL = (humanNation >= 0) ? gameData.getCountryByIndex(humanNation) : nullptr;
+        const std::string homeCountryNameSoL = cInfoSoL ? cInfoSoL->name : "";
+
+        if (solPctPost >= 100 && !hadSol100) {
+            col.statusFlags |= (Colony::kColonyFlagSol100 | Colony::kColonyFlagSol50);
+            if (isHumanColony && state.isReportRebelMajoritiesEnabled()) {
                 TurnAlert alert;
                 alert.kind = TurnAlertKind::RebelUnanimous;
                 alert.dialogName = "REBELUNANIMOUS";
@@ -140,25 +171,125 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 alert.tileX = col.x;
                 alert.tileY = col.y;
                 result.alerts.push_back(alert);
+                majorityChanged = true;
             }
-            if (!inefficientPre && inefficientPost) {
+        } else if (solPctPost < 95 && hadSol100) {
+            col.statusFlags &= static_cast<uint8_t>(~Colony::kColonyFlagSol100);
+            if (isHumanColony && state.isReportRebelMajoritiesEnabled()) {
                 TurnAlert alert;
-                alert.kind = TurnAlertKind::ToryInefficient;
-                alert.dialogName = "INEFFICIENT";
+                alert.kind = TurnAlertKind::SonsOfLibertyChange;
+                alert.dialogName = "TORYMINORITY";
+                alert.placeholderString0 = std::string(col.name);
+                alert.placeholderString1 = homeCountryNameSoL;
+                alert.placeholderNumber0 = static_cast<uint32_t>(solPctPost);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
+                majorityChanged = true;
+            }
+            if (solPctPost < 50 && hadSol50) {
+                col.statusFlags &= static_cast<uint8_t>(~Colony::kColonyFlagSol50);
+                if (isHumanColony && state.isReportRebelMajoritiesEnabled()) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::SonsOfLibertyChange;
+                    alert.dialogName = "TORYMAJORITY";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.placeholderString1 = homeCountryNameSoL;
+                    alert.placeholderNumber0 = static_cast<uint32_t>(solPctPost);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                }
+            }
+        } else if (solPctPost >= 50 && !hadSol50) {
+            col.statusFlags |= Colony::kColonyFlagSol50;
+            if (isHumanColony && state.isReportRebelMajoritiesEnabled()) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::RebelMajority;
+                alert.dialogName = "REBELMAJORITY";
                 alert.placeholderString0 = std::string(col.name);
                 alert.colonyIndex = static_cast<int>(cIdx);
                 alert.tileX = col.x;
                 alert.tileY = col.y;
                 result.alerts.push_back(alert);
-            } else if (inefficientPre && !inefficientPost) {
+                majorityChanged = true;
+            }
+        } else if (solPctPost < 50 && hadSol50) {
+            col.statusFlags &= static_cast<uint8_t>(~Colony::kColonyFlagSol50);
+            if (isHumanColony && state.isReportRebelMajoritiesEnabled()) {
                 TurnAlert alert;
-                alert.kind = TurnAlertKind::ToryEfficient;
-                alert.dialogName = "EFFICIENT";
+                alert.kind = TurnAlertKind::SonsOfLibertyChange;
+                alert.dialogName = "TORYMAJORITY";
                 alert.placeholderString0 = std::string(col.name);
+                alert.placeholderString1 = homeCountryNameSoL;
+                alert.placeholderNumber0 = static_cast<uint32_t>(solPctPost);
                 alert.colonyIndex = static_cast<int>(cIdx);
                 alert.tileX = col.x;
                 alert.tileY = col.y;
                 result.alerts.push_back(alert);
+                majorityChanged = true;
+            }
+        }
+
+        if (isHumanColony) {
+            if (!majorityChanged && state.isReportSonsOfLibertyMembershipEnabled()) {
+                if ((solPctPost / 10) > (solPctPre / 10)) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::SonsOfLibertyChange;
+                    alert.dialogName = "SONSUP";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.placeholderNumber0 = static_cast<uint32_t>(solPctPost);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                } else if (((solPctPost + 4) / 10) < (solPctPre / 10)) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::SonsOfLibertyChange;
+                    alert.dialogName = "SONSDOWN";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.placeholderNumber0 = static_cast<uint32_t>(solPctPost);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                }
+            }
+            if (isInefficientPost && !wasInefficient) {
+                col.statusFlags |= Colony::kColonyFlagToryInefficient;
+                if (state.isReportInefficientGovernmentEnabled()) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::ToryInefficient;
+                    alert.dialogName = "INEFFICIENT";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.placeholderNumber0 = static_cast<uint32_t>(toryThreshold);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                }
+            } else if (!isInefficientPost && wasInefficient) {
+                col.statusFlags &= static_cast<uint8_t>(~Colony::kColonyFlagToryInefficient);
+                if (state.isReportInefficientGovernmentEnabled()) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::ToryEfficient;
+                    alert.dialogName = "EFFICIENT";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                }
+            } else if (isInefficientPost) {
+                col.statusFlags |= Colony::kColonyFlagToryInefficient;
+            }
+        } else {
+            if (isInefficientPost) {
+                col.statusFlags |= Colony::kColonyFlagToryInefficient;
+            } else {
+                col.statusFlags &= static_cast<uint8_t>(~Colony::kColonyFlagToryInefficient);
             }
         }
 
@@ -186,7 +317,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     int currentTools = col.stock[toolsIdx];
                     if (toolsReq > 0 && currentTools < toolsReq) {
                         // Construction waiting for tools
-                        if (isHumanColony) {
+                        if (isHumanColony && state.isReportToolsNeededForProductionEnabled()) {
                             TurnAlert alert;
                             alert.kind = TurnAlertKind::NeedTools;
                             alert.dialogName = (currentTools == 0) ? "NEEDTOOLS0" : "NEEDTOOLS";
@@ -219,6 +350,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             }
                         }
 
+                        const bool blockedByUnitCap = (prodIdx >= 42 && !state.canCreateUnit());
+
                         if (blockedByWagonCap) {
                             Colony::setFlashChangeButton(col, true);
                             if (isHumanColony) {
@@ -227,6 +360,17 @@ TurnExecutionResult TurnSystem::advanceTurn(
                                 alert.dialogName = "NOMOREWAGONS";
                                 alert.placeholderString0 = std::string(col.name);
                                 alert.placeholderNumber0 = static_cast<uint32_t>(colonyCount);
+                                alert.colonyIndex = static_cast<int>(cIdx);
+                                alert.tileX = col.x;
+                                alert.tileY = col.y;
+                                result.alerts.push_back(alert);
+                            }
+                        } else if (blockedByUnitCap) {
+                            Colony::setFlashChangeButton(col, true);
+                            if (isHumanColony) {
+                                TurnAlert alert;
+                                alert.kind = TurnAlertKind::TooManyUnits;
+                                alert.dialogName = "TOOMANYUNITS";
                                 alert.colonyIndex = static_cast<int>(cIdx);
                                 alert.tileX = col.x;
                                 alert.tileY = col.y;
@@ -328,7 +472,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             }
                         } else if (oldProf == 25) {
                             col.profession[s.studentIdx] = 19; // Indentured -> Free Colonist
-                            if (isHumanColony) {
+                            if (isHumanColony && state.isReportWhenColonistsTrainedEnabled()) {
                                 TurnAlert alert;
                                 alert.kind = TurnAlertKind::ColonistEducated;
                                 alert.dialogName = "TRAININDENTURED";
@@ -343,7 +487,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             col.profession[s.studentIdx] = targetProf;
                             std::string profName = (targetProf < gameData.getProfessions().size())
                                 ? gameData.getProfessions()[targetProf].name : "Specialist";
-                            if (isHumanColony) {
+                            if (isHumanColony && state.isReportWhenColonistsTrainedEnabled()) {
                                 TurnAlert alert;
                                 alert.kind = TurnAlertKind::ColonistEducated;
                                 alert.dialogName = "TRAINPROFESSION";
@@ -363,36 +507,48 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
         }
 
-        // C. Food Growth & Starvation (Story 2.6)
+        // C. Food Growth & Starvation (Story 2.6 & Story 12.2)
         const int foodIdx = static_cast<int>(Colonize::CargoType::Food);
         if (col.stock[foodIdx] >= 200) {
-            col.stock[foodIdx] -= 200;
-            Colonize::UnitData unit{};
-            unit.x = col.x;
-            unit.y = col.y;
-            unit.owner = col.nation;
-            unit.moves = 0;
-            unit.order = 0;
-            unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-            state.addUnit(unit);
-            const int newUnitIdx = static_cast<int>(state.getUnits().size()) - 1;
+            if (!state.canCreateUnit()) {
+                col.stock[foodIdx] = 200;
+                if (isHumanColony) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::TooManyUnits;
+                    alert.dialogName = "TOOMANYUNITS";
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    result.alerts.push_back(alert);
+                }
+            } else {
+                col.stock[foodIdx] -= 200;
+                Colonize::UnitData unit{};
+                unit.x = col.x;
+                unit.y = col.y;
+                unit.owner = col.nation;
+                unit.moves = 0;
+                unit.order = 0;
+                unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+                int newUnitIdx = state.addUnit(unit);
 
-            if (isHumanColony) {
-                TurnAlert alert;
-                alert.kind = TurnAlertKind::NewColonistBorn;
-                alert.dialogName = "NEWCOLONIST";
-                alert.placeholderString0 = std::string(col.name);
-                alert.colonyIndex = static_cast<int>(cIdx);
-                alert.tileX = col.x;
-                alert.tileY = col.y;
-                alert.targetUnitIndex = newUnitIdx;
-                result.alerts.push_back(alert);
+                if (isHumanColony && newUnitIdx >= 0) {
+                    TurnAlert alert;
+                    alert.kind = TurnAlertKind::NewColonistBorn;
+                    alert.dialogName = "NEWCOLONIST";
+                    alert.placeholderString0 = std::string(col.name);
+                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.tileX = col.x;
+                    alert.tileY = col.y;
+                    alert.targetUnitIndex = newUnitIdx;
+                    result.alerts.push_back(alert);
+                }
             }
         } else if (col.stock[foodIdx] < 0) {
             col.stock[foodIdx] = 0;
             if (col.population > 1) {
                 col.population--;
-                if (isHumanColony) {
+                if (isHumanColony && state.isReportFoodShortagesEnabled()) {
                     TurnAlert alert;
                     alert.kind = TurnAlertKind::ColonyStarvation;
                     alert.dialogName = "STARVE1";
@@ -403,7 +559,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     result.alerts.push_back(alert);
                 }
             } else {
-                if (isHumanColony) {
+                if (isHumanColony && state.isReportFoodShortagesEnabled()) {
                     TurnAlert alert;
                     alert.kind = TurnAlertKind::ColonyVanished;
                     alert.dialogName = "VANISH";
@@ -414,7 +570,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     result.alerts.push_back(alert);
                 }
             }
-        } else if (col.stock[foodIdx] <= 6 && deltas[foodIdx] < 0 && isHumanColony) {
+        } else if (col.stock[foodIdx] <= 6 && deltas[foodIdx] < 0 &&
+                   isHumanColony && state.isReportFoodShortagesEnabled()) {
             TurnAlert alert;
             alert.kind = TurnAlertKind::FoodDepleting;
             alert.dialogName = "FOODLOW";
@@ -424,6 +581,42 @@ TurnExecutionResult TurnSystem::advanceTurn(
             alert.tileX = col.x;
             alert.tileY = col.y;
             result.alerts.push_back(alert);
+        }
+
+        // C2. Raw material shortages for indoor artisans (@LUMBER, @COTTON, @TOBACCO, @CANESUGAR, @FURS, @ORE, @TOOLS)
+        if (isHumanColony && state.isReportRawMaterialsShortagesEnabled()) {
+            struct RawWorkerMap {
+                uint8_t occupation;
+                uint8_t rawCargo;
+                const char* dlg;
+            };
+            static const RawWorkerMap kArtisans[] = {
+                {9, static_cast<uint8_t>(Colonize::CargoType::Sugar), "CANESUGAR"},
+                {10, static_cast<uint8_t>(Colonize::CargoType::Tobacco), "TOBACCO"},
+                {11, static_cast<uint8_t>(Colonize::CargoType::Cotton), "COTTON"},
+                {12, static_cast<uint8_t>(Colonize::CargoType::Furs), "FURS"},
+                {13, static_cast<uint8_t>(Colonize::CargoType::Lumber), "LUMBER"},
+                {14, static_cast<uint8_t>(Colonize::CargoType::Ore), "ORE"},
+                {15, static_cast<uint8_t>(Colonize::CargoType::Tools), "TOOLS"}
+            };
+            bool emittedRaw[16]{};
+            for (int ci = 0; ci < static_cast<int>(col.population) && ci < 32; ++ci) {
+                for (const auto& m : kArtisans) {
+                    if (col.occupation[ci] == m.occupation && !emittedRaw[m.rawCargo]) {
+                        if (col.stock[m.rawCargo] == 0 && deltas[m.rawCargo] <= 0) {
+                            emittedRaw[m.rawCargo] = true;
+                            TurnAlert alert;
+                            alert.kind = TurnAlertKind::RawMaterialShortage;
+                            alert.dialogName = m.dlg;
+                            alert.placeholderString0 = std::string(col.name);
+                            alert.colonyIndex = static_cast<int>(cIdx);
+                            alert.tileX = col.x;
+                            alert.tileY = col.y;
+                            result.alerts.push_back(alert);
+                        }
+                    }
+                }
+            }
         }
 
         // D. Custom House automated export (runs BEFORE spoilage; bypasses boycotts; 0% rev tax)
@@ -567,7 +760,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
     UnitActionSystem::advanceTurnUnits(state, gameData, !deferHumanAutoMoves);
 
-    // Transatlantic Voyages Progression (Story 3.2)
+    // Transatlantic Voyages Progression (Story 3.2 & 12.5)
+    std::vector<int> treasureUnitsToRemove;
     for (size_t i = 0; i < state.getUnits().size(); ++i) {
         auto& u = state.getUnits()[i];
         if (u.type == 0xFF || !MovementSystem::isNavalUnit(gameData, u.type)) continue;
@@ -598,6 +792,33 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
                 for (int cargoIdx : contained) {
                     if (auto* c = state.getUnit(cargoIdx)) {
+                        if (c->type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) {
+                            // Liquidate Galleon-carried Treasure Train in Europe (@LOOTCASH)
+                            const int grossGold = (c->profession > 0)
+                                ? (static_cast<int>(c->profession) * 100)
+                                : 1000;
+                            const auto nat = static_cast<Colonize::Nation>(u.owner < Colonize::NUM_NATIONS ? u.owner : 0);
+                            const int taxRate = state.isRevolution() ? 0 : static_cast<int>(state.getTaxRate(nat));
+                            const int netGold = std::max(0, grossGold - (grossGold * taxRate) / 100);
+                            state.setGold(nat, state.getGold(nat) + static_cast<uint32_t>(netGold));
+
+                            if (static_cast<int>(u.owner) == humanNation) {
+                                const auto* cInfo = gameData.getCountryByIndex(u.owner);
+                                TurnAlert lootAlert;
+                                lootAlert.kind = TurnAlertKind::TreasureDelivered;
+                                lootAlert.dialogName = "LOOTCASH";
+                                lootAlert.placeholderString0 = cInfo ? cInfo->nationality : "";
+                                lootAlert.placeholderString1 = cInfo ? cInfo->homePort : "";
+                                lootAlert.placeholderNumber0 = static_cast<uint32_t>(grossGold);
+                                lootAlert.placeholderNumber1 = static_cast<uint32_t>(taxRate);
+                                lootAlert.placeholderNumber2 = static_cast<uint32_t>(netGold);
+                                result.alerts.push_back(lootAlert);
+                            }
+                            c->transportChain.prevUnitIdx = -1;
+                            c->transportChain.nextUnitIdx = -1;
+                            treasureUnitsToRemove.push_back(cargoIdx);
+                            continue;
+                        }
                         c->setEuropeTransitState(Colonize::EuropeTransitState::Docks, u.owner);
                         c->transportChain.prevUnitIdx = -1;
                         c->transportChain.nextUnitIdx = -1;
@@ -656,6 +877,27 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
     }
 
+    if (!treasureUnitsToRemove.empty()) {
+        std::sort(treasureUnitsToRemove.rbegin(), treasureUnitsToRemove.rend());
+        treasureUnitsToRemove.erase(
+            std::unique(treasureUnitsToRemove.begin(), treasureUnitsToRemove.end()),
+            treasureUnitsToRemove.end()
+        );
+        for (int idx : treasureUnitsToRemove) {
+            state.removeUnit(idx);
+            for (auto& alert : result.alerts) {
+                if (alert.kind == TurnAlertKind::NewColonistBorn ||
+                    alert.kind == TurnAlertKind::TradeRouteLoop) {
+                    if (alert.targetUnitIndex == idx) {
+                        alert.targetUnitIndex = -1;
+                    } else if (alert.targetUnitIndex > idx) {
+                        --alert.targetUnitIndex;
+                    }
+                }
+            }
+        }
+    }
+
     // Automated Trade Route execution (runs after unit move refresh and transatlantic arrivals)
     auto routeResults = TradeRouteSystem::advanceTradeRouteUnits(state, gameData, !deferHumanAutoMoves);
     for (const auto& r : routeResults) {
@@ -687,10 +929,30 @@ TurnExecutionResult TurnSystem::advanceTurn(
         uint16_t currentCrosses = state.getCrosses(nation);
         uint16_t required = 10 + state.getRecruitCount(nation) * 10;
         state.getNation(n).crossesNeeded = static_cast<int16_t>(required);
+        const bool isHumanBrewster =
+            (static_cast<int>(nation) == humanNation) &&
+            state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::WilliamBrewster);
         while (currentCrosses >= required) {
+            if (!state.canCreateUnit()) {
+                break;
+            }
             currentCrosses -= required;
             state.setCrosses(nation, currentCrosses);
             state.setRecruitCount(nation, state.getRecruitCount(nation) + 1);
+
+            required = 10 + state.getRecruitCount(nation) * 10;
+            state.getNation(n).crossesNeeded = static_cast<int16_t>(required);
+
+            if (isHumanBrewster) {
+                const auto* cInfo = gameData.getCountryByIndex(humanNation);
+                TurnAlert brewsterAlert;
+                brewsterAlert.kind = TurnAlertKind::BrewsterRecruitChoice;
+                brewsterAlert.dialogName = "RECRUITCHOOSE";
+                brewsterAlert.placeholderString0 = cInfo ? cInfo->homePort : "";
+                brewsterAlert.placeholderString1 = cInfo ? cInfo->name : "";
+                result.alerts.push_back(brewsterAlert);
+                break;
+            }
 
             // Spawn new immigrant recruit on the docks
             Colonize::UnitData recruitUnit{};
@@ -705,25 +967,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
             state.setRecruit(nation, 0, state.getRecruit(nation, 1));
             state.setRecruit(nation, 1, state.getRecruit(nation, 2));
 
-            const bool hasBrewster = state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::WilliamBrewster);
-            uint8_t newCandidate = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
-            int roll = std::rand() % 100;
-            if (!hasBrewster && roll < 30) {
-                newCandidate = static_cast<uint8_t>(Colonize::Profession::IndenturedServant);
-            } else if (!hasBrewster && roll < 50) {
-                newCandidate = static_cast<uint8_t>(Colonize::Profession::PettyCriminal);
-            } else if (roll < 80) {
-                newCandidate = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
-            } else {
-                static const uint8_t kSpecialistJobs[] = {
-                    0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
-                };
-                newCandidate = kSpecialistJobs[std::rand() % sizeof(kSpecialistJobs)];
-            }
+            const uint8_t newCandidate =
+                ExplorationSystem::rollRecruitProfession(state, gameData, nation);
             state.setRecruit(nation, 2, newCandidate);
-
-            required = 10 + state.getRecruitCount(nation) * 10;
-            state.getNation(n).crossesNeeded = static_cast<int16_t>(required);
         }
 
         // Thomas Paine: Generates national Liberty Bells equal to current tax rate each turn
@@ -1073,7 +1319,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
         }
 
-        // Story 7.6: Revolution Victory & Defeat conditions
+        // Story 7.6 & 12.4: Revolution Victory & Defeat conditions
         if (state.isRevolution() && static_cast<int>(nation) == humanNation &&
             !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
             int totalHumanColonies = 0;
@@ -1084,20 +1330,26 @@ TurnExecutionResult TurnSystem::advanceTurn(
             int enemyPop = 0;
 
             for (const auto& col : state.getColonies()) {
-                if (col.nation == humanNation) {
+                const bool refOccupied = UnitActionSystem::isRefOccupiedColony(state, col);
+                if (col.nation == humanNation && !refOccupied) {
                     totalHumanColonies++;
                     humanControlledColonies++;
                     humanPop += col.population;
-                    if (col.buildings.docks >= 1 || col.buildings.customHouse >= 1) {
+                    if ((col.statusFlags & Colony::kColonyFlagCoastalPort) != 0 ||
+                        UnitActionSystem::isCoastalTile(state, col.x, col.y) ||
+                        col.buildings.docks >= 1 || col.buildings.customHouse >= 1) {
                         humanControlledPorts++;
                     }
-                } else if (col.nation != humanNation && col.nation < 4) {
+                } else if (refOccupied) {
+                    totalHumanColonies++;
                     enemyControlledColonies++;
                     enemyPop += col.population;
                 }
             }
 
             int totalPop = humanPop + enemyPop;
+            const auto* cInfo = gameData.getCountryByIndex(humanNation);
+            const std::string homeCountryName = cInfo ? cInfo->name : "";
 
             // Defeat Condition 1: Lost all colonies
             if (humanControlledColonies == 0 && totalHumanColonies > 0) {
@@ -1107,7 +1359,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 alert.dialogName = "LOSING2";
                 alert.placeholderString0 = state.getPlayer(humanNation).country;
                 alert.placeholderString1 = state.getPlayer(humanNation).name;
-                alert.placeholderString2 = "Europe";
+                alert.placeholderString2 = homeCountryName;
                 result.alerts.push_back(alert);
                 result.isGameOver = true;
             }
@@ -1119,7 +1371,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 alert.dialogName = "LOSING1";
                 alert.placeholderString0 = state.getPlayer(humanNation).country;
                 alert.placeholderString1 = state.getPlayer(humanNation).name;
-                alert.placeholderString2 = "Europe";
+                alert.placeholderString2 = homeCountryName;
                 result.alerts.push_back(alert);
                 result.isGameOver = true;
             }
@@ -1131,7 +1383,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 alert.dialogName = "LOSING3";
                 alert.placeholderString0 = state.getPlayer(humanNation).country;
                 alert.placeholderString1 = state.getPlayer(humanNation).name;
-                alert.placeholderString2 = "Europe";
+                alert.placeholderString2 = homeCountryName;
                 result.alerts.push_back(alert);
                 result.isGameOver = true;
             }
@@ -1229,20 +1481,87 @@ TurnExecutionResult TurnSystem::advanceTurn(
     }
 
     // 4. Calendar Progression
+    const uint16_t prevYear = state.getYear();
     advanceCalendar(state);
 
-    // 4.5. Royal Tax Hike Demand (Story 3.4)
-    if (humanNation >= 0) {
+    const std::string viceroyTitle =
+        gameData.getDifficultyLevel(4) ? gameData.getDifficultyLevel(4)->name : "";
+
+    if (humanNation >= 0 && !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
+        if (prevYear < 1600 && state.getYear() >= 1600) {
+            TurnAlert tcAlert;
+            tcAlert.kind = TurnAlertKind::TimeScaleChange;
+            tcAlert.dialogName = "TIMECHANGE";
+            result.alerts.push_back(tcAlert);
+        }
+        if (!state.isRevolution() && prevYear < 1790 && state.getYear() >= 1790) {
+            TurnAlert soonAlert;
+            soonAlert.kind = TurnAlertKind::RetiringSoon;
+            soonAlert.dialogName = "SOONRETIRING0";
+            soonAlert.placeholderString0 = viceroyTitle;
+            soonAlert.placeholderString1 = state.getPlayer(humanNation).name;
+            result.alerts.push_back(soonAlert);
+        }
+        if (state.isRevolution() && prevYear < 1840 && state.getYear() >= 1840) {
+            TurnAlert soonAlert;
+            soonAlert.kind = TurnAlertKind::RetiringSoon;
+            soonAlert.dialogName = "SOONRETIRING1";
+            soonAlert.placeholderString1 = state.getPlayer(humanNation).name;
+            result.alerts.push_back(soonAlert);
+        }
+    }
+
+    // 4.5. Royal Tax Hike Demand & Periodic Crown Events (DOS 0x35F73 & 0x348CA)
+    if (humanNation >= 0 && !state.isRevolution() &&
+        !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
         const auto nat = static_cast<Colonize::Nation>(humanNation);
         const uint8_t curTax = state.getTaxRate(nat);
-        if (state.getTurn() > 0 && (state.getTurn() % 25 == 0) && curTax < 75) {
-            int deltaTax = 1 + (std::rand() % 4);
-            int newTax = std::min(75, static_cast<int>(curTax) + deltaTax);
-            deltaTax = newTax - curTax;
+        auto getGameLine = [&gameData](const std::string& key, int idx) -> std::string {
+            const auto* entry = gameData.getGameEntry(key);
+            if (!entry || entry->lines.empty()) return "";
+            std::vector<std::string> vals;
+            for (const auto& l : entry->lines) {
+                std::string t = l.getPlainText();
+                if (!t.empty()) vals.push_back(std::move(t));
+            }
+            if (vals.empty()) return "";
+            return vals[std::clamp(idx, 0, static_cast<int>(vals.size()) - 1)];
+        };
 
-            if (deltaTax > 0) {
-                // Find candidate cargo for Boston Tea Party boycott:
-                // Prefer heavily traded cargo from TradeData, or export goods
+        const int taxInterval = calculateRoyalTaxInterval(state.getYear(), state.getDifficulty(), true);
+        if (state.getTurn() >= 30 && curTax <= 85 && (state.getTurn() % taxInterval == 0)) {
+            int humanColonyCount = 0;
+            for (const auto& col : state.getColonies()) {
+                if (col.nation == static_cast<uint8_t>(humanNation)) {
+                    humanColonyCount++;
+                }
+            }
+            const int rebelPct = state.calculateRebelSentiment(nat);
+            const int roll = 1 + (std::rand() % 1000);
+            const int pressure = calculateRoyalTaxPressure(
+                roll, state.getGold(nat), rebelPct, static_cast<int>(curTax),
+                humanColonyCount, state.getTurn());
+
+            if (pressure < 100) {
+                int delta = std::min<int>(curTax, 2 + (std::rand() % 4));
+                if (delta > 0) {
+                    const int newTax = static_cast<int>(curTax) - delta;
+                    const auto* countriesEntry = gameData.getGameEntry("COUNTRIES");
+                    const int nC = countriesEntry ? static_cast<int>(countriesEntry->lines.size()) : 0;
+                    const int prevWar = static_cast<int>(state.getHeader().kingWarOrIndepYearMod100);
+                    const int countryIdx = (nC > 0) ? ((prevWar >= 1) ? ((prevWar - 1) % nC) : (std::rand() % nC)) : 0;
+                    TurnAlert royalAlert;
+                    royalAlert.kind = TurnAlertKind::RoyalEvent;
+                    royalAlert.dialogName = "KINGVICTORY";
+                    royalAlert.placeholderString0 = viceroyTitle;
+                    royalAlert.placeholderString1 = state.getPlayer(humanNation).name;
+                    royalAlert.placeholderString2 = (nC > 0) ? getGameLine("COUNTRIES", countryIdx) : "";
+                    royalAlert.placeholderNumber0 = static_cast<uint32_t>(delta);
+                    royalAlert.placeholderNumber1 = static_cast<uint32_t>(newTax);
+                    result.alerts.push_back(royalAlert);
+                }
+            } else {
+                // Find candidate cargo for Boston Tea Party boycott
                 int chosenCargo = -1;
                 int32_t maxTons = -1;
                 const auto& trade = state.getTradeData(nat);
@@ -1262,16 +1581,16 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             break;
                         }
                     }
-                    if (chosenCargo < 0) chosenCargo = 0; // Food
+                    if (chosenCargo < 0) chosenCargo = 0;
                 }
 
-                std::string cargoName = "Goods";
+                std::string cargoName = "";
                 if (chosenCargo >= 0 && chosenCargo < static_cast<int>(gameData.getCargos().size())) {
                     cargoName = gameData.getCargos()[chosenCargo].name;
                 }
 
                 int targetColony = -1;
-                std::string colonyName = "Colony";
+                std::string colonyName = "";
                 int maxStock = -1;
                 for (size_t ci = 0; ci < state.getColonies().size(); ++ci) {
                     const auto& col = state.getColonies()[ci];
@@ -1284,24 +1603,110 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     }
                 }
 
-                std::string homePort = "Port";
+                std::string homePort = "";
                 const auto* country = gameData.getCountryByIndex(humanNation);
                 if (country) {
                     homePort = country->homePort;
                 }
 
-                TurnAlert taxAlert;
-                taxAlert.kind = TurnAlertKind::TaxHikeDemand;
-                taxAlert.dialogName = "KINGTAX";
-                taxAlert.placeholderNumber0 = deltaTax;
-                taxAlert.placeholderNumber1 = newTax;
-                taxAlert.placeholderString0 = cargoName;
-                taxAlert.placeholderString1 = colonyName;
-                taxAlert.placeholderString2 = homePort;
-                taxAlert.placeholderString3 = cargoName;
-                taxAlert.colonyIndex = targetColony;
-                taxAlert.targetUnitIndex = chosenCargo;
-                result.alerts.push_back(taxAlert);
+                int deltaTax = 0;
+                std::string taxDlgName = "KINGNAVACT";
+                std::string subjectStr;
+                auto& hdr = state.getHeader();
+                if (pressure < 650 && hdr.kingWifeOrIndepCentury < 30) {
+                    deltaTax = 1;
+                    hdr.kingWifeOrIndepCentury = static_cast<uint8_t>(hdr.kingWifeOrIndepCentury + 1);
+                    subjectStr = getGameLine("ORDINAL", static_cast<int>(hdr.kingWifeOrIndepCentury - 1));
+                    taxDlgName = subjectStr.empty() ? "KINGTAX" : "KINGWIFE";
+                } else if (pressure < 950) {
+                    deltaTax = 2;
+                    const auto* countriesEntry = gameData.getGameEntry("COUNTRIES");
+                    const int nCountries = countriesEntry ? static_cast<int>(countriesEntry->lines.size()) : 0;
+                    uint8_t picked = static_cast<uint8_t>(1 + (std::rand() % 8));
+                    for (int tries = 0; tries < 8 && picked == hdr.kingWarOrIndepYearMod100; ++tries) {
+                        picked = static_cast<uint8_t>(1 + (std::rand() % 8));
+                    }
+                    hdr.kingWarOrIndepYearMod100 = picked;
+                    if (nCountries > 0) {
+                        subjectStr = getGameLine("COUNTRIES", (picked - 1) % nCountries);
+                    }
+                    taxDlgName = subjectStr.empty() ? "KINGTAX" : "KINGWAR";
+                } else if (pressure < 1100) {
+                    deltaTax = 3 + (std::rand() % 2);
+                    taxDlgName = "KINGNAVACT";
+                } else {
+                    deltaTax = 5 + (std::rand() % 4);
+                    if (targetColony >= 0 && !colonyName.empty()) {
+                        taxDlgName = "KINGSTAMPACT";
+                        subjectStr = colonyName;
+                    } else {
+                        taxDlgName = "KINGTAX";
+                    }
+                }
+
+                const int newTax = std::min(85, static_cast<int>(curTax) + deltaTax);
+                deltaTax = newTax - static_cast<int>(curTax);
+                if (deltaTax > 0) {
+                    TurnAlert taxAlert;
+                    taxAlert.kind = TurnAlertKind::TaxHikeDemand;
+                    taxAlert.dialogName = taxDlgName;
+                    taxAlert.placeholderNumber0 = static_cast<uint32_t>(deltaTax);
+                    taxAlert.placeholderNumber1 = static_cast<uint32_t>(newTax);
+                    taxAlert.placeholderString0 = cargoName;
+                    taxAlert.placeholderString1 = colonyName;
+                    taxAlert.placeholderString2 = homePort;
+                    taxAlert.placeholderString3 = cargoName;
+                    taxAlert.extraString0 = viceroyTitle;
+                    taxAlert.extraString1 = state.getPlayer(humanNation).name;
+                    taxAlert.extraString2 = subjectStr;
+                    taxAlert.colonyIndex = targetColony;
+                    taxAlert.targetUnitIndex = chosenCargo;
+                    result.alerts.push_back(taxAlert);
+                }
+            }
+        }
+
+        // Exact DOS @KINGFRIGATE trigger (0x2F176..0x2F239):
+        // Every 8 turns when pre-revolution player has colonies, 0 warships, and enemy Privateers/>3 warships roam
+        if (state.getTurn() > 0 && (state.getTurn() % 8 == 0) &&
+            !state.getColonies().empty() && state.canCreateUnit()) {
+            bool hasHumanWarship = false;
+            bool hasEnemyPrivateer = false;
+            int enemyWarships = 0;
+            for (const auto& u : state.getUnits()) {
+                if (u.type == 0xFF) {
+                    continue;
+                }
+                const auto uType = static_cast<Colonize::UnitType>(u.type);
+                const bool isHumanUnit = (u.owner == static_cast<uint8_t>(humanNation)) &&
+                                         !UnitActionSystem::isREFUnit(state, u);
+                if (isHumanUnit) {
+                    if (uType == Colonize::UnitType::Frigate ||
+                        uType == Colonize::UnitType::Privateer ||
+                        uType == Colonize::UnitType::Galleon) {
+                        hasHumanWarship = true;
+                        break;
+                    }
+                } else {
+                    if (uType == Colonize::UnitType::Privateer) {
+                        hasEnemyPrivateer = true;
+                    }
+                    if (uType == Colonize::UnitType::Privateer ||
+                        uType == Colonize::UnitType::Frigate ||
+                        uType == Colonize::UnitType::ManOWar) {
+                        enemyWarships++;
+                    }
+                }
+            }
+            if (!hasHumanWarship && (hasEnemyPrivateer || enemyWarships > 3)) {
+                const auto* country = gameData.getCountryByIndex(humanNation);
+                TurnAlert royalAlert;
+                royalAlert.kind = TurnAlertKind::RoyalEvent;
+                royalAlert.dialogName = "KINGFRIGATE";
+                royalAlert.placeholderString0 = viceroyTitle;
+                royalAlert.placeholderString1 = state.getPlayer(humanNation).name;
+                royalAlert.placeholderString2 = country ? country->nationality : "";
+                result.alerts.push_back(royalAlert);
             }
         }
     }
@@ -1344,10 +1749,34 @@ TurnExecutionResult TurnSystem::advanceTurn(
         result.alerts.push_back(alert);
     }
 
+    // 4.8. Pre-Revolution Total Elimination (@LOSENOCOLONIES, DOS 0x2F2CF)
+    bool eliminatedBeforeRevolution = false;
+    if (humanNation >= 0 && !state.isRevolution() &&
+        !state.isRevolutionVictory() && !state.isRevolutionDefeat() &&
+        state.getYear() >= 1600) {
+        bool hasAnyColony = false;
+        for (const auto& col : state.getColonies()) {
+            if (col.nation == static_cast<uint8_t>(humanNation)) {
+                hasAnyColony = true;
+                break;
+            }
+        }
+        if (!hasAnyColony) {
+            eliminatedBeforeRevolution = true;
+            state.setRevolutionDefeat(true);
+            TurnAlert loseAlert;
+            loseAlert.kind = TurnAlertKind::LoseNoColonies;
+            loseAlert.dialogName = "LOSENOCOLONIES";
+            loseAlert.placeholderString0 = viceroyTitle;
+            loseAlert.placeholderString1 = state.getPlayer(humanNation).name;
+            result.alerts.push_back(loseAlert);
+        }
+    }
+
     result.turn = state.getTurn();
     result.year = state.getYear();
     result.isAutumn = state.isAutumn();
-    result.isGameOver = isGameOver(state);
+    result.isGameOver = isGameOver(state) || state.isRevolutionDefeat();
 
     if (aiManager != nullptr && !deferAITurn) {
         AI::CollectingAIEventSink collector;
@@ -1381,11 +1810,15 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
     }
 
-    if (result.isGameOver) {
+    if (isGameOver(state) && !state.isRevolutionDefeat() && !state.isRevolutionVictory() &&
+        !eliminatedBeforeRevolution && humanNation >= 0) {
+        const auto* cInfo = gameData.getCountryByIndex(humanNation);
         TurnAlert alert;
-        alert.kind = TurnAlertKind::GameOver;
-        alert.title = "Time Has Expired";
-        alert.message = "The year limit has been reached.";
+        alert.kind = TurnAlertKind::MandatoryRetirement;
+        alert.dialogName = state.isRevolution() ? "RETIRING2" : "RETIRING";
+        alert.placeholderString0 = viceroyTitle;
+        alert.placeholderString1 = state.getPlayer(humanNation).name;
+        alert.placeholderString2 = cInfo ? cInfo->homePort : "";
         result.alerts.push_back(alert);
     }
 
@@ -1424,6 +1857,35 @@ std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
         }
     }
 
+    // 2.5. Advanced Empire Milestones (Incas / Aztecs)
+    if (!state.getHeader().events.theIncaNation ||
+        !state.getHeader().events.theAztecEmpire) {
+        auto checkEmpire = [&](uint8_t rawNation) -> std::optional<WoodcutEvent> {
+            const uint8_t norm = NativeSystem::getNormalizedNation(rawNation);
+            if (norm == 0 && !state.getHeader().events.theIncaNation) {
+                state.getHeader().events.theIncaNation = 1;
+                return WoodcutEvent::TheIncaNation;
+            }
+            if (norm == 1 && !state.getHeader().events.theAztecEmpire) {
+                state.getHeader().events.theAztecEmpire = 1;
+                return WoodcutEvent::TheAztecEmpire;
+            }
+            return std::nullopt;
+        };
+        for (const auto& tr : state.getTribes()) {
+            if (std::abs(tr.x - revealedTileX) <= 1 && std::abs(tr.y - revealedTileY) <= 1) {
+                if (auto ev = checkEmpire(tr.nation)) return ev;
+            }
+        }
+        for (const auto& u : state.getUnits()) {
+            if (u.type != 0xFF && NativeSystem::isIndianOwner(u.owner)) {
+                if (std::abs(u.x - revealedTileX) <= 1 && std::abs(u.y - revealedTileY) <= 1) {
+                    if (auto ev = checkEmpire(u.owner)) return ev;
+                }
+            }
+        }
+    }
+
     // 3. Meeting Fellow Europeans milestone
     if (!state.getHeader().events.meetingFellowEuropeans) {
         const auto& units = state.getUnits();
@@ -1454,6 +1916,101 @@ bool TurnSystem::isPacificOceanTile(const GameState& state, int x, int y) {
         }
     }
     return true;
+}
+
+bool TurnSystem::depleteSilverMine(GameState& state, int tileX, int tileY) {
+    if (tileX < 0 || tileX >= state.getMapWidth() ||
+        tileY < 0 || tileY >= state.getMapHeight()) {
+        return false;
+    }
+    auto tile1 = state.getTile(1, tileX, tileY);
+    if ((tile1.full & 0x04) != 0) {
+        return false;
+    }
+    tile1.full |= 0x04;
+    state.setTile(1, tileX, tileY, tile1);
+    return true;
+}
+
+int TurnSystem::calculateRoyalTaxInterval(
+    int year,
+    Colonize::Difficulty difficulty,
+    bool isHuman
+) {
+    int interval = 18;
+    if (year > 1600) {
+        interval = 15;
+    }
+    if (year > 1700) {
+        interval -= 3;
+    }
+    if (year > 1750) {
+        interval -= 3;
+    }
+    if (isHuman) {
+        int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
+        interval -= 2 * (diff - 2);
+    }
+    return std::max(1, interval);
+}
+
+int TurnSystem::calculateRoyalTaxPressure(
+    int roll1To1000,
+    uint32_t gold,
+    int rebelSentimentPct,
+    int taxRate,
+    int colonyCount,
+    int turn
+) {
+    return roll1To1000 +
+           static_cast<int>(gold / 100) +
+           5 * (2 * rebelSentimentPct - taxRate) +
+           colonyCount +
+           (turn / 30);
+}
+
+int TurnSystem::calculateRoyalGrant(
+    uint8_t grantCount,
+    Colonize::Difficulty difficulty,
+    bool isHuman,
+    int& outTaxIncrease
+) {
+    int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
+    int diffPenalty = isHuman ? diff : 0;
+    int units = std::max(1, 6 - (static_cast<int>(grantCount + 1) / 2) - diffPenalty);
+    outTaxIncrease = static_cast<int>(grantCount) + (diff / 2) + 5;
+    return units * 100;
+}
+
+TurnSystem::RoyalPetitionOutcome TurnSystem::evaluateRoyalTaxPetition(
+    uint8_t curTax,
+    int turn,
+    Colonize::Difficulty difficulty,
+    int rollChance,
+    int rollAmount
+) {
+    int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
+    int baseStep = ((diff & ~1) * 2) + 4;
+    int threshold = baseStep * ((turn / 400) + 1);
+
+    if (curTax <= 1 || static_cast<int>(curTax) <= threshold + 5) {
+        int maxRoll = std::max(1, diff);
+        int r = (rollAmount >= 1) ? std::clamp(rollAmount, 1, maxRoll)
+                                : (1 + (std::rand() % maxRoll));
+        return {"KINGRAISE", r * 2};
+    }
+
+    if (static_cast<int>(curTax) > threshold) {
+        int c = (rollChance >= 1) ? rollChance : (1 + (std::rand() % (diff + 1)));
+        if (c == 1) {
+            int maxLower = std::max(1, 5 - diff);
+            int r = (rollAmount >= 1) ? std::clamp(rollAmount, 1, maxLower)
+                                    : (1 + (std::rand() % maxLower));
+            return {"KINGLOWER", -std::min<int>(curTax, r)};
+        }
+    }
+
+    return {"KINGNOTHING", 0};
 }
 
 } // namespace Viceroy

@@ -288,19 +288,23 @@ CombatIntent CombatSystem::checkCombatIntent(
         return intent;
     }
 
-    // 2. Check Foreign Colony
+    // 2. Check Foreign Colony (or REF vs Rebel colony during Revolution)
     const auto* col = state.getColonyAt(toX, toY);
-    if (col && col->nation != attacker->owner) {
-        const int colIdx = state.getColonyIndexAt(toX, toY);
-        intent.targetColonyIndex = colIdx;
-        intent.targetNation = col->nation;
+    if (col) {
+        const bool revMismatch = state.isRevolution() &&
+            (isToryUnit(state, *attacker) != UnitActionSystem::isRefOccupiedColony(state, *col));
+        if (col->nation != attacker->owner || revMismatch) {
+            const int colIdx = state.getColonyIndexAt(toX, toY);
+            intent.targetColonyIndex = colIdx;
+            intent.targetNation = col->nation;
 
-        if (isAtWar(state, attacker->owner, col->nation)) {
-            intent.status = CombatIntentStatus::AttackHostileColony;
-        } else {
-            intent.status = CombatIntentStatus::PeaceTreatyPrompt;
+            if (revMismatch || isAtWar(state, attacker->owner, col->nation)) {
+                intent.status = CombatIntentStatus::AttackHostileColony;
+            } else {
+                intent.status = CombatIntentStatus::PeaceTreatyPrompt;
+            }
+            return intent;
         }
-        return intent;
     }
 
     // 3. Check Units on Tile
@@ -409,8 +413,16 @@ int CombatSystem::findStrongestDefender(
         if (u.type == 0xFF || u.x != toX || u.y != toY) {
             continue;
         }
-        if (col && u.owner != col->nation) {
-            continue;
+        if (col) {
+            const bool colIsRef = UnitActionSystem::isRefOccupiedColony(state, *col);
+            const bool unitIsRef = isToryUnit(state, u);
+            if (u.owner != col->nation) {
+                if (!(state.isRevolution() && colIsRef && unitIsRef)) {
+                    continue;
+                }
+            } else if (state.isRevolution() && unitIsRef != colIsRef) {
+                continue;
+            }
         }
 
         const float baseDef = getBaseDefense(gameData, u.type);
@@ -1231,8 +1243,13 @@ CombatResult CombatSystem::resolveCombat(
                     col.profession[col.population] = 0xFF;
                 }
             } else {
-                // European conquest
-                resolveColonyCapture(state, gameData, colIdx, attacker->owner, result.plunderedGold);
+                // European or REF conquest
+                const bool attackerIsRef = isToryUnit(state, *attacker);
+                uint8_t conquerorNation = attacker->owner;
+                if (attackerIsRef && state.getHeader().kingRefNation >= 0) {
+                    conquerorNation = static_cast<uint8_t>(state.getHeader().kingRefNation);
+                }
+                resolveColonyCapture(state, gameData, colIdx, conquerorNation, result.plunderedGold);
                 result.capturedColony = true;
                 result.dialogName = "CAPTURED";
 
@@ -1342,7 +1359,8 @@ bool CombatSystem::resolveColonyCapture(
     victimTotalPop = std::max(capturedColPop, victimTotalPop);
 
     outPlunderedGold = 0;
-    if (oldOwner < Colonize::NUM_NATIONS && conquerorNation < Colonize::NUM_NATIONS) {
+    if (oldOwner != conquerorNation &&
+        oldOwner < Colonize::NUM_NATIONS && conquerorNation < Colonize::NUM_NATIONS) {
         const auto oldNat = static_cast<Colonize::Nation>(oldOwner);
         const auto newNat = static_cast<Colonize::Nation>(conquerorNation);
         const uint32_t currentGold = state.getGold(oldNat);
@@ -1728,6 +1746,9 @@ bool CombatSystem::executeMercenaryPurchase(
     }
     const auto nat = static_cast<Colonize::Nation>(nation);
     if (state.getGold(nat) < static_cast<uint32_t>(pkg.goldCost)) {
+        return false;
+    }
+    if (!state.canCreateUnit(3)) {
         return false;
     }
 

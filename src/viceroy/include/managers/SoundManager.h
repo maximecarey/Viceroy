@@ -12,8 +12,11 @@
 #include <colonize/SoundId.h>
 #include <colonize/Gsound.h>
 #include <colonize/MusicId.h>
+#include "managers/MusicScheduler.h"
 
 namespace Viceroy {
+
+class GameState;
 
 // Alias for convenience
 using MusicTrack = Colonize::MusicId;
@@ -167,6 +170,25 @@ public:
     void setMusicMuted(bool muted);
     bool isMusicMuted() const { return _musicMuted; }
 
+    // Story 12.3: SoundOptions sync & contextual music scheduler
+    void setBackgroundMusicEnabled(bool enabled);
+    bool isBackgroundMusicEnabled() const { return _backgroundMusicEnabled; }
+
+    void setEventMusicEnabled(bool enabled);
+    bool isEventMusicEnabled() const { return _eventMusicEnabled; }
+
+    void setSoundEffectsEnabled(bool enabled) { setSfxMuted(!enabled); }
+    bool isSoundEffectsEnabled() const { return !_sfxMuted; }
+
+    void syncFromGameState(const GameState& state);
+
+    void playEventMusic(Colonize::MusicId id);
+    void playManualTrack(Colonize::MusicId id);
+    void clearManualTrackOverride();
+    void updateMusicScheduler(MusicContext context);
+    MusicScheduler& getMusicScheduler() { return _scheduler; }
+    const MusicScheduler& getMusicScheduler() const { return _scheduler; }
+
     /**
      * Set an optional custom SoundFont (.sf2) file path for MIDI synthesis.
      */
@@ -207,6 +229,11 @@ private:
     float _musicVolume = 0.7f;
     bool _sfxMuted = false;
     bool _musicMuted = false;
+    bool _backgroundMusicEnabled = true;
+    bool _eventMusicEnabled = true;
+    bool _playingEventMusic = false;
+    MusicContext _currentContext = MusicContext::Colonial;
+    MusicScheduler _scheduler;
 
     // Music state
     Colonize::MusicId _currentMusicId = Colonize::MusicId::None;

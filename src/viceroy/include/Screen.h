@@ -4,6 +4,7 @@
 #include <memory>
 #include <stack>
 #include <string>
+#include <unordered_map>
 #include <SDL2/SDL.h>
 #include "Dialog.h"
 #include "DialogRenderer.h"
@@ -23,6 +24,7 @@ class TextFile;
 
 namespace Viceroy {
 
+class GameState;      // Forward declaration
 class ScreenManager;  // Forward declaration
 class AssetManager;   // Forward declaration
 struct CachedTexture;       // Forward declaration
@@ -218,6 +220,7 @@ public:
      */
     void playSound(Colonize::SoundId id, float volume = 1.0f);
     void playMusic(MusicTrack track, bool loop = true);
+    void playEventMusic(MusicTrack track);
     void stopMusic();
     
     /**
@@ -498,6 +501,14 @@ protected:
      * Called by render(), can also be called separately if needed.
      */
     void renderBackground(SDL_Renderer* renderer);
+
+    /**
+     * Build a one-time contextual tutorial dialog (@TUTORIALn) if enabled and not yet shown.
+     */
+    std::unique_ptr<Dialog> createTutorialDialog(
+        GameState& state,
+        int tutorialId,
+        const std::unordered_map<std::string, std::string>& placeholders = {});
     
     ScreenManager* _screenManager = nullptr;
     SDL_Renderer* _renderer = nullptr;

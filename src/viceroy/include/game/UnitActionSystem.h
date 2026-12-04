@@ -94,6 +94,14 @@ public:
     );
 
     /**
+     * Check if a colony is currently occupied by the King's REF.
+     */
+    static bool isRefOccupiedColony(
+        const GameState& state,
+        const Colonize::ColonyData& colony
+    );
+
+    /**
      * Check if a unit is currently eligible for active turn movement.
      */
     static bool isUnitMovable(
@@ -151,6 +159,24 @@ public:
     static bool canPlowField(
         const GameState& state,
         int x, int y
+    );
+
+    /**
+     * Check if a tile has a pillageable terrain improvement (road or plowed fields)
+     * outside of colonies and water tiles.
+     */
+    static bool canPillage(
+        const GameState& state,
+        int x, int y
+    );
+
+    /**
+     * Strip road or plowed improvement from unit's current tile, consuming remaining moves.
+     */
+    static bool executePillage(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int unitIndex
     );
 
     /**

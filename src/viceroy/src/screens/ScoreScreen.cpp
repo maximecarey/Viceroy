@@ -9,10 +9,12 @@ namespace Viceroy {
 
 ScoreScreen::ScoreScreen(
     const GameState& gameState,
-    const Colonize::GameData* gameData
+    const Colonize::GameData* gameData,
+    std::function<void()> onDismiss
 )
     : _gameState(gameState)
-    , _gameData(gameData) {}
+    , _gameData(gameData)
+    , _onDismiss(std::move(onDismiss)) {}
 
 std::string ScoreScreen::getLabel(size_t index, const std::string& fallback) const {
     if (getLabelManager()) {
@@ -38,12 +40,21 @@ void ScoreScreen::onEnter() {
 }
 
 ScreenResult ScoreScreen::handleEvent(const SDL_Event& event) {
+    bool dismiss = false;
     if (event.type == SDL_KEYDOWN) {
         SDL_Keycode key = event.key.keysym.sym;
         if (key == SDLK_ESCAPE || key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE || key == SDLK_F10) {
-            return ScreenResult::PopScreen;
+            dismiss = true;
         }
     } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        dismiss = true;
+    }
+    if (dismiss) {
+        if (_onDismiss) {
+            auto cb = std::move(_onDismiss);
+            cb();
+            return ScreenResult::Continue;
+        }
         return ScreenResult::PopScreen;
     }
     return ScreenResult::Continue;
@@ -54,7 +65,7 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
 
     const SDL_Color brightYellow = getColor(PaletteIndex::BrightYellow);
     const SDL_Color textGreen = getColor(PaletteIndex::TextGreen);
-    const SDL_Color trackBg = getColor(PaletteIndex::Black);
+    const SDL_Color trackBg = getColor(PaletteIndex::BrownSelection);
 
     const auto humanNation = _gameState.getHumanNation();
     const int natIdx = static_cast<int>(humanNation);
@@ -182,36 +193,57 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
     std::string congressLabel = nationality + " " + getLabel(134, "Continental Congress") + ": +" + std::to_string(congressScore);
     drawTextVirtual(congressLabel, 14, nextSectionY, textGreen, FontType::Normal, TextAlign::Left);
 
-    // 4-column Founding Fathers layout
+    // 4-column Founding Fathers layout (Normal font matching DOS Screenshot #1)
     int fRowY = nextSectionY + 11;
-    const int colWidth = 72;
+    const int colWidth = 80;
     for (size_t fIdx = 0; fIdx < fatherNames.size(); ++fIdx) {
         int col = static_cast<int>(fIdx % 4);
         int row = static_cast<int>(fIdx / 4);
-        drawTextVirtual(fatherNames[fIdx], 14 + col * colWidth, fRowY + row * 10, textGreen, FontType::Tiny, TextAlign::Left);
+        drawTextVirtual(fatherNames[fIdx], 10 + col * colWidth, fRowY + row * 10, textGreen, FontType::Normal, TextAlign::Left);
     }
 
-    // 5. Treasury, Rebel Sentiment, Total Score
+    // 5. Treasury, Rebel Sentiment, Burned Villages, Independence Bonus, Total Score
     int treasury = _gameState.getGold(humanNation);
     int treasuryScore = treasury / 1000;
     int rebelSentiment = _gameState.calculateRebelSentiment(humanNation);
+    int burned = _gameState.getVillagesBurned(humanNation);
+    int burnedPenalty = (diff + 1) * burned;
+    bool wonIndep = _gameState.isRevolutionVictory();
+    int indepOrder = _gameState.getIndependenceOrder(humanNation);
+    int earlyBonus = (wonIndep && year < 1780) ? ((1780 - year) * 2) : 0;
     int finalScore = _gameData ? _gameState.calculateFinalScore(humanNation, *_gameData)
-                               : (popScore + congressScore + treasuryScore + rebelSentiment);
+                               : std::max(0, popScore + congressScore + treasuryScore + rebelSentiment - burnedPenalty);
 
-    int bottomTextY = 148;
-    std::string goldLabel = getLabel(59, "Gold") + ": (" + std::to_string(treasury) + "g) +" + std::to_string(treasuryScore);
+    int bottomTextY = wonIndep ? 142 : 148;
+    std::string goldLabel = getLabel(59, "Gold") + ": (" + std::to_string(treasury) + "$) +" + std::to_string(treasuryScore);
     std::string rebelLabel = getLabel(69, "Rebel") + " " + getLabel(71, "Sentiment") + ": +" + std::to_string(rebelSentiment);
     std::string totalScoreLabel = getLabel(121, "Total Score") + ": " + std::to_string(finalScore);
 
-    drawTextVirtual(goldLabel, 14, bottomTextY, brightYellow, FontType::Normal, TextAlign::Left);
-    drawTextVirtual(rebelLabel, 14, bottomTextY + 10, brightYellow, FontType::Normal, TextAlign::Left);
-    drawTextVirtual(totalScoreLabel, 14, bottomTextY + 20, brightYellow, FontType::Normal, TextAlign::Left);
+    drawTextVirtual(goldLabel, 14, bottomTextY, textGreen, FontType::Normal, TextAlign::Left);
+    drawTextVirtual(rebelLabel, 14, bottomTextY + 10, textGreen, FontType::Normal, TextAlign::Left);
+
+    if (burned > 0) {
+        std::string burnedLabel = std::to_string(burned) + " " + getLabel(117, "Villages Burned") + ": -" + std::to_string(burnedPenalty);
+        drawTextVirtual(burnedLabel, 165, bottomTextY, textGreen, FontType::Normal, TextAlign::Left);
+    }
+    if (wonIndep && earlyBonus > 0) {
+        std::string earlyLabel = getLabel(116, "Independence") + " (" + dateStr + "): +" + std::to_string(earlyBonus);
+        drawTextVirtual(earlyLabel, 165, bottomTextY + 10, textGreen, FontType::Normal, TextAlign::Left);
+    }
+
+    int totalY = bottomTextY + 20;
+    if (wonIndep) {
+        std::string indepBonusLabel = getLabel(116, "Independence") + ": +" + std::to_string(100 >> indepOrder) + "%";
+        drawTextVirtual(indepBonusLabel, 14, totalY, textGreen, FontType::Normal, TextAlign::Left);
+        totalY += 10;
+    }
+    drawTextVirtual(totalScoreLabel, 14, totalY, brightYellow, FontType::Normal, TextAlign::Left);
 
     // 6. Score Progress Bar at the bottom
     SDL_Rect trackRect{ 34, 185, 252, 9 };
     drawFilledRect(trackRect, trackBg, true);
 
-    int fillW = std::clamp((finalScore * 250) / 1000, 0, 250);
+    int fillW = std::clamp(finalScore / 4, 0, 250);
     if (fillW > 0) {
         SDL_Rect fillRect{ 35, 186, fillW, 7 };
         drawFilledRect(fillRect, textGreen, true);

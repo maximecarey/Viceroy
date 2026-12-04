@@ -412,6 +412,65 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
       _screen.drawStrokedRect(selRect, rectColor, 1, true);
     }
   }
+
+  // 8. Optional building labels (ColonyReportOptions::labelsOnBuildings)
+  if (_screen._gameState && _screen._gameState->isColonyLabelsOnBuildingsEnabled()) {
+    const SDL_Color whiteCol = _screen.getColor(PaletteIndex::White);
+    const auto *gd = _screen.getGameData().get();
+    auto drawBldgLabel = [&](int projIdx, int x, int y) {
+      std::string name = Colony::getProjectName(projIdx, gd);
+      if (!name.empty() && name != "Nothing") {
+        _screen.drawTextVirtual(renderer, name, x, y, whiteCol, FontType::Tiny,
+                                TextAlign::Left);
+      }
+    };
+    auto tierIdx = [](int base, uint8_t flags, int maxTier) {
+      int t = (flags >= 4) ? 2 : ((flags >= 2) ? 1 : 0);
+      return base + std::min(t, maxTier);
+    };
+    if (colony.buildings.townHall > 0)
+      drawBldgLabel(9, layout.townHall.x, layout.townHall.y);
+    if (colony.buildings.carpentersShop > 0)
+      drawBldgLabel(tierIdx(35, colony.buildings.carpentersShop, 1),
+                    layout.carpentersShop.x, layout.carpentersShop.y);
+    if (colony.buildings.church > 0)
+      drawBldgLabel(tierIdx(37, colony.buildings.church, 1),
+                    layout.church.x, layout.church.y);
+    if (colony.buildings.docks > 0)
+      drawBldgLabel(tierIdx(6, colony.buildings.docks, 2),
+                    layout.docks.x, layout.docks.y);
+    if (colony.buildings.armory > 0)
+      drawBldgLabel(tierIdx(3, colony.buildings.armory, 2),
+                    layout.armory.x, layout.armory.y);
+    if (colony.buildings.warehouse > 0)
+      drawBldgLabel((colony.buildings.warehouse >= 2) ? 16 : 15,
+                    layout.warehouse.x, layout.warehouse.y);
+    if (colony.buildings.stables > 0)
+      drawBldgLabel(17, layout.stables.x, layout.stables.y);
+    if (colony.buildings.schoolhouse > 0)
+      drawBldgLabel(tierIdx(12, colony.buildings.schoolhouse, 2),
+                    layout.schoolhouse.x, layout.schoolhouse.y);
+    if (colony.buildings.customHouse > 0)
+      drawBldgLabel(18, layout.customHouse.x, layout.customHouse.y);
+    if (colony.buildings.printingPress > 0)
+      drawBldgLabel((colony.buildings.printingPress >= 2) ? 20 : 19,
+                    layout.printingPress.x, layout.printingPress.y);
+    if (colony.buildings.weaversHouse > 0)
+      drawBldgLabel(tierIdx(21, colony.buildings.weaversHouse, 2),
+                    layout.weaversHouse.x, layout.weaversHouse.y);
+    if (colony.buildings.tobacconistsHouse > 0)
+      drawBldgLabel(tierIdx(24, colony.buildings.tobacconistsHouse, 2),
+                    layout.tobacconistsHouse.x, layout.tobacconistsHouse.y);
+    if (colony.buildings.rumDistillersHouse > 0)
+      drawBldgLabel(tierIdx(27, colony.buildings.rumDistillersHouse, 2),
+                    layout.rumDistillersHouse.x, layout.rumDistillersHouse.y);
+    if (colony.buildings.furTradersHouse > 0)
+      drawBldgLabel(tierIdx(32, colony.buildings.furTradersHouse, 2),
+                    layout.furTradersHouse.x, layout.furTradersHouse.y);
+    if (colony.buildings.blacksmithsHouse > 0)
+      drawBldgLabel(tierIdx(39, colony.buildings.blacksmithsHouse, 2),
+                    layout.blacksmithsHouse.x, layout.blacksmithsHouse.y);
+  }
 }
 
 } // namespace Viceroy

@@ -830,7 +830,7 @@ void ClassicDiplomacyStrategy::evaluateKingsForeignWars(AIContext& ctx) const {
         ctx.state.setGold(hEnum, ctx.state.getGold(hEnum) + static_cast<uint32_t>(goldGrant));
 
         // Deliver royal veteran soldiers to human's Europe dock
-        for (int s = 0; s < veteranCount && ctx.state.getUnits().size() < ctx.state.getMaxUnits(); ++s) {
+        for (int s = 0; s < veteranCount && ctx.state.canCreateUnit(); ++s) {
             Colonize::UnitData vet{};
             vet.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
             vet.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);

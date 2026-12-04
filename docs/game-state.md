@@ -136,20 +136,25 @@ Core game progression and settings.
 | `showForeignMoves` | 14 | Show other European moves |
 | `showIndianMoves` | 15 | Show Indian moves |
 
-#### ColonyReportOptions Bitfield
+#### ColonyReportOptions Bitfield (8 `report*` flags default to `1` on new game/construction)
 
 | Flag | Description |
 |------|-------------|
-| `labelsOnCargoAndTerrain` | Show labels on map |
-| `labelsOnBuildings` | Show building labels |
-| `reportNewCargosAvailable` | Report new cargo |
-| `reportInefficientGovernment` | Report government issues |
-| `reportToolsNeededForProduction` | Report tool shortages |
-| `reportRawMaterialsShortages` | Report material shortages |
-| `reportFoodShortages` | Report food issues |
-| `reportWhenColonistsTrained` | Report training completion |
-| `reportSonsOfLibertyMembership` | Report liberty status |
-| `reportRebelMajorities` | Report rebel majority |
+| `labelsOnCargoAndTerrain` | Show cargo abbreviations & terrain yield numbers in `ColonyScreen` |
+| `labelsOnBuildings` | Show building labels in `ColonyLotWidget` |
+| `reportNewCargosAvailable` | Report new cargo ready (`@CARGOREADY0..2`) |
+| `reportInefficientGovernment` | Report Tory inefficiency (`@INEFFICIENT` / `@EFFICIENT`) |
+| `reportToolsNeededForProduction` | Report tool shortages (`@NEEDTOOLS` / `@NEEDTOOLS0`) |
+| `reportRawMaterialsShortages` | Report indoor artisan raw material shortages (`@LUMBER`..`@TOOLS`) |
+| `reportFoodShortages` | Report food shortages / starvation (`@FOODLOW`, `@STARVE1`, `@VANISH`) |
+| `reportWhenColonistsTrained` | Report school graduation (`@TRAINPROFESSION`, `@TRAININDENTURED`) |
+| `reportSonsOfLibertyMembership` | Report Sons of Liberty changes (`@SONSUP`, `@SONSDOWN`) |
+| `reportRebelMajorities` | Report rebel/Tory majority flips (`@REBELMAJORITY`, `@REBELUNANIMOUS`, `@TORYMAJORITY`, `@TORYMINORITY`) |
+
+> **Runtime Engine Extensions & Bitfield Helpers (`GameState`):**
+> - **Optional Classic Limits:** `GameState::_enforceClassicLimits` (hardcoded `true` for 1.0) controls whether `canCreateUnit()` (300) and `canCreateColony()` (100) caps apply; disabling it permits unlimited units and colonies.
+> - **Tutorial Hints:** `GameState::isTutorialShown(int id)` / `setTutorialShown(int id)` map `@TUTORIAL1..19` across `tut2.nr1..nr4`, `tut3.nr5..nr12`, `tut1.nr13..nr17`, `tut1.unk7` (18), and `tut1.nr19`.
+> - **REF Colony Occupation:** `UnitActionSystem::isRefOccupiedColony` identifies colonies controlled by `SaveGameHeader::kingRefNation` (`col.nation == kingRefNation`) during the War of Independence (`@LOSING1..3`). `ColonyData::statusFlags & 0x40` (`kColonyFlagCoastalPort`) marks coastal settlements founded on ocean access.
 
 #### EventFlags (Woodcut Events Shown)
 
@@ -548,7 +553,7 @@ Each colony tracks buildings, population, and production.
 | `name` | char[24] | Colony name |
 | `nation` | uint8_t | Owning nation (0-3) |
 | `layoutIndex` | uint8_t | Settlement building visual layout index (`196 (0xC4)` = Layout 0 [Isabella], `216 (0xD8)` = Layout 1 [Recife], `16 (0x10)` = Layout 2 [Trois-Rivières]) |
-| `statusFlags` | uint8_t | Settlement flags (`0x80` flash CHANGE button, `0x02`/`0x04` SoL production bonus overrides) |
+| `statusFlags` | uint8_t | Settlement flags (`0x02` SoL 100%, `0x04` SoL >=50%, `0x08` Tory inefficiency, `0x40` coastal port, `0x80` flash CHANGE button) |
 | `population` | uint8_t | Number of colonists |
 | `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Student, 19=Grass) |
 | `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
@@ -1046,6 +1051,22 @@ When `createNewGame()` is called:
 7. **Tribes**: Generated based on map (placeholder: none)
 
 8. **Trade Routes**: Empty
+
+### 12. Hall of Fame (`HALLFAME.DAT`, 210 bytes) & Autosave Slots
+
+- **`HALLFAME.DAT` (5 entries × 42 bytes = 210 bytes, `HallOfFameEntry`):**
+  - `+0x00` `char name[24]`
+  - `+0x18` `int16_t nation` (`0..3`, `-1` = empty)
+  - `+0x1A` `int16_t inRevolution` (`1` = independence declared)
+  - `+0x1C` `int16_t wonIndependence` (`1` = War of Independence won)
+  - `+0x1E` `int16_t year`
+  - `+0x20` `int16_t season` (`0` = Spring, `1` = Autumn)
+  - `+0x22` `int16_t difficulty` (`0..4`, `-1` = empty)
+  - `+0x24` `int16_t score` (`-1` = empty)
+  - `+0x26` `int16_t ratingPercent` (`-1` = empty)
+  - `+0x28` `int16_t rankIndex` (`0..23` `@SCORE` index, `-1` = unranked at 0% / empty)
+  - Entries sort descending by **`ratingPercent`** (ties keep existing entries ahead).
+- **Autosave Cadence (`VICEROY.EXE 0x05638`):** When `GameOptions::autosave` is enabled, `GameScreen::endTurn()` writes `COLONY08.SAV` on decade Springs (`year % 10 == 0 && !autumn && turn > 2`) and `COLONY09.SAV` on all other turns.
 
 ---
 

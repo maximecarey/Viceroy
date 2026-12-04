@@ -2,10 +2,15 @@
 
 #include "Screen.h"
 #include "AnimationCompositor.h"
-#include <string>
 #include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace Viceroy {
+
+class Dialog;
 
 /**
  * Reason / Context for King audience.
@@ -15,22 +20,24 @@ enum class KingAudienceType {
     TeaPartyBoycott,    // Player threw tea in harbor; King is angry and institutes boycott
     TroopMobilization,  // King sends Expeditionary Force reinforcements
     WarDeclaration,     // European War declared
-    RoyalPraise         // Positive congratulatory message
+    RoyalPraise,        // Positive congratulatory message (@KINGVICTORY / @KINGMERCY)
+    RoyalGrant,         // Royal Treasury grant (@KINGFUND)
+    RoyalFrigate        // Free Royal Frigate offer (@KINGFRIGATE)
 };
 
 /**
  * Royal audience screen displaying the throne room (KINGLSS1.PIK),
  * animated King portrait/reaction (KING.SS, KINGLOSE.SS, KINGWIN.SS),
- * and royal decree dialog options.
+ * and a data-driven GAME.TXT decree dialog rendered via DialogRenderer.
  */
 class KingAudienceScreen : public Screen {
 public:
     KingAudienceScreen(KingAudienceType type,
-                       int nationIndex = 0,
-                       int taxHikePercent = 0,
-                       std::string cargoName = "",
-                       std::function<void(bool accepted)> onDecision = nullptr);
-    
+                       std::string dialogName = "KINGTAX",
+                       std::unordered_map<std::string, std::string> placeholders = {},
+                       std::vector<std::string> extraOptions = {},
+                       std::function<void(int optionIndex)> onDecision = nullptr);
+
     void onEnter() override;
     void onExit() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
@@ -39,17 +46,17 @@ public:
 
 private:
     void initKingAnimation();
+    void initDialog();
+    void finishDecision(int optionIndex);
 
     KingAudienceType _type;
-    int _nationIndex;
-    int _taxHikePercent;
-    std::string _cargoName;
-    std::function<void(bool accepted)> _onDecision;
-    
+    std::string _dialogName;
+    std::unordered_map<std::string, std::string> _placeholders;
+    std::vector<std::string> _extraOptions;
+    std::function<void(int optionIndex)> _onDecision;
+
     AnimationCompositor _compositor;
-    
-    int _selectedOption = 0; // 0 = Accept, 1 = Refuse
-    bool _hasChoice = false;
+    std::unique_ptr<Dialog> _dialog;
     bool _isDismissed = false;
 };
 

@@ -233,6 +233,14 @@ GameState::GameState() {
         _nations[i].nextFoundingFather = -1;
         _nations[i].crossesNeeded = 10;
     }
+    _header.colonyReportOptions.reportWhenColonistsTrained = 1;
+    _header.colonyReportOptions.reportFoodShortages = 1;
+    _header.colonyReportOptions.reportRawMaterialsShortages = 1;
+    _header.colonyReportOptions.reportToolsNeededForProduction = 1;
+    _header.colonyReportOptions.reportInefficientGovernment = 1;
+    _header.colonyReportOptions.reportNewCargosAvailable = 1;
+    _header.colonyReportOptions.reportSonsOfLibertyMembership = 1;
+    _header.colonyReportOptions.reportRebelMajorities = 1;
 }
 
 std::unique_ptr<GameState> GameState::createNewGame(
@@ -741,8 +749,7 @@ Colonize::UnitData* GameState::getUnit(int index) {
 }
 
 int GameState::addUnit(const Colonize::UnitData& unit) {
-    const size_t limit = std::min<size_t>(_maxUnits, Colonize::MAX_UNITS);
-    if (_units.size() >= limit) {
+    if (!canCreateUnit()) {
         return -1;
     }
     _units.push_back(unit);
@@ -859,8 +866,7 @@ Colonize::TribeData* GameState::getTribeAt(int x, int y) {
 }
 
 int GameState::addColony(const Colonize::ColonyData& colony) {
-    const size_t limit = std::min<size_t>(_maxColonies, Colonize::MAX_COLONIES);
-    if (_colonies.size() >= limit) {
+    if (!canCreateColony()) {
         return -1;
     }
     _colonies.push_back(colony);
@@ -965,8 +971,14 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     _header.gameOptions.showIndianMoves = 1;
     
     // Default colony report options
+    _header.colonyReportOptions.reportWhenColonistsTrained = 1;
     _header.colonyReportOptions.reportFoodShortages = 1;
     _header.colonyReportOptions.reportRawMaterialsShortages = 1;
+    _header.colonyReportOptions.reportToolsNeededForProduction = 1;
+    _header.colonyReportOptions.reportInefficientGovernment = 1;
+    _header.colonyReportOptions.reportNewCargosAvailable = 1;
+    _header.colonyReportOptions.reportSonsOfLibertyMembership = 1;
+    _header.colonyReportOptions.reportRebelMajorities = 1;
 
     // Baseline Royal Expeditionary Force scaled by difficulty (VICEROY.EXE:0x74dd1..0x74e06)
     // DOS SaveGameHeader slot order: [0]=Regulars, [1]=Cavalry, [2]=Man-O-War, [3]=Artillery
@@ -1078,6 +1090,17 @@ int GameState::calculateRebelSentiment(Colonize::Nation nation) const {
     return (totalPop > 0) ? std::clamp((totalRebels * 100) / totalPop, 0, 100) : 0;
 }
 
+int GameState::getIndependenceOrder(Colonize::Nation nation) const {
+    const int natIdx = static_cast<int>(nation);
+    int order = 0;
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        if (n != natIdx && (getNation(n).nationFlags & Colonize::kNationFlagIndependent) != 0) {
+            order++;
+        }
+    }
+    return std::clamp(order, 0, 3);
+}
+
 int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::GameData& /*gameData*/) const {
     const int natIdx = static_cast<int>(nation);
     int popScore = 0;
@@ -1135,34 +1158,57 @@ int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::Game
     int burnedPenalty = (diff + 1) * getVillagesBurned(nation);
 
     int baseScore = popScore + congressScore + treasuryScore + rebelScore - burnedPenalty;
-    if (baseScore < 0) baseScore = 0;
 
-    // 7. Revolution Bonus: Double score (x2.0) if achieved independence
-    float revMultiplier = 1.0f;
-    if (isIndependenceSigned() || isRevolutionVictory()) {
-        revMultiplier = 2.0f;
-    }
-
-    // Post-intervention bells: +1 point each
-    int postInterventionBells = getPostInterventionBells();
-
-    // Early declaration bonus (before 1780: +2 points per year)
+    // 7. Early victory bonus (before 1780: +2 points per year, DOS 0x3A435)
     int earlyBonus = 0;
-    if (isIndependenceSigned() && _header.year < 1780) {
+    if (isRevolutionVictory() && _header.year < 1780) {
         earlyBonus = (1780 - _header.year) * 2;
     }
 
-    // Difficulty multiplier: Discoverer 1.0, Explorer 1.25, Conquistador 1.5, Governor 1.75, Viceroy 2.0
-    float diffMult = 1.0f + (diff * 0.25f);
+    // 8. Post-declaration liberty bells bonus (DOS 0x3A544): +1 per 100 bells, max 100
+    int bellBonus = isIndependenceSigned() ? std::min(100, getPostInterventionBells() / 100) : 0;
 
-    int finalScore = static_cast<int>(std::round((baseScore * revMultiplier + postInterventionBells + earlyBonus) * diffMult));
-    return std::max(0, finalScore);
+    int total = std::max(0, baseScore + earlyBonus + bellBonus);
+
+    // 9. Revolution Bonus (DOS 0x3A6F4): (8 + (8 >> independenceOrder)) / 8
+    // Difficulty does NOT multiply Total Score; it applies in calculateColonizationRating.
+    if (isRevolutionVictory()) {
+        int independenceOrder = getIndependenceOrder(nation);
+        int bonusEighths = 8 >> independenceOrder;
+        total = (total * (8 + bonusEighths)) / 8;
+    }
+
+    return std::max(0, total);
 }
 
-int GameState::calculateEpitaphRank(int score) const {
-    // 24 ranks (0..23). Rating percentage typically 0..150%+, clamp score / 45 to 0..23
-    int rank = score / 45;
-    return std::clamp(rank, 0, 23);
+int GameState::calculateColonizationRating(int score, Colonize::Difficulty difficulty) {
+    if (score <= 0) {
+        return 0;
+    }
+    int d = std::clamp(static_cast<int>(difficulty), 0, 4);
+    int mult = d + 4 + (d >= 3 ? 1 : 0) + (d >= 4 ? 1 : 0); // [4, 5, 6, 8, 10]
+    int doubled = (mult * score) / 100;
+    return doubled / 2;
+}
+
+int GameState::calculateEpitaphRank(int score, Colonize::Difficulty difficulty) {
+    if (score <= 0) {
+        return -1;
+    }
+    int d = std::clamp(static_cast<int>(difficulty), 0, 4);
+    int mult = d + 4 + (d >= 3 ? 1 : 0) + (d >= 4 ? 1 : 0); // [4, 5, 6, 8, 10]
+    int doubled = (mult * score) / 100;
+    int rank = -1;
+    for (int i = 1; i <= 24; ++i) {
+        if ((i * i) / 3 < doubled) {
+            rank = i - 1;
+        }
+    }
+    return std::clamp(rank, -1, 23);
+}
+
+int GameState::calculateEpitaphRank(int score) {
+    return std::clamp(calculateEpitaphRank(score, Colonize::Difficulty::Discoverer), 0, 23);
 }
 
 void GameState::recomputeTailConnectivity() {
@@ -1702,6 +1748,57 @@ void GameState::syncDosMapFlags() {
             _units[order[i]].transportChain.prevUnitIdx = prv;
             _units[order[i]].transportChain.nextUnitIdx = nxt;
         }
+    }
+}
+
+bool GameState::isTutorialShown(int tutorialId) const {
+    switch (tutorialId) {
+        case 1: return _header.tut2.nr1 != 0;
+        case 2: return _header.tut2.nr2 != 0;
+        case 3: return _header.tut2.nr3 != 0;
+        case 4: return _header.tut2.nr4 != 0;
+        case 5: return _header.tut3.nr5 != 0;
+        case 6: return _header.tut3.nr6 != 0;
+        case 7: return _header.tut3.nr7 != 0;
+        case 8: return _header.tut3.nr8 != 0;
+        case 9: return _header.tut3.nr9 != 0;
+        case 10: return _header.tut3.nr10 != 0;
+        case 11: return _header.tut3.nr11 != 0;
+        case 12: return _header.tut3.nr12 != 0;
+        case 13: return _header.tut1.nr13 != 0;
+        case 14: return _header.tut1.nr14 != 0;
+        case 15: return _header.tut1.nr15 != 0;
+        case 16: return _header.tut1.nr16 != 0;
+        case 17: return _header.tut1.nr17 != 0;
+        case 18: return _header.tut1.unk7 != 0;
+        case 19: return _header.tut1.nr19 != 0;
+        default: return true;
+    }
+}
+
+void GameState::setTutorialShown(int tutorialId, bool shown) {
+    const uint8_t v = shown ? 1 : 0;
+    switch (tutorialId) {
+        case 1: _header.tut2.nr1 = v; break;
+        case 2: _header.tut2.nr2 = v; break;
+        case 3: _header.tut2.nr3 = v; break;
+        case 4: _header.tut2.nr4 = v; break;
+        case 5: _header.tut3.nr5 = v; break;
+        case 6: _header.tut3.nr6 = v; break;
+        case 7: _header.tut3.nr7 = v; break;
+        case 8: _header.tut3.nr8 = v; break;
+        case 9: _header.tut3.nr9 = v; break;
+        case 10: _header.tut3.nr10 = v; break;
+        case 11: _header.tut3.nr11 = v; break;
+        case 12: _header.tut3.nr12 = v; break;
+        case 13: _header.tut1.nr13 = v; break;
+        case 14: _header.tut1.nr14 = v; break;
+        case 15: _header.tut1.nr15 = v; break;
+        case 16: _header.tut1.nr16 = v; break;
+        case 17: _header.tut1.nr17 = v; break;
+        case 18: _header.tut1.unk7 = v; break;
+        case 19: _header.tut1.nr19 = v; break;
+        default: break;
     }
 }
 

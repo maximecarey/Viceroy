@@ -132,7 +132,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
       growth -= 20;
       if (v.population < popCap) {
         ++v.population;
-      } else if (ctx.state.getUnits().size() < ctx.state.getMaxUnits()) {
+      } else if (ctx.state.canCreateUnit()) {
         Colonize::UnitData spawned{};
         spawned.x = v.x;
         spawned.y = v.y;

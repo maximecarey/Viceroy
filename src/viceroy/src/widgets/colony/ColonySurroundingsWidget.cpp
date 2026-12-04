@@ -100,6 +100,9 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
     }
 
     // 2. Render center tile production yields using exact MS-DOS layout (0x2652e..0x2657a)
+    const bool showLabelsOrNumbers =
+        _screen.isAlwaysShowingNumbers() ||
+        (_screen._gameState && _screen._gameState->isColonyLabelsOnCargoAndTerrainEnabled());
     auto centerYields = colonyModel.calculateCenterTileYield();
     for (size_t i = 0; i < centerYields.size(); ++i) {
       int yieldCount = centerYields[i].count;
@@ -108,7 +111,7 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
         const int drawY = (i == 0) ? py : (py + 13);
         _screen.drawDosResourceIcons(renderer, "ICONS.SS", yieldSprite,
                                      yieldCount, px, drawY, 24, 16,
-                                     _screen.isAlwaysShowingNumbers(), scaleX,
+                                     showLabelsOrNumbers, scaleX,
                                      scaleY);
       }
     }
@@ -116,6 +119,9 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
 
   // Pass 3: Surrounding worked tiles (workers, and resource icons/numbers drawn
   // AFTER the colony is drawn)
+  const bool showSurroundingNumbers =
+      _screen.isAlwaysShowingNumbers() ||
+      (_screen._gameState && _screen._gameState->isColonyLabelsOnCargoAndTerrainEnabled());
   for (int dy = -1; dy <= 1; ++dy) {
     for (int dx = -1; dx <= 1; ++dx) {
       if (dx == 0 && dy == 0)
@@ -137,7 +143,7 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
           const int centerWidth = (yieldCount <= 2) ? 24 : 16;
           _screen.drawDosResourceIcons(renderer, "ICONS.SS", yieldSprite,
                                        yieldCount, px, py, 24, centerWidth,
-                                       _screen.isAlwaysShowingNumbers(), scaleX,
+                                       showSurroundingNumbers, scaleX,
                                        scaleY);
         }
 

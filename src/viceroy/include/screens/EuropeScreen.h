@@ -73,6 +73,7 @@ public:
     void selectCargoBin(int binIndex) { _selectedCargoBin = binIndex; }
 
     // Dialog openers
+    void openTooManyUnitsDialog();
     void openRecruitDialog();
     void openPurchaseDialog();
     void openTrainDialog();

@@ -56,6 +56,7 @@ add_library(viceroy_lib STATIC
     src/widgets/colony/ColonySurroundingsWidget.cpp
     src/widgets/colony/ColonyMiddleSectionWidget.cpp
     src/managers/AssetManager.cpp
+    src/managers/MusicScheduler.cpp
     src/managers/SoundManager.cpp
     src/rendering/LabelManager.cpp
     src/rendering/RenderUtils.cpp
@@ -68,7 +69,9 @@ add_library(viceroy_lib STATIC
     src/rendering/TextCache.cpp
     src/Screen.cpp
     src/screens/MainMenuScreen.cpp
+    src/screens/HallOfFameScreen.cpp
     src/screens/LoadGameScreen.cpp
+    src/game/HallOfFame.cpp
     src/game/SaveGameLoader.cpp
     src/game/SaveSlotEnumerator.cpp
     src/game/GameState.cpp
@@ -86,6 +89,7 @@ add_library(viceroy_lib STATIC
     src/screens/ForeignAffairsScreen.cpp
     src/screens/IndianAdviserScreen.cpp
     src/screens/ScoreScreen.cpp
+    src/screens/RankScreen.cpp
     src/screens/ColonizopediaScreen.cpp
     src/screens/StaticBackgroundScreen.cpp
     src/screens/StubScreen.cpp

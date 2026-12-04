@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Viceroy::AI {
@@ -164,7 +165,7 @@ private:
     bool isLocalTurn() const;
     SDL_Point getFocusTile() const;
     void openDialogByName(const std::string& dialogName);
-    void pushStubScreen(const std::string& title);
+    void openCheatToolsMenu(ActionId id);
     void dispatch(const Action& action);
     void reduce(const Action& action);
     void updateMenuItemState();
@@ -230,6 +231,19 @@ private:
         }
     };
 
+    struct CombatAnimationState {
+        bool active = false;
+        int attackerUnitIndex = -1;
+        int fromX = 0;
+        int fromY = 0;
+        int toX = 0;
+        int toY = 0;
+        float elapsed = 0.0f;
+        float duration = 0.30f;
+        std::optional<CombatResult> pendingResult;
+    };
+    CombatAnimationState _combatAnim;
+
     void startUnitMoveAnimation(int unitIndex, int fromX, int fromY, int toX, int toY,
                                 const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
                                 int gotoTargetX = -1, int gotoTargetY = -1,
@@ -265,6 +279,8 @@ private:
     void presentEstablishMissionDialog(int unitIndex, int villageIndex);
     void presentDenounceHeresyDialog(int unitIndex, int villageIndex);
     void presentTradeDialog(int unitIndex, int villageIndex);
+    void presentTradeHoldDialog(int unitIndex, int villageIndex, uint8_t cargoType, int amount);
+    void presentBuyFromVillageDialog(int unitIndex, int villageIndex);
     void presentDemandTributeDialog(int unitIndex, int villageIndex);
     void presentInciteIndiansDialog(int unitIndex, int villageIndex);
     void promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex);
@@ -274,8 +290,15 @@ private:
     void executeCombatEncounter(int activeUnit, int targetX, int targetY, const CombatIntent& intent);
     void promptCombatAnalysisDialog(int activeUnit, int targetX, int targetY, const CombatOdds& odds, const CombatIntent& intent);
     void promptPickCargoDialog(const CombatResult& result);
+    void resolveAndAnimateCombat(int attackerUnitIndex, int targetX, int targetY, const CombatOdds& odds);
+    void startCombatAnimation(int attackerUnitIndex, int fromX, int fromY, int targetX, int targetY, const CombatResult& result);
     void presentCombatResultDialog(const CombatResult& result);
     void renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog& dialog);
+    void presentEndgameScoreAndExit(bool wonIndependence, bool allowContinue);
+    void triggerTutorialHint(
+        int tutorialId,
+        const std::unordered_map<std::string, std::string>& placeholders = {});
+    void checkContextualTutorials(int activeUnitIndex);
 
 
     std::unique_ptr<GameState> _gameState;

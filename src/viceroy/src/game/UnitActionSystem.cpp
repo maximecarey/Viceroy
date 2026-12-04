@@ -125,6 +125,14 @@ bool UnitActionSystem::isREFUnit(
     return false;
 }
 
+bool UnitActionSystem::isRefOccupiedColony(
+    const GameState& state,
+    const Colonize::ColonyData& colony
+) {
+    return state.isRevolution() && state.getHeader().kingRefNation >= 0 &&
+           static_cast<int>(colony.nation) == state.getHeader().kingRefNation;
+}
+
 bool UnitActionSystem::isUnitMovable(
     const GameState& state,
     int unitIndex
@@ -515,7 +523,7 @@ UnitActionSystem::FoundColonyCheckResult UnitActionSystem::checkColonyFoundingEl
     }
 
     // Check max colony limit
-    if (state.getColonies().size() >= state.getMaxColonies()) {
+    if (!state.canCreateColony()) {
         result.status = FoundColonyStatus::MaxColoniesReached;
         return result;
     }
@@ -610,11 +618,55 @@ int UnitActionSystem::executeFoundColony(
     t2.full = (t2.full & 0x0F) | (static_cast<uint8_t>(nation) << 4);
     state.setTile(2, x, y, t2);
 
+    if (isCoastalTile(state, x, y)) {
+        col.statusFlags |= Colony::kColonyFlagCoastalPort;
+    }
+
     // Automatically assign founding colonist to a role in the colony
     Colony::autoAssignFoundingCitizen(col, state, state.getGameData());
 
     int newIdx = state.addColony(col);
     return newIdx;
+}
+
+bool UnitActionSystem::canPillage(const GameState& state, int x, int y) {
+    if (x < 0 || x >= state.getMapWidth() || y < 0 || y >= state.getMapHeight()) {
+        return false;
+    }
+    if (MovementSystem::isWaterTile(state, x, y)) {
+        return false;
+    }
+    for (const auto& col : state.getColonies()) {
+        if (col.x == x && col.y == y) {
+            return false;
+        }
+    }
+    const auto t1 = state.getTile(1, x, y);
+    return (t1.full & (0x08 | 0x20 | 0x40)) != 0;
+}
+
+bool UnitActionSystem::executePillage(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int unitIndex
+) {
+    auto* u = state.getUnit(unitIndex);
+    if (!u || u->type == 0xFF || u->isInEuropeOrTransit()) {
+        return false;
+    }
+    if (!canPillage(state, u->x, u->y)) {
+        return false;
+    }
+    auto t1 = state.getTile(1, u->x, u->y);
+    if ((t1.full & (0x20 | 0x40)) != 0) {
+        t1.full &= static_cast<uint8_t>(~(0x20 | 0x40));
+    } else if ((t1.full & 0x08) != 0) {
+        t1.full &= static_cast<uint8_t>(~0x08);
+    }
+    state.setTile(1, u->x, u->y, t1);
+    const int maxSub = MovementSystem::getMaxSubPoints(gameData, *u, state);
+    u->moves = static_cast<uint8_t>(std::max(0, maxSub));
+    return true;
 }
 
 } // namespace Viceroy

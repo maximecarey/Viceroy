@@ -58,6 +58,18 @@ enum class TurnAlertKind {
     NoMoreWagons,
     TradeRouteLoop,
     TradeRouteEuropeBlocked,
+    TooManyUnits,
+    TimeScaleChange,
+    RetiringSoon,
+    MandatoryRetirement,
+    LoseNoColonies,
+    MineDepleted,
+    TreasureDelivered,
+    BrewsterRecruitChoice,
+    RoyalEvent,
+    TutorialHint,
+    SonsOfLibertyChange,
+    RawMaterialShortage,
     AIEvent
 };
 
@@ -71,6 +83,9 @@ struct TurnAlert {
     std::string placeholderString2;
     std::string placeholderString3;
     std::string placeholderString4;
+    std::string extraString0;
+    std::string extraString1;
+    std::string extraString2;
     uint32_t placeholderNumber0 = 0;
     uint32_t placeholderNumber1 = 0;
     uint32_t placeholderNumber2 = 0;
@@ -157,6 +172,62 @@ public:
     static bool isPacificOceanTile(
         const GameState& state,
         int x, int y
+    );
+
+    /**
+     * Marks a Mountain Silver Deposit tile as depleted (layer1 |= 0x04).
+     * @return True if the tile was newly depleted, false if already depleted or out of bounds.
+     */
+    static bool depleteSilverMine(
+        GameState& state,
+        int tileX, int tileY
+    );
+
+    struct RoyalPetitionOutcome {
+        std::string dialogName;
+        int taxDelta = 0;
+    };
+
+    /**
+     * Exact DOS interval between Royal Tax checks (VICEROY.EXE 0x35F73).
+     */
+    static int calculateRoyalTaxInterval(
+        int year,
+        Colonize::Difficulty difficulty,
+        bool isHuman = true
+    );
+
+    /**
+     * Exact DOS Royal Tax pressure score (VICEROY.EXE 0x36002).
+     */
+    static int calculateRoyalTaxPressure(
+        int roll1To1000,
+        uint32_t gold,
+        int rebelSentimentPct,
+        int taxRate,
+        int colonyCount,
+        int turn
+    );
+
+    /**
+     * Exact DOS Royal Grant (@KINGFUND) gold amount & tax increase (VICEROY.EXE 0x348CA).
+     */
+    static int calculateRoyalGrant(
+        uint8_t grantCount,
+        Colonize::Difficulty difficulty,
+        bool isHuman,
+        int& outTaxIncrease
+    );
+
+    /**
+     * Exact DOS Crown tax petition response (@KINGLOWER / @KINGRAISE / @KINGNOTHING, 0x3496E).
+     */
+    static RoyalPetitionOutcome evaluateRoyalTaxPetition(
+        uint8_t curTax,
+        int turn,
+        Colonize::Difficulty difficulty,
+        int rollChance = -1,
+        int rollAmount = -1
     );
 };
 

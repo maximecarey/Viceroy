@@ -1,11 +1,14 @@
 #include "Screen.h"
 #include "AssetManager.h"
 #include "RenderedTextTexture.h"
+#include "game/GameState.h"
 #include "rendering/EntityRenderer.h"
 #include "colonize/GameData.h"
 #include "colonize/Font.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <vector>
 
 namespace Viceroy {
 
@@ -858,10 +861,43 @@ void Screen::playMusic(MusicTrack track, bool loop) {
     }
 }
 
+void Screen::playEventMusic(MusicTrack track) {
+    if (_soundManager) {
+        _soundManager->playEventMusic(track);
+    }
+}
+
 void Screen::stopMusic() {
     if (_soundManager) {
         _soundManager->stopMusic();
     }
+}
+
+std::unique_ptr<Dialog> Screen::createTutorialDialog(
+    GameState& state,
+    int tutorialId,
+    const std::unordered_map<std::string, std::string>& placeholders) {
+    if (!state.isTutorialHintsEnabled() || state.isTutorialShown(tutorialId) ||
+        !_dialogManager) {
+        return nullptr;
+    }
+    const std::string key = "TUTORIAL" + std::to_string(tutorialId);
+    auto dlg = _dialogManager->createDialog(key);
+    if (!dlg) {
+        return nullptr;
+    }
+    state.setTutorialShown(tutorialId, true);
+
+    std::vector<std::pair<std::string, std::string>> sorted(
+        placeholders.begin(), placeholders.end());
+    std::sort(sorted.begin(), sorted.end(),
+              [](const auto& a, const auto& b) {
+                  return a.first.size() > b.first.size();
+              });
+    for (const auto& [k, v] : sorted) {
+        dlg->setPlaceholder(k, v);
+    }
+    return dlg;
 }
 
 void ScreenManager::configureScreen(Screen* screen) {

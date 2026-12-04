@@ -1,4 +1,5 @@
 #include "screens/MainMenuScreen.h"
+#include "screens/HallOfFameScreen.h"
 #include "screens/LoadGameScreen.h"
 #include "screens/NewGameScreen.h"
 #include "Version.h"
@@ -152,8 +153,7 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
             break;
             
         case MainMenuOption::HallOfFame:
-            std::cout << "Viewing Hall of Fame..." << std::endl;
-            // TODO: Push hall of fame screen
+            pushScreen(std::make_unique<HallOfFameScreen>());
             break;
     }
     

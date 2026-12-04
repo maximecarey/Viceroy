@@ -359,14 +359,32 @@ public:
     int calculateRebelSentiment(Colonize::Nation nation) const;
 
     /**
+     * Count other European nations that have already declared/won independence (0..3).
+     */
+    int getIndependenceOrder(Colonize::Nation nation) const;
+
+    /**
      * Calculate final game score according to official Colonization scoring rules.
      */
     int calculateFinalScore(Colonize::Nation nation, const Colonize::GameData& gameData) const;
 
     /**
-     * Determine historical/humorous epitaph rank index (0-23) from @SCORE.
+     * Calculate Colonization Rating percentage (0..100%+) from raw score and difficulty
+     * matching DOS VICEROY.EXE (0x3A84A): doubled = (mult * score) / 100, rating = doubled / 2.
      */
-    int calculateEpitaphRank(int score) const;
+    static int calculateColonizationRating(int score, Colonize::Difficulty difficulty);
+
+    /**
+     * Determine historical/humorous epitaph rank index (-1..23) from @SCORE
+     * matching DOS VICEROY.EXE (0x3A84A): largest i-1 in 0..23 where (i*i)/3 < doubled,
+     * or -1 when unranked (doubled <= 0).
+     */
+    static int calculateEpitaphRank(int score, Colonize::Difficulty difficulty);
+
+    /**
+     * Legacy overload assuming Discoverer difficulty and clamping to 0..23.
+     */
+    static int calculateEpitaphRank(int score);
     
     // ========================================================================
     // Map
@@ -593,15 +611,32 @@ public:
     bool isWoodcutEventShown(int eventIndex) const;
     void setWoodcutEventShown(int eventIndex, bool shown);
 
+    bool isTutorialShown(int tutorialId) const;
+    void setTutorialShown(int tutorialId, bool shown = true);
+
 
     // ========================================================================
     // Configurable Engine Limits (Story 2.1 & Story 12.2)
     // ========================================================================
+    bool isEnforceClassicLimitsEnabled() const { return _enforceClassicLimits; }
+    void setEnforceClassicLimitsEnabled(bool enabled) { _enforceClassicLimits = enabled; }
+
     uint32_t getMaxColonies() const { return _maxColonies; }
     void setMaxColonies(uint32_t limit) { _maxColonies = limit; }
 
     uint32_t getMaxUnits() const { return _maxUnits; }
     void setMaxUnits(uint32_t limit) { _maxUnits = limit; }
+
+    bool canCreateUnit(int count = 1) const {
+        if (!_enforceClassicLimits) {
+            return true;
+        }
+        return _units.size() + static_cast<size_t>(std::max(0, count)) <= _maxUnits;
+    }
+
+    bool canCreateColony() const {
+        return !_enforceClassicLimits || (_colonies.size() < _maxColonies);
+    }
 
 private:
     /**
@@ -639,6 +674,7 @@ private:
     std::array<Colonize::TradeRouteData, Colonize::MAX_TRADE_ROUTES> _tradeRoutes{};
     const Colonize::GameData* _gameData = nullptr;
 
+    bool _enforceClassicLimits = true;
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;

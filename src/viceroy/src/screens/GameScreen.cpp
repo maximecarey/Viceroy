@@ -7,6 +7,7 @@
 #include "game/ai/AITurnManager.h"
 #include "colonize/SpriteSheet.h"
 #include "game/CongressSystem.h"
+#include "game/HallOfFame.h"
 #include "game/UnitSelectionDialog.h"
 #include "managers/AssetManager.h"
 #include "models/Colony.h"
@@ -18,13 +19,15 @@
 #include "screens/EconomicAdviserScreen.h"
 #include "screens/EuropeScreen.h"
 #include "screens/ForeignAffairsScreen.h"
+#include "screens/HallOfFameScreen.h"
 #include "screens/IndianAdviserScreen.h"
+#include "screens/KingAudienceScreen.h"
 #include "screens/LaborAdviserScreen.h"
 #include "screens/NavalAdviserScreen.h"
+#include "screens/RankScreen.h"
 #include "screens/ReligiousAdviserScreen.h"
 #include "screens/ScoreScreen.h"
 #include "screens/StaticBackgroundScreen.h"
-#include "screens/StubScreen.h"
 #include "screens/TerrainInfoScreen.h"
 
 #include <cassert>
@@ -75,6 +78,9 @@ void GameScreen::onEnter() {
         0.0f, gameState().isWaterColorCyclingEnabled());
   }
   registerDialogCallbacks();
+  if (auto *sm = getSoundManager()) {
+    sm->syncFromGameState(gameState());
+  }
 
   // If no active unit or active unit is off-map in Europe/transit, focus the
   // first movable unit
@@ -102,6 +108,16 @@ void GameScreen::onEnter() {
   }
 
   updateMenuItemState();
+
+  if (gameState().getTurn() == 1 && getGameData()) {
+    std::string shipName;
+    if (const auto *u = gameState().getUnit(gameState().getActiveUnitIndex())) {
+      if (const auto *ut = getGameData()->getUnitByIndex(u->type)) {
+        shipName = ut->name;
+      }
+    }
+    triggerTutorialHint(1, {{"%STRING0", shipName}});
+  }
 }
 
 void GameScreen::onResume() {
@@ -301,7 +317,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       const int activeUnit = gameState().getActiveUnitIndex();
       const auto *u =
           (activeUnit >= 0) ? gameState().getUnit(activeUnit) : nullptr;
-      const bool hasActiveUnit = (u != nullptr && u->type != 0xFF);
+      const bool hasActiveUnit =
+          (u != nullptr && u->type != 0xFF) &&
+          (gameState().getHeader().viewMode == 0);
 
       if (!hasActiveUnit && _awaitingEndOfTurn &&
           _sidePanel.isPointInInfoArea(event.button.x, event.button.y)) {
@@ -445,6 +463,15 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
   auto moveActiveUnitStep = [this](int dx, int dy) -> bool {
     if (isUnitMoveAnimating()) {
       return false;
+    }
+    if (gameState().getHeader().viewMode != 0) {
+      const SDL_Point sel = _mapViewport.getSelectedTile();
+      const int nx = std::clamp(sel.x + dx, 0, gameState().getMapWidth() - 1);
+      const int ny = std::clamp(sel.y + dy, 0, gameState().getMapHeight() - 1);
+      _mapViewport.setSelectedTile(nx, ny);
+      _mapViewport.centerOnSelectedTile();
+      _mapViewport.markMapDirty();
+      return true;
     }
     const int activeUnit = gameState().getActiveUnitIndex();
     if (activeUnit >= 0 && getGameData()) {
@@ -628,6 +655,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     break;
   case SDLK_e:
     dispatch(Action::fromShortcut(ActionId::OpenEuropeScreen));
+    break;
+  case SDLK_v:
+    dispatch(Action::fromShortcut(ActionId::ViewPieces));
     break;
   case SDLK_KP_8:
     moveActiveUnitStep(0, -1);
@@ -830,7 +860,49 @@ ScreenResult GameScreen::update(float deltaTime) {
         deltaTime, gameState().isWaterColorCyclingEnabled());
   }
 
+  if (auto *sm = getSoundManager()) {
+    MusicContext ctx = MusicContext::Colonial;
+    if (gameState().isRevolution()) {
+      ctx = MusicContext::Independence;
+    } else if (_activeDialog) {
+      const std::string &dn = _activeDialog->getName();
+      if (dn == "COMBAT ANALYSIS" || dn == "DECLAREWAR" || dn == "CAPTURED") {
+        ctx = MusicContext::Military;
+      } else if (dn.rfind("VILLAGE", 0) == 0 || dn.rfind("CHIEF", 0) == 0 ||
+                 dn.rfind("INDIAN", 0) == 0 || dn.rfind("TRADE", 0) == 0 ||
+                 dn.rfind("BUY", 0) == 0 || dn.rfind("HERESY", 0) == 0 ||
+                 dn.rfind("LEARN", 0) == 0) {
+        ctx = MusicContext::Indian;
+      }
+    }
+    sm->updateMusicScheduler(ctx);
+  }
+
   if (_activeDialog || _menu.isOpen()) {
+    return ScreenResult::Continue;
+  }
+
+  if (_combatAnim.active) {
+    _combatAnim.elapsed += deltaTime;
+    const float half = _combatAnim.duration * 0.5f;
+    float p = (_combatAnim.elapsed <= half)
+                  ? (_combatAnim.elapsed / std::max(0.01f, half))
+                  : (1.0f - (_combatAnim.elapsed - half) / std::max(0.01f, half));
+    p = std::clamp(p, 0.0f, 1.0f) * 0.45f;
+    const float fx = _combatAnim.fromX + (_combatAnim.toX - _combatAnim.fromX) * p;
+    const float fy = _combatAnim.fromY + (_combatAnim.toY - _combatAnim.fromY) * p;
+    _mapViewport.setAnimatingUnit(_combatAnim.attackerUnitIndex, fx, fy);
+    _mapViewport.markMapDirty();
+
+    if (_combatAnim.elapsed >= _combatAnim.duration) {
+      _combatAnim.active = false;
+      _mapViewport.clearAnimatingUnit();
+      if (_combatAnim.pendingResult.has_value()) {
+        CombatResult doneRes = std::move(*_combatAnim.pendingResult);
+        _combatAnim.pendingResult.reset();
+        presentCombatResultDialog(doneRes);
+      }
+    }
     return ScreenResult::Continue;
   }
 
@@ -887,6 +959,30 @@ void GameScreen::render(SDL_Renderer *renderer) {
   int screenHeight = 200;
   getScreenSize(screenWidth, screenHeight);
   _mapViewport.render(renderer);
+
+  if (_combatAnim.active && _combatAnim.elapsed >= 0.08f &&
+      _combatAnim.elapsed <= 0.22f) {
+    const SDL_Rect vp = _mapViewport.getViewportRect(screenWidth, screenHeight);
+    const float visW = _mapViewport.getVisibleTilesW();
+    const float visH = _mapViewport.getVisibleTilesH();
+    if (visW > 0.0f && visH > 0.0f && vp.w > 0 && vp.h > 0) {
+      const float tileW = static_cast<float>(vp.w) / visW;
+      const float tileH = static_cast<float>(vp.h) / visH;
+      SDL_Rect flashRect{
+          vp.x + static_cast<int>(std::lround(
+                     (_combatAnim.toX - _mapViewport.getScrollTileX()) * tileW)),
+          vp.y + static_cast<int>(std::lround(
+                     (_combatAnim.toY - _mapViewport.getScrollTileY()) * tileH)),
+          std::max(1, static_cast<int>(std::lround(tileW))),
+          std::max(1, static_cast<int>(std::lround(tileH)))};
+      SDL_Color flashCol = getColor(
+          (_combatAnim.elapsed < 0.15f) ? PaletteIndex::BrightYellow
+                                        : PaletteIndex::DeficitRed);
+      flashCol.a = 160;
+      drawFilledRect(flashRect, flashCol, false);
+    }
+  }
+
   _sidePanel.render(renderer);
   _menu.render(renderer);
 
@@ -909,10 +1005,6 @@ bool GameScreen::isLocalTurn() const { return true; }
 
 SDL_Point GameScreen::getFocusTile() const {
   return _mapViewport.getSelectedTile();
-}
-
-void GameScreen::pushStubScreen(const std::string &title) {
-  pushScreen(std::make_unique<StubScreen>(title));
 }
 
 void GameScreen::openColonyScreen(int colonyIndex, int initialViewMode,
@@ -1093,9 +1185,79 @@ void GameScreen::reduce(const Action &action) {
     }
     break;
   }
-  case ActionId::ViewPieces:
-    std::cout << "View pieces" << std::endl;
+  case ActionId::ViewPieces: {
+    auto &vm = gameState().getHeader().viewMode;
+    vm = (vm == 0) ? 1 : 0;
+    if (vm != 0) {
+      const int active = gameState().getActiveUnitIndex();
+      if (const auto *u = gameState().getUnit(active)) {
+        if (u->type != 0xFF && !u->isInEuropeOrTransit()) {
+          _mapViewport.setSelectedTile(u->x, u->y);
+        }
+      }
+    } else if (gameState().getActiveUnitIndex() < 0) {
+      focusNextMovableUnit();
+    }
+    _mapViewport.markMapDirty();
     break;
+  }
+  case ActionId::Pillage: {
+    const int active = gameState().getActiveUnitIndex();
+    if (active >= 0 && getGameData()) {
+      if (UnitActionSystem::executePillage(gameState(), *getGameData(),
+                                           active)) {
+        if (getSoundManager()) {
+          getSoundManager()->playSound(Colonize::SoundId::SmallCannonClose);
+        }
+        _mapViewport.markMapDirty();
+        focusNextMovableUnit();
+      }
+    }
+    break;
+  }
+  case ActionId::JoinColony: {
+    const int active = gameState().getActiveUnitIndex();
+    const auto *u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+    if (u && u->type != 0xFF) {
+      auto &cols = gameState().getColonies();
+      for (size_t i = 0; i < cols.size(); ++i) {
+        if (cols[i].x == u->x && cols[i].y == u->y &&
+            cols[i].nation == u->owner &&
+            Colony::canAddUnitToColony(cols[i], active, gameState())) {
+          const int cx = cols[i].x;
+          const int cy = cols[i].y;
+          if (Colony::addUnitToColony(cols[i], gameState(), active) >= 0) {
+            gameState().updateUnitLayer1Bit(cx, cy);
+            _mapViewport.markMapDirty();
+            focusNextMovableUnit();
+          }
+          break;
+        }
+      }
+    }
+    break;
+  }
+  case ActionId::ActivateUnitAtSelection: {
+    const SDL_Point sel = _mapViewport.getSelectedTile();
+    const int humanNation = gameState().getHumanPlayerIndex();
+    if (humanNation >= 0) {
+      const auto playerUnits =
+          getPlayerUnitsAtTile(gameState(), humanNation, sel.x, sel.y);
+      if (playerUnits.size() == 1) {
+        if (auto *u = gameState().getUnit(playerUnits[0])) {
+          u->order = UnitActionSystem::kOrderNone;
+          u->setGotoTarget(0, 0);
+        }
+        gameState().getHeader().viewMode = 0;
+        gameState().setActiveUnitIndex(playerUnits[0]);
+        _mapViewport.markMapDirty();
+      } else if (playerUnits.size() > 1) {
+        gameState().getHeader().viewMode = 0;
+        openTileUnitSelectionDialog(sel.x, sel.y, playerUnits);
+      }
+    }
+    break;
+  }
   case ActionId::OpenEuropeScreen:
     pushScreen(std::make_unique<EuropeScreen>(&gameState()));
     break;
@@ -1160,34 +1322,16 @@ void GameScreen::reduce(const Action &action) {
     pushScreen(std::make_unique<ScoreScreen>(gameState(), getGameData().get()));
     break;
   case ActionId::CheatCreateUnit:
-    pushStubScreen("Create Unit");
-    break;
   case ActionId::CheatDebugInfoFlags:
-    pushStubScreen("Debug Info Flags");
-    break;
   case ActionId::CheatSetHumanPlayer:
-    pushStubScreen("Set Human Player");
-    break;
   case ActionId::CheatKillIndians:
-    pushStubScreen("Kill Indians");
-    break;
   case ActionId::CheatAdvanceRevolutionStatus:
-    pushStubScreen("Advance Revolution Status");
-    break;
   case ActionId::CheatSoundTest:
-    pushStubScreen("Sound Test");
-    break;
   case ActionId::CheatMemoryCheck:
-    pushStubScreen("Memory Check");
-    break;
   case ActionId::CheatShowStrategy:
-    pushStubScreen("Show Strategy");
-    break;
   case ActionId::CheatShowColonySites:
-    pushStubScreen("Show Colony Sites");
-    break;
   case ActionId::CheatTestRoutine:
-    pushStubScreen("Test Routine");
+    openCheatToolsMenu(action.id);
     break;
   case ActionId::OpenCargoPediaScreen:
     pushScreen(std::make_unique<ColonizopediaScreen>(
@@ -1290,6 +1434,307 @@ void GameScreen::openRuntimeToolsDialog() {
   };
 
   _activeDialog = getDialogManager()->createDialog(spec);
+}
+
+void GameScreen::openCheatToolsMenu(ActionId id) {
+  if (!getDialogManager()) return;
+
+  DialogSpec spec;
+  spec.name = "CUP_CHEAT_TOOL";
+  spec.smallFont = true;
+  spec.compactOptionSpacing = true;
+  spec.width = 210;
+
+  auto makeOpt = [](const std::string &text) {
+    DialogSpec::Option opt;
+    opt.text = text;
+    return opt;
+  };
+
+  std::string okLabel = "OK";
+  std::string cancelLabel = "Cancel";
+  if (getLabelManager()) {
+    const std::string ok = getLabelManager()->getLabel("MISC", 46);
+    if (!ok.empty()) okLabel = ok;
+    const std::string ex = getLabelManager()->getLabel("MISC", 210);
+    if (!ex.empty()) cancelLabel = ex;
+  }
+
+  switch (id) {
+  case ActionId::CheatCreateUnit: {
+    spec.lines = {"Create Unit at Cursor"};
+    static const Colonize::UnitType kCreateTypes[] = {
+        Colonize::UnitType::Colonist,
+        Colonize::UnitType::Soldier,
+        Colonize::UnitType::Pioneer,
+        Colonize::UnitType::Scout,
+        Colonize::UnitType::Dragoon,
+        Colonize::UnitType::Missionary,
+        Colonize::UnitType::WagonTrain,
+        Colonize::UnitType::Artillery,
+        Colonize::UnitType::Caravel,
+        Colonize::UnitType::Frigate,
+        Colonize::UnitType::Galleon,
+        Colonize::UnitType::Privateer};
+    std::vector<Colonize::UnitType> choices;
+    for (auto ut : kCreateTypes) {
+      std::string label = "Unit";
+      if (getGameData()) {
+        if (const auto *uInfo = getGameData()->getUnitByIndex(static_cast<int>(ut))) {
+          label = uInfo->name;
+        }
+      }
+      spec.options.push_back(makeOpt(label));
+      choices.push_back(ut);
+    }
+    spec.options.push_back(makeOpt(cancelLabel));
+    spec.optionActivatedCallback = [this, choices](Dialog &, int opt) {
+      closeActiveDialog();
+      if (opt >= 0 && opt < static_cast<int>(choices.size())) {
+        const SDL_Point sel = _mapViewport.getSelectedTile();
+        const int human = std::max(0, gameState().getHumanPlayerIndex());
+        Colonize::UnitData u{};
+        u.x = static_cast<uint8_t>(sel.x);
+        u.y = static_cast<uint8_t>(sel.y);
+        u.owner = static_cast<uint8_t>(human);
+        u.type = static_cast<uint8_t>(choices[opt]);
+        if (choices[opt] == Colonize::UnitType::Pioneer) {
+          u.setPioneerTools(5);
+        }
+        const int newIdx = gameState().addUnit(u);
+        if (newIdx >= 0) {
+          gameState().updateUnitLayer1Bit(sel.x, sel.y);
+          gameState().setActiveUnitIndex(newIdx);
+          gameState().getHeader().viewMode = 0;
+          _mapViewport.markMapDirty();
+        }
+      }
+    };
+    break;
+  }
+  case ActionId::CheatDebugInfoFlags: {
+    spec.lines = {
+        "Debug & Engine Flags",
+        std::string("Classic Caps (300/100): ") +
+            (gameState().isEnforceClassicLimitsEnabled() ? "ON" : "OFF")};
+    spec.options.push_back(makeOpt("Toggle Classic Limits"));
+    spec.options.push_back(makeOpt("Reveal Full Map"));
+    spec.options.push_back(makeOpt(okLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int opt) {
+      closeActiveDialog();
+      if (opt == 0) {
+        gameState().setEnforceClassicLimitsEnabled(
+            !gameState().isEnforceClassicLimitsEnabled());
+      } else if (opt == 1) {
+        reduce(Action::fromShortcut(ActionId::CheatRevealMap));
+      }
+    };
+    break;
+  }
+  case ActionId::CheatSetHumanPlayer: {
+    spec.lines = {"Select Active Human Power"};
+    const int cur = gameState().getHumanPlayerIndex();
+    for (int i = 0; i < 4; ++i) {
+      std::string nName = "Nation " + std::to_string(i);
+      if (getGameData()) {
+        if (const auto *c = getGameData()->getCountryByIndex(i)) {
+          nName = c->name + (i == cur ? " *" : "");
+        }
+      }
+      spec.options.push_back(makeOpt(nName));
+    }
+    spec.optionActivatedCallback = [this](Dialog &, int opt) {
+      closeActiveDialog();
+      if (opt >= 0 && opt < 4) {
+        for (int i = 0; i < 4; ++i) {
+          gameState().getPlayer(i).control = static_cast<uint8_t>(
+              (i == opt) ? Colonize::PlayerControl::Human
+                         : Colonize::PlayerControl::AI);
+        }
+        focusNextMovableUnit();
+        _mapViewport.markMapDirty();
+      }
+    };
+    break;
+  }
+  case ActionId::CheatKillIndians: {
+    spec.lines = {"Remove all Native American villages and braves?"};
+    spec.options.push_back(makeOpt(okLabel));
+    spec.options.push_back(makeOpt(cancelLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int opt) {
+      closeActiveDialog();
+      if (opt == 0) {
+        auto &units = gameState().getUnits();
+        for (int i = static_cast<int>(units.size()) - 1; i >= 0; --i) {
+          if (units[i].type != 0xFF && units[i].owner >= 4) {
+            gameState().removeUnit(i);
+          }
+        }
+        gameState().getTribes().clear();
+        _mapViewport.markMapDirty();
+      }
+    };
+    break;
+  }
+  case ActionId::CheatAdvanceRevolutionStatus: {
+    spec.lines = {
+        "Advance Revolution Status",
+        std::string("Current Revolution State: ") +
+            (gameState().isRevolution() ? "Active War" : "Colonial")};
+    spec.options.push_back(makeOpt("Set 100% SoL in Colonies"));
+    spec.options.push_back(makeOpt("Clear REF Units (if at war)"));
+    spec.options.push_back(makeOpt(cancelLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int opt) {
+      closeActiveDialog();
+      const int human = gameState().getHumanPlayerIndex();
+      if (opt == 0) {
+        for (auto &col : gameState().getColonies()) {
+          if (col.nation == static_cast<uint8_t>(human)) {
+            col.rebelDividend = 100;
+            col.rebelDivisor = 100;
+          }
+        }
+        if (human >= 0) {
+          gameState().getHeader().rebelSentimentPercent = 100;
+        }
+      } else if (opt == 1) {
+        auto &units = gameState().getUnits();
+        for (int i = static_cast<int>(units.size()) - 1; i >= 0; --i) {
+          if (units[i].type != 0xFF && UnitActionSystem::isREFUnit(gameState(), units[i])) {
+            gameState().removeUnit(i);
+          }
+        }
+        for (int t = 0; t < 4; ++t) {
+          gameState().setExpeditionaryForce(t, 0);
+        }
+      }
+      _mapViewport.markMapDirty();
+    };
+    break;
+  }
+  case ActionId::CheatSoundTest: {
+    spec.lines = {"Audio & Sound Test"};
+    spec.options.push_back(makeOpt("Play Ship Bell SFX"));
+    spec.options.push_back(makeOpt("Play Colony Founded SFX"));
+    spec.options.push_back(makeOpt("Play Artillery Combat SFX"));
+    spec.options.push_back(makeOpt("Play Tea Party SFX"));
+    spec.options.push_back(makeOpt("Cycle Colonial Music"));
+    spec.options.push_back(makeOpt(okLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int opt) {
+      if (getSoundManager()) {
+        if (opt == 0) getSoundManager()->playSound(Colonize::SoundId::NavalCombat);
+        else if (opt == 1) getSoundManager()->playSound(Colonize::SoundId::ColonyFounded);
+        else if (opt == 2) getSoundManager()->playSound(Colonize::SoundId::SmallCannonClose);
+        else if (opt == 3) getSoundManager()->playSound(Colonize::SoundId::GoodsBoycottTeaParty);
+        else if (opt == 4) {
+          getSoundManager()->clearManualTrackOverride();
+          getSoundManager()->updateMusicScheduler(MusicContext::Colonial);
+        }
+      }
+      if (opt >= 5) closeActiveDialog();
+    };
+    break;
+  }
+  case ActionId::CheatMemoryCheck: {
+    int activeUnits = 0;
+    for (const auto &u : gameState().getUnits()) {
+      if (u.type != 0xFF) activeUnits++;
+    }
+    const int human = std::max(0, gameState().getHumanPlayerIndex());
+    spec.lines = {
+        "Engine State & Memory Check",
+        "Turn " + std::to_string(gameState().getTurn()) + " (" +
+            std::to_string(gameState().getYear()) + ")",
+        "Units: " + std::to_string(activeUnits) +
+            (gameState().isEnforceClassicLimitsEnabled() ? " / 300" : " (unlimited)"),
+        "Colonies: " + std::to_string(gameState().getColonies().size()) +
+            (gameState().isEnforceClassicLimitsEnabled() ? " / 100" : " (unlimited)"),
+        "Tribes: " + std::to_string(gameState().getTribes().size()) +
+            ", Gold: " + std::to_string(gameState().getGold(static_cast<Colonize::Nation>(human)))};
+    spec.options.push_back(makeOpt(okLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int) { closeActiveDialog(); };
+    break;
+  }
+  case ActionId::CheatShowStrategy: {
+    spec.lines = {"Continental Strategy Summary"};
+    for (int n = 0; n < 4; ++n) {
+      std::string name = "Nation " + std::to_string(n);
+      if (getGameData()) {
+        if (const auto *c = getGameData()->getCountryByIndex(n)) {
+          name = c->name;
+        }
+      }
+      int cols = 0, units = 0;
+      for (const auto &c : gameState().getColonies()) if (c.nation == n) cols++;
+      for (const auto &u : gameState().getUnits()) if (u.type != 0xFF && u.owner == n) units++;
+      spec.lines.push_back(name + ": " + std::to_string(cols) + " colonies, " +
+                           std::to_string(units) + " units, " +
+                           std::to_string(gameState().getGold(static_cast<Colonize::Nation>(n))) + "g");
+    }
+    spec.options.push_back(makeOpt(okLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int) { closeActiveDialog(); };
+    break;
+  }
+  case ActionId::CheatShowColonySites: {
+    spec.lines = {"Top Nearby Colony Sites"};
+    const SDL_Point center = _mapViewport.getSelectedTile();
+    struct SiteScore { int x, y, score; };
+    std::vector<SiteScore> sites;
+    const int mw = gameState().getMapWidth();
+    const int mh = gameState().getMapHeight();
+    for (int dy = -12; dy <= 12; ++dy) {
+      for (int dx = -12; dx <= 12; ++dx) {
+        const int x = center.x + dx;
+        const int y = center.y + dy;
+        if (x <= 1 || x >= mw - 2 || y <= 1 || y >= mh - 2) continue;
+        if (MovementSystem::isWaterTile(gameState(), x, y)) continue;
+        int sc = 0;
+        if (UnitActionSystem::isCoastalTile(gameState(), x, y)) sc += 3;
+        if (Colony::getPrimeResourceAtTile(x, y, gameState(), getGameData().get()) >= 0) sc += 3;
+        if ((gameState().getTile(0, x, y).full & 0x18) == 0) sc += 1;
+        if (sc >= 3) sites.push_back({x, y, sc});
+      }
+    }
+    std::sort(sites.begin(), sites.end(), [](const SiteScore &a, const SiteScore &b) {
+      return a.score > b.score;
+    });
+    if (sites.size() > 5) sites.resize(5);
+    for (const auto &s : sites) {
+      spec.options.push_back(makeOpt("(" + std::to_string(s.x) + "," + std::to_string(s.y) + ") Score " + std::to_string(s.score)));
+    }
+    spec.options.push_back(makeOpt(cancelLabel));
+    spec.optionActivatedCallback = [this, sites](Dialog &, int opt) {
+      closeActiveDialog();
+      if (opt >= 0 && opt < static_cast<int>(sites.size())) {
+        gameState().getHeader().viewMode = 1;
+        gameState().setActiveUnitIndex(-1);
+        _mapViewport.setSelectedTile(sites[opt].x, sites[opt].y);
+        _mapViewport.centerOnSelectedTile();
+        _mapViewport.markMapDirty();
+      }
+    };
+    break;
+  }
+  case ActionId::CheatTestRoutine: {
+    const int score = getGameData()
+        ? gameState().calculateFinalScore(gameState().getHumanNation(), *getGameData())
+        : 0;
+    spec.lines = {
+        "System Diagnostics",
+        "GameData loaded: " + std::string(getGameData() ? "Yes" : "No"),
+        "Units defined: " + std::to_string(getGameData() ? getGameData()->getUnits().size() : 0),
+        "Cargos defined: " + std::to_string(getGameData() ? getGameData()->getCargos().size() : 0),
+        "Current Colonization Rating: " + std::to_string(score) + "%"};
+    spec.options.push_back(makeOpt(okLabel));
+    spec.optionActivatedCallback = [this](Dialog &, int) { closeActiveDialog(); };
+    break;
+  }
+  default:
+    return;
+  }
+
+  _activeDialog = getDialogManager()->createDialog(spec);
+  _mapViewport.markMapDirty();
 }
 
 void GameScreen::initCursors() {
@@ -1471,6 +1916,17 @@ void GameScreen::startUnitMoveAnimation(
   // map dirty yet
   _mapViewport.setAnimatingUnit(unitIndex, static_cast<float>(fromX),
                                 static_cast<float>(fromY));
+
+  if (const auto *u = gameState().getUnit(unitIndex)) {
+    const auto ut = static_cast<Colonize::UnitType>(u->type);
+    if (ut == Colonize::UnitType::WagonTrain) {
+      playSound(Colonize::SoundId::WagonTrain, 0.7f);
+    } else if (ut == Colonize::UnitType::Dragoon ||
+               ut == Colonize::UnitType::Scout ||
+               ut == Colonize::UnitType::ContinentalCavalry) {
+      playSound(Colonize::SoundId::CavalryGallop, 0.7f);
+    }
+  }
 }
 
 void GameScreen::updateUnitMoveAnimation(float deltaTime) {
@@ -2091,6 +2547,9 @@ void GameScreen::focusNextMovableUnit() {
     if (u) {
       _mapViewport.setSelectedTile(u->x, u->y);
       _mapViewport.centerOnSelectedTile();
+      if (!_activeDialog) {
+        checkContextualTutorials(nextUnit);
+      }
     }
   } else {
     if (_canAutoEndTurn && !gameState().isEndOfTurnEnabled()) {
@@ -2389,6 +2848,17 @@ void GameScreen::endTurn() {
       gameState(), *getGameData(), nullptr,
       /*deferHumanAutoMoves=*/true, /*deferAITurn=*/true);
 
+  if (gameState().isAutosaveEnabled() && getAssetManager()) {
+    // DOS 0x05638: COLONY08.SAV every decade in Spring (turn > 2), COLONY09.SAV every turn
+    const bool isDecadeSpring = (gameState().getYear() % 10 == 0) &&
+                                !gameState().isAutumn() &&
+                                (gameState().getTurn() > 2);
+    const char *autosaveName = isDecadeSpring ? "COLONY08.SAV" : "COLONY09.SAV";
+    saveGameToFile(gameState(),
+                   getAssetManager()->getFullPath(autosaveName),
+                   getGameData().get(), getLabelManager());
+  }
+
   for (auto wc : result.woodcutEvents) {
     _queuedWoodcuts.push_back(wc);
   }
@@ -2483,6 +2953,13 @@ void GameScreen::processNextTurnAlert() {
     _turnAlerts.erase(_turnAlerts.begin());
     _currentTurnAlert = alert;
 
+    if (alert.kind == TurnAlertKind::RebelMajority ||
+        alert.kind == TurnAlertKind::RebelUnanimous) {
+      playSound(Colonize::SoundId::SonsOfLibertyCheering);
+    } else if (alert.kind == TurnAlertKind::ColonyVanished) {
+      playSound(Colonize::SoundId::ColonyDestroyed);
+    }
+
     if (alert.tileX >= 0 && alert.tileY >= 0) {
       _mapViewport.setSelectedTile(alert.tileX, alert.tileY);
       _mapViewport.centerOnSelectedTile();
@@ -2490,88 +2967,199 @@ void GameScreen::processNextTurnAlert() {
 
     std::unique_ptr<Dialog> dlg;
     if (alert.kind == TurnAlertKind::TaxHikeDemand) {
-      DialogSpec spec;
-      spec.name = "KINGTAX";
-      spec.width = 190;
-      spec.lines = {"\"It is essential that the Crown receive proper "
-                    "recompense for its efforts on your behalf. Therefore we "
-                    "have graciously decided to raise your tax rate by {" +
-                    std::to_string(alert.placeholderNumber0) +
-                    "%}. The tax rate is now {" +
-                    std::to_string(alert.placeholderNumber1) +
-                    "%}. If you wish, you may kiss our royal pinky ring.\""};
+      std::unordered_map<std::string, std::string> placeholders = {
+          {"%STRING0", alert.extraString0},
+          {"%STRING1", alert.extraString1},
+          {"%STRING2", alert.extraString2},
+          {"%STRING3", alert.placeholderString3},
+          {"%NUMBER0%", std::to_string(alert.placeholderNumber0) + "%"},
+          {"%NUMBER0%%", std::to_string(alert.placeholderNumber0) + "%"},
+          {"%NUMBER0", std::to_string(alert.placeholderNumber0)},
+          {"%NUMBER1%", std::to_string(alert.placeholderNumber1) + "%"},
+          {"%NUMBER1%%", std::to_string(alert.placeholderNumber1) + "%"},
+          {"%NUMBER1", std::to_string(alert.placeholderNumber1)}};
 
-      DialogSpec::Option opt0;
-      opt0.text = "Kiss pinky ring.";
-      spec.options.push_back(opt0);
-
-      DialogSpec::Option opt1;
-      opt1.text = "Hold '" + alert.placeholderString3 + " Party.'";
-      spec.options.push_back(opt1);
-
-      spec.optionActivatedCallback = [this, alert](Dialog &, int optionIndex) {
-        const auto nation = gameState().getHumanNation();
-        if (optionIndex == 0) {
-          gameState().setTaxRate(
-              nation, static_cast<uint8_t>(alert.placeholderNumber1));
-          closeActiveDialog();
-          processNextTurnAlert();
-        } else {
-          const int cargoType = alert.targetUnitIndex;
-          int dumpedTons = 100;
-          if (alert.colonyIndex >= 0 &&
-              alert.colonyIndex <
-                  static_cast<int>(gameState().getColonies().size())) {
-            auto &col = gameState().getColonies()[alert.colonyIndex];
-            int available = col.stock[cargoType];
-            dumpedTons = std::min(100, available > 0 ? available : 100);
-            col.stock[cargoType] = std::max<int16_t>(
-                0, static_cast<int16_t>(col.stock[cargoType] - dumpedTons));
+      std::vector<std::string> taxOptions;
+      if (getDialogManager()) {
+        if (const auto *optEntry = getDialogManager()->getEntry("TAXOPTIONS")) {
+          for (const auto &line : optEntry->lines) {
+            std::string optText = line.getFormattedText();
+            size_t pos = 0;
+            while ((pos = optText.find("%STRING3", pos)) != std::string::npos) {
+              optText.replace(pos, 8, alert.placeholderString3);
+              pos += alert.placeholderString3.length();
+            }
+            if (!optText.empty()) {
+              taxOptions.push_back(std::move(optText));
+            }
           }
-          gameState().setCargoBoycotted(
-              nation, static_cast<Colonize::CargoType>(cargoType), true);
-
-          if (getSoundManager()) {
-            getSoundManager()->playSound(
-                Colonize::SoundId::GoodsBoycottTeaParty);
-          }
-
-          DialogSpec teaSpec;
-          teaSpec.name = "TEAPARTY";
-          teaSpec.width = 220;
-          teaSpec.lines = {
-              "{" + alert.placeholderString3 +
-              " Party}!  Sons of Liberty throw {" + std::to_string(dumpedTons) +
-              "} tons of " + alert.placeholderString0 + " into the sea at " +
-              alert.placeholderString1 +
-              "!  Colonists refuse to pay new tax.  Parliament announces "
-              "boycott of " +
-              alert.placeholderString0 + ".  " + alert.placeholderString0 +
-              " cannot be traded in " + alert.placeholderString2 +
-              " until boycott is lifted."};
-          DialogSpec::Option okOpt;
-          okOpt.text = "~OK";
-          teaSpec.options.push_back(okOpt);
-          teaSpec.optionActivatedCallback = [this](Dialog &, int) {
-            closeActiveDialog();
-            processNextTurnAlert();
-          };
-
-          _activeDialog = getDialogManager()
-                              ? getDialogManager()->createDialog(teaSpec)
-                              : nullptr;
-          if (!_activeDialog) {
-            _activeDialog = std::make_unique<Dialog>(teaSpec);
-          }
-          _mapViewport.markMapDirty();
         }
-      };
-
-      dlg =
-          getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
-      if (!dlg) {
-        dlg = std::make_unique<Dialog>(spec);
       }
+
+      const std::string kingDlg =
+          alert.dialogName.empty() ? "KINGTAX" : alert.dialogName;
+      pushScreen(std::make_unique<KingAudienceScreen>(
+          KingAudienceType::TaxDemand, kingDlg, std::move(placeholders),
+          std::move(taxOptions), [this, alert](int optionIndex) {
+            const auto nation = gameState().getHumanNation();
+            if (optionIndex == 0) {
+              gameState().setTaxRate(
+                  nation, static_cast<uint8_t>(alert.placeholderNumber1));
+              processNextTurnAlert();
+              return;
+            }
+
+            const int cargoType = alert.targetUnitIndex;
+            int dumpedTons = 100;
+            if (alert.colonyIndex >= 0 &&
+                alert.colonyIndex <
+                    static_cast<int>(gameState().getColonies().size()) &&
+                cargoType >= 0 && cargoType < 16) {
+              auto &col = gameState().getColonies()[alert.colonyIndex];
+              int available = col.stock[cargoType];
+              dumpedTons = std::min(100, available > 0 ? available : 100);
+              col.stock[cargoType] = std::max<int16_t>(
+                  0, static_cast<int16_t>(col.stock[cargoType] - dumpedTons));
+            }
+            if (cargoType >= 0 && cargoType < 16) {
+              gameState().setCargoBoycotted(
+                  nation, static_cast<Colonize::CargoType>(cargoType), true);
+            }
+
+            auto teaDlg = getDialogManager()
+                              ? getDialogManager()->createDialog("TEAPARTY")
+                              : nullptr;
+            if (teaDlg) {
+              teaDlg->setPlaceholder("%STRING0", alert.placeholderString0);
+              teaDlg->setPlaceholder("%STRING1", alert.placeholderString1);
+              teaDlg->setPlaceholder("%STRING2", alert.placeholderString2);
+              teaDlg->setPlaceholder("%STRING3", alert.placeholderString3);
+              teaDlg->setPlaceholder("%NUMBER0", std::to_string(dumpedTons));
+              teaDlg->setOptionActivatedCallback([this](Dialog &, int) {
+                closeActiveDialog();
+                processNextTurnAlert();
+              });
+              _activeDialog = std::move(teaDlg);
+              _mapViewport.markMapDirty();
+            } else {
+              processNextTurnAlert();
+            }
+          }));
+      return;
+    } else if (alert.kind == TurnAlertKind::BrewsterRecruitChoice) {
+      if (!gameState().canCreateUnit()) {
+        processNextTurnAlert();
+        return;
+      }
+      const auto nat = gameState().getHumanNation();
+      auto recruitDlg = getDialogManager()
+                            ? getDialogManager()->createDialog("RECRUITCHOOSE")
+                            : nullptr;
+      if (recruitDlg && getGameData()) {
+        recruitDlg->setPlaceholder("%STRING0", alert.placeholderString0);
+        recruitDlg->setPlaceholder("%COUNTRY", alert.placeholderString1);
+        const auto &professions = getGameData()->getProfessions();
+        std::vector<DialogOption> opts;
+        for (int s = 0; s < 3; ++s) {
+          const uint8_t prof = gameState().getRecruit(nat, s);
+          std::string pName = !professions.empty() ? professions[0].name : "";
+          if (prof < professions.size()) {
+            pName = professions[prof].expertTitle.empty()
+                        ? professions[prof].name
+                        : professions[prof].expertTitle;
+          }
+          DialogOption opt;
+          opt.text = pName;
+          opts.push_back(std::move(opt));
+        }
+        recruitDlg->setOptions(std::move(opts));
+        recruitDlg->setOptionActivatedCallback([this, nat](Dialog &, int opt) {
+          closeActiveDialog();
+          if (opt >= 0 && opt < 3 && gameState().canCreateUnit()) {
+            Colonize::UnitData u{};
+            u.owner = static_cast<uint8_t>(nat);
+            u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+            u.profession = gameState().getRecruit(nat, opt);
+            u.order = UnitActionSystem::kOrderSentry;
+            u.setEuropeTransitState(Colonize::EuropeTransitState::Docks,
+                                    static_cast<uint8_t>(nat));
+            gameState().addUnit(u);
+
+            const uint8_t replacement =
+                getGameData()
+                    ? ExplorationSystem::rollRecruitProfession(
+                          gameState(), *getGameData(), nat)
+                    : static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+            gameState().setRecruit(nat, opt, replacement);
+          }
+          processNextTurnAlert();
+        });
+        _activeDialog = std::move(recruitDlg);
+        _mapViewport.markMapDirty();
+        return;
+      }
+      processNextTurnAlert();
+      return;
+    } else if (alert.kind == TurnAlertKind::RoyalEvent) {
+      KingAudienceType aType = KingAudienceType::RoyalPraise;
+      if (alert.dialogName == "KINGFUND") {
+        aType = KingAudienceType::RoyalGrant;
+      } else if (alert.dialogName == "KINGFRIGATE") {
+        aType = KingAudienceType::RoyalFrigate;
+      } else if (alert.dialogName == "KINGRAISE") {
+        aType = KingAudienceType::WarDeclaration;
+      }
+      std::unordered_map<std::string, std::string> placeholders = {
+          {"%STRING0", alert.placeholderString0},
+          {"%STRING1", alert.placeholderString1},
+          {"%STRING2", alert.placeholderString2},
+          {"%NUMBER0%", std::to_string(alert.placeholderNumber0) + "%"},
+          {"%NUMBER0%%", std::to_string(alert.placeholderNumber0) + "%"},
+          {"%NUMBER0$", std::to_string(alert.placeholderNumber0)},
+          {"%NUMBER0", std::to_string(alert.placeholderNumber0)},
+          {"%NUMBER1%", std::to_string(alert.placeholderNumber1) + "%"},
+          {"%NUMBER1%%", std::to_string(alert.placeholderNumber1) + "%"},
+          {"%NUMBER1", std::to_string(alert.placeholderNumber1)}};
+
+      pushScreen(std::make_unique<KingAudienceScreen>(
+          aType, alert.dialogName, std::move(placeholders),
+          std::vector<std::string>{}, [this, alert](int opt) {
+            const auto nation = gameState().getHumanNation();
+            if (alert.dialogName == "KINGVICTORY" ||
+                alert.dialogName == "KINGMERCY" ||
+                alert.dialogName == "KINGLOWER" ||
+                alert.dialogName == "KINGRAISE") {
+              gameState().setTaxRate(
+                  nation, static_cast<uint8_t>(alert.placeholderNumber1));
+            } else if (alert.dialogName == "KINGFUND") {
+              if (opt == 0) {
+                gameState().setGold(nation,
+                                    gameState().getGold(nation) +
+                                        alert.placeholderNumber0);
+                if (alert.placeholderNumber1 > 0) {
+                  gameState().setTaxRate(
+                      nation, static_cast<uint8_t>(alert.placeholderNumber1));
+                }
+                auto &natData =
+                    gameState().getNation(static_cast<int>(nation));
+                if (natData.taxIncreaseCount < 255) {
+                  natData.taxIncreaseCount++;
+                }
+              }
+            } else if (alert.dialogName == "KINGFRIGATE") {
+              if (opt == 0 && gameState().canCreateUnit()) {
+                Colonize::UnitData frigate{};
+                frigate.owner = static_cast<uint8_t>(nation);
+                frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+                frigate.moves = 6;
+                frigate.setEuropeTransitState(Colonize::EuropeTransitState::InPort,
+                                              static_cast<uint8_t>(nation));
+                gameState().addUnit(frigate);
+              }
+            }
+            processNextTurnAlert();
+          }));
+      return;
     } else if (alert.kind == TurnAlertKind::MercenaryOffer) {
       auto mercDlg = getDialogManager()
                          ? getDialogManager()->createDialog("MERCENARIES")
@@ -2599,6 +3187,22 @@ void GameScreen::processNextTurnAlert() {
         closeActiveDialog();
         if (optIdx == 1) { // Pay
           const auto nation = gameState().getHumanNation();
+          if (!gameState().canCreateUnit(3)) {
+            auto capDlg = getDialogManager()
+                              ? getDialogManager()->createDialog("TOOMANYUNITS")
+                              : nullptr;
+            if (capDlg) {
+              capDlg->setOptionActivatedCallback([this](Dialog &, int) {
+                closeActiveDialog();
+                processNextTurnAlert();
+              });
+              _activeDialog = std::move(capDlg);
+              _mapViewport.markMapDirty();
+              return;
+            }
+            processNextTurnAlert();
+            return;
+          }
           if (getGameData()) {
             CombatSystem::executeMercenaryPurchase(gameState(), *getGameData(),
                                                    static_cast<uint8_t>(nation),
@@ -2730,73 +3334,29 @@ void GameScreen::processNextTurnAlert() {
         dlg->setPlaceholder("%STRING1", alert.placeholderString1);
         dlg->setOptionActivatedCallback([this](Dialog &, int) {
           closeActiveDialog();
-          // Push ClosingCelebrationScreen
-          pushScreen(std::make_unique<ClosingCelebrationScreen>([this]() {
-            // After celebration, calculate score and show EXPLOITS
-            const auto nat = gameState().getHumanNation();
-            const int score =
-                getGameData()
-                    ? gameState().calculateFinalScore(nat, *getGameData())
-                    : 100;
-            const int rankIdx = gameState().calculateEpitaphRank(score);
-            std::string rankTitle =
-                "A Prestigious Award, %STRING0 Medal of Honor";
-            if (getDialogManager()) {
-              if (const auto *scoreEntry =
-                      getDialogManager()->getEntry("SCORE")) {
-                if (rankIdx >= 0 &&
-                    rankIdx < static_cast<int>(scoreEntry->lines.size())) {
-                  rankTitle = scoreEntry->lines[rankIdx].getFormattedText();
-                }
-              }
-            }
-            const std::string leader =
-                gameState().getPlayer(static_cast<int>(nat)).name;
-            size_t pos = 0;
-            while ((pos = rankTitle.find("%STRING0", pos)) !=
-                   std::string::npos) {
-              rankTitle.replace(pos, 8, leader);
-              pos += leader.length();
-            }
-
-            auto expDlg = getDialogManager()
-                              ? getDialogManager()->createDialog("EXPLOITS")
-                              : nullptr;
-            if (expDlg) {
-              expDlg->setPlaceholder("%NUMBER0%", std::to_string(score) + "%");
-              expDlg->setPlaceholder("%NUMBER0", std::to_string(score));
-              expDlg->setPlaceholder(
-                  "%STRING0",
-                  gameState().getPlayer(static_cast<int>(nat)).country);
-              expDlg->addLine("");
-              expDlg->addLine(rankTitle);
-              expDlg->setOptionActivatedCallback([this](Dialog &, int) {
-                closeActiveDialog();
-                auto scoredDlg =
-                    getDialogManager()
-                        ? getDialogManager()->createDialog("SCORED")
-                        : nullptr;
-                if (scoredDlg) {
-                  scoredDlg->setOptionActivatedCallback(
-                      [this](Dialog &, int opt) {
-                        closeActiveDialog();
-                        if (opt == 0) {
-                          if (getScreenManager()) {
-                            getScreenManager()->popScreen();
-                          }
-                        } else {
-                          processNextTurnAlert();
-                        }
-                      });
-                  _activeDialog = std::move(scoredDlg);
-                  _mapViewport.markMapDirty();
-                }
-              });
-              _activeDialog = std::move(expDlg);
-              _mapViewport.markMapDirty();
-            }
-          }));
+          pushScreen(std::make_unique<ClosingCelebrationScreen>(
+              [this]() { presentEndgameScoreAndExit(true, true); }));
         });
+      } else {
+        presentEndgameScoreAndExit(true, true);
+        return;
+      }
+    } else if (alert.kind == TurnAlertKind::RevolutionDefeatColonies ||
+               alert.kind == TurnAlertKind::RevolutionDefeatPorts ||
+               alert.kind == TurnAlertKind::RevolutionDefeatPopulation ||
+               alert.kind == TurnAlertKind::MandatoryRetirement ||
+               alert.kind == TurnAlertKind::LoseNoColonies) {
+      playEventMusic(MusicTrack::DefeatLoss);
+      dlg = getDialogManager() ? getDialogManager()->createDialog(alert.dialogName)
+                               : nullptr;
+      if (dlg) {
+        dlg->setOptionActivatedCallback([this](Dialog &, int) {
+          closeActiveDialog();
+          presentEndgameScoreAndExit(false, false);
+        });
+      } else {
+        presentEndgameScoreAndExit(false, false);
+        return;
       }
     } else if (alert.kind == TurnAlertKind::AIEvent && alert.aiPrompt.has_value()) {
       presentAIDiplomacyPrompt(*alert.aiPrompt,
@@ -2848,26 +3408,40 @@ void GameScreen::processNextTurnAlert() {
           alert.kind == TurnAlertKind::WarehouseExceeded ||
           alert.kind == TurnAlertKind::NeedTools ||
           alert.kind == TurnAlertKind::CargoReady ||
-          alert.kind == TurnAlertKind::NoMoreWagons) {
-        dlg->setPlaceholder("%NUMBER0",
-                            std::to_string(alert.placeholderNumber0));
+          alert.kind == TurnAlertKind::NoMoreWagons ||
+          alert.kind == TurnAlertKind::SonsOfLibertyChange ||
+          alert.kind == TurnAlertKind::TreasureDelivered) {
+        dlg->setPlaceholder("%NUMBER0%%",
+                            std::to_string(alert.placeholderNumber0) + "%");
         dlg->setPlaceholder("%NUMBER0%",
                             std::to_string(alert.placeholderNumber0) + "%");
         dlg->setPlaceholder("%NUMBER0$",
                             std::to_string(alert.placeholderNumber0));
+        dlg->setPlaceholder("%NUMBER0",
+                            std::to_string(alert.placeholderNumber0));
       }
       if (alert.placeholderNumber1 > 0 ||
-          alert.kind == TurnAlertKind::NeedTools) {
-        dlg->setPlaceholder("%NUMBER1",
-                            std::to_string(alert.placeholderNumber1));
+          alert.kind == TurnAlertKind::NeedTools ||
+          alert.kind == TurnAlertKind::TreasureDelivered) {
+        dlg->setPlaceholder("%NUMBER1%%",
+                            std::to_string(alert.placeholderNumber1) + "%");
         dlg->setPlaceholder("%NUMBER1%",
                             std::to_string(alert.placeholderNumber1) + "%");
+        dlg->setPlaceholder("%NUMBER1$",
+                            std::to_string(alert.placeholderNumber1));
+        dlg->setPlaceholder("%NUMBER1",
+                            std::to_string(alert.placeholderNumber1));
       }
-      if (alert.placeholderNumber2 > 0) {
-        dlg->setPlaceholder("%NUMBER2",
-                            std::to_string(alert.placeholderNumber2));
+      if (alert.placeholderNumber2 > 0 ||
+          alert.kind == TurnAlertKind::TreasureDelivered) {
+        dlg->setPlaceholder("%NUMBER2%%",
+                            std::to_string(alert.placeholderNumber2) + "%");
         dlg->setPlaceholder("%NUMBER2%",
                             std::to_string(alert.placeholderNumber2) + "%");
+        dlg->setPlaceholder("%NUMBER2$",
+                            std::to_string(alert.placeholderNumber2));
+        dlg->setPlaceholder("%NUMBER2",
+                            std::to_string(alert.placeholderNumber2));
       }
       _activeDialog = std::move(dlg);
       _mapViewport.markMapDirty();
@@ -2880,6 +3454,324 @@ void GameScreen::processNextTurnAlert() {
   processNextAutoMoveUnit();
   _mapViewport.markMapDirty();
   updateMenuItemState();
+}
+
+void GameScreen::presentEndgameScoreAndExit(bool wonIndependence,
+                                            bool allowContinue) {
+  if (!_gameState) {
+    if (getScreenManager()) {
+      getScreenManager()->popScreen();
+    }
+    return;
+  }
+
+  const auto nat = gameState().getHumanNation();
+  const int natIdx = static_cast<int>(nat);
+  const auto diff = gameState().getDifficulty();
+  const int score =
+      getGameData() ? gameState().calculateFinalScore(nat, *getGameData()) : 0;
+  const int ratingPercent = GameState::calculateColonizationRating(score, diff);
+  const int rankIdx = GameState::calculateEpitaphRank(score, diff);
+
+  const auto &player = gameState().getPlayer(natIdx);
+  const std::string leaderName = player.name;
+  const std::string countryName = player.country;
+
+  HallOfFameEntry entry{};
+  std::snprintf(entry.name, sizeof(entry.name), "%s", leaderName.c_str());
+  entry.nation = static_cast<int16_t>(natIdx);
+  entry.inRevolution = gameState().isIndependenceSigned() ? 1 : 0;
+  entry.wonIndependence = wonIndependence ? 1 : 0;
+  entry.year = static_cast<int16_t>(gameState().getYear());
+  entry.season = gameState().isAutumn() ? 1 : 0;
+  entry.difficulty = static_cast<int16_t>(diff);
+  entry.score = static_cast<int16_t>(std::min(score, 32767));
+  entry.ratingPercent = static_cast<int16_t>(std::min(ratingPercent, 32767));
+  entry.rankIndex = static_cast<int16_t>(rankIdx);
+
+  int insertedSlot = -1;
+  if (getAssetManager()) {
+    const std::string hfPath = getAssetManager()->getFullPath("HALLFAME.DAT");
+    HallOfFame hof;
+    hof.loadFromFile(hfPath);
+    insertedSlot = hof.recordEntryWithIndex(entry);
+    if (insertedSlot >= 0 && insertedSlot < static_cast<int>(HallOfFame::kMaxEntries)) {
+      hof.saveToFile(hfPath);
+    }
+  }
+
+  auto afterHofDismiss = [this, allowContinue]() {
+    if (allowContinue && getDialogManager()) {
+      auto scoredDlg = getDialogManager()->createDialog("SCORED");
+      if (scoredDlg) {
+        scoredDlg->setOptionActivatedCallback([this](Dialog &, int opt) {
+          closeActiveDialog();
+          if (opt == 0) {
+            if (getScreenManager()) {
+              getScreenManager()->popScreen();
+            }
+          } else {
+            processNextTurnAlert();
+          }
+        });
+        _activeDialog = std::move(scoredDlg);
+        _mapViewport.markMapDirty();
+        return;
+      }
+    }
+    if (getScreenManager()) {
+      getScreenManager()->popScreen();
+    }
+  };
+
+  auto pushHof = [this, insertedSlot, entry, afterHofDismiss]() {
+    if (!getScreenManager()) {
+      afterHofDismiss();
+      return;
+    }
+    const HallOfFameEntry *overflowPtr =
+        (insertedSlot >= static_cast<int>(HallOfFame::kMaxEntries)) ? &entry : nullptr;
+    getScreenManager()->replaceScreen(
+        std::make_unique<HallOfFameScreen>(insertedSlot, overflowPtr, afterHofDismiss));
+  };
+
+  auto pushRank = [this, ratingPercent, rankIdx, countryName, leaderName, pushHof]() {
+    if (!getScreenManager()) {
+      pushHof();
+      return;
+    }
+    getScreenManager()->replaceScreen(
+        std::make_unique<RankScreen>(ratingPercent, rankIdx, countryName, leaderName, pushHof));
+  };
+
+  if (getScreenManager()) {
+    pushScreen(std::make_unique<ScoreScreen>(gameState(), getGameData().get(), pushRank));
+  } else {
+    afterHofDismiss();
+  }
+}
+
+void GameScreen::triggerTutorialHint(
+    int tutorialId,
+    const std::unordered_map<std::string, std::string> &placeholders) {
+  if (!_gameState || _activeDialog) {
+    return;
+  }
+  auto dlg = createTutorialDialog(gameState(), tutorialId, placeholders);
+  if (!dlg) {
+    return;
+  }
+  dlg->setOptionActivatedCallback([this](Dialog &, int) {
+    closeActiveDialog();
+  });
+  _activeDialog = std::move(dlg);
+  _mapViewport.markMapDirty();
+}
+
+void GameScreen::checkContextualTutorials(int activeUnitIndex) {
+  if (!_gameState || _activeDialog || !gameState().isTutorialHintsEnabled() ||
+      !getGameData()) {
+    return;
+  }
+  const auto *u = gameState().getUnit(activeUnitIndex);
+  if (!u || u->type == 0xFF) {
+    return;
+  }
+  const auto *gd = getGameData().get();
+  const int humanNation = gameState().getHumanPlayerIndex();
+  if (humanNation < 0) {
+    return;
+  }
+  const auto *cInfo = gd->getCountryByIndex(humanNation);
+  const std::string homePort = cInfo ? cInfo->homePort : "";
+  auto cargoName = [gd](int idx) -> std::string {
+    return (idx >= 0 && idx < static_cast<int>(gd->getCargos().size()))
+               ? gd->getCargos()[static_cast<size_t>(idx)].name
+               : "";
+  };
+
+  const bool onMap = !u->isInEuropeOrTransit();
+  const auto ut = static_cast<Colonize::UnitType>(u->type);
+
+  // T19: Native Convert unit
+  if (ut == Colonize::UnitType::Colonist &&
+      u->profession == static_cast<uint8_t>(Colonize::Profession::IndianConvert)) {
+    triggerTutorialHint(19);
+    if (_activeDialog) return;
+  }
+
+  // T13: Pioneers first active on New World map
+  if (ut == Colonize::UnitType::Pioneer && onMap) {
+    triggerTutorialHint(13);
+    if (_activeDialog) return;
+  }
+
+  // T14: Soldiers / Dragoons on map
+  if ((ut == Colonize::UnitType::Soldier || ut == Colonize::UnitType::Dragoon) &&
+      onMap) {
+    triggerTutorialHint(14);
+    if (_activeDialog) return;
+  }
+
+  // T11: Ship exploring New World waters
+  if (MovementSystem::isNavalUnit(*gd, u->type) && onMap &&
+      (gameState().getTurn() > 1 || gameState().isTutorialShown(2))) {
+    const auto *uInfo = gd->getUnitByIndex(u->type);
+    triggerTutorialHint(
+        11, {{"%STRING0", uInfo ? uInfo->name : ""}, {"%STRING1", homePort}});
+    if (_activeDialog) return;
+  }
+
+  // T15: New colonist standing on own colony
+  if (ut == Colonize::UnitType::Colonist && onMap) {
+    if (const auto *col = gameState().getColonyAt(u->x, u->y)) {
+      if (col->nation == u->owner) {
+        triggerTutorialHint(15, {{"%STRING0", std::string(col->name)}});
+        if (_activeDialog) return;
+      }
+    }
+  }
+
+  // Count human colonies once for site / docks / stockade hints
+  int humanColonies = 0;
+  for (const auto &col : gameState().getColonies()) {
+    if (col.nation == static_cast<uint8_t>(humanNation)) {
+      ++humanColonies;
+    }
+  }
+
+  // T03: Good site for first colony
+  if (humanColonies == 0 && onMap && !MovementSystem::isNavalUnit(*gd, u->type)) {
+    const auto chk =
+        UnitActionSystem::checkColonyFoundingEligibility(gameState(), activeUnitIndex, gd);
+    if (chk.status == UnitActionSystem::FoundColonyStatus::Ok) {
+      int bestJob = 0;
+      int bestYield = -1;
+      const int eastDir = Colony::getTileIndexFromOffset(1, 0);
+      if (eastDir >= 0 && u->x > 0) {
+        Colonize::ColonyData probe{};
+        probe.x = static_cast<uint8_t>(u->x - 1);
+        probe.y = u->y;
+        probe.nation = u->owner;
+        for (uint8_t job = 0; job <= 6; ++job) {
+          const int y =
+              Colony::calculatePotentialWorkedTileYield(
+                  probe, eastDir, job,
+                  static_cast<uint8_t>(Colonize::Profession::FreeColonist),
+                  gameState(), gd)
+                  .count;
+          if (y > bestYield) {
+            bestYield = y;
+            bestJob = job;
+          }
+        }
+      }
+      const int cargoIdx = static_cast<int>(Colony::getCargoForJob(static_cast<uint8_t>(bestJob)));
+      triggerTutorialHint(3, {{"%STRING0", cargoName(cargoIdx)}});
+      if (_activeDialog) return;
+    }
+  }
+
+  // T08: Free Colonist near friendly native village
+  if (ut == Colonize::UnitType::Colonist &&
+      u->profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist) &&
+      onMap) {
+    bool nearVillage = false;
+    for (const auto &tr : gameState().getTribes()) {
+      if (std::max(std::abs(static_cast<int>(tr.x) - static_cast<int>(u->x)),
+                   std::abs(static_cast<int>(tr.y) - static_cast<int>(u->y))) <= 3) {
+        nearVillage = true;
+        break;
+      }
+    }
+    if (nearVillage) {
+      const size_t freeProfIdx = static_cast<size_t>(Colonize::Profession::FreeColonist);
+      const std::string profName = (freeProfIdx < gd->getProfessions().size())
+                                       ? gd->getProfessions()[freeProfIdx].name
+                                       : "";
+      triggerTutorialHint(8, {{"%STRING0", profName}});
+      if (_activeDialog) return;
+    }
+  }
+
+  // T10 (plow/clear) & T09 (road) for active Pioneer on unimproved land
+  if (ut == Colonize::UnitType::Pioneer && onMap) {
+    if (UnitActionSystem::canPlowField(gameState(), u->x, u->y) ||
+        UnitActionSystem::canClearForest(gameState(), u->x, u->y)) {
+      triggerTutorialHint(10);
+      if (_activeDialog) return;
+    } else if (u->order == UnitActionSystem::kOrderNone &&
+               (gameState().getTile(1, u->x, u->y).full & 0x08) == 0 &&
+               !MovementSystem::isWaterTile(gameState(), u->x, u->y)) {
+      triggerTutorialHint(9);
+      if (_activeDialog) return;
+    }
+  }
+
+  // T05: Recruits waiting on European docks after founding a colony
+  if (humanColonies > 0) {
+    for (const auto &unit : gameState().getUnits()) {
+      if (unit.type != 0xFF && unit.owner == static_cast<uint8_t>(humanNation) &&
+          unit.getEuropeTransitState() == Colonize::EuropeTransitState::Docks &&
+          !MovementSystem::isNavalUnit(*gd, unit.type)) {
+        const size_t pIdx = unit.profession;
+        std::string recName = "Colonist";
+        if (pIdx < gd->getProfessions().size()) {
+          const auto &pr = gd->getProfessions()[pIdx];
+          recName = pr.expertTitle.empty() ? pr.name : pr.expertTitle;
+        }
+        triggerTutorialHint(
+            5, {{"%STRING0", homePort}, {"%STRING1", recName}});
+        if (_activeDialog) return;
+        break;
+      }
+    }
+  }
+
+  // T06 (cargo ready to ship) & T07 (stockade advice) across human colonies
+  for (const auto &col : gameState().getColonies()) {
+    if (col.nation != static_cast<uint8_t>(humanNation)) continue;
+    for (int c = 1; c < 16; ++c) {
+      if (col.stock[c] >= 50) {
+        triggerTutorialHint(6, {{"%NUMBER0", std::to_string(col.stock[c])},
+                                {"%STRING0", cargoName(c)},
+                                {"%STRING1", std::string(col.name)},
+                                {"%STRING2", homePort}});
+        if (_activeDialog) return;
+      }
+    }
+    if (col.population >= 3 && col.buildings.stockade == 0) {
+      triggerTutorialHint(7, {{"%STRING0", std::string(col.name)}});
+      if (_activeDialog) return;
+    }
+  }
+}
+
+void GameScreen::startCombatAnimation(int attackerUnitIndex, int fromX, int fromY,
+                                      int targetX, int targetY,
+                                      const CombatResult &result) {
+  if (!getScreenManager() || !getAssetManager() ||
+      gameState().isFastPieceSlideEnabled()) {
+    presentCombatResultDialog(result);
+    return;
+  }
+  const auto *u = gameState().getUnit(attackerUnitIndex);
+  if (!u || u->type == 0xFF || u->isInEuropeOrTransit()) {
+    presentCombatResultDialog(result);
+    return;
+  }
+  _combatAnim.active = true;
+  _combatAnim.attackerUnitIndex = attackerUnitIndex;
+  _combatAnim.fromX = fromX;
+  _combatAnim.fromY = fromY;
+  _combatAnim.toX = targetX;
+  _combatAnim.toY = targetY;
+  _combatAnim.elapsed = 0.0f;
+  _combatAnim.duration = 0.30f;
+  _combatAnim.pendingResult = result;
+  _mapViewport.setAnimatingUnit(attackerUnitIndex, static_cast<float>(fromX),
+                                static_cast<float>(fromY));
+  _mapViewport.markMapDirty();
 }
 
 } // namespace Viceroy

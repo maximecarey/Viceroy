@@ -694,8 +694,15 @@ std::string Dialog::applyPlaceholders(const std::string &text) const {
     return text;
   }
 
+  std::vector<std::pair<std::string, std::string>> sortedPlaceholders(
+      _placeholders.begin(), _placeholders.end());
+  std::sort(sortedPlaceholders.begin(), sortedPlaceholders.end(),
+            [](const auto &a, const auto &b) {
+              return a.first.size() > b.first.size();
+            });
+
   std::string result = text;
-  for (const auto &[placeholder, value] : _placeholders) {
+  for (const auto &[placeholder, value] : sortedPlaceholders) {
     const std::vector<std::string> patterns = {"{" + placeholder + "$}",
                                                "{" + placeholder + "}",
                                                placeholder + "$", placeholder};

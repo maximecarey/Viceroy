@@ -450,7 +450,7 @@ void ClassicColonyGovernor::considerLocalEquipping(
         return -1;
     };
 
-    if (threatened && ctx.state.getUnits().size() < ctx.state.getMaxUnits()) {
+    if (threatened && ctx.state.canCreateUnit()) {
         int cit = findExpendableCitizen();
         if (cit >= 0 && Colony::canArmDragoon(*colony, cit)) {
             Colony::armDragoon(*colony, ctx.state, cit);
@@ -464,7 +464,7 @@ void ClassicColonyGovernor::considerLocalEquipping(
 
     if (colony->population >= 3 &&
         countOwnedPioneers(ctx.state, nation) < 2 &&
-        ctx.state.getUnits().size() < ctx.state.getMaxUnits()) {
+        ctx.state.canCreateUnit()) {
         int cit = findExpendableCitizen();
         if (cit >= 0 && Colony::canEquipPioneer(*colony, cit)) {
             Colony::equipPioneer(*colony, ctx.state, cit);

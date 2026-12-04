@@ -435,7 +435,7 @@ void spawnStartingBraves(
     const size_t numVillages = state.getTribes().size();
 
     for (size_t vi = 0; vi < numVillages; ++vi) {
-        if (state.getUnits().size() >= state.getMaxUnits()) {
+        if (!state.canCreateUnit()) {
             break;
         }
 

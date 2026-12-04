@@ -196,6 +196,7 @@ public:
     void promptShipOrdersDialog(int carrierUnitIndex);
     void promptCustomHouseDialog();
     void promptRenameColonyDialog();
+    void promptTooManyUnitsDialog();
     const std::shared_ptr<Dialog>& getActiveDialog() const { return _activeDialog; }
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
     void closeActiveDialog() { _activeDialog.reset(); }

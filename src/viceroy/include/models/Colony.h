@@ -38,6 +38,10 @@ public:
         _data.hammers = static_cast<uint16_t>(std::clamp(next, 0, 65535));
     }
 
+    static constexpr uint8_t kColonyFlagSol100 = 0x02;
+    static constexpr uint8_t kColonyFlagSol50 = 0x04;
+    static constexpr uint8_t kColonyFlagToryInefficient = 0x08;
+    static constexpr uint8_t kColonyFlagCoastalPort = 0x40;
     static constexpr uint8_t kColonyFlagFlashChange = 0x80;
     static bool shouldFlashChangeButton(const Colonize::ColonyData& colony) {
         return (colony.statusFlags & kColonyFlagFlashChange) != 0;
@@ -55,6 +59,7 @@ public:
     static void getOffsetFromTileIndex(int index, int& outDx, int& outDy);
     static Colonize::CargoType getCargoForJob(uint8_t job);
     static bool isCoastal(const Colonize::ColonyData& colony, const GameState& gameState);
+    static int getPrimeResourceAtTile(int tx, int ty, const GameState& gameState, const Colonize::GameData* gameData = nullptr);
 
     // --- Static Yield Calculation Helpers ---
     static TileYield calculateWorkedTileYield(const Colonize::ColonyData& colony, int offsetIdx,

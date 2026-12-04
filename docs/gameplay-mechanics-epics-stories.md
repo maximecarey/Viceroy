@@ -96,7 +96,14 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
 
 With Epics 1–11 completed, the remaining Version 1.0 implementation scope is **Epic 12** (plus Post-1.0 Epics 13–14):
 
-1. **Save/Load & Audio Polish (Epic 12):** Extended non-classic unit/colony cap flags, remaining sound effect triggers, and user preference persistence (classic 10-slot save/load dialogs, dynamic map sizing, and bit-identical DOS `.SAV` round-tripping are implemented).
+1. **1:1 DOS Playthrough Parity, Persistence, Settings & Polish (Epic 12):**
+   - Save/load integrity & optional classic 300-unit / 100-colony cap enforcement (`@TOOMANYUNITS`, `@TOOMANYCOLONIES`) gated by a hardcoded engine flag for 1.0 (UI exposure and `.SAV` persistence deferred to Epic 14).
+   - Complete audio integration (remaining `COLDIG.BIN` SFX, contextual `GSOUND.COL` music scheduler, and `SoundOptions` sync to `SoundManager`).
+   - Campaign endgame & Revolution defeat fixes (`@LOSING1..3`, `@LOSENOCOLONIES`), 1600 calendar change (`@TIMECHANGE`), 1800/1850 retirement (`@SOONRETIRING0..1`, `@RETIRING`, `@RETIRING2`), `GAME -> Retire`, and persistent Hall of Fame (`HALLFAME`).
+   - Remaining 1:1 DOS mechanics: Europe Treasure liquidation, Native village buying & multi-hold trade UI (`@BUYWHICH`, `@BUY0..1`, `@TRADEWHICH`, `AttackVillage`), Silver mine depletion (`@DEPLETION`), *William Brewster* cross-immigration choice (`@RECRUITCHOOSE`), and `KingAudienceScreen` + Royal events (`@KINGTAX`, `@KINGWAR`, `@KINGWIFE`, `@KINGNAVACT`, `@KINGSTAMPACT`, etc.).
+   - Remaining overworld menu commands (`View Pieces`, `Find Colony`, `Go to Port`/`Go to Place`, `Pillage`, `Join Colony`, `Activate unit`) and 10 Cheat menu (`CUP`) actions.
+   - `GameOptions::autosave`, `GameOptions::tutorialHints` (`@TUTORIAL1..19`), and remaining 9 `ColonyReportOptions` flags (`labelsOnBuildings`, `labelsOnCargoAndTerrain`, and turn-alert gating including `@TORYMINORITY`, `@TORYMAJORITY`, `@SONSUP`, `@SONSDOWN`).
+   - Remaining 7 woodcut triggers and on-map combat lunge/flash animations.
 2. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
 3. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit, and interactive world-size / generator selection UI in `CustomizeSubScreen`.
 
@@ -1393,13 +1400,13 @@ flowchart TD
 
 ---
 
-### Epic 12: Engine Polish, Persistence, Game Settings & Audio Integration
+### Epic 12: 1:1 DOS Playthrough Parity, Persistence, Settings & Polish `[COMPLETED]`
 
-**Objective:** Ensure complete game save/load state integrity, game options persistence, classic 300-unit and 100-colony limit enforcement, display scaling options, and dynamic audio cue triggers.
+**Objective:** Complete all remaining 1:1 MS-DOS *Colonization* campaign, endgame, Royal Audience, menu/command, option-enforcement, persistence, woodcut, combat animation, and audio integration requirements so a full campaign can be played cleanly from 1492 to victory, defeat, or retirement.
 
 #### Stories
 
-##### Story 12.1: Complete Save/Load State Integrity, Save Slot UI & Dynamic Map Sizing
+##### Story 12.1: Complete Save/Load State Integrity, Save Slot UI & Dynamic Map Sizing `[COMPLETED]`
 - **As a** Developer and Player,
 - **I want** all dynamic gameplay states (including dynamic map dimensions `mapSizeX x mapSizeY`, authentic `holdsOccupied` / overloaded `cargoHold[2..5]`, `GameOptions` Revolution flags, and `TailData`/`StuffData`) to serialize and deserialize with 100% byte-for-byte identity on unmodified MS-DOS `.SAV` files and full `@SAVEGAME`/`@SAVEGOOD`/`@SAVEERROR` slot dialogs,
 - **So that** DOS and Viceroy campaigns can be saved, resumed, and scaled to larger maps with zero data corruption.
@@ -1407,22 +1414,76 @@ flowchart TD
   - 10 save slots (`COLONY00.SAV`–`COLONY09.SAV`) enumerated for both Load and Save dialogs (`LABELS.TXT @MISC` `"None"` for empty slots; `@SAVEGAME`, `@SAVEGOOD`, `@SAVEERROR` from `GAME.TXT`), with `GameState::refreshDosSummaryTables()` invoked only when `_dosStatsDirty == true`. `[DONE - SaveGameLoader & GameScreenDialogs]`
   - Byte-for-byte identical DOS `.SAV` round-trip verified across real `COLONY00.SAV`–`COLONY09.SAV` assets, plus `120x150` dynamic map save/load/viewport verification in `tests/`. `[DONE - SaveGame, GameState & test_save_game_loader]`
 
-##### Story 12.2: Classic Limits & Extended Engine Flags
+##### Story 12.2: Optional Classic Limits Enforcement (`@TOOMANYUNITS` / `@TOOMANYCOLONIES`) & Hardcoded Engine Flag `[COMPLETED]`
 - **As a** Player,
-- **I want** the engine to enforce classic DOS limits (300 units, 100 colonies) with optional configuration toggles for extended modern limits,
-- **So that** I can experience classic authenticity or play expanded grand campaigns.
+- **I want** classic DOS limits (300 units, 100 colonies) to be optionally enforced via an engine configuration flag,
+- **So that** I can either play with authentic DOS caps or allow expanded campaigns without modifying base `GAME.TXT` before Epic 14's extension framework.
 - **Acceptance Criteria:**
-  - Classic mode caps total units across all nations at 300 and total colonies at 100 via `GameState::getMaxColonies()` and `GameState::getMaxUnits()`.
-  - Configurable variable flags allow customizing limits past the classic caps (e.g. 1000 units, 500 colonies) via Game Options.
+  - Classic DOS limits (300 units and 100 colonies via `GameState::getMaxUnits()` and `GameState::getMaxColonies()`) are enforced across all human and AI creation paths (`EuropeScreen` recruit/train/purchase, colony food growth, equipping colonists outside a colony, Wagon/Artillery/Ship construction, mercenary purchases, and colony founding, presenting `@TOOMANYUNITS` / `@TOOMANYCOLONIES`) **only when** the classic-limits enforcement flag is enabled; when disabled, unit and colony counts are unlimited. `[DONE - GameState::canCreateUnit / canCreateColony]`
+  - For 1.0, the classic-limits enforcement toggle is controlled via a hardcoded engine/state flag (`GameState::_enforceClassicLimits = true`) rather than altering base `GAME.TXT`. `[DONE]`
+  - Interactive Game Options UI exposure (`GAME.TXT.EXT`) and magic-tagged `.SAV` persistence for this option are deferred to Post-1.0 Epic 14 (Stories 14.1–14.2).
 
-##### Story 12.3: Audio Cues & Dynamic Soundtrack Direction
+##### Story 12.3: Complete Audio Cues (`COLDIG.BIN`), Contextual Music Scheduler (`GSOUND.COL`) & Sound Options Sync `[COMPLETED]`
 - **As a** Player,
-- **I want** gameplay events to trigger corresponding digitized sound effects and contextual background music tracks,
+- **I want** gameplay events to trigger all corresponding digitized sound effects, contextual background music tracks, and live sound option toggles,
 - **So that** the audiovisual atmosphere matches the classic DOS experience.
 - **Acceptance Criteria:**
-  - Combat triggers musket and cannon sounds from `COLDIG.BIN`.
-  - Colony founding, building completion, and famine trigger respective digitized voice and sound FX.
-  - Contextual MIDI track selection from `GSOUND.COL` (exploration, Indian contact, naval voyage, revolutionary march).
+  - Sync `GameState` `SoundOptions` (`isBackgroundMusicEnabled()`, `isEventMusicEnabled()`, `isSoundEffectsEnabled()`) to `SoundManager` on load, option toggle, and playback so muting/unmuting takes immediate effect. `[DONE - SoundManager::syncFromGameState]`
+  - Implement the authentic DOS contextual background music scheduler (`docs/game-formulas.md` Section 16) across overworld exploration, Indian contact, naval voyages, and revolutionary war phases (`GSOUND.COL`). `[DONE - MusicScheduler]`
+  - Trigger all remaining `COLDIG.BIN` sound effects across gameplay: colony founding, building completion, trade/gold transactions, pioneer work, church/immigration events, native/diplomatic cues, and `ClosingCelebrationScreen` firework explosions. `[DONE - SoundManager & Screens]`
+
+##### Story 12.4: Campaign Endgame, Revolution Defeat Fixes, Retirement & Hall of Fame `[COMPLETED]`
+- **As a** Player,
+- **I want** Revolution defeat, total elimination, 1800/1850 time-limit retirement, manual `Retire`, and the Hall of Fame to resolve cleanly,
+- **So that** every campaign ends with accurate win/loss evaluation, final scoring, and persistent records.
+- **Acceptance Criteria:**
+  - Fix `TurnSystem::advanceTurn` Revolution defeat logic:
+    - Track REF-occupied colonies via `col.nation == kingRefNation` and `UnitActionSystem::isRefOccupiedColony`, counting them toward `totalHumanColonies` so losing all colonies triggers `@LOSING2`. `[DONE]`
+    - Count only REF-occupied colonies (`kingRefNation`) rather than all non-human European AI nations (`col.nation != humanNation && col.nation < 4`) for `@LOSING3` ($\ge 90\%$ population). `[DONE]`
+    - Check persistent coastal port bit `Colony::kColonyFlagCoastalPort` (`0x40`, set in `foundColony`), live coastal sea access (`UnitActionSystem::isCoastalTile`), and `docks`/`customHouse` flags when evaluating `humanControlledPorts` for `@LOSING1` and `@WARN1`. `[DONE]`
+  - Handle `RevolutionDefeat*` (`@LOSING1..3`) and pre-revolution total elimination (`@LOSENOCOLONIES` when `year >= 1600 && humanColonies == 0`) in `GameScreen` to present the 3-screen DOS endgame sequence (`ScoreScreen` -> `RankScreen` -> `HallOfFameScreen`) and return to `MainMenuScreen`. `[DONE]`
+  - Implement calendar milestone and retirement dialogs: 1600 season change notice (`@TIMECHANGE`), approaching retirement warnings (`@SOONRETIRING0`, `@SOONRETIRING1`), and 1800 / 1850 mandatory retirement (`@RETIRING`, `@RETIRING2`), replacing the placeholder `"Time Has Expired"` alert. `[DONE]`
+  - Wire `GAME -> Retire` (`onRetireDialogActivated`) to execute retirement, compute score/rating/rank (`ScoreScreen` -> `RankScreen` -> `HallOfFameScreen`), prompt `@SCORED`, and return to `MainMenuScreen`. `[DONE]`
+  - Implement exact DOS 42-byte `HALLFAME.DAT` persistence (`ratingPercent` sort key, `rankIndex`), `RankScreen` (`SCORE01..24.SS`), and `HallOfFameScreen` (`WOODPANL.PIK`). `[DONE]`
+
+##### Story 12.5: Remaining 1:1 DOS Gameplay Mechanics & Royal Audience Integration `[COMPLETED]`
+- **As a** Player,
+- **I want** all remaining DOS gameplay interactions—Europe Treasure cash-in, Native village purchasing, silver depletion, William Brewster immigration selection, and Royal Audience events—to work end-to-end,
+- **So that** no mid-game economic or diplomatic mechanic is missing or bypassed.
+- **Acceptance Criteria:**
+  - **Treasure Liquidation in Europe:** When a `UnitType::Treasure` unit arrives in Europe aboard a player-owned Galleon (`TurnSystem::advanceTurn`), liquidate its value (`profession * 100` gold minus royal tax), remove the unit, and queue `@LOOTCASH`. `[DONE]`
+  - **Native Village Buying & Multi-Hold Trade UI:** Wire `NativeSystem::getGoodsForSale()` and `NativeSystem::executeBuy()` into `GameScreenDialogs` (`@BUYWHICH`, `@BUY0`, `@BUY1`), prompt `@TRADEWHICH` when selling from a carrier holding multiple cargo types, and implement `VillageAction::AttackVillage`. `[DONE]`
+  - **Silver Mine Depletion (`@DEPLETION`):** Implement silver mine depletion in `TurnSystem` (`depleteSilverMine`) setting `layer1 |= 0x04` and emitting `@DEPLETION`. `[DONE]`
+  - **William Brewster Immigration Choice (`@RECRUITCHOOSE`):** When cross accumulation triggers dock immigration while *William Brewster* is in Congress, prompt the human player to choose among the 3 dock candidates instead of auto-spawning slot `0`. `[DONE]`
+  - **King's Audience Screen & Royal Events:** Route royal tax hikes (`@KINGTAX`, `@TAXOPTIONS`, `@TEAPARTY`) through `KingAudienceScreen` (palette-driven `DialogRenderer`, throne room animation, `MusicTrack::KingAudience`) removing hardcoded dialog strings from `GameScreen.cpp`, and wire Crown/European events (`@KINGWAR`, `@KINGWIFE`, `@KINGNAVACT`, `@KINGSTAMPACT`, `@KINGFUND`, `@KINGLOWER`, `@KINGRAISE`, `@KINGFRIGATE`, `@KINGMERCY`, `@KINGVICTORY`). `[DONE]`
+
+##### Story 12.6: Remaining Overworld Menu Commands, View Pieces Mode & Cheat Menu (`CUP`) `[COMPLETED]`
+- **As a** Player,
+- **I want** every menu command and shortcut in `MENU.TXT` to perform its authentic DOS action,
+- **So that** keyboard/menu navigation and debugging tools have zero dead ends or stub screens.
+- **Acceptance Criteria:**
+  - **`VIEW -> View Pieces` (`V`):** Implement classic free-cursor inspection mode (`viewMode`), allowing arrow/numpad cursor panning across the map without moving the active unit, inspecting tiles/units, and activating units under the cursor. `[DONE]`
+  - **`VIEW -> Find Colony` (`@FINDCITY` / `@NOCITY`):** Wire `onFindColonyDialogActivated` to locate matching colonies and center the map viewport on the target colony. `[DONE]`
+  - **`ORDERS -> Go to Port` (`@SAILPORT`) & `ORDERS -> Go to Place` (`@TRAVELPLACE`):** Wire destination selection callbacks to issue `kOrderGoTo` orders. `[DONE]`
+  - **`ORDERS -> Pillage`, `ORDERS -> Join Colony (B)` & `ORDERS -> Activate unit`:** Implement tile improvement pillaging in `UnitActionSystem` (`canPillage` / `executePillage`) and handle `ActionId::Pillage`, `ActionId::JoinColony`, and `ActionId::ActivateUnitAtSelection` in `GameScreen::reduce`. `[DONE]`
+  - **Cheat Menu (`CUP`):** Replace all 10 remaining `StubScreen` handlers (`Create Unit`, `Debug Info Flags`, `Set Human Player`, `Kill Indians`, `Advance Revolution Status`, `Sound Test`, `Memory Check`, `Show Strategy`, `Show Colony Sites`, `Test Routine`) with functional interactive dialogs (`GameScreen::openCheatToolsMenu`). `[DONE]`
+
+##### Story 12.7: Autosave, Tutorial Hints & Colony Report Options Enforcement `[COMPLETED]`
+- **As a** Player,
+- **I want** every toggle in Game Options and Colony Report Options to actively control autosaving, tutorial hints, colony overlays, and turn reports,
+- **So that** user settings behave identically to the original DOS game.
+- **Acceptance Criteria:**
+  - **`GameOptions::autosave`:** Execute automatic DOS-authentic saving in `GameScreen::endTurn()` when enabled: `COLONY08.SAV` every decade (`year % 10 == 0 && !autumn && turn > 2`) and `COLONY09.SAV` on all other turns. `[DONE]`
+  - **`GameOptions::tutorialHints`:** Trigger `@TUTORIAL1..19` contextual one-time advisor hints gated by `GameState::isTutorialShown` / `setTutorialShown` (`tut1..tut3`) when enabled. `[DONE]`
+  - **`ColonyReportOptions`:** Wire all 9 remaining flags: `labelsOnBuildings` and `labelsOnCargoAndTerrain` overlays in `ColonyLotWidget`/`ColonyWarehouseWidget`/`ColonySurroundingsWidget`, and turn-alert gating for `reportWhenColonistsTrained`, `reportFoodShortages`, `reportRawMaterialsShortages` (`@LUMBER`..`@TOOLS`), `reportToolsNeededForProduction`, `reportInefficientGovernment`, `reportSonsOfLibertyMembership` (`@SONSUP`, `@SONSDOWN`), and `reportRebelMajorities` (`@TORYMINORITY`, `@TORYMAJORITY`). `[DONE]`
+
+##### Story 12.8: Remaining Woodcut Triggers & On-Map Combat Animations `[COMPLETED]`
+- **As a** Player,
+- **I want** all 13 historical woodcuts to fire on their triggering milestones and battles to show on-map combat animations,
+- **So that** major events and warfare carry full visual feedback.
+- **Acceptance Criteria:**
+  - Wire the 7 unpushed `WoodcutScreen` triggers (`TheAztecEmpire`, `TheIncaNation`, `EnteringIndianVillage`, `CargoFromNewWorld`, `ColonyBurning`, `ColonyDestroyed`, `IndianRaid`) alongside their `EventFlags` tracking so all 13 woodcuts fire in gameplay. `[DONE]`
+  - Add DOS-authentic on-map combat lunge/flash animations (`GameScreen::startCombatAnimation`) using palette colors in `GameScreen` / `MapViewportWidget` during battle resolution. `[DONE]`
 
 ---
 
@@ -1489,8 +1550,8 @@ flowchart TD
 - **I want** to create, name, browse, and overwrite more than 10 campaign saves,
 - **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap across long sessions and multiple worlds.
 - **Acceptance Criteria:**
-  - Upgrade the Load and Save dialogs (`GameScreenDialogs` / `SaveSlotEnumerator` / `*.EXT` UI definitions) to support scrollable or paginated save lists beyond 10 entries, custom save names / expanded numbering, and rotating autosaves.
-  - Store additional user saves cleanly (e.g., expanded numbered/named files in the active save directory) while continuing to discover, display, and load classic `COLONY00.SAV`–`COLONY09.SAV` slots seamlessly.
+  - Upgrade the Load and Save dialogs (`GameScreenDialogs` / `SaveSlotEnumerator` / `*.EXT` UI definitions) to support scrollable or paginated save lists beyond the 10 `COLONY00.SAV`–`COLONY09.SAV` slots, custom save names / expanded numbering, and configurable or rotating autosaves beyond `COLONY08.SAV` (decade) and `COLONY09.SAV` (per-turn).
+  - Store additional user saves cleanly (e.g., expanded numbered/named files in the active save directory) while continuing to discover, display, and load classic `COLONY00.SAV`–`COLONY09.SAV` slots seamlessly, before migrating to the native larger-world save format in Story 14.4.
 
 ##### Story 14.4: Native Viceroy Save Format & Large Maps Beyond `227×255` `[PLANNED - Post-1.0]`
 - **As a** Player,
@@ -1530,7 +1591,7 @@ flowchart TD
 | **Phase 6: Warfare & Naval Engagements** | Epic 6 | Combat Odds & Modifiers, Battle Resolution & Demotion Cascade, Colony Sieges, Privateer Raiding | **Completed** |
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | **Completed** |
-| **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia and Epic 11 Trade Routes & Automated Logistics Completed; Epic 12 remaining) |
+| **Phase 9: Advisers, Trade Routes & 1:1 DOS Parity** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, 1:1 DOS Playthrough Parity (Endgame/Hall of Fame, Royal Audience, Remaining Mechanics, Commands & Options, Woodcuts, Combat Animations, Save/Load & Audio Polish) | **Completed** |
 | **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
 | **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split, Magic-Tagged `.SAV` Extensions, `> 10` Save Slots, Native Save Format for Large Maps (`> 227×255`), and `CustomizeSubScreen` World-Size / Generator UI | **Planned (Post-1.0)** |
 

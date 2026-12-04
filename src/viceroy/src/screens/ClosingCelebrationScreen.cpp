@@ -121,8 +121,9 @@ void ClosingCelebrationScreen::triggerRandomFirework() {
         fwkTrack.frameDuration = 1.0f / 14.0f;
         fwkTrack.reset();
         
-        // AUDIO TRIGGER: Play firework explosion SFX
-        // Audio::SoundManager::playSFX(SFXId::FireworkExplosion);
+        playSound((_rng() % 2 == 0) ? Colonize::SoundId::SmallCannonClose
+                                    : Colonize::SoundId::HeavyCannonDistant,
+                  0.6f);
         
         _compositor.addTrack(fwkTrack);
     }
@@ -134,7 +135,7 @@ void ClosingCelebrationScreen::onEnter() {
     _nextFireworkDelay = 0.5f;
     initConcurrentLayers();
     
-    playMusic(MusicTrack::VictoryCelebration);
+    playEventMusic(MusicTrack::VictoryCelebration);
 }
 
 void ClosingCelebrationScreen::onExit() {

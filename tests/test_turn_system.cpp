@@ -1116,14 +1116,15 @@ static void test_royal_tax_hikes_and_boycotts() {
   TurnSystem::advanceTurn(state, gameData);
   assert(state.getLibertyBellsTotal(Colonize::Nation::English) == 20 + 5);
 
-  // Fast-forward to Turn 24 and advance to Turn 25 to trigger Royal Tax Hike
-  while (state.getTurn() < 24) {
+  // Fast-forward to Turn 43 and advance to Turn 44 (DOS Discoverer interval = 22, >= 30) to trigger Royal Tax Hike
+  state.setGold(Colonize::Nation::English, 15000);
+  while (state.getTurn() < 43) {
     state.advanceTurn();
   }
-  assert(state.getTurn() == 24);
+  assert(state.getTurn() == 43);
 
   TurnExecutionResult res = TurnSystem::advanceTurn(state, gameData);
-  assert(state.getTurn() == 25);
+  assert(state.getTurn() == 44);
   bool foundTaxAlert = false;
   for (const auto &a : res.alerts) {
     if (a.kind == TurnAlertKind::TaxHikeDemand) {
@@ -1136,7 +1137,7 @@ static void test_royal_tax_hikes_and_boycotts() {
       break;
     }
   }
-  assert(foundTaxAlert && "Turn 25 must generate TaxHikeDemand alert");
+  assert(foundTaxAlert && "Turn 44 must generate TaxHikeDemand alert");
 
   std::cout << "[PASS] test_royal_tax_hikes_and_boycotts" << std::endl;
 }

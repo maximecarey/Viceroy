@@ -1205,7 +1205,8 @@ void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManage
 
     const int activeUnitIdx = gameState().getActiveUnitIndex();
     const auto* activeUnit = gameState().getUnit(activeUnitIdx);
-    const bool unitSelected = (activeUnit != nullptr && activeUnit->type != 0xFF);
+    const bool unitSelected = (activeUnit != nullptr && activeUnit->type != 0xFF &&
+                               gameState().getHeader().viewMode == 0);
 
     const int selX = _camera.getSelectedTileX();
     const int selY = _camera.getSelectedTileY();

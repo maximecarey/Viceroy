@@ -279,6 +279,64 @@ void ColonyScreen::onEnter() {
           0.0f, _gameState->isWaterColorCyclingEnabled());
     }
   }
+
+  if (_gameState && !_activeDialog && _colonyIndex >= 0 &&
+      _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
+    const auto &col = _gameState->getColonies()[static_cast<size_t>(_colonyIndex)];
+    const auto *gd = getGameData() ? getGameData().get() : _gameState->getGameData();
+    auto tryTutorial =
+        [&](int id, const std::unordered_map<std::string, std::string> &ph = {}) {
+          auto dlg = createTutorialDialog(*_gameState, id, ph);
+          if (!dlg) {
+            return false;
+          }
+          dlg->setOptionActivatedCallback(
+              [this](Dialog &, int) { _activeDialog.reset(); });
+          _activeDialog = std::move(dlg);
+          return true;
+        };
+    auto cargoName = [gd](int idx) -> std::string {
+      return (gd && idx >= 0 && idx < static_cast<int>(gd->getCargos().size()))
+                 ? gd->getCargos()[static_cast<size_t>(idx)].name
+                 : "";
+    };
+
+    bool shown = false;
+    if (col.population >= 1) {
+      const int c0 = static_cast<int>(Colony::getCargoForJob(col.occupation[0]));
+      const int c1 = (c0 == 5) ? 0 : 5;
+      shown = tryTutorial(
+          4, {{"%STRING0", cargoName(c0)}, {"%STRING1", cargoName(c1)}});
+    }
+    if (!shown && gd) {
+      for (const auto &u : _gameState->getUnits()) {
+        if (u.type != 0xFF && u.owner == col.nation &&
+            !u.isInEuropeOrTransit() && u.x == col.x && u.y == col.y &&
+            MovementSystem::isNavalUnit(*gd, u.type)) {
+          shown = tryTutorial(12, {{"%STRING0", std::string(col.name)}});
+          break;
+        }
+      }
+    }
+    if (!shown && gd) {
+      const auto prod = Colony::calculateTurnProduction(col, *_gameState, gd);
+      if (prod[0] < 0) {
+        shown = tryTutorial(16);
+      }
+    }
+    if (!shown && col.population >= 3 && col.buildings.stockade == 0) {
+      shown = tryTutorial(7, {{"%STRING0", std::string(col.name)}});
+    }
+    if (!shown) {
+      for (int i = 0; i < static_cast<int>(col.population) && i < 32; ++i) {
+        if (col.profession[i] ==
+            static_cast<uint8_t>(Colonize::Profession::IndianConvert)) {
+          shown = tryTutorial(19);
+          break;
+        }
+      }
+    }
+  }
 }
 
 ScreenResult ColonyScreen::update(float deltaTime) {
@@ -3317,14 +3375,21 @@ void ColonyScreen::handleWarehouseBinCitizenInteraction(int bin,
     return;
 
   if (bin == 15 && Colony::canArmSoldier(col, citizenIdx)) {
-    Colony::armSoldier(col, *_gameState, citizenIdx);
+    if (!Colony::armSoldier(col, *_gameState, citizenIdx)) {
+      promptTooManyUnitsDialog();
+      return;
+    }
+    playSound(Colonize::SoundId::WeaponReload);
     _activeUnitType = ActiveUnitType::MilitaryUnit;
     auto mil = getColonyMilitaryUnitIndices(col);
     _selectedMilitaryUnitIndex =
         mil.empty() ? 0 : static_cast<int>(mil.size() - 1);
   } else if ((bin == 14 || bin == 13) &&
              Colony::canEquipPioneer(col, citizenIdx)) {
-    Colony::equipPioneer(col, *_gameState, citizenIdx);
+    if (!Colony::equipPioneer(col, *_gameState, citizenIdx)) {
+      promptTooManyUnitsDialog();
+      return;
+    }
     _activeUnitType = ActiveUnitType::MilitaryUnit;
     auto mil = getColonyMilitaryUnitIndices(col);
     _selectedMilitaryUnitIndex =
@@ -3554,22 +3619,36 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
     }
 
     if (col.population == 1) {
+      if (!_gameState->canCreateUnit()) {
+        _activeDialog.reset();
+        promptTooManyUnitsDialog();
+        return;
+      }
       promptAbandonColonyDialog(citizenIndex, optionIndex, pioneerTools);
       return;
     }
 
+    bool spawned = false;
     if (optionIndex == 1) {
-      Colony::removeColonistToMap(col, *_gameState, citizenIndex);
+      spawned = Colony::removeColonistToMap(col, *_gameState, citizenIndex);
     } else if (optionIndex == 2) {
-      Colony::equipPioneer(col, *_gameState, citizenIndex, pioneerTools);
+      spawned = Colony::equipPioneer(col, *_gameState, citizenIndex, pioneerTools);
     } else if (optionIndex == 3) {
-      Colony::armSoldier(col, *_gameState, citizenIndex);
+      spawned = Colony::armSoldier(col, *_gameState, citizenIndex);
+      if (spawned) playSound(Colonize::SoundId::WeaponReload);
     } else if (optionIndex == 4) {
-      Colony::equipScout(col, *_gameState, citizenIndex);
+      spawned = Colony::equipScout(col, *_gameState, citizenIndex);
+      if (spawned) playSound(Colonize::SoundId::CavalryGallop);
     } else if (optionIndex == 5) {
-      Colony::armDragoon(col, *_gameState, citizenIndex);
+      spawned = Colony::armDragoon(col, *_gameState, citizenIndex);
+      if (spawned) playSound(Colonize::SoundId::CavalryGallop);
     } else if (showMissionary && optionIndex == 6) {
-      Colony::blessMissionary(col, *_gameState, citizenIndex);
+      spawned = Colony::blessMissionary(col, *_gameState, citizenIndex);
+    }
+    if (!spawned && !_gameState->canCreateUnit()) {
+      _activeDialog.reset();
+      promptTooManyUnitsDialog();
+      return;
     }
 
     auto outsideUnits = getColonyMilitaryUnitIndices(col);
@@ -3910,6 +3989,19 @@ void ColonyScreen::promptKeepStockadeDialog() {
   auto dlg = getDialogManager()
                  ? getDialogManager()->createDialog("KEEPSTOCKADE")
                  : nullptr;
+  if (dlg) {
+    dlg->setOptionActivatedCallback(
+        [this](Dialog & /*dialog*/, int /*optionIndex*/) {
+          _activeDialog.reset();
+        });
+    _activeDialog = std::move(dlg);
+  }
+}
+
+void ColonyScreen::promptTooManyUnitsDialog() {
+  if (!getDialogManager())
+    return;
+  auto dlg = getDialogManager()->createDialog("TOOMANYUNITS");
   if (dlg) {
     dlg->setOptionActivatedCallback(
         [this](Dialog & /*dialog*/, int /*optionIndex*/) {

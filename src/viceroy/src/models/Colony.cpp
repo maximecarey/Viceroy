@@ -354,6 +354,12 @@ static int getPrimeResourceJobBonus(int resIdx, uint8_t job) {
   }
 }
 
+int Colony::getPrimeResourceAtTile(int tx, int ty, const GameState &gameState,
+                                   const Colonize::GameData *gameData) {
+  (void)gameData;
+  return getTilePrimeResourceIndex(tx, ty, gameState);
+}
+
 TileYield Colony::calculateWorkedTileYield(const Colonize::ColonyData &colony,
                                            int offsetIdx,
                                            const GameState &gameState,
@@ -1964,7 +1970,7 @@ bool Colony::canArmSoldier(const Colonize::ColonyData &colony, int citizenIdx) {
 
 bool Colony::armSoldier(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canArmSoldier(colony, citizenIdx))
+  if (!canArmSoldier(colony, citizenIdx) || !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
@@ -1982,7 +1988,7 @@ bool Colony::canEquipScout(const Colonize::ColonyData &colony, int citizenIdx) {
 
 bool Colony::equipScout(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canEquipScout(colony, citizenIdx))
+  if (!canEquipScout(colony, citizenIdx) || !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Horses)] -= 50;
@@ -2001,7 +2007,7 @@ bool Colony::canArmDragoon(const Colonize::ColonyData &colony, int citizenIdx) {
 
 bool Colony::armDragoon(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canArmDragoon(colony, citizenIdx))
+  if (!canArmDragoon(colony, citizenIdx) || !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
@@ -2045,7 +2051,7 @@ bool Colony::canEquipPioneer(const Colonize::ColonyData &colony, int citizenIdx,
 
 bool Colony::equipPioneer(Colonize::ColonyData &colony, GameState &gameState,
                           int citizenIdx, int toolAmount) {
-  if (!canEquipPioneer(colony, citizenIdx, toolAmount))
+  if (!canEquipPioneer(colony, citizenIdx, toolAmount) || !gameState.canCreateUnit())
     return false;
   int stock = colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
   int toolsUsed = std::min(toolAmount, static_cast<int>(stock));
@@ -2078,7 +2084,7 @@ bool Colony::canBlessMissionary(const Colonize::ColonyData &colony,
 
 bool Colony::blessMissionary(Colonize::ColonyData &colony, GameState &gameState,
                              int citizenIdx) {
-  if (!canBlessMissionary(colony, citizenIdx))
+  if (!canBlessMissionary(colony, citizenIdx) || !gameState.canCreateUnit())
     return false;
 
   spawnEquippedUnit(colony, gameState, citizenIdx,
@@ -2679,6 +2685,8 @@ bool Colony::removeColonistToMap(Colonize::ColonyData &colony,
     return false;
   if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
     return false;
+  if (!gameState.canCreateUnit())
+    return false;
 
   spawnEquippedUnit(colony, gameState, citizenIdx,
                     Colonize::UnitType::Colonist);
@@ -2692,7 +2700,7 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
     return false;
   }
   const auto &col = gameState.getColonies()[colonyIndex];
-  if (col.buildings.stockade > 0) {
+  if (col.buildings.stockade > 0 || !gameState.canCreateUnit()) {
     return false;
   }
 

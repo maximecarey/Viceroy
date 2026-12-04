@@ -1,4 +1,5 @@
 #include "SoundManager.h"
+#include "game/GameState.h"
 #include <iostream>
 #include <filesystem>
 #include <cmath>
@@ -164,6 +165,9 @@ void SoundManager::playSound(Colonize::SoundId id, float volume) {
 }
 
 void SoundManager::stopSound(Colonize::SoundId id) {
+    if (!_initialized) {
+        return;
+    }
     for (size_t ch = 0; ch < MAX_VOICES; ++ch) {
         if (_channelActive[ch] && _channelSounds[ch] == id) {
             Mix_HaltChannel(static_cast<int>(ch));
@@ -173,6 +177,9 @@ void SoundManager::stopSound(Colonize::SoundId id) {
 }
 
 void SoundManager::stopAllSounds() {
+    if (!_initialized) {
+        return;
+    }
     Mix_HaltChannel(-1);
     for (size_t ch = 0; ch < MAX_VOICES; ++ch) {
         _channelActive[ch] = false;
@@ -211,13 +218,16 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
 
     _musicLoop = loop;
     _musicPlaying = true;
-    _musicPaused = false;
+    _musicPaused = _musicMuted;
     _currentBpm = bpm > 0 ? bpm : 51;
     _playbackStartTime = SDL_GetTicks();
     _totalPausedMs = 0;
-    _pauseStartTime = 0;
+    _pauseStartTime = _musicMuted ? _playbackStartTime : 0;
 
     _currentMidiBuffer = midiBuffer;
+    if (!_initialized) {
+        return;
+    }
 
     // 1. Try SDL_mixer standard cross-platform MIDI loader first (Linux, Windows)
     SDL_RWops* rw = SDL_RWFromConstMem(_currentMidiBuffer.data(), static_cast<int>(_currentMidiBuffer.size()));
@@ -226,6 +236,9 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
         if (_currentMixMusic) {
             applyVolumes();
             Mix_PlayMusic(_currentMixMusic, loop ? -1 : 1);
+            if (_musicMuted) {
+                Mix_PauseMusic();
+            }
             return;
         }
     }
@@ -272,7 +285,9 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
                 }
 
                 MusicPlayerPreroll(player);
-                MusicPlayerStart(player);
+                if (!_musicMuted) {
+                    MusicPlayerStart(player);
+                }
             } else {
                 DisposeMusicSequence(sequence);
                 DisposeMusicPlayer(player);
@@ -287,6 +302,7 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
 void SoundManager::stopMusic() {
     _musicPlaying = false;
     _musicPaused = false;
+    _playingEventMusic = false;
     _currentMusicId = Colonize::MusicId::None;
 
     if (_currentMixMusic) {
@@ -383,6 +399,9 @@ void SoundManager::setMusicStreamCallback(MusicStreamCallback callback) {
 }
 
 void SoundManager::applyVolumes() {
+    if (!_initialized) {
+        return;
+    }
     int musicVol = _musicMuted ? 0 : static_cast<int>(_masterVolume * _musicVolume * MIX_MAX_VOLUME);
     Mix_VolumeMusic(musicVol);
 
@@ -421,6 +440,85 @@ void SoundManager::setMusicMuted(bool muted) {
         resumeMusic();
     }
     applyVolumes();
+}
+
+void SoundManager::setBackgroundMusicEnabled(bool enabled) {
+    _backgroundMusicEnabled = enabled;
+    _musicMuted = (!_backgroundMusicEnabled && !_eventMusicEnabled);
+    if (!enabled) {
+        _scheduler.setManualOverride(false);
+        if (!_playingEventMusic && _musicPlaying) {
+            stopMusic();
+        }
+    }
+    applyVolumes();
+}
+
+void SoundManager::setEventMusicEnabled(bool enabled) {
+    _eventMusicEnabled = enabled;
+    _musicMuted = (!_backgroundMusicEnabled && !_eventMusicEnabled);
+    if (!enabled && _playingEventMusic) {
+        stopMusic();
+    }
+    applyVolumes();
+}
+
+void SoundManager::syncFromGameState(const GameState& state) {
+    setBackgroundMusicEnabled(state.isBackgroundMusicEnabled());
+    setEventMusicEnabled(state.isEventMusicEnabled());
+    setSoundEffectsEnabled(state.isSoundEffectsEnabled());
+}
+
+void SoundManager::playEventMusic(Colonize::MusicId id) {
+    if (!_eventMusicEnabled || id == Colonize::MusicId::None) {
+        return;
+    }
+    _musicMuted = false;
+    applyVolumes();
+    playMusic(id, false);
+    _playingEventMusic = true;
+}
+
+void SoundManager::playManualTrack(Colonize::MusicId id) {
+    _scheduler.setManualOverride(true);
+    _playingEventMusic = false;
+    _musicMuted = false;
+    applyVolumes();
+    playMusic(id, true);
+}
+
+void SoundManager::clearManualTrackOverride() {
+    _scheduler.setManualOverride(false);
+}
+
+void SoundManager::updateMusicScheduler(MusicContext context) {
+    _currentContext = context;
+    if (_playingEventMusic) {
+        if (!isMusicPlaying()) {
+            _playingEventMusic = false;
+            if (!_backgroundMusicEnabled) {
+                stopMusic();
+                return;
+            }
+        } else {
+            return;
+        }
+    }
+
+    if (!_backgroundMusicEnabled) {
+        return;
+    }
+
+    if (_scheduler.isManualOverride()) {
+        return;
+    }
+
+    if (!isMusicPlaying()) {
+        const Colonize::MusicId next = _scheduler.selectNextTrack(context);
+        if (next != Colonize::MusicId::None) {
+            playMusic(next, false);
+        }
+    }
 }
 
 bool SoundManager::setSoundFont(const std::string& path) {

@@ -7,6 +7,7 @@
 #include "managers/AssetManager.h"
 #include "rendering/EntityRenderer.h"
 #include "rendering/LabelManager.h"
+#include "screens/WoodcutScreen.h"
 #include <colonize/SpriteIndex.h>
 
 #include <algorithm>
@@ -57,6 +58,29 @@ void EuropeScreen::onEnter() {
   _selectedCargoHold = 0;
   _selectedCargoBin = 0;
   _lastNetTransaction = 0;
+
+  if (!_activeDialog) {
+    const auto &gd = resolveGameData();
+    const int humanIdx = _gameState->getHumanPlayerIndex();
+    const auto *country =
+        (humanIdx >= 0) ? gd.getCountryByIndex(humanIdx) : nullptr;
+    const std::string homePort = country ? country->homePort : "";
+    const std::string countryName = country ? country->name : "";
+    std::string newWorld = _gameState->getNewWorldName(humanIdx);
+    if (newWorld.empty()) {
+      newWorld = countryName;
+    }
+    auto dlg = createTutorialDialog(
+        *_gameState, 17,
+        {{"%STRING0", homePort},
+         {"%STRING1", countryName},
+         {"%STRING2", newWorld}});
+    if (dlg) {
+      dlg->setOptionActivatedCallback(
+          [this](Dialog &, int) { _activeDialog.reset(); });
+      _activeDialog = std::move(dlg);
+    }
+  }
 }
 
 const Colonize::GameData& EuropeScreen::resolveGameData() const {
@@ -253,6 +277,26 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
   uint32_t curGold = _gameState->getGold(nation);
 
   if (curGold < static_cast<uint32_t>(totalCost)) {
+    if (amount == 100 && !_activeDialog) {
+      const std::string cName =
+          (cargoIndex >= 0 &&
+           cargoIndex < static_cast<int>(gameData.getCargos().size()))
+              ? gameData.getCargos()[static_cast<size_t>(cargoIndex)].name
+              : "";
+      auto dlg = createTutorialDialog(
+          *_gameState, 18,
+          {{"%STRING0", cName},
+           {"%NUMBER0$", std::to_string(ask)},
+           {"%NUMBER0", std::to_string(ask)},
+           {"%NUMBER1$", std::to_string(curGold)},
+           {"%NUMBER1", std::to_string(curGold)}});
+      if (dlg) {
+        dlg->setOptionActivatedCallback(
+            [this](Dialog &, int) { _activeDialog.reset(); });
+        _activeDialog = std::move(dlg);
+        _ignoreDialogMouseUp = true;
+      }
+    }
     // Buy only as much as affordable
     amount = curGold / ask;
     if (amount <= 0)
@@ -326,6 +370,13 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
         _gameState->setEuroPrice(nation, cargo, curPrice - 1);
         _gameState->setTradeTons(nation, cargo, 0);
       }
+    }
+  }
+
+  if (!_gameState->getHeader().events.cargoFromTheNewWorld) {
+    _gameState->getHeader().events.cargoFromTheNewWorld = 1;
+    if (getScreenManager()) {
+      pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::CargoFromNewWorld));
     }
   }
 
@@ -806,9 +857,25 @@ void EuropeScreen::handleDrop(int vx, int vy) {
   }
 }
 
+void EuropeScreen::openTooManyUnitsDialog() {
+  if (!getDialogManager()) {
+    return;
+  }
+  auto dlg = getDialogManager()->createDialog("TOOMANYUNITS");
+  if (dlg) {
+    dlg->setOptionActivatedCallback([this](Dialog &, int) { _activeDialog.reset(); });
+    _activeDialog = std::move(dlg);
+    _ignoreDialogMouseUp = true;
+  }
+}
+
 void EuropeScreen::openRecruitDialog() {
   if (!_gameState)
     return;
+  if (!_gameState->canCreateUnit()) {
+    openTooManyUnitsDialog();
+    return;
+  }
   const auto nation = _gameState->getHumanNation();
   uint32_t gold = _gameState->getGold(nation);
   uint8_t recruitCount = _gameState->getRecruitCount(nation);
@@ -897,6 +964,10 @@ void EuropeScreen::openRecruitDialog() {
 void EuropeScreen::openPurchaseDialog() {
   if (!_gameState)
     return;
+  if (!_gameState->canCreateUnit()) {
+    openTooManyUnitsDialog();
+    return;
+  }
   const auto nation = _gameState->getHumanNation();
   uint32_t gold = _gameState->getGold(nation);
   int artCount = _gameState->getArtilleryCount(nation);
@@ -996,6 +1067,10 @@ void EuropeScreen::openPurchaseDialog() {
 void EuropeScreen::openTrainDialog() {
   if (!_gameState)
     return;
+  if (!_gameState->canCreateUnit()) {
+    openTooManyUnitsDialog();
+    return;
+  }
   const auto nation = _gameState->getHumanNation();
   uint32_t gold = _gameState->getGold(nation);
 
@@ -1313,6 +1388,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
           unit->type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
         }
         TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Muskets, -50);
+        playSound(Colonize::SoundId::WeaponReload);
       }
       break;
     case 4: // Sell Muskets.
@@ -1351,6 +1427,7 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
           unit->type = static_cast<uint8_t>(Colonize::UnitType::Scout);
         }
         TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, Colonize::CargoType::Horses, -50);
+        playSound(Colonize::SoundId::CavalryGallop);
       }
       break;
     case 8: // Sell Horses.

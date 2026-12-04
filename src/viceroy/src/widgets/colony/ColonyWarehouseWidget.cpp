@@ -56,6 +56,13 @@ void ColonyWarehouseWidget::render(SDL_Renderer* renderer, const Colonize::Colon
         int iconX = binX + (20 - iconW) / 2;
         _screen.drawSprite(renderer, "ICONS.SS", spriteIdx, iconX, 181, scaleX, scaleY);
 
+        if (_screen._gameState && _screen._gameState->isColonyLabelsOnCargoAndTerrainEnabled() &&
+            _screen.getGameData() && i < static_cast<int>(_screen.getGameData()->getCargos().size())) {
+            std::string cName = _screen.getGameData()->getCargos()[i].name;
+            if (cName.size() > 4) cName = cName.substr(0, 4);
+            _screen.drawTextVirtual(cName, binX + 10, 175, whiteCol, FontType::Tiny, TextAlign::Center);
+        }
+
         // Quantity text: centered in bottom middle of cell (y = 194)
         std::string s = std::to_string(stockQty);
         int textW = _screen.measureText(s, FontType::Tiny);
