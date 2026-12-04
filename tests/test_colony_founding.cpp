@@ -172,7 +172,7 @@ void test_colony_founding_eligibility() {
     assert(res.status == UnitActionSystem::FoundColonyStatus::OnMountain);
 
     // Test: Ocean / Sea tile (TerrainFeature::Sea)
-    state->setTile(0, 5, 5, makeTile(Colonize::TerrainFeature::Sea));
+    state->setTile(0, 5, 5, makeTile(Colonize::TerrainFeature::Sea | 0x01));
     res = UnitActionSystem::checkColonyFoundingEligibility(*state, unitIdx, &gameData);
     assert(res.status == UnitActionSystem::FoundColonyStatus::AtSea);
 
@@ -295,7 +295,7 @@ void test_discovery_of_new_world_and_landho() {
     // Surround with ocean tiles
     for (int dy = -3; dy <= 3; ++dy) {
         for (int dx = -3; dx <= 3; ++dx) {
-            state->setTile(0, 10 + dx, 10 + dy, makeTile(Colonize::TerrainFeature::Sea));
+            state->setTile(0, 10 + dx, 10 + dy, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         }
     }
 
@@ -2007,14 +2007,14 @@ static void test_gate_units_outside_colonists_and_reassignment() {
     Colonize::UnitData u3{};
     u3.x = 20; u3.y = 20; u3.owner = colRef.nation;
     u3.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
-    u3.profession = 23;
+    u3.profession = static_cast<uint8_t>(Colonize::Profession::SeasonedScout);
     state.addUnit(u3);
 
     // 5. Veteran Dragoon
     Colonize::UnitData u4{};
     u4.x = 20; u4.y = 20; u4.owner = colRef.nation;
     u4.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
-    u4.profession = 24;
+    u4.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
     state.addUnit(u4);
 
     auto dialogManager = loadDialogManager();

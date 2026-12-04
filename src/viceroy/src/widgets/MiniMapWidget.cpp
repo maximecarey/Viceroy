@@ -3,6 +3,7 @@
 #include "MapViewportWidget.h"
 #include "colonize/Map.h"
 #include "rendering/RenderUtils.h"
+#include "rendering/TileRenderer.h"
 #include "game/FogOfWarSystem.h"
 
 #include <algorithm>
@@ -76,13 +77,13 @@ SDL_Color MiniMapWidget::getCellColor(int tileX, int tileY) const {
         return _screen.getColor(PaletteIndex::Black);
     }
 
-    // 1. Arctic row check (always pale white/ice on rows 0 and mapHeight - 1)
-    if (tileY == 0 || tileY == mapHeight - 1) {
+    // 1. Base terrain byte from GameState layer 0
+    const uint8_t terrainByte = _gameState->getTile(0, tileX, tileY).full;
+
+    // 2. Arctic check (map borders or Sea=0x18 with type 0)
+    if (TileRenderer::isArcticTile(terrainByte, tileY, mapHeight)) {
         return _screen.getColor(PaletteIndex::MiniMapArctic);
     }
-
-    // 2. Base terrain byte from GameState layer 0
-    const uint8_t terrainByte = _gameState->getTile(0, tileX, tileY).full;
 
     // 3. Water check
     const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;

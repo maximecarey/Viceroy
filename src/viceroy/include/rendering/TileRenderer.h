@@ -23,6 +23,11 @@ struct CachedSpriteSheet;
 class TileRenderer {
 public:
     /**
+     * Check whether a tile is rendered as Arctic ice (map polar borders or Sea=0x18 with type 0).
+     */
+    static bool isArcticTile(uint8_t terrainByte, int tileY, int mapHeight = Colonize::MAP_HEIGHT);
+
+    /**
      * Determine the base terrain sprite index in TERRAIN.SS based on latitude/type.
      */
     static int getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHeight = Colonize::MAP_HEIGHT);

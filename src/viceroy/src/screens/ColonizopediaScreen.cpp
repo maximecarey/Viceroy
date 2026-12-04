@@ -1062,7 +1062,7 @@ std::vector<size_t> ColonizopediaScreen::getUnitVariationSprites(int unitTypeId)
                 spec.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
                 break;
             case Colonize::UnitType::Scout:
-                spec.profession = static_cast<uint8_t>(Colonize::Profession::SeasonsedScout);
+                spec.profession = static_cast<uint8_t>(Colonize::Profession::SeasonedScout);
                 break;
             default:
                 break;

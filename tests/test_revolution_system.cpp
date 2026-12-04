@@ -178,10 +178,10 @@ void testCombatPromotionDuringRevolution() {
 void testRefScalingAndInitialization() {
     std::cout << "Testing REF initialization and dynamic scaling...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
-    assert(state->getExpeditionaryForce(0) == 21); // Conquistador Regulars
-    assert(state->getExpeditionaryForce(1) == 9);  // Conquistador Cavalry
-    assert(state->getExpeditionaryForce(2) == 3);  // Conquistador Man-O-War
-    assert(state->getExpeditionaryForce(3) == 4);  // Conquistador Artillery
+    assert(state->getExpeditionaryForce(0) == 31); // Conquistador Regulars
+    assert(state->getExpeditionaryForce(1) == 15); // Conquistador Cavalry
+    assert(state->getExpeditionaryForce(2) == 8);  // Conquistador Man-O-War
+    assert(state->getExpeditionaryForce(3) == 14); // Conquistador Artillery
 
     std::filesystem::path assets = "assets";
     if (!std::filesystem::exists(assets)) {
@@ -204,7 +204,7 @@ void testRefScalingAndInitialization() {
     }
     assert(hasKingBuy);
     assert(state->getLastKingBuyBells() == 105);
-    assert(state->getExpeditionaryForce(0) == 22); // Increased by 1
+    assert(state->getExpeditionaryForce(0) == 32); // Increased by 1
 
     std::cout << "REF scaling and initialization passed.\n";
 }

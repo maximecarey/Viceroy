@@ -2,8 +2,10 @@
 #include "CombatSystem.h"
 #include "FogOfWarSystem.h"
 #include "ExplorationSystem.h"
+#include "NativeSystem.h"
 #include "UnitActionSystem.h"
 #include "RoadRenderer.h"
+#include "game/mapgen/TribePlacementSystem.h"
 #include "colonize/Map.h"
 #include <queue>
 #include <unordered_map>
@@ -91,7 +93,7 @@ bool MovementSystem::isWaterTile(const GameState& state, int x, int y) {
         return false;
     }
     const uint8_t l0 = state.getTile(0, x, y).full;
-    return (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    return Colonize::isWaterTile(l0);
 }
 
 bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
@@ -413,6 +415,13 @@ int MovementSystem::calculateMovementCost(
 
     // 4. Land tiles: dynamic lookup from GameData
     const auto t0 = state.getTile(0, toX, toY);
+
+    // Arctic polar ice (0x18) check
+    if (Colonize::isArcticTile(t0.full)) {
+        const auto* arcticTerrain = gameData.getTerrain("Arctic");
+        const int arcticCost = arcticTerrain ? arcticTerrain->movementCost : 2;
+        return arcticCost * kSubPointsPerMove;
+    }
 
     // Mountains check
     const bool isMajorRiver = (t0.full & 0xC0) == 0xC0;
@@ -768,6 +777,9 @@ bool MovementSystem::boardUnitOntoShip(
         unlinkUnitFromTransportChain(state, cargoUnitIdx);
     }
 
+    const int oldCargoX = static_cast<int>(cargo->x);
+    const int oldCargoY = static_cast<int>(cargo->y);
+    const bool wasOnMap = !cargo->isInEuropeOrTransit();
     cargo->x = ship->x;
     cargo->y = ship->y;
     cargo->order = UnitActionSystem::kOrderSentry; // Put in sentry aboard transport
@@ -792,6 +804,13 @@ bool MovementSystem::boardUnitOntoShip(
         ship->transportChain.nextUnitIdx = static_cast<int16_t>(cargoUnitIdx);
         cargo->transportChain.prevUnitIdx = static_cast<int16_t>(shipUnitIdx);
         cargo->transportChain.nextUnitIdx = -1;
+    }
+
+    if (wasOnMap) {
+        state.updateUnitLayer1Bit(oldCargoX, oldCargoY);
+    }
+    if (!ship->isInEuropeOrTransit()) {
+        state.updateUnitLayer1Bit(ship->x, ship->y);
     }
 
     // DOS parity: holdsOccupied counts commodity cargo holds only; passengers track capacity via transportChain
@@ -837,8 +856,15 @@ bool MovementSystem::disembarkUnitFromShip(
     cargo->order = UnitActionSystem::kOrderNone;
 
     if (toX >= 0 && toY >= 0) {
+        const int oldX = static_cast<int>(cargo->x);
+        const int oldY = static_cast<int>(cargo->y);
+        const bool wasOnMap = !cargo->isInEuropeOrTransit();
         cargo->x = static_cast<uint8_t>(toX);
         cargo->y = static_cast<uint8_t>(toY);
+        if (wasOnMap) {
+            state.updateUnitLayer1Bit(oldX, oldY);
+        }
+        state.updateUnitLayer1Bit(toX, toY);
     }
 
     return true;
@@ -993,8 +1019,15 @@ MoveResult MovementSystem::executeMove(
         contained = getContainedUnits(state, gameData, unitIndex);
     }
 
+    const int fromX = static_cast<int>(unit->x);
+    const int fromY = static_cast<int>(unit->y);
+
     unit->x = static_cast<uint8_t>(toX);
     unit->y = static_cast<uint8_t>(toY);
+
+    if (NativeSystem::isIndianOwner(unit->owner) && !isWaterTile(state, toX, toY)) {
+        TribePlacementSystem::claimUnownedLandForTribe(state, toX, toY, unit->owner);
+    }
 
     // For ships, when they move, the units they contain should be moved with them,
     // not reducing these units' movement points.
@@ -1015,6 +1048,9 @@ MoveResult MovementSystem::executeMove(
             }
         }
     }
+
+    state.updateUnitLayer1Bit(fromX, fromY);
+    state.updateUnitLayer1Bit(toX, toY);
 
     // When a boat gets into a colony all the sentry units that it held
     // automatically lose their orders and will be played in the turn.

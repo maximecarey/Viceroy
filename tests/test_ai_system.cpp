@@ -400,7 +400,7 @@ void test_continental_tactics_and_ref_invasion(const Colonize::GameData &gd) {
   // Also place a Dutch Scout away from Dutch colony to test AI3
   // assignment/movement
   state->addUnit(makeUnit(3, Colonize::UnitType::Scout,
-                          Colonize::Profession::SeasonsedScout, 14, 14));
+                          Colonize::Profession::SeasonedScout, 14, 14));
 
   AITurnManager mgr;
   mgr.initializeDefaults(*state, gd);
@@ -567,7 +567,7 @@ void test_diplomacy_audience_scout_trade_and_macro_events(
     state->addColony(makeColony(1, 20, 18, "Montreal", 3));
     int scoutIdx =
         state->addUnit(makeUnit(0, Colonize::UnitType::Scout,
-                                Colonize::Profession::SeasonsedScout, 19, 18));
+                                Colonize::Profession::SeasonedScout, 19, 18));
     auto wag = makeUnit(0, Colonize::UnitType::WagonTrain,
                         Colonize::Profession::FreeColonist, 19, 17);
     wag.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Coats));
@@ -741,7 +741,7 @@ void test_turn_system_overloads_and_25_turn_simulation(
   {
     auto state = makeTestWorld(gd);
     state->addUnit(makeUnit(0, Colonize::UnitType::Scout,
-                            Colonize::Profession::SeasonsedScout, 14, 18));
+                            Colonize::Profession::SeasonedScout, 14, 18));
     state->addUnit(makeUnit(1, Colonize::UnitType::Colonist,
                             Colonize::Profession::FreeColonist, 15, 18));
 
@@ -1470,7 +1470,7 @@ void test_dos_1to1_parity(const Colonize::GameData &gd) {
     // around (20, 18)
     int scout2 =
         st->addUnit(makeUnit(0, Colonize::UnitType::Scout,
-                             Colonize::Profession::SeasonsedScout, 19, 18));
+                             Colonize::Profession::SeasonedScout, 19, 18));
     {
       auto rng = std::make_unique<DeterministicRandomSource>(3);
       rng->pushRoll(24);
@@ -1727,8 +1727,9 @@ void test_dos_1to1_parity(const Colonize::GameData &gd) {
     assert(st->getUnit(wagIdx)->x < 16);
     assert(st->getGold(Colonize::Nation::Spanish) >=
            beforeSpanishGold + 800); // Treasure cashed in
-    assert(st->getTribes()[0].mission ==
-           2); // Missionary established mission on village
+    assert((st->getTribes()[0].mission & 0x0F) == 2 &&
+           (st->getTribes()[0].mission & 0x10) !=
+               0); // Jesuit Missionary established Jesuit mission on village
     // Disembark check: ToryRegular should be unboarded on passable shore near
     // rebel colony
     bool foundDisembarkedTory = false;
@@ -1848,7 +1849,7 @@ void test_dos_save_persistence_wiring(const Colonize::GameData &gd) {
     assert(rx >= 0 && ry >= 0);
     int scoutIdx =
         st->addUnit(makeUnit(0, Colonize::UnitType::Scout,
-                             Colonize::Profession::SeasonsedScout, rx, ry));
+                             Colonize::Profession::SeasonedScout, rx, ry));
     ExplorationSystem::resolveRumor(*st, gd, scoutIdx, rx, ry, 3);
     assert((st->getPlayer(0).discoveryFlags & Colonize::kPlayerFlagLostCity) !=
            0);
@@ -2172,7 +2173,7 @@ void test_colony00_caravel_ocean_no_spurious_diplomacy(const Colonize::GameData&
 
     // Now move a Spanish Scout onto land tile (21, 18) adjacent to Jamestown (20, 18)
     const int scoutIdx = st->addUnit(makeUnit(
-        2, Colonize::UnitType::Scout, Colonize::Profession::SeasonsedScout, 21, 18));
+        2, Colonize::UnitType::Scout, Colonize::Profession::SeasonedScout, 21, 18));
     assert(scoutIdx >= 0);
 
     auto landEnc = mgr.handleEuropeanLandEncounter(*st, gd, scoutIdx);

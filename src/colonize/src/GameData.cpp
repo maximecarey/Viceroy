@@ -1,5 +1,6 @@
 #include "colonize/GameData.h"
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 
@@ -67,6 +68,7 @@ bool GameData::load(const std::string& assetsPath) {
     success &= loadMenu((base / "MENU.TXT").string());
     success &= loadPedia((base / "PEDIA.TXT").string());
     success &= loadColonyText((base / "COLONY.TXT").string());
+    success &= loadTribeDispersal((base / "TRIBE.TXT").string());
     
     return success;
 }
@@ -900,6 +902,72 @@ std::string GameData::getSuggestedColonyName(const std::vector<std::string>& exi
         default: break;
     }
     return base + " " + std::to_string(existingColonyNames.size() + 1);
+}
+
+bool GameData::loadTribeDispersal(const std::string& path) {
+    for (auto& vec : tribeDispersal_) {
+        vec.clear();
+    }
+
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        // Optional data file in synthetic asset-less test fixtures
+        return true;
+    }
+
+    auto toUpper = [](const std::string& s) {
+        std::string out = s;
+        for (char& ch : out) {
+            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+        return out;
+    };
+
+    std::string line;
+    int currentTribe = -1;
+
+    while (std::getline(file, line)) {
+        std::string trimmed = trimComment(TextParser::trim(line));
+        if (trimmed.empty()) {
+            continue;
+        }
+
+        if (trimmed[0] == '@') {
+            const std::string tag = toUpper(trimmed.substr(1));
+            currentTribe = -1;
+            if (tag != "STOP") {
+                for (int t = 0; t < static_cast<int>(tribes_.size()) && t < NUM_INDIAN_NATIONS; ++t) {
+                    if (toUpper(tribes_[t].singularName) == tag ||
+                        toUpper(tribes_[t].pluralName) == tag) {
+                        currentTribe = t;
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+
+        if (currentTribe >= 0 && currentTribe < NUM_INDIAN_NATIONS) {
+            const size_t comma = trimmed.find(',');
+            if (comma != std::string::npos) {
+                const int x = parseInt(TextParser::trim(trimmed.substr(0, comma)), -1);
+                const int y = parseInt(TextParser::trim(trimmed.substr(comma + 1)), -1);
+                if (x >= 0 && y >= 0) {
+                    tribeDispersal_[currentTribe].emplace_back(x, y);
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+const std::vector<std::pair<int, int>>& GameData::getTribeDispersal(int tribeIndex) const {
+    static const std::vector<std::pair<int, int>> kEmpty;
+    if (tribeIndex < 0 || tribeIndex >= NUM_INDIAN_NATIONS) {
+        return kEmpty;
+    }
+    return tribeDispersal_[tribeIndex];
 }
 
 

@@ -739,21 +739,21 @@ TEST(test_unit_sprite_index_mapping) {
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
   unit.profession = 19;
   assert(viewport.getUnitSpriteIndex(unit) == 77);
-  unit.profession = 22; // Jesuit missionary
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary); // Jesuit missionary
   assert(viewport.getUnitSpriteIndex(unit) == 105);
 
   // Dragoon: ordinary vs veteran
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
   unit.profession = 19;
   assert(viewport.getUnitSpriteIndex(unit) == 76);
-  unit.profession = 24; // Veteran dragoon
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon); // Veteran dragoon
   assert(viewport.getUnitSpriteIndex(unit) == 104);
 
   // Scout: ordinary vs seasoned
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
   unit.profession = 19;
   assert(viewport.getUnitSpriteIndex(unit) == 75);
-  unit.profession = 23; // Seasoned scout
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::SeasonedScout); // Seasoned scout
   assert(viewport.getUnitSpriteIndex(unit) == 103);
 
   // Artillery: undamaged vs damaged

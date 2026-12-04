@@ -7,6 +7,7 @@
 #include <array>
 #include <optional>
 #include <map>
+#include <utility>
 
 namespace Colonize {
 
@@ -359,6 +360,8 @@ public:
     const std::vector<TribeType>& getTribes() const { return tribes_; }
     const TribeType* getTribeByIndex(int index) const;
     const std::vector<CivLevel>& getCivLevels() const { return civLevels_; }
+    bool loadTribeDispersal(const std::string& path);
+    const std::vector<std::pair<int, int>>& getTribeDispersal(int tribeIndex) const;
     
     // Founding Father data
     const std::vector<FoundingFather>& getFoundingFathers() const { return foundingFathers_; }
@@ -433,6 +436,7 @@ private:
     // Tribes
     std::vector<TribeType> tribes_;
     std::vector<CivLevel> civLevels_;
+    std::array<std::vector<std::pair<int, int>>, NUM_INDIAN_NATIONS> tribeDispersal_{};
     
     // Founding Fathers
     std::vector<FoundingFather> foundingFathers_;

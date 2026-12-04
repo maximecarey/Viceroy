@@ -59,7 +59,7 @@ std::string findNearestTribeName(const GameState& state, const Colonize::GameDat
         int distSq = dx * dx + dy * dy;
         if (distSq < bestDistSq) {
             bestDistSq = distSq;
-            int typeIdx = tr.nation;
+            int typeIdx = (tr.nation >= 4 && tr.nation < 12) ? (tr.nation - 4) : static_cast<int>(tr.nation);
             if (typeIdx >= 0 && typeIdx < static_cast<int>(gameData.getTribes().size())) {
                 bestName = gameData.getTribes()[typeIdx].singularName;
             }

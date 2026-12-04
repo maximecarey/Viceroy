@@ -340,7 +340,7 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
         }
     }
 
-    const bool isArctic = (tileY == 0 || tileY == gameState().getMapHeight() - 1);
+    const bool isArctic = TileRenderer::isArcticTile(l0, tileY, gameState().getMapHeight());
     const bool isWater = !isArctic && ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
 
     if (!isWater) {
@@ -350,8 +350,8 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
             if (nx < 0 || nx >= gameState().getMapWidth() || ny < 0 || ny >= gameState().getMapHeight()) {
                 continue;
             }
-            const bool nArctic = (ny == 0 || ny == gameState().getMapHeight() - 1);
             const uint8_t nL0 = getTerrainByte(nx, ny);
+            const bool nArctic = TileRenderer::isArcticTile(nL0, ny, gameState().getMapHeight());
             const bool nWater = !nArctic && ((nL0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
             if (!nWater && terrain.hasCycledSprite(static_cast<size_t>(getTerrainTileIndex(nL0, ny)))) {
                 return true;
@@ -362,7 +362,8 @@ bool MapViewportWidget::computeTileHasCycling(int tileX, int tileY, const Cached
             if (y < 0 || y >= gameState().getMapHeight()) return true;
             if (x < 0 || x >= gameState().getMapWidth()) return false;
             const uint8_t t = getTerrainByte(x, y);
-            return (t & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea;
+            return TileRenderer::isArcticTile(t, y, gameState().getMapHeight()) ||
+                   ((t & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea);
         };
         const bool landN = isLandAt(tileX, tileY - 1);
         const bool landS = isLandAt(tileX, tileY + 1);

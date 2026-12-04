@@ -3,6 +3,7 @@
 #include "Screen.h"
 #include "Dialog.h"
 #include "screens/GameScreen.h"
+#include "game/mapgen/IMapGenerator.h"
 #include "colonize/SaveGame.h"
 #include <SDL2/SDL.h>
 #include <memory>
@@ -33,21 +34,6 @@ enum class SubScreenResult {
     Continue,   // Keep processing current sub-screen
     Complete,   // Sub-screen finished, advance phase
     Cancel      // User pressed ESC, abort to main menu
-};
-
-/**
- * Map generation parameters (for CustomWorld).
- */
-struct MapGenParams {
-    enum class LandMass { Small, Medium, Large };
-    enum class LandForm { Archipelago, Normal, Continents };
-    enum class Temperature { Cold, Temperate, Warm };
-    enum class Climate { Arid, Normal, Wet };
-    
-    LandMass landMass = LandMass::Medium;
-    LandForm landForm = LandForm::Normal;
-    Temperature temperature = Temperature::Temperate;
-    Climate climate = Climate::Normal;
 };
 
 /**
@@ -262,6 +248,7 @@ private:
     NewGameType _gameType;
     Phase _phase;
     std::unique_ptr<SetupSubScreen> _currentSubScreen;
+    std::unique_ptr<Dialog> _errorDialog;
     std::unique_ptr<GameScreen> _pendingGameScreen;
     
     // Collected settings

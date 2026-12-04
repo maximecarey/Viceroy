@@ -98,7 +98,7 @@ With Epics 1–11 completed, the remaining Version 1.0 implementation scope is *
 
 1. **Save/Load & Audio Polish (Epic 12):** Extended non-classic unit/colony cap flags, remaining sound effect triggers, and user preference persistence (classic 10-slot save/load dialogs, dynamic map sizing, and bit-identical DOS `.SAV` round-tripping are implemented).
 2. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
-3. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), and a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit.
+3. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit, and interactive world-size / generator selection UI in `CustomizeSubScreen`.
 
 ---
 
@@ -1507,6 +1507,15 @@ flowchart TD
   - Preserve full MS-DOS `.SAV` round-trip compatibility for classic `<= 227×255` campaigns while automatically saving/loading larger worlds (or extended entity caps) in the native format.
   - Upgrade `MapViewportWidget` and `MapViewer` from a single monolithic master texture to chunked/tiled GPU texture caching so worlds larger than `256×256` render smoothly within hardware texture limits.
 
+##### Story 14.5: World Size Presets & Map Generator Selection UI (`CustomizeSubScreen`) `[PLANNED - Post-1.0]`
+- **As a** Player,
+- **I want** interactive controls in the New Game customization screen to select a world size preset/dimension and choose among registered map generators (plus generator-specific options),
+- **So that** I can leverage Viceroy's modular `MapGeneratorRegistry` and scalable `MapGenParams` directly from the UI rather than editing code or configs.
+- **Acceptance Criteria:**
+  - Extend `CustomizeSubScreen` (`NewGameScreen`) with UI controls for world dimensions (`MapGenParams::{width, height}`, from classic `58×72` up to `<= 227×255` or native `.VSV` dimensions) and registered generator selection (`MapGeneratorRegistry::listDescriptors()`, populating `MapGenParams::generatorId`).
+  - Render generator-specific parameters (`MapGenParams::extraParams`) dynamically using capability flags on `MapGeneratorDescriptor` (`supportsCustomSize`, `supportsCustomization`).
+  - Provide all user-facing menu/button labels and tooltips through `*.EXT` companion text asset entries (Story 14.1) without altering base DOS asset files or hardcoding strings.
+
 ---
 
 ## 5. Implementation Phasing & Roadmap Schedule
@@ -1523,7 +1532,7 @@ flowchart TD
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | **Completed** |
 | **Phase 9: Advisers, Trade Routes & Polish** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, Save/Load & Audio Polish | **In Progress** (Epic 10 Advisers & Colonizopedia and Epic 11 Trade Routes & Automated Logistics Completed; Epic 12 remaining) |
 | **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
-| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split, Magic-Tagged `.SAV` Extensions, `> 10` Save Slots, and Native Save Format for Large Maps (`> 227×255`) | **Planned (Post-1.0)** |
+| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split, Magic-Tagged `.SAV` Extensions, `> 10` Save Slots, Native Save Format for Large Maps (`> 227×255`), and `CustomizeSubScreen` World-Size / Generator UI | **Planned (Post-1.0)** |
 
 ---
 

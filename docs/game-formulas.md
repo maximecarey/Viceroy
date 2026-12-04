@@ -485,7 +485,7 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 - **Indian Convert (`profession == 27`):** Sprite `66` (Native convert icon).
 - **Petty Criminal (`profession == 26`):** Sprite `107` (Convict in wooden pillory/stock).
 - **Indentured Servant (`profession == 25`):** Sprite `106` (Servant in coarse clothes).
-- **Seasoned Scout on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 22`):** Sprite `60` (Scout without horses; mounted `UnitType::Scout` checks `Profession::SeasonsedScout` `profession == 23` -> Sprite `103` vs regular colonist Scout `profession == 19` -> Sprite `75`).
+- **Seasoned Scout on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 22`):** Sprite `60` (Scout without horses; mounted `UnitType::Scout` checks `Profession::SeasonedScout` `profession == 22` -> Sprite `103` vs regular colonist Scout `profession == 19` -> Sprite `75`).
 - **Veteran Dragoon on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 23`):** Sprite `102` (Veteran Soldier).
 - **Specialists (`profession <= 24`):** Sprite `81 + profession` (Farmer=81 .. Teacher=99, matching `NAMES.TXT @JOB`).
 - **Free Colonist (`profession == 19` or `profession == 28`):** Sprite `100` (Free Colonist in blue shirt, brown hat). In original save games (such as `COLONY04.SAV` Recife), standard unspecialized Free Colonists frequently carry innate profession ID `28`.
@@ -770,6 +770,22 @@ $$R_{\text{sight}}(u) = \begin{cases}
 
 Upon unit positioning or step completion, all tiles within $R_{\text{sight}}$ are tagged into the Layer 3 bitmask. The first sighting of a New World land tile by a European player triggers the `discoveryOfTheNewWorld` state event and fanfare.
 
+#### Procedural New World Map Generation (`VICEROY.EXE:0x63d5c..0x657bc`, `0x753d6..0x7542a`)
+When starting a `NewWorld` or `CustomWorld` game, `NewGameScreen` resolves the active `IMapGenerator` strategy from `MapGeneratorRegistry::createDefault()` (defaulting to `ClassicDosMapGenerator`, "classic_dos") and delegates shared engine invariants to `MapPostProcessor::finalize`:
+- **Customization vs. Randomized Defaults:**
+  - `CustomWorld`: user selects `LandMass` (`0..2`: Small/Medium/Large), `LandForm` (`0..2`: Archipelago/Normal/Continents), `Temperature` (`0..2`: Cold/Temperate/Warm), and `Climate` (`0..2`: Arid/Normal/Wet`), with the hidden 5th terrain erosion/smoothing parameter `age` stored in `MapGenParams::extraParams` (default `1`).
+  - `NewWorld` (uncustomized): `ClassicDosMapGenerator::createRandomParams` rolls `randRange(0, 3)` independently for all 5 parameters (`landMass`, `landForm`, `temperature`, `climate`, `age`), matching `VICEROY.EXE` (`0x753de`).
+- **Configurable World Dimensions & Scaling:** `MapGenParams` accepts `(width, height)` clamped to `[MIN_MAP_*, MAX_MAP_*]` (currently passed as classic `58 × 72`). Land target weight `(landForm + landMass + 1) * 320 * areaScale`, erosion iterations `(age + 1) * 800 * areaScale`, river targets `(climate + landMass + 2) * 4 * areaScale`, polar Arctic scatter `40 * width / 58`, and latitude bands scale proportionally with map area and height (`yNorm = y * 72 / height`).
+- **11-Stage Pipeline + Shared `MapPostProcessor`:** `ClassicDosMapGenerator` runs Stages 0–8 (seed/Ocean init, landmass random walks + island fill, $2\times2$ anti-pinch smoothing, latitude/temperature biomes & elevation, W→E / E→W moisture & mountain rain-shadow passes with decay ceiling `max(1, 7 - 2 * climate)`, random-walk erosion & interior mountain softening `tile &= 0x5F`, forest placement, river/`0xC0` Major River carving, polar passage & Arctic caps) and calls `MapPostProcessor::finalize` for Stages 9–10 (eastern/western Sea Lanes `0x1A` + 3-tile coastal Ocean buffer, polar `0x18` borders, Hills/Mountain forest stripping & `LightForest` normalization, Layer 2 contiguous region IDs `0xF0 | regionId`, Layer 1 Pacific Ocean `0x20` & open-ocean fishery suppression `0x04`, `TailData` seeds, and `recomputeTailConnectivity()`).
+
+#### Native Tribes, Villages, Braves & Land Ownership (`VICEROY.EXE:0x658ec..0x66132`, `0x46bb8..0x46c5e`, `0x5d889`)
+After map generation or loading `AMER2.MP`, `TribePlacementSystem::populateTribes` initializes all 8 Indian nations (`IndianRelationsData[0..7]`):
+- **America (`isAmericaMap == true`):** Places villages from `TRIBE.TXT` (`GameData::getTribeDispersal`) with MS-DOS jitter/spacing checks; falls back cleanly to procedural placement if dispersal tables are absent.
+- **Random Worlds (`isAmericaMap == false`):** Places up to 8 tribal capitals over a $5\times5$ coarse grid (western preference for Inca/Aztec in early attempts, scaling distances with $\sqrt{\text{areaScale}}$) and expands subordinate villages outward around capitals (scaling cap with map area up to `Colonize::MAX_TRIBES`), rejecting Desert (`1`), Swamp (`7`), Hills/Mountains (`0x20`/`0xA0`), and Arctic/Water.
+- **Populations, Braves & Treasuries:** Village `population = 3 + 2 * techLevel` (Inca $9$, Aztec $7$, Woodland/Arawak $5$, Nomadic $3$), `mission = -1`, Layer 1 settlement flag `0x02`. Each village spawns $1$ starting `UnitType::Brave` nearby on the same continent (Layer 1 unit flag `0x01`) and adds `techLevel` gold per Hills/Mountain tile within its $5\times5$ vicinity to `IndianRelationsData::tribalGoldTreasury`.
+- **Tribal Land Ownership (Layer 2 Upper Nibble `4..11`):** Every village claims its own tile and nearby same-continent unowned (`0xF0`) land (Chebyshev radius $1$, plus Manhattan distance $\le 3$ around capitals), preserving distant wilderness (`0xF0`) for Lost City Rumors. Starting Braves claim their spawn tile, and `MovementSystem::executeMove` claims unowned non-Arctic land tiles as Braves patrol (`claimUnownedLandForTribe`) without overwriting European colonies or rival tribes.
+- **Arctic Polar Passability (`0x18`):** `MovementSystem::isWaterTile` treats `0x18` (`Sea` mask with `TerrainType == 0`) as solid Arctic ice rather than navigable ocean, blocking ships while allowing land movement at `NAMES.TXT @OTHER` `Arctic` cost ($2\text{ MP}$).
+
 #### New Game Starting Expedition, Sea-Lane Placement & Initial Reveal (`VICEROY.EXE:0x657ea..0x658ca`, `0x74f68..0x750ba`, `0x41a60..0x41c8b`)
 At the start of a new game (`1492`), `NewGameSetupSystem::initializeStartingExpeditions` initializes each active European power (`0..3`):
 - **Starting Units & Nation Traits:**
@@ -781,6 +797,17 @@ At the start of a new game (`1492`), `NewGameSetupSystem::initializeStartingExpe
   - Starting at $x = \text{mapWidth} - 2$ (`56`), if the tile is a Sea Lane, the scan walks west until leaving the Sea Lane and steps back east $+1$ onto the westernmost Sea Lane square (falling back to `MovementSystem::findHighSeasArrivalTile` clamped inside `[1, mapWidth - 2]` when no Sea Lanes exist). The coordinates are stored in `NationData::lastSeaLaneX/Y`.
 - **Turn-0 Arrival & Initial Map Reveal:**
   - All 4 expeditions start in `EuropeTransitState::ExpectedSoonInAmerica` (`gotoX/Y = lastSeaLaneX/Y`); the human ship arrives immediately on Turn 0 (`findHighSeasArrivalTile`), becomes the active unit with the viewport centered on it, and reveals its ordinary $R_{\text{sight}} = 1$ ($3 \times 3$) line of sight via `FogOfWarSystem::revealTilesAround`. AI expeditions arrive on Turn 1 via `TurnSystem::advanceTurn`.
+
+#### Turn-0 Gold, Market Prices, Market Volumes & Dock Recruits (`VICEROY.EXE:0x363aa..0x36643`, `0x74d76..0x74d99`)
+- **Starting Gold (`GameState::initializeNations`):** Assigned only to the human player (`1000` on Discoverer, `300` on Explorer, `0` on Conquistador/Governor/Viceroy); AI powers always start with `0` gold.
+- **European Market Prices & Volumes (`NewGameSetupSystem::initializeEconomyAndRecruits`):**
+  - Shared `SaveGameHeader::europeMarketVolume[0..15]` is seeded randomly in $[600, 999]$ per commodity.
+  - Starting prices `NationData::trade.euroPrice[0..15]` are rolled uniformly within $[\text{startPriceLow}, \text{startPriceHigh}]$ from `NAMES.TXT @CARGO` and initialized identically across all 4 European powers.
+  - King's initial European war country (`kingWarOrIndepYearMod100`) is rolled in $[1, 8]$ (`kingWifeOrIndepCentury = 0`).
+- **Initial Dock Recruits & Father PRNG (`NationData::recruit[0..2]`, `fatherOfferState/Offset`):**
+  - `fatherOfferState` is rolled in $[1, 32]$ and `fatherOfferOffset` in $[0, 31]$.
+  - Base slots per nation (`d = difficulty 0..4`): `recruit[0]` = `Criminal` (`d == 4`) else `Ind. Servant`; `recruit[1]` = initial recruit roll (`allowSpecialists = (d < 3)`); `recruit[2]` = initial recruit roll (`allowSpecialists = true`). Initial rolls with specialists enabled use $20\%$ Criminal / $25\%$ Servant / $30\%$ Colonist / $25\%$ specialist (`europeCost > 0` in `NAMES.TXT @JOB`); without specialists, $25\%$ Criminal / $35\%$ Servant / $40\%$ Colonist.
+  - Difficulty & nation overrides: Discoverer human overrides slots `[0..2]` to `[Carpenter, Farmer, Scout]`; Explorer human overrides `[1..2]` to `[Farmer, Scout]`; Spain (`Nation::Spanish`, human or AI) always receives `Missionary` in slot `0`.
 
 #### Fog of War Shroud & Edge Blending Pipeline
 Unexplored tiles for the human player (`(vis & (0x10 << humanNation)) == 0`) are rendered on the map viewport using the authentic DOS visual pipeline (Pass 8):
@@ -1296,15 +1323,15 @@ When a unit of type `Treasure` moves into a coastal European colony:
 ### King's Royal Expeditionary Force (REF) Baseline & Scaling
 
 #### 1. Baseline Initialization by Difficulty
-Initialized in `GameState::initializeNewGameHeader` (`SaveGameHeader::expeditionaryForce[4]`, indexed `[0]=Regulars, [1]=Cavalry, [2]=Man-O'-War, [3]=Artillery`):
+Initialized in `GameState::initializeNewGameHeader` (`SaveGameHeader::expeditionaryForce[4]`, indexed `[0]=Regulars, [1]=Cavalry, [2]=Man-O'-War, [3]=Artillery`, matching `VICEROY.EXE:0x74dd1..0x74e06` for difficulty $d \in \{0..4\}$: $15 + 8d$, $5(d + 1)$, $2 + 3d$, $2 + 6d$):
 
 | Difficulty | `[0]` Regulars (Infantry) | `[1]` Cavalry | `[2]` Men-O'-War | `[3]` Artillery | Total Units |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Discoverer** (0) | 15 | 5 | 2 | 2 | 24 |
-| **Explorer** (1) | 17 | 6 | 2 | 3 | 28 |
-| **Conquistador** (2) | 21 | 9 | 3 | 4 | 37 |
-| **Governor** (3) | 25 | 11 | 4 | 5 | 45 |
-| **Viceroy** (4) | 31 | 14 | 4 | 7 | 56 |
+| **Explorer** (1) | 23 | 10 | 5 | 8 | 46 |
+| **Conquistador** (2) | 31 | 15 | 8 | 14 | 68 |
+| **Governor** (3) | 39 | 20 | 11 | 20 | 90 |
+| **Viceroy** (4) | 47 | 25 | 14 | 26 | 112 |
 
 #### 2. Pre-Revolution Dynamic Force Scaling
 Throughout the game prior to declaring independence, every 100 national liberty bells produced triggers a royal purchase of $+1$ REF unit:

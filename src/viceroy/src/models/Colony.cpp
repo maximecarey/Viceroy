@@ -83,16 +83,17 @@ getTerrainAtTile(int tileX, int tileY, const GameState &gameState,
       tileY >= gameState.getMapHeight()) {
     return nullptr;
   }
-  if (tileY == 0 || tileY == gameState.getMapHeight() - 1) {
+  const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
+  if (tileY == 0 || tileY == gameState.getMapHeight() - 1 ||
+      Colonize::isArcticTile(l0)) {
     if (!gameData->getOtherTerrain().empty()) {
       return &gameData->getOtherTerrain()[0]; // Arctic
     }
     return nullptr;
   }
 
-  const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
   const uint8_t forestBits = l0 & 0x18;
-  const bool isWater = (forestBits == 0x18);
+  const bool isWater = Colonize::isWaterTile(l0);
   if (isWater) {
     const int seaType = (l0 & 0x07);
     if (seaType == 2 && gameData->getOtherTerrain().size() > 2) {
@@ -220,7 +221,8 @@ static int getTilePrimeResourceIndex(int tx, int ty,
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
   const uint8_t l1 = gameState.getTile(1, tx, ty).full;
   const uint8_t forestBits = l0 & 0x18;
-  const bool isWater = (forestBits == 0x18);
+  const bool isArctic = Colonize::isArcticTile(l0);
+  const bool isWater = Colonize::isWaterTile(l0);
   const bool isMountain = (l0 & 0xA0) == 0xA0;
   const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
   const bool isHill = !isForest && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
@@ -280,6 +282,9 @@ static int getTilePrimeResourceIndex(int tx, int ty,
     return -1;
   }
 
+  if (isArctic) {
+    return -1;
+  }
   if (isWater) {
     return !isDepleted ? 7 : -1; // Fishery
   }
@@ -426,7 +431,9 @@ TileYield Colony::calculatePotentialWorkedTileYield(
   } else {
     const uint8_t rawL0 = gameState.getTile(0, tx, ty).full;
     const uint8_t fBits = rawL0 & 0x18;
-    if (fBits == 0x18) {
+    if (Colonize::isArcticTile(rawL0)) {
+      y = 0;
+    } else if (Colonize::isWaterTile(rawL0)) {
       if (job == 8)
         y = 3;
     } else if ((rawL0 & 0xA0) == 0xA0) {
@@ -454,8 +461,7 @@ TileYield Colony::calculatePotentialWorkedTileYield(
 
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
   const uint8_t l1 = gameState.getTile(1, tx, ty).full;
-  const uint8_t forestBits = l0 & 0x18;
-  const bool isWater = (forestBits == 0x18);
+  const bool isWater = Colonize::isWaterTile(l0);
 
   if (y > 0) {
     if (job == 8) {
@@ -469,7 +475,7 @@ TileYield Colony::calculatePotentialWorkedTileYield(
           if (ax >= 0 && ax < gameState.getMapWidth() && ay >= 0 &&
               ay < gameState.getMapHeight()) {
             uint8_t al0 = gameState.getTile(0, ax, ay).full;
-            if ((al0 & 0x18) == 0x18) {
+            if (Colonize::isWaterTile(al0)) {
               adjacentWater++;
             }
           }
@@ -595,9 +601,10 @@ Colony::calculateCenterTileYield(const Colonize::ColonyData &colony,
   getColonySentimentBonuses(colony, gameState, solBonus, solMod);
 
   int et = 0;
-  if (ty == 0 || ty == gameState.getMapHeight() - 1) {
+  if (ty == 0 || ty == gameState.getMapHeight() - 1 ||
+      Colonize::isArcticTile(l0)) {
     et = 24; // Arctic
-  } else if ((l0 & 0x18) == 0x18) {
+  } else if (Colonize::isWaterTile(l0)) {
     et = ((l0 & 0x07) == 2) ? 26 : 25; // Sea Lane / Ocean
   } else if ((l0 & 0x20) != 0) {
     et = ((l0 & 0x80) != 0) ? 27 : 28; // Mountains / Hills
@@ -1420,7 +1427,7 @@ bool Colony::canAssignToTile(const Colonize::ColonyData &colony, int offsetIdx,
     return false;
 
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
-  const bool isWater = (l0 & 0x18) == 0x18;
+  const bool isWater = Colonize::isWaterTile(l0);
   if (isWater && colony.buildings.docks == 0 &&
       colony.profession[citizenIdx] != 8) {
     return false;
@@ -1462,7 +1469,7 @@ void Colony::assignToTile(Colonize::ColonyData &colony, int offsetIdx,
   int ty = colony.y + dy;
   const uint8_t l0 = gameState.getTile(0, tx, ty).full;
   const uint8_t forestBits = l0 & 0x18;
-  const bool isWater = (forestBits == 0x18);
+  const bool isWater = Colonize::isWaterTile(l0);
   const bool isMountain = (l0 & 0xA0) == 0xA0;
   const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
   const int baseType = (l0 & 0x07);
@@ -2589,7 +2596,7 @@ void Colony::autoAssignFoundingCitizen(Colonize::ColonyData &colony,
     int ty = colony.y + dy;
     const uint8_t l0 = gameState.getTile(0, tx, ty).full;
     const uint8_t forestBits = l0 & 0x18;
-    const bool isWater = (forestBits == 0x18);
+    const bool isWater = Colonize::isWaterTile(l0);
     const bool isMountain = (l0 & 0xA0) == 0xA0;
     const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
     const int baseType = (l0 & 0x07);

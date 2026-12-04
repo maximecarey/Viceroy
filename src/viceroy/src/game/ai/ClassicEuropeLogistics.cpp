@@ -266,7 +266,7 @@ void ClassicEuropeLogistics::recruitAndLoadDockUnits(
             uType = Colonize::UnitType::Dragoon;
         } else if (prof == static_cast<uint8_t>(Colonize::Profession::JesuitMissionary)) {
             uType = Colonize::UnitType::Missionary;
-        } else if (prof == static_cast<uint8_t>(Colonize::Profession::SeasonsedScout)) {
+        } else if (prof == static_cast<uint8_t>(Colonize::Profession::SeasonedScout)) {
             uType = Colonize::UnitType::Scout;
         }
 

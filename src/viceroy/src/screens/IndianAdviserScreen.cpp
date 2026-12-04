@@ -1,4 +1,5 @@
 #include "screens/IndianAdviserScreen.h"
+#include "game/NativeSystem.h"
 #include "managers/AssetManager.h"
 #include <algorithm>
 #include <cstdio>
@@ -78,7 +79,7 @@ void IndianAdviserScreen::onEnter() {
     int settlements = 0;
     int missions = 0;
     for (const auto &village : _gameState.getTribes()) {
-      if (village.nation == t) {
+      if (static_cast<int>(NativeSystem::getNormalizedNation(village.nation)) == t) {
         settlements++;
         if (village.mission == humanIdx) {
           missions++;

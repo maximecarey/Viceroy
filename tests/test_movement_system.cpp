@@ -171,7 +171,7 @@ TEST(test_astar_pathfinding) {
     // Create a 5x5 land corridor surrounded by water
     for (int y = 0; y < 10; ++y) {
         for (int x = 0; x < 10; ++x) {
-            state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea));
+            state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         }
     }
 
@@ -497,7 +497,7 @@ TEST(test_transport_boarding_and_disembarking) {
     auto land = makeTile(); land.tile = 2;
     state->setTile(0, 10, 10, land);
     state->setTile(0, 13, 11, land);
-    auto water = makeTile(Colonize::TerrainFeature::Sea);
+    auto water = makeTile(Colonize::TerrainFeature::Sea | 0x01);
     state->setTile(0, 11, 10, water);
     state->setTile(0, 12, 10, water);
     state->setTile(0, 13, 10, water);
@@ -1208,7 +1208,7 @@ TEST(test_ships_multi_carrier_sentry_movement) {
 
     // 1. Water tiles along row 10: (8, 10)..(12, 10)
     for (int x = 8; x <= 12; ++x) {
-        state->setTile(0, x, 10, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(0, x, 10, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         state->setTile(1, x, 10, makeTile(0));
     }
 
@@ -1348,10 +1348,10 @@ TEST(test_boat_passenger_activation_orders_and_transfer) {
 
     // Setup water tiles at (10, 10) and (11, 10)
     auto tOcean = state.getTile(0, 10, 10);
-    tOcean.full |= Colonize::TerrainFeature::Sea;
+    tOcean.full = Colonize::TerrainFeature::Sea | 0x01;
     state.setTile(0, 10, 10, tOcean);
     auto tOcean2 = state.getTile(0, 11, 10);
-    tOcean2.full |= Colonize::TerrainFeature::Sea;
+    tOcean2.full = Colonize::TerrainFeature::Sea | 0x01;
     state.setTile(0, 11, 10, tOcean2);
 
     // Ship 1: Spanish Caravel at (10, 10)
@@ -1526,7 +1526,7 @@ void test_landfall_mechanics_and_river_flag_runner() {
     // (10, 12) = Inland land tile (Grassland) surrounded by land
     // (11, 11) = Coastal land tile with River
     Colonize::MapTile oceanTile{};
-    oceanTile.full = Colonize::TerrainFeature::Sea | 0; // Sea
+    oceanTile.full = Colonize::TerrainFeature::Sea | 1; // Ocean
     state->setTile(0, 10, 10, oceanTile);
 
     Colonize::MapTile coastTile{};
@@ -1840,7 +1840,7 @@ TEST(test_gamescreen_turn_start_goto_animates_tile_by_tile) {
     for (int x = 18; x <= 28; ++x) {
         state->setTile(0, x, 19, makeTile(0x02));
         state->setTile(1, x, 19, makeTile(0));
-        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         state->setTile(1, x, 20, makeTile(0));
         state->setTile(0, x, 21, makeTile(0x02));
         state->setTile(1, x, 21, makeTile(0));
@@ -1931,18 +1931,18 @@ TEST(test_gamescreen_sequential_goto_and_traderoute_animations) {
 
     // 1-tile land corridor at y=10 (x=10..14) and 1-tile sea channel at y=20 (x=20..24)
     for (int x = 10; x <= 14; ++x) {
-        state->setTile(0, x, 9, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(0, x, 9, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         state->setTile(1, x, 9, makeTile(0));
         state->setTile(0, x, 10, makeTile(0x02));
         state->setTile(1, x, 10, makeTile(0));
-        state->setTile(0, x, 11, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(0, x, 11, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         state->setTile(1, x, 11, makeTile(0));
     }
     state->setTile(0, 10, 11, makeTile(0x02)); // Colonist tile
     for (int x = 20; x <= 24; ++x) {
         state->setTile(0, x, 19, makeTile(0x02));
         state->setTile(1, x, 19, makeTile(0));
-        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+        state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         state->setTile(1, x, 20, makeTile(0));
         state->setTile(0, x, 21, makeTile(0x02));
         state->setTile(1, x, 21, makeTile(0));
@@ -2075,7 +2075,7 @@ TEST(test_gamescreen_ai_faction_move_visibility_playback) {
     // Ocean around (14..18, 15..18) for Spanish Caravel + nearby French Caravel
     for (int y = 14; y <= 19; ++y) {
         for (int x = 14; x <= 19; ++x) {
-            state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea));
+            state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01));
             state->setTile(1, x, y, makeTile(0));
         }
     }
@@ -2217,7 +2217,7 @@ TEST(test_caravel_goto_friendly_colony_with_seen_mask_multi_turn) {
             }
         }
         for (int x = 11; x <= 20; ++x) {
-            state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea));
+            state->setTile(0, x, 20, makeTile(Colonize::TerrainFeature::Sea | 0x01));
         }
 
         // Friendly coastal colony Isabella at (10, 20) adjacent to sea channel (11, 20)

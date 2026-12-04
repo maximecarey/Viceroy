@@ -22,9 +22,23 @@ namespace Viceroy {
  * - Immediately brings the human expedition onto the map, centers active unit & viewport,
  *   and reveals its ordinary 1-tile (3x3) line-of-sight area. AI expeditions begin in
  *   EuropeTransitState::ExpectedSoonInAmerica and arrive on Turn 1 via TurnSystem.
+ * - Initializes European starting market prices/volumes (from NAMES.TXT @CARGO),
+ *   difficulty-aware dock recruits (NAMES.TXT @JOB), King war country, and Founding
+ *   Father offer PRNG state via initializeEconomyAndRecruits().
  */
 class NewGameSetupSystem {
 public:
+    /**
+     * Initialize Turn-0 European commodity starting prices and market volumes (600..999),
+     * King European war state, Founding Father offer PRNG state, and initial European
+     * dock recruit slots (with Discoverer/Explorer human and Spanish Missionary overrides).
+     */
+    static void initializeEconomyAndRecruits(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        std::optional<uint32_t> seed = std::nullopt
+    );
+
     /**
      * Assign each European nation (0..3) a distinct starting latitude band and resolve
      * its westernmost Sea Lane coordinates, storing them in NationData::lastSeaLaneX/Y.

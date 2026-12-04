@@ -382,19 +382,23 @@ std::string SidePanelWidget::getUnitDisplayName(const Colonize::UnitData& unit, 
         return (prof == 20) ? ("Hardy " + typeName) : typeName;
     }
     if (type == static_cast<uint8_t>(Colonize::UnitType::Missionary)) {
-        if (prof == 22 && gameData && 22 < gameData->getProfessions().size()) {
-            return singularizeTitle(gameData->getProfessions()[22].expertTitle);
+        const uint8_t jesuitProf = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+        if (prof == jesuitProf && gameData && jesuitProf < gameData->getProfessions().size()) {
+            return singularizeTitle(gameData->getProfessions()[jesuitProf].expertTitle);
         }
-        return (prof == 22) ? ("Jesuit " + typeName) : typeName;
+        return (prof == jesuitProf) ? ("Jesuit " + typeName) : typeName;
     }
     if (type == static_cast<uint8_t>(Colonize::UnitType::Dragoon)) {
-        return (prof == 24) ? (veteranStr + " " + typeName) : typeName;
+        const bool isVet = (prof == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                            prof == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon));
+        return isVet ? (veteranStr + " " + typeName) : typeName;
     }
     if (type == static_cast<uint8_t>(Colonize::UnitType::Scout)) {
-        if (prof == 23 && gameData && 23 < gameData->getProfessions().size()) {
-            return singularizeTitle(gameData->getProfessions()[23].expertTitle);
+        const uint8_t scoutProf = static_cast<uint8_t>(Colonize::Profession::SeasonedScout);
+        if (prof == scoutProf && gameData && scoutProf < gameData->getProfessions().size()) {
+            return singularizeTitle(gameData->getProfessions()[scoutProf].expertTitle);
         }
-        return (prof == 23) ? ("Seasoned " + typeName) : typeName;
+        return (prof == scoutProf) ? ("Seasoned " + typeName) : typeName;
     }
     if (type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
         return unit.isDamaged() ? (damagedStr + " " + typeName) : typeName;
@@ -1091,8 +1095,11 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
         const std::string profStr = formatColonistProfession(unit, gameData);
         drawPanelText(renderer, tinyFont, profStr, layout, kContentLeftPad, curLocalY, greenCol);
         curLocalY += 7;
-    } else if ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Soldier) && unit.profession == 21) ||
-               (unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon) && unit.profession == 24)) {
+    } else if ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Soldier) &&
+                unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) ||
+               (unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon) &&
+                (unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                 unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)))) {
         std::string veteranStr = "Veteran";
         if (labelManager) {
             std::string v = labelManager->getLabel("MISC", 65);

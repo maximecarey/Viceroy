@@ -98,13 +98,12 @@ void TerrainBlender::syncWaterColorCycle(const AssetManager& assetManager) {
 }
 
 int TerrainBlender::getBaseTerrainType(uint8_t terrainByte, int tileY, int mapHeight) {
-    const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isArctic = (tileY == 0 || tileY == mapHeight - 1);
-    if (isWater && !isArctic) {
-        return -1;
-    }
-    if (isArctic) {
+    if (TileRenderer::isArcticTile(terrainByte, tileY, mapHeight)) {
         return 9; // Arctic
+    }
+    const bool isWater = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
+    if (isWater) {
+        return -1;
     }
     int baseTile = terrainByte & Colonize::TerrainFeature::TerrainTypeMask;
     if (baseTile == 1) {
@@ -150,7 +149,7 @@ int TerrainBlender::getNeighborBlendTerrainType(const GameState& gameState, int 
     }
 
     const uint8_t neighborTerrain = getTerrainByte(neighborTileX, neighborTileY);
-    const bool isNeighborArctic = (neighborTileY == 0 || neighborTileY == gameState.getMapHeight() - 1);
+    const bool isNeighborArctic = TileRenderer::isArcticTile(neighborTerrain, neighborTileY, gameState.getMapHeight());
     const bool isNeighborWater = !isNeighborArctic && ((neighborTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea);
 
     if (isNeighborWater) {
@@ -180,7 +179,7 @@ void TerrainBlender::renderTerrainBlendingToMaster(SDL_Renderer* renderer, Asset
 
     const uint8_t centerTerrain = getTerrainByte(tileX, tileY);
     const bool isCenterWater = (centerTerrain & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isCenterArctic = (tileY == 0 || tileY == gameState.getMapHeight() - 1);
+    const bool isCenterArctic = TileRenderer::isArcticTile(centerTerrain, tileY, gameState.getMapHeight());
     // Only land tiles (and arctic) receive dithered land blending
     if (isCenterWater && !isCenterArctic) {
         return;
@@ -354,7 +353,7 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
 
     const uint8_t tile = getTerrainByte(tileX, tileY);
     const bool isWater = (tile & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isArctic = (tileY == 0 || tileY == gameState.getMapHeight() - 1);
+    const bool isArctic = TileRenderer::isArcticTile(tile, tileY, gameState.getMapHeight());
     if (!isWater || isArctic) {
         return;
     }
@@ -398,7 +397,7 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
         }
 
         const uint8_t landTile = getTerrainByte(x, y);
-        const bool isArcticTile = (y == 0 || y == gameState.getMapHeight() - 1);
+        const bool isArcticTile = TileRenderer::isArcticTile(landTile, y, gameState.getMapHeight());
         const bool isLand = isArcticTile || ((landTile & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea);
         return {isLand, landTile};
     };

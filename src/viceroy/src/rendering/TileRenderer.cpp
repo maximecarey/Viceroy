@@ -252,9 +252,16 @@ int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, 
 
 } // anonymous namespace
 
-int TileRenderer::getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHeight) {
+bool TileRenderer::isArcticTile(uint8_t terrainByte, int tileY, int mapHeight) {
     if (tileY == 0 || tileY == mapHeight - 1) {
-        return 9; // Arctic ice land border
+        return true;
+    }
+    return Colonize::isArcticTile(terrainByte);
+}
+
+int TileRenderer::getTerrainTileIndex(uint8_t terrainByte, int tileY, int mapHeight) {
+    if (isArcticTile(terrainByte, tileY, mapHeight)) {
+        return 9; // Arctic ice border or polar cap
     }
 
     const bool isSea = (terrainByte & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;

@@ -868,9 +868,9 @@ Camera and view settings.
 | 19 | Free Colonist | No specialty |
 | 20 | Hardy Pioneer | Road/field building |
 | 21 | Veteran Soldier | Combat bonus |
-| 22 | Jesuit Missionary | Native conversion |
-| 23 | Seasoned Scout | Exploration |
-| 24 | Veteran Dragoon | Mounted combat |
+| 22 | Seasoned Scout | Exploration |
+| 23 | Veteran Dragoon | Mounted combat |
+| 24 | Jesuit Missionary | Native conversion |
 | 25 | Indentured Servant | Penalty to production |
 | 26 | Petty Criminal | Penalty to production |
 | 27 | Indian Convert | Native convert |

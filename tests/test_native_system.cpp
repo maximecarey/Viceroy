@@ -397,11 +397,11 @@ void testChiefAudienceAndShroudRevelation() {
     diffContTile.full = 2; // Continent 2
     state.setTile(2, 20, 25, diffContTile);
 
-    // Add a Dutch Scout (nation 3, profession 23 = Scout)
+    // Add a Dutch Scout (nation 3, profession 22 = Scout)
     Colonize::UnitData scout{};
     scout.owner = 3;
     scout.type = 0;
-    scout.profession = 23; // Scout
+    scout.profession = static_cast<uint8_t>(Colonize::Profession::SeasonedScout); // Scout
     scout.x = 20;
     scout.y = 20;
     state.addUnit(scout);

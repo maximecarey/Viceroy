@@ -1257,7 +1257,7 @@ void ClassicDiplomacyStrategy::resolveScoutColonyEntry(
             const int colX = colMut->x;
             const int colY = colMut->y;
             const int fort = Colony::getBuildingTier(colMut->buildings.stockade);
-            const bool seasoned = (scout->profession == static_cast<uint8_t>(Colonize::Profession::SeasonsedScout));
+            const bool seasoned = (scout->profession == static_cast<uint8_t>(Colonize::Profession::SeasonedScout));
             const int captureThreshold = (fort + 6) * (seasoned ? 1 : 2);
             const int roll = rng.nextInt(1, 36);
 

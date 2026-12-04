@@ -93,11 +93,12 @@ int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
         case Colonize::UnitType::Pioneer:
             return (prof == 20) ? 101 : 73; // Hardy (20) vs normal (73)
         case Colonize::UnitType::Missionary:
-            return (prof == 22) ? 105 : 77; // Jesuit (22) vs normal (77)
+            return (prof == static_cast<uint8_t>(Colonize::Profession::JesuitMissionary)) ? 105 : 77;
         case Colonize::UnitType::Dragoon:
-            return (prof == 21 || prof == 24) ? 104 : 76; // Veteran Soldier (21) or Veteran Dragoon (24) vs normal (76)
+            return (prof == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                    prof == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) ? 104 : 76;
         case Colonize::UnitType::Scout:
-            return (prof == 23) ? 103 : 75; // Seasoned (23) vs normal (75)
+            return (prof == static_cast<uint8_t>(Colonize::Profession::SeasonedScout)) ? 103 : 75;
         case Colonize::UnitType::ToryRegular:
             return 125;
         case Colonize::UnitType::ContinentalCavalry:

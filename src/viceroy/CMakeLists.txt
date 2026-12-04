@@ -100,6 +100,10 @@ add_library(viceroy_lib STATIC
     src/models/Colony.cpp
     src/game/MovementSystem.cpp
     src/game/FogOfWarSystem.cpp
+    src/game/mapgen/MapPostProcessor.cpp
+    src/game/mapgen/ClassicDosMapGenerator.cpp
+    src/game/mapgen/MapGeneratorRegistry.cpp
+    src/game/mapgen/TribePlacementSystem.cpp
     src/game/NewGameSetupSystem.cpp
     src/game/UnitActionSystem.cpp
     src/game/ExplorationSystem.cpp
@@ -131,6 +135,7 @@ target_include_directories(viceroy_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include/managers
     ${CMAKE_CURRENT_SOURCE_DIR}/include/game
     ${CMAKE_CURRENT_SOURCE_DIR}/include/game/ai
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/game/mapgen
     ${CMAKE_CURRENT_SOURCE_DIR}/include/models
     ${CMAKE_CURRENT_BINARY_DIR}/include  # For generated Version.h
 )

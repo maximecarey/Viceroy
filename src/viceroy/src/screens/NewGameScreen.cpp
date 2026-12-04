@@ -1,6 +1,9 @@
 #include "screens/NewGameScreen.h"
 #include "screens/GameScreen.h"
 #include "GameState.h"
+#include "game/SaveGameLoader.h"
+#include "game/mapgen/MapGeneratorRegistry.h"
+#include "game/mapgen/TribePlacementSystem.h"
 #include "game/NewGameSetupSystem.h"
 #include "AssetManager.h"
 #include "DialogRenderer.h"
@@ -566,6 +569,7 @@ void NewGameScreen::onEnter() {
 
 void NewGameScreen::onExit() {
     _currentSubScreen.reset();
+    _errorDialog.reset();
 }
 
 NewGameScreen::Phase NewGameScreen::getFirstPhase() const {
@@ -706,12 +710,30 @@ void NewGameScreen::completeSetup() {
     std::cout << "  Difficulty: " << static_cast<int>(_difficulty) << std::endl;
     std::cout << "  Nation: " << static_cast<int>(_nation) << std::endl;
     std::cout << "  Leader: " << _leaderName << std::endl;
-    
-    // Create the game state
-    auto gameState = GameState::createNewGame(_difficulty, _nation, _leaderName);
-    gameState->setGameData(getGameData().get());
 
     const bool isAmericaMap = (_gameType == NewGameType::America);
+
+    const auto registry = MapGeneratorRegistry::createDefault();
+    const auto generator = registry.createOrDefault(_mapGenParams.generatorId);
+
+    MapGenParams genParams = _mapGenParams;
+    if (_gameType == NewGameType::NewWorld) {
+        genParams = generator->createRandomParams(
+            Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    } else {
+        genParams.width = Colonize::MAP_WIDTH;
+        genParams.height = Colonize::MAP_HEIGHT;
+    }
+
+    if (!isAmericaMap) {
+        std::cout << "  Map: " << generator->describeParams(genParams) << std::endl;
+    }
+
+    // Create the game state (skip empty-ocean prefill since AMER2.MP or generator populates it immediately)
+    auto gameState = GameState::createNewGame(
+        _difficulty, _nation, _leaderName, genParams.width, genParams.height, false);
+    gameState->setGameData(getGameData().get());
+
     if (isAmericaMap) {
         Colonize::Map americaMap;
         std::string mapPath = getAssetsPath();
@@ -721,17 +743,28 @@ void NewGameScreen::completeSetup() {
         mapPath += "AMER2.MP";
         if (!americaMap.load(mapPath)) {
             std::cerr << "Failed to load America scenario map: " << mapPath << std::endl;
-        } else {
-            gameState->getHeader().isRandomMap = 0;
-            gameState->setMapData(americaMap.toSaveGameMapData());
-            gameState->recomputeTailConnectivity();
+            _currentSubScreen.reset();
+            _errorDialog.reset();
+            if (_dialogManager) {
+                _errorDialog = createLoadConfirmationDialog(
+                    *_dialogManager, LoadSaveGameStatus::Error, "AMER2.MP");
+            }
+            return;
         }
-    } else {
-        gameState->getHeader().isRandomMap = 1;
+        gameState->getHeader().isRandomMap = 0;
+        gameState->setMapData(americaMap.toSaveGameMapData());
         gameState->recomputeTailConnectivity();
+    } else {
+        generator->generate(*gameState, genParams);
     }
 
     if (getGameData()) {
+        const auto tribeResult = TribePlacementSystem::populateTribes(
+            *gameState, *getGameData(), isAmericaMap);
+        std::cout << "  Tribes: capitals=" << tribeResult.capitalsPlaced
+                  << " villages=" << tribeResult.villagesPlaced
+                  << " braves=" << tribeResult.bravesSpawned
+                  << " claimedTiles=" << tribeResult.tilesClaimed << std::endl;
         NewGameSetupSystem::initializeStartingExpeditions(*gameState, *getGameData(), isAmericaMap);
     } else {
         gameState->refreshDosSummaryTables(nullptr);
@@ -742,6 +775,24 @@ void NewGameScreen::completeSetup() {
 }
 
 ScreenResult NewGameScreen::handleEvent(const SDL_Event& event) {
+    if (_errorDialog) {
+        bool dismiss = false;
+        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+            dismiss = true;
+        } else if (event.type == SDL_KEYDOWN) {
+            const SDL_Keycode key = event.key.keysym.sym;
+            if (key == SDLK_RETURN || key == SDLK_KP_ENTER ||
+                key == SDLK_SPACE || key == SDLK_ESCAPE) {
+                dismiss = true;
+            }
+        }
+        if (dismiss) {
+            _errorDialog.reset();
+            return ScreenResult::PopScreen;
+        }
+        return ScreenResult::Continue;
+    }
+
     if (!_currentSubScreen) {
         return ScreenResult::PopScreen;
     }
@@ -755,6 +806,9 @@ ScreenResult NewGameScreen::handleEvent(const SDL_Event& event) {
                 // Replace root screen with the game screen
                 setRootScreen(std::move(_pendingGameScreen));
                 return ScreenResult::SetRootScreen;
+            }
+            if (_phase == Phase::Done && !_pendingGameScreen && !_errorDialog) {
+                return ScreenResult::PopScreen;
             }
 
             break;
@@ -772,6 +826,13 @@ void NewGameScreen::render(SDL_Renderer* renderer) {
     // Render background
     Screen::render(renderer);
     
+    if (_errorDialog) {
+        if (_dialogRenderer) {
+            _dialogRenderer->renderDialog(*_errorDialog);
+        }
+        return;
+    }
+
     // Render current sub-screen
     if (_currentSubScreen) {
         _currentSubScreen->setRenderer(renderer);

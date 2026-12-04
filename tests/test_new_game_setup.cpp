@@ -345,6 +345,139 @@ void test_random_world_middle_band_and_empty_ocean_fallback() {
     std::cout << "[PASS] test_random_world_middle_band_and_empty_ocean_fallback\n";
 }
 
+void test_authentic_ref_and_starting_gold_by_difficulty() {
+    struct ExpectedStart {
+        Colonize::Difficulty diff;
+        uint32_t humanGold;
+        uint16_t regulars;
+        uint16_t cavalry;
+        uint16_t manOfWar;
+        uint16_t artillery;
+    };
+    const ExpectedStart cases[] = {
+        {Colonize::Difficulty::Discoverer,   1000, 15,  5, 2,  2},
+        {Colonize::Difficulty::Explorer,      300, 23, 10, 5,  8},
+        {Colonize::Difficulty::Conquistador,    0, 31, 15, 8, 14},
+        {Colonize::Difficulty::Governor,        0, 39, 20, 11, 20},
+        {Colonize::Difficulty::Viceroy,         0, 47, 25, 14, 26},
+    };
+
+    for (const auto& c : cases) {
+        auto state = Viceroy::GameState::createNewGame(c.diff, Colonize::Nation::French, "Frontenac");
+        assert(state->getGold(Colonize::Nation::French) == c.humanGold);
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            if (n != static_cast<int>(Colonize::Nation::French)) {
+                assert(state->getGold(static_cast<Colonize::Nation>(n)) == 0);
+            }
+        }
+        assert(state->getExpeditionaryForce(0) == c.regulars);
+        assert(state->getExpeditionaryForce(1) == c.cavalry);
+        assert(state->getExpeditionaryForce(2) == c.manOfWar);
+        assert(state->getExpeditionaryForce(3) == c.artillery);
+    }
+
+    std::cout << "[PASS] test_authentic_ref_and_starting_gold_by_difficulty\n";
+}
+
+void test_data_driven_euro_prices_and_market_volumes() {
+    Colonize::GameData gameData;
+    assert(gameData.load("assets/"));
+
+    for (uint32_t seed = 10; seed <= 30; ++seed) {
+        auto state = createAmericaGame(gameData, Colonize::Difficulty::Conquistador, Colonize::Nation::English);
+        Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*state, gameData, seed);
+
+        for (int c = 0; c < Colonize::NUM_CARGO_TYPES; ++c) {
+            const int16_t vol = state->getEuropeMarketVolume(c);
+            assert(vol >= 600 && vol <= 999);
+
+            const auto* cargoInfo = gameData.getCargoByIndex(c);
+            assert(cargoInfo != nullptr);
+            const uint8_t p0 = state->getEuroPrice(Colonize::Nation::English, static_cast<Colonize::CargoType>(c));
+            assert(p0 >= cargoInfo->startPriceLow && p0 <= cargoInfo->startPriceHigh);
+            for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+                assert(state->getEuroPrice(static_cast<Colonize::Nation>(n), static_cast<Colonize::CargoType>(c)) == p0);
+            }
+        }
+
+        assert(state->getHeader().kingWifeOrIndepCentury == 0);
+        assert(state->getHeader().kingWarOrIndepYearMod100 >= 1 &&
+               state->getHeader().kingWarOrIndepYearMod100 <= 8);
+    }
+
+    std::cout << "[PASS] test_data_driven_euro_prices_and_market_volumes\n";
+}
+
+void test_initial_dock_recruits_and_father_prng() {
+    Colonize::GameData gameData;
+    assert(gameData.load("assets/"));
+
+    auto findJobIndex = [&](const char* jobName) -> uint8_t {
+        const auto& profs = gameData.getProfessions();
+        for (size_t i = 0; i < profs.size(); ++i) {
+            if (profs[i].name == jobName) {
+                return static_cast<uint8_t>(i);
+            }
+        }
+        assert(false && "Expected job in NAMES.TXT @JOB");
+        return 0;
+    };
+
+    const uint8_t farmer = findJobIndex("Farmer");
+    const uint8_t carpenter = findJobIndex("Carpenter");
+    const uint8_t scout = findJobIndex("Scout");
+    const uint8_t missionary = findJobIndex("Missionary");
+    const uint8_t servant = findJobIndex("Ind. Servant");
+    const uint8_t criminal = findJobIndex("Criminal");
+
+    // Discoverer Human (English): [Carpenter, Farmer, Scout]; Spain slot 0 = Missionary
+    {
+        auto s1 = createAmericaGame(gameData, Colonize::Difficulty::Discoverer, Colonize::Nation::English);
+        auto s2 = createAmericaGame(gameData, Colonize::Difficulty::Discoverer, Colonize::Nation::English);
+        Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*s1, gameData, 999u);
+        Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*s2, gameData, 999u);
+
+        assert(s1->getRecruit(Colonize::Nation::English, 0) == carpenter);
+        assert(s1->getRecruit(Colonize::Nation::English, 1) == farmer);
+        assert(s1->getRecruit(Colonize::Nation::English, 2) == scout);
+        assert(s1->getRecruit(Colonize::Nation::Spanish, 0) == missionary);
+        assert(s1->getRecruit(Colonize::Nation::French, 0) == servant);
+
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            const auto& nat1 = s1->getNation(n);
+            const auto& nat2 = s2->getNation(n);
+            assert(nat1.fatherOfferState >= 1 && nat1.fatherOfferState <= 32);
+            assert(nat1.fatherOfferOffset <= 31);
+            assert(nat1.fatherOfferState == nat2.fatherOfferState);
+            assert(nat1.fatherOfferOffset == nat2.fatherOfferOffset);
+            for (int k = 0; k < 3; ++k) {
+                assert(nat1.recruit[k] == nat2.recruit[k]);
+            }
+        }
+    }
+
+    // Explorer Human (Dutch): [Servant, Farmer, Scout]
+    {
+        auto state = createAmericaGame(gameData, Colonize::Difficulty::Explorer, Colonize::Nation::Dutch);
+        Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*state, gameData, 42u);
+        assert(state->getRecruit(Colonize::Nation::Dutch, 0) == servant);
+        assert(state->getRecruit(Colonize::Nation::Dutch, 1) == farmer);
+        assert(state->getRecruit(Colonize::Nation::Dutch, 2) == scout);
+        assert(state->getRecruit(Colonize::Nation::Spanish, 0) == missionary);
+    }
+
+    // Viceroy Human (English): slot 0 = Criminal for non-Spain, Missionary for Spain
+    {
+        auto state = createAmericaGame(gameData, Colonize::Difficulty::Viceroy, Colonize::Nation::English);
+        Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*state, gameData, 77u);
+        assert(state->getRecruit(Colonize::Nation::English, 0) == criminal);
+        assert(state->getRecruit(Colonize::Nation::French, 0) == criminal);
+        assert(state->getRecruit(Colonize::Nation::Spanish, 0) == missionary);
+    }
+
+    std::cout << "[PASS] test_initial_dock_recruits_and_father_prng\n";
+}
+
 } // namespace
 
 int main() {
@@ -354,6 +487,9 @@ int main() {
     test_initial_fog_of_war_reveal();
     test_ai_starting_ships_arrive_on_turn_advance();
     test_random_world_middle_band_and_empty_ocean_fallback();
+    test_authentic_ref_and_starting_gold_by_difficulty();
+    test_data_driven_euro_prices_and_market_volumes();
+    test_initial_dock_recruits_and_father_prng();
     std::cout << "\nAll new game setup tests passed!\n";
     return 0;
 }

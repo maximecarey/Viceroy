@@ -75,12 +75,12 @@ static const char* NATION_NAMES[] = {
     "Netherlands"
 };
 
-// Starting gold based on difficulty
+// Starting gold for the human player based on difficulty (VICEROY.EXE:0x36584..0x365b4, 0x363c4..0x363d4)
 static const uint32_t STARTING_GOLD[] = {
     1000,  // Discoverer
-    1000,  // Explorer
-    1000,  // Conquistador
-    1000,  // Governor
+    300,   // Explorer
+    0,     // Conquistador
+    0,     // Governor
     0      // Viceroy
 };
 
@@ -103,7 +103,8 @@ std::unique_ptr<GameState> GameState::createNewGame(
     Colonize::Nation nation,
     const std::string& leaderName,
     int mapWidth,
-    int mapHeight
+    int mapHeight,
+    bool initializeEmptyMap
 ) {
     auto state = std::make_unique<GameState>();
     
@@ -114,9 +115,11 @@ std::unique_ptr<GameState> GameState::createNewGame(
     state->initializePlayers(nation, leaderName);
     state->initializeNations(difficulty);
     state->resizeMap(mapWidth, mapHeight);
-    state->generateEmptyOceanMap();
-    state->recomputeTailConnectivity();
-    state->refreshDosSummaryTables();
+    if (initializeEmptyMap) {
+        state->generateEmptyOceanMap();
+        state->recomputeTailConnectivity();
+        state->refreshDosSummaryTables();
+    }
     
     return state;
 }
@@ -607,6 +610,9 @@ int GameState::addUnit(const Colonize::UnitData& unit) {
     }
     _units.push_back(unit);
     _header.unitCount = static_cast<uint16_t>(_units.size());
+    if (unit.type != 0xFF && !unit.isInEuropeOrTransit()) {
+        updateUnitLayer1Bit(unit.x, unit.y);
+    }
     _dosStatsDirty = true;
     return static_cast<int>(_units.size()) - 1;
 }
@@ -618,6 +624,9 @@ void GameState::removeUnit(int index) {
 
     // 1. Relink the transport chain of the unit being removed
     const auto& removedUnit = _units[index];
+    const int oldX = static_cast<int>(removedUnit.x);
+    const int oldY = static_cast<int>(removedUnit.y);
+    const bool wasOnMap = (removedUnit.type != 0xFF && !removedUnit.isInEuropeOrTransit());
     int16_t prevIdx = removedUnit.transportChain.prevUnitIdx;
     int16_t nextIdx = removedUnit.transportChain.nextUnitIdx;
 
@@ -631,6 +640,9 @@ void GameState::removeUnit(int index) {
     // 2. Erase the unit
     _units.erase(_units.begin() + index);
     _header.unitCount = static_cast<uint16_t>(_units.size());
+    if (wasOnMap) {
+        updateUnitLayer1Bit(oldX, oldY);
+    }
 
     // 3. Shift down any transport chain references pointing past the removed index
     for (auto& u : _units) {
@@ -794,17 +806,13 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     _header.colonyReportOptions.reportFoodShortages = 1;
     _header.colonyReportOptions.reportRawMaterialsShortages = 1;
 
-    // Baseline Royal Expeditionary Force scaled by difficulty
+    // Baseline Royal Expeditionary Force scaled by difficulty (VICEROY.EXE:0x74dd1..0x74e06)
     // DOS SaveGameHeader slot order: [0]=Regulars, [1]=Cavalry, [2]=Man-O-War, [3]=Artillery
-    int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
-    static const uint16_t kDefRegulars[]  = {15, 17, 21, 25, 31};
-    static const uint16_t kDefCavalry[]   = { 5,  6,  9, 11, 14};
-    static const uint16_t kDefManOfWar[]  = { 2,  2,  3,  4,  4};
-    static const uint16_t kDefArtillery[] = { 2,  3,  4,  5,  7};
-    _header.expeditionaryForce[0] = kDefRegulars[diff];
-    _header.expeditionaryForce[1] = kDefCavalry[diff];
-    _header.expeditionaryForce[2] = kDefManOfWar[diff];
-    _header.expeditionaryForce[3] = kDefArtillery[diff];
+    const int diff = std::clamp(static_cast<int>(difficulty), 0, 4);
+    _header.expeditionaryForce[0] = static_cast<uint16_t>(15 + 8 * diff);
+    _header.expeditionaryForce[1] = static_cast<uint16_t>(5 * (diff + 1));
+    _header.expeditionaryForce[2] = static_cast<uint16_t>(2 + 3 * diff);
+    _header.expeditionaryForce[3] = static_cast<uint16_t>(2 + 6 * diff);
     _header.interventionForce[0] = 0;
     _header.interventionForce[1] = 0;
     _header.interventionForce[2] = 0;
@@ -840,12 +848,13 @@ void GameState::initializePlayers(Colonize::Nation humanNation, const std::strin
 
 void GameState::initializeNations(Colonize::Difficulty difficulty) {
     const int diffIdx = std::clamp(static_cast<int>(difficulty), 0, 4);
-    uint32_t startingGold = STARTING_GOLD[diffIdx];
-    
+    const uint32_t startingGold = STARTING_GOLD[diffIdx];
+    const int humanIdx = static_cast<int>(_header.humanNation);
+
     for (int i = 0; i < Colonize::NUM_NATIONS; i++) {
         std::memset(&_nations[i], 0, sizeof(Colonize::NationData));
-        
-        _nations[i].gold = startingGold;
+
+        _nations[i].gold = (i == humanIdx) ? startingGold : 0u;
         _nations[i].taxRate = 0;
         _nations[i].boycottBitmap = 0;
         _nations[i].nextFoundingFather = -1;
@@ -1280,7 +1289,58 @@ void GameState::refreshDosSummaryTables(const Colonize::GameData* gameData) {
             _stuff.continentVillageCount[cid] = satU8(_stuff.continentVillageCount[cid] + 1);
         }
     }
+    syncUnitPresenceLayer1();
     _dosStatsDirty = false;
+}
+
+void GameState::updateUnitLayer1Bit(int x, int y) {
+    if (x < 0 || x >= _map.width || y < 0 || y >= _map.height) {
+        return;
+    }
+    bool hasUnit = false;
+    for (const auto& u : _units) {
+        if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+            static_cast<int>(u.x) == x && static_cast<int>(u.y) == y) {
+            hasUnit = true;
+            break;
+        }
+    }
+    auto t1 = getTile(1, x, y);
+    if (hasUnit) {
+        t1.full |= 0x01;
+    } else {
+        t1.full &= static_cast<uint8_t>(~0x01u);
+    }
+    setTile(1, x, y, t1);
+}
+
+void GameState::syncUnitPresenceLayer1() {
+    const int w = _map.width;
+    const int h = _map.height;
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            auto t1 = getTile(1, x, y);
+            if ((t1.full & 0x01) != 0) {
+                t1.full &= static_cast<uint8_t>(~0x01u);
+                setTile(1, x, y, t1);
+            }
+        }
+    }
+    for (const auto& u : _units) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) {
+            continue;
+        }
+        const int ux = static_cast<int>(u.x);
+        const int uy = static_cast<int>(u.y);
+        if (ux >= 0 && ux < w && uy >= 0 && uy < h) {
+            auto t1 = getTile(1, ux, uy);
+            t1.full |= 0x01;
+            setTile(1, ux, uy, t1);
+        }
+    }
 }
 
 } // namespace Viceroy

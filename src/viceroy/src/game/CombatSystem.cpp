@@ -43,16 +43,16 @@ static const Colonize::TerrainType* getTerrainAtTile(
     if (tileX < 0 || tileX >= gameState.getMapWidth() || tileY < 0 || tileY >= gameState.getMapHeight()) {
         return nullptr;
     }
-    if (tileY == 0 || tileY == gameState.getMapHeight() - 1) {
+    const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
+    if (tileY == 0 || tileY == gameState.getMapHeight() - 1 || Colonize::isArcticTile(l0)) {
         if (!gameData->getOtherTerrain().empty()) {
             return &gameData->getOtherTerrain()[0]; // Arctic
         }
         return nullptr;
     }
 
-    const uint8_t l0 = gameState.getTile(0, tileX, tileY).full;
     const uint8_t forestBits = l0 & 0x18;
-    const bool isWater = (forestBits == 0x18);
+    const bool isWater = Colonize::isWaterTile(l0);
     if (isWater) {
         const int seaType = (l0 & 0x07);
         if (seaType == 2 && gameData->getOtherTerrain().size() > 2) {
@@ -592,7 +592,7 @@ CombatOdds CombatSystem::calculateCombatOdds(
     const auto attType = static_cast<Colonize::UnitType>(attacker->type);
     const auto t0 = state.getTile(0, targetX, targetY);
     const auto* terrain = getTerrainAtTile(targetX, targetY, state, &gameData);
-    const bool isOpenLand = (t0.water == 0 && terrain && !terrain->forested &&
+    const bool isOpenLand = (!Colonize::isWaterTile(t0.full) && terrain && !terrain->forested &&
                              terrain->name != "Mountains" && terrain->name != "Hills" &&
                              defenderColonyIndex < 0 && defenderVillageIndex < 0);
     const bool isLandAttacker = !MovementSystem::isNavalUnit(gameData, attacker->type);

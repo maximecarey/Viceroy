@@ -5,8 +5,134 @@
 
 #include <algorithm>
 #include <random>
+#include <vector>
 
 namespace Viceroy {
+
+namespace {
+
+int randRange(std::mt19937& rng, int lo, int hi) {
+    if (hi <= lo) {
+        return lo;
+    }
+    std::uniform_int_distribution<int> dist(lo, hi);
+    return dist(rng);
+}
+
+} // namespace
+
+void NewGameSetupSystem::initializeEconomyAndRecruits(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    std::optional<uint32_t> seed
+) {
+    std::mt19937 rng(seed.has_value() ? *seed : std::random_device{}());
+
+    // 1. European Market Volumes (600..999) and Starting Commodity Prices (@CARGO)
+    for (int c = 0; c < Colonize::NUM_CARGO_TYPES; ++c) {
+        state.setEuropeMarketVolume(c, static_cast<int16_t>(randRange(rng, 600, 999)));
+
+        const auto* cargoInfo = gameData.getCargoByIndex(c);
+        const int price = cargoInfo
+            ? randRange(rng, cargoInfo->startPriceLow, cargoInfo->startPriceHigh)
+            : 4;
+        const uint8_t clampedPrice = static_cast<uint8_t>(std::clamp(price, 1, 255));
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            state.setEuroPrice(
+                static_cast<Colonize::Nation>(n),
+                static_cast<Colonize::CargoType>(c),
+                clampedPrice
+            );
+        }
+    }
+
+    // 2. King's initial European war country (1..8)
+    state.getHeader().kingWifeOrIndepCentury = 0;
+    state.getHeader().kingWarOrIndepYearMod100 = static_cast<uint8_t>(randRange(rng, 1, 8));
+
+    // 3. Initial European Dock Recruits & Founding Father Offer PRNG (@JOB)
+    uint8_t farmerIdx = static_cast<uint8_t>(Colonize::Profession::ExpertFarmer);
+    uint8_t carpenterIdx = static_cast<uint8_t>(Colonize::Profession::MasterCarpenter);
+    uint8_t freeColonistIdx = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    uint8_t scoutIdx = static_cast<uint8_t>(Colonize::Profession::SeasonedScout);
+    uint8_t missionaryIdx = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+    uint8_t servantIdx = static_cast<uint8_t>(Colonize::Profession::IndenturedServant);
+    uint8_t criminalIdx = static_cast<uint8_t>(Colonize::Profession::PettyCriminal);
+    std::vector<uint8_t> recruitableSpecialists;
+
+    const auto& professions = gameData.getProfessions();
+    for (size_t i = 0; i < professions.size(); ++i) {
+        const auto& p = professions[i];
+        if (p.name == "Farmer") {
+            farmerIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Carpenter") {
+            carpenterIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Colonist") {
+            freeColonistIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Scout") {
+            scoutIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Missionary") {
+            missionaryIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Ind. Servant") {
+            servantIdx = static_cast<uint8_t>(i);
+        } else if (p.name == "Criminal") {
+            criminalIdx = static_cast<uint8_t>(i);
+        }
+        if (p.europeCost > 0) {
+            recruitableSpecialists.push_back(static_cast<uint8_t>(i));
+        }
+    }
+
+    auto rollInitialRecruit = [&](bool allowSpecialists) -> uint8_t {
+        const int roll = randRange(rng, 0, 99);
+        if (allowSpecialists && !recruitableSpecialists.empty()) {
+            if (roll < 20) {
+                return criminalIdx;
+            }
+            if (roll < 45) {
+                return servantIdx;
+            }
+            if (roll < 75) {
+                return freeColonistIdx;
+            }
+            const int specIdx = randRange(rng, 0, static_cast<int>(recruitableSpecialists.size()) - 1);
+            return recruitableSpecialists[static_cast<size_t>(specIdx)];
+        }
+        if (roll < 25) {
+            return criminalIdx;
+        }
+        if (roll < 60) {
+            return servantIdx;
+        }
+        return freeColonistIdx;
+    };
+
+    const int diffInt = static_cast<int>(state.getDifficulty());
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        auto& nat = state.getNation(n);
+        nat.fatherOfferState = static_cast<uint8_t>(randRange(rng, 1, 32));
+        nat.fatherOfferOffset = static_cast<uint8_t>(randRange(rng, 0, 31));
+
+        nat.recruit[0] = (diffInt >= 4) ? criminalIdx : servantIdx;
+        nat.recruit[1] = rollInitialRecruit(diffInt < 3);
+        nat.recruit[2] = rollInitialRecruit(true);
+
+        if (state.getPlayerControl(n) == Colonize::PlayerControl::Human) {
+            if (diffInt == static_cast<int>(Colonize::Difficulty::Discoverer)) {
+                nat.recruit[0] = carpenterIdx;
+                nat.recruit[1] = farmerIdx;
+                nat.recruit[2] = scoutIdx;
+            } else if (diffInt == static_cast<int>(Colonize::Difficulty::Explorer)) {
+                nat.recruit[1] = farmerIdx;
+                nat.recruit[2] = scoutIdx;
+            }
+        }
+
+        if (n == static_cast<int>(Colonize::Nation::Spanish)) {
+            nat.recruit[0] = missionaryIdx;
+        }
+    }
+}
 
 std::array<SDL_Point, Colonize::NUM_NATIONS> NewGameSetupSystem::assignStartingSeaLanes(
     GameState& state,
@@ -73,6 +199,11 @@ int NewGameSetupSystem::initializeStartingExpeditions(
     bool isAmericaMap,
     std::optional<uint32_t> seed
 ) {
+    initializeEconomyAndRecruits(
+        state,
+        gameData,
+        seed.has_value() ? std::optional<uint32_t>(*seed ^ 0x9E3779B9u) : std::nullopt
+    );
     const auto lanes = assignStartingSeaLanes(state, isAmericaMap, seed);
     const int diffInt = static_cast<int>(state.getDifficulty());
     int humanShipIdx = -1;

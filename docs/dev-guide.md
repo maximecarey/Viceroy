@@ -43,12 +43,12 @@ Viceroy/
 │   │   ├── rendering/  # Dialog, Entity, Tile, Unit, Settlement, Resource, WindowFrame renderers, animation compositor, TextCache
 │   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
 │   │   ├── models/     # Domain models (Colony economic, yield, construction, and school model)
-│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction systems & game/ai/
+│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction systems, game/ai/, & game/mapgen/
 │   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, Cinematics)
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
 │       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack)
 ├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)
-├── tests/              # 13 CTest executables across 14 test source files (colonize_tests..new_game_setup_tests)
+├── tests/              # 14 CTest executables across 15 test source files (colonize_tests..map_generator_tests)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
@@ -133,7 +133,7 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests` — Automated unit test suites
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors`, `build/bin/colony_verifier` — Diagnostic tools
 
 ### CMake Build Options
@@ -189,11 +189,12 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/trade_route_tests
 ./build/bin/ai_tests
 ./build/bin/new_game_setup_tests
+./build/bin/map_generator_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute all 13 test suites via CMake's test driver:
+Alternatively, execute all 14 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -203,10 +204,18 @@ Save-game regression tests read MS-DOS reference fixtures from gitignored `tests
 
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across thirteen test executables (14 `.cpp` files):
-- **`new_game_setup_tests` (`test_new_game_setup.cpp` / `new_game_setup_test`)**: Turn-0 New Game Expedition & Sea-Lane Initialization:
+The test suite in `tests/` is split across fourteen test executables (15 `.cpp` files):
+- **`map_generator_tests` (`test_map_generator.cpp` / `map_generator_test`)**: Modular Procedural Map Generation (`game/mapgen/`):
+  - Seed determinism across all 4 map layers and `TailData` seeds via `ClassicDosMapGenerator`
+  - Default `58×72` world invariants (Arctic `0x18` polar rows, east/west `0x1A` Sea Lanes, normalized forests/hills/mountains, rivers/major rivers, Layer 2 continent IDs matching `TailData::continentTotalTiles`, Layer 1 Pacific Ocean `0x20` & open-ocean fishery suppression `0x04`)
+  - Customization parameter statistical sensitivity (`LandMass`, `LandForm`, `Temperature`, `Climate`) and `NewWorld` `0..3` random parameter ranges
+  - Custom world dimensions (`36×44`, `100×120`), `SaveGame` serialization round-trips, and `NewGameSetupSystem` expedition integration
+  - `MapGeneratorRegistry` fallback/discovery, custom `IMapGenerator` plugin registration via `MapPostProcessor::finalize`, shared cross-generator contract checks, and `TileRenderer::isArcticTile` helper coverage
+  - `TribePlacementSystem` (`RandomWorld`, `AMER2.MP` via `TRIBE.TXT`, custom dimensions): 8 civilizations, village terrain/population rules, Layer 2 tribal land ownership around villages & Brave patrol claiming, starting Braves, gold treasuries, idempotent re-generation, `Layer 1 & 0x01` unit-presence sync across move/remove, non-border `0x18` Arctic behavior in `MovementSystem`/`Colony`/`CombatSystem`, and `createNewGame(..., initializeEmptyMap=false)` checks
+- **`new_game_setup_tests` (`test_new_game_setup.cpp` / `new_game_setup_test`)**: Turn-0 New Game Expedition, Economy & Sea-Lane Initialization:
   - Starting ships (`Caravel` vs Dutch `Merchantman`), boarded sentry `Pioneer` (100 tools, French `HardyPioneer`), and `Soldier` (`VeteranSoldier` on Discoverer/Explorer human or Spanish at any difficulty)
   - 4-latitude-band westernmost Sea-Lane scan, Random World middle-band restriction (`{1, 2}`), empty-ocean clamped fallback, ordinary $3\times3$ (`radius = 1`) initial Fog of War reveal, and Turn-1 AI arrival via `TurnSystem`
+  - Authentic MS-DOS starting gold (`1000/300/0/0/0` human, `0` AI), difficulty-scaled REF baseline (`15+8d`, `5(d+1)`, `2+3d`, `2+6d`), data-driven `NAMES.TXT @CARGO` starting European market prices & volumes (`[600, 999]`), and difficulty/nation-aware European dock recruit pools (`@JOB`) & Founding Father PRNG state
 - **`colonize_tests` (`test_parsers.cpp`, `test_save_game_loader.cpp`)**:
   - MadsPack archive unpacking, FAB decompression, RLE sprite decoding, font parsing, palette parsing, and `GSOUND.COL` / `COLDIG.BIN` audio drivers.
   - Verification of `COLONY*.SAV` binary layout, 100% byte-for-byte identical DOS `.SAV` load → save round-trip fidelity, dynamic large map (`120x150`) serialization/viewport support, `@SAVEGAME`/`@SAVEGOOD`/`@SAVEERROR` slot dialogs, colony state restoration, unit rosters, map tile unpacking, and UI screen lifecycle tests.

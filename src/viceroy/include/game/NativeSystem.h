@@ -158,6 +158,12 @@ public:
     static int getVillageIndexAt(const GameState& state, int x, int y);
     static uint8_t getNormalizedNation(uint8_t rawNation);
 
+    static constexpr uint8_t kFirstIndianOwner = 4;
+    static constexpr uint8_t kLastIndianOwner = 11;
+    static constexpr bool isIndianOwner(uint8_t owner) {
+        return owner >= kFirstIndianOwner && owner <= kLastIndianOwner;
+    }
+
     /**
      * Compute MS-DOS Colonization octagonal distance:
      * max(|dx|, |dy|) + min(|dx|, |dy|) / 2 (VICEROY.EXE:0x024c:0x0034).

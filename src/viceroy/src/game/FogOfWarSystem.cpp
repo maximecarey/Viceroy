@@ -36,7 +36,7 @@ int FogOfWarSystem::getUnitSightRadius(
 
     // 2. Scouts and Seasoned Scouts have 2-tile sight radius (5x5 exploration box)
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Scout) ||
-        unit.profession == static_cast<uint8_t>(Colonize::Profession::SeasonsedScout)) {
+        unit.profession == static_cast<uint8_t>(Colonize::Profession::SeasonedScout)) {
         return 2;
     }
 

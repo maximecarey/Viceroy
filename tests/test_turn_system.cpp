@@ -327,7 +327,7 @@ void test_woodcut_event_engine() {
   assert(state.getHeader().events.discoveryOfThePacificOcean == 0);
   // Western tiles with contiguous water
   Colonize::MapTile waterTile{};
-  waterTile.full = Colonize::TerrainFeature::Sea; // Ocean
+  waterTile.full = Colonize::TerrainFeature::Sea | 0x01; // Ocean
   for (int x = 0; x <= 5; ++x) {
     state.setTile(0, x, 10, waterTile);
   }
@@ -570,7 +570,8 @@ static void test_pioneer_clearing_and_plowing_restrictions() {
 
   Colonize::MapTile t0Water{};
   t0Water.water = 1;
-  t0Water.forest = 1; // Sea (0x18)
+  t0Water.forest = 1;
+  t0Water.tile = 1; // Ocean (0x19)
   state.setTile(0, 10, 13, t0Water);
 
   // 1. canClearForest: only forested tiles

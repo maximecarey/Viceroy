@@ -68,6 +68,23 @@ namespace TerrainFeature {
     constexpr uint8_t FeatureMask = 0xE0;      // Hills, River, Mountain bits
 }
 
+/**
+ * Check whether a compact Layer 0 tile byte encodes polar Arctic ice (0x18).
+ */
+inline constexpr bool isArcticTile(uint8_t l0) {
+    return (l0 & TerrainFeature::Sea) == TerrainFeature::Sea &&
+           (l0 & TerrainFeature::TerrainTypeMask) == 0;
+}
+
+/**
+ * Check whether a compact Layer 0 tile byte encodes navigable water (Ocean / Sea Lane),
+ * excluding Arctic (0x18).
+ */
+inline constexpr bool isWaterTile(uint8_t l0) {
+    return (l0 & TerrainFeature::Sea) == TerrainFeature::Sea &&
+           (l0 & TerrainFeature::TerrainTypeMask) != 0;
+}
+
 // ============================================================================
 // High-Level Map Class
 // ============================================================================

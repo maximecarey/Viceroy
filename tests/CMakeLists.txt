@@ -349,6 +349,34 @@ target_include_directories(new_game_setup_tests
 add_test(NAME new_game_setup_test COMMAND new_game_setup_tests)
 set_tests_properties(new_game_setup_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
+add_executable(map_generator_tests
+    test_map_generator.cpp
+)
+
+target_link_libraries(map_generator_tests
+    PRIVATE
+        colonize
+        viceroy_lib
+        sdlutil
+)
+
+target_include_directories(map_generator_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/colonize/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/screens
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/widgets
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/rendering
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/managers
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/game/mapgen
+        ${PROJECT_SOURCE_DIR}/src/viceroy/include/models
+        ${PROJECT_SOURCE_DIR}/src/sdlutil/include
+)
+
+add_test(NAME map_generator_test COMMAND map_generator_tests)
+set_tests_properties(map_generator_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
 
 
 

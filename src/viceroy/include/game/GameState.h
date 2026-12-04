@@ -40,7 +40,8 @@ public:
         Colonize::Nation nation,
         const std::string& leaderName,
         int mapWidth = Colonize::MAP_WIDTH,
-        int mapHeight = Colonize::MAP_HEIGHT
+        int mapHeight = Colonize::MAP_HEIGHT,
+        bool initializeEmptyMap = true
     );
     
     /**
@@ -389,6 +390,8 @@ public:
     void markTailConnectivityDirty(bool dirty = true) { _tailConnectivityDirty = dirty; }
     void refreshDosSummaryTables(const Colonize::GameData* gameData = nullptr);
     void recomputeTailConnectivity();
+    void updateUnitLayer1Bit(int x, int y);
+    void syncUnitPresenceLayer1();
     
     // ========================================================================
     // Units

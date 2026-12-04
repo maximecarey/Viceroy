@@ -201,9 +201,9 @@ enum class Profession : uint8_t {
     FreeColonist = 19,
     HardyPioneer = 20,
     VeteranSoldier = 21,
-    JesuitMissionary = 22,
-    SeasonsedScout = 23,
-    VeteranDragoon = 24,
+    SeasonedScout = 22,
+    VeteranDragoon = 23,
+    JesuitMissionary = 24,
     ServantPettyNobility = 25,  // "Servant" / Petty Criminal -> "Indentured Servant"
     IndenturedServant = 25,
     PettyCriminal = 26,
