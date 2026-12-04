@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstring>
 #include <queue>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Viceroy {
@@ -56,6 +58,141 @@ std::vector<int> buildConnectedComponents(const Colonize::MapData& map, bool mat
         }
     }
     return comp;
+}
+
+bool isInnerMapTile(int x, int y, int w, int h) {
+    return x >= 1 && x < w - 1 && y >= 1 && y < h - 1;
+}
+
+uint8_t normalizeTribeOwner(uint8_t nation) {
+    return (nation >= 4 && nation < 12) ? nation : static_cast<uint8_t>(4 + (nation & 7));
+}
+
+bool isNavalShipType(uint8_t type) {
+    return type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+           type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+}
+
+bool isValidTileChainGroup(
+    const std::vector<Colonize::UnitData>& units,
+    const std::vector<int>& group
+) {
+    if (group.empty()) {
+        return true;
+    }
+    if (group.size() == 1) {
+        const auto& tc = units[group[0]].transportChain;
+        return tc.prevUnitIdx == -1 && tc.nextUnitIdx == -1;
+    }
+
+    std::unordered_set<int> members(group.begin(), group.end());
+    int head = -1;
+    int headCount = 0;
+
+    for (int idx : group) {
+        const int16_t prv = units[idx].transportChain.prevUnitIdx;
+        const int16_t nxt = units[idx].transportChain.nextUnitIdx;
+        if (prv != -1) {
+            if (prv == idx || members.count(prv) == 0 ||
+                units[prv].transportChain.nextUnitIdx != idx) {
+                return false;
+            }
+        } else {
+            head = idx;
+            ++headCount;
+        }
+        if (nxt != -1) {
+            if (nxt == idx || members.count(nxt) == 0 ||
+                units[nxt].transportChain.prevUnitIdx != idx) {
+                return false;
+            }
+        }
+    }
+
+    if (headCount != 1 || head < 0) {
+        return false;
+    }
+
+    std::unordered_set<int> visited;
+    int cur = head;
+    while (cur != -1 && visited.size() <= group.size()) {
+        if (!visited.insert(cur).second) {
+            return false;
+        }
+        cur = units[cur].transportChain.nextUnitIdx;
+    }
+    return visited.size() == group.size();
+}
+
+struct ExpectedDosMapFlags {
+    std::vector<uint8_t> hasUnit;
+    std::vector<uint8_t> hasSettlement;
+    std::vector<int8_t> owner;
+};
+
+ExpectedDosMapFlags computeExpectedDosMapFlags(
+    int w,
+    int h,
+    const std::vector<Colonize::ColonyData>& colonies,
+    const std::vector<Colonize::TribeData>& tribes,
+    const std::vector<Colonize::UnitData>& units
+) {
+    ExpectedDosMapFlags out;
+    if (w <= 0 || h <= 0) {
+        return out;
+    }
+    const size_t total = static_cast<size_t>(w) * static_cast<size_t>(h);
+    out.hasUnit.assign(total, 0);
+    out.hasSettlement.assign(total, 0);
+    out.owner.assign(total, -1);
+
+    for (const auto& col : colonies) {
+        if (static_cast<int>(col.x) < w && static_cast<int>(col.y) < h) {
+            const size_t idx = static_cast<size_t>(col.y) * static_cast<size_t>(w) +
+                               static_cast<size_t>(col.x);
+            out.hasSettlement[idx] = 1;
+            out.owner[idx] = static_cast<int8_t>(col.nation & 0x0F);
+        }
+    }
+    for (const auto& tr : tribes) {
+        if (static_cast<int>(tr.x) < w && static_cast<int>(tr.y) < h) {
+            const size_t idx = static_cast<size_t>(tr.y) * static_cast<size_t>(w) +
+                               static_cast<size_t>(tr.x);
+            out.hasSettlement[idx] = 1;
+            out.owner[idx] = static_cast<int8_t>(normalizeTribeOwner(tr.nation));
+        }
+    }
+    for (const auto& u : units) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) {
+            continue;
+        }
+        const int ux = static_cast<int>(u.x);
+        const int uy = static_cast<int>(u.y);
+        if (isInnerMapTile(ux, uy, w, h)) {
+            const size_t idx = static_cast<size_t>(uy) * static_cast<size_t>(w) +
+                               static_cast<size_t>(ux);
+            out.hasUnit[idx] = 1;
+            if (out.owner[idx] < 0) {
+                out.owner[idx] = static_cast<int8_t>(u.owner & 0x0F);
+            }
+        }
+    }
+    return out;
+}
+
+std::unordered_map<uint16_t, std::vector<int>> groupActiveUnitsByCoord(
+    const std::vector<Colonize::UnitData>& units
+) {
+    std::unordered_map<uint16_t, std::vector<int>> groups;
+    for (size_t i = 0; i < units.size(); ++i) {
+        const auto& u = units[i];
+        if (u.type == 0xFF) {
+            continue;
+        }
+        const uint16_t key = static_cast<uint16_t>((static_cast<uint16_t>(u.x) << 8) | u.y);
+        groups[key].push_back(static_cast<int>(i));
+    }
+    return groups;
 }
 
 } // namespace
@@ -728,6 +865,7 @@ int GameState::addColony(const Colonize::ColonyData& colony) {
     }
     _colonies.push_back(colony);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
+    updateSettlementLayer1Bit(colony.x, colony.y);
     _dosStatsDirty = true;
     return static_cast<int>(_colonies.size()) - 1;
 }
@@ -736,6 +874,8 @@ void GameState::removeColony(int index) {
     if (index < 0 || index >= static_cast<int>(_colonies.size())) {
         return;
     }
+    const int oldX = static_cast<int>(_colonies[index].x);
+    const int oldY = static_cast<int>(_colonies[index].y);
     _colonies.erase(_colonies.begin() + index);
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
     for (auto& u : _units) {
@@ -748,6 +888,28 @@ void GameState::removeColony(int index) {
         }
     }
     TradeRouteSystem::onColonyRemoved(*this, index);
+    updateSettlementLayer1Bit(oldX, oldY);
+    _dosStatsDirty = true;
+}
+
+void GameState::removeTribe(int index) {
+    if (index < 0 || index >= static_cast<int>(_tribes.size())) {
+        return;
+    }
+    const int oldX = static_cast<int>(_tribes[index].x);
+    const int oldY = static_cast<int>(_tribes[index].y);
+    _tribes.erase(_tribes.begin() + index);
+    _header.tribeCount = static_cast<uint16_t>(_tribes.size());
+    for (auto& u : _units) {
+        if (u.type != 0xFF && u.owner >= Colonize::NUM_NATIONS) {
+            if (u.homeSettlementIdx == index) {
+                u.homeSettlementIdx = -1;
+            } else if (u.homeSettlementIdx > index) {
+                --u.homeSettlementIdx;
+            }
+        }
+    }
+    updateSettlementLayer1Bit(oldX, oldY);
     _dosStatsDirty = true;
 }
 
@@ -1289,7 +1451,7 @@ void GameState::refreshDosSummaryTables(const Colonize::GameData* gameData) {
             _stuff.continentVillageCount[cid] = satU8(_stuff.continentVillageCount[cid] + 1);
         }
     }
-    syncUnitPresenceLayer1();
+    syncDosMapFlags();
     _dosStatsDirty = false;
 }
 
@@ -1298,20 +1460,38 @@ void GameState::updateUnitLayer1Bit(int x, int y) {
         return;
     }
     bool hasUnit = false;
-    for (const auto& u : _units) {
-        if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
-            static_cast<int>(u.x) == x && static_cast<int>(u.y) == y) {
-            hasUnit = true;
-            break;
+    if (isInnerMapTile(x, y, _map.width, _map.height)) {
+        for (const auto& u : _units) {
+            if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+                static_cast<int>(u.x) == x && static_cast<int>(u.y) == y) {
+                hasUnit = true;
+                break;
+            }
         }
     }
     auto t1 = getTile(1, x, y);
-    if (hasUnit) {
-        t1.full |= 0x01;
-    } else {
-        t1.full &= static_cast<uint8_t>(~0x01u);
+    const uint8_t nextFull = hasUnit
+        ? static_cast<uint8_t>(t1.full | 0x01u)
+        : static_cast<uint8_t>(t1.full & static_cast<uint8_t>(~0x01u));
+    if (nextFull != t1.full) {
+        t1.full = nextFull;
+        setTile(1, x, y, t1);
     }
-    setTile(1, x, y, t1);
+}
+
+void GameState::updateSettlementLayer1Bit(int x, int y) {
+    if (x < 0 || x >= _map.width || y < 0 || y >= _map.height) {
+        return;
+    }
+    const bool hasSettlement = (getColonyAt(x, y) != nullptr) || (getTribeAt(x, y) != nullptr);
+    auto t1 = getTile(1, x, y);
+    const uint8_t nextFull = hasSettlement
+        ? static_cast<uint8_t>(t1.full | 0x02u)
+        : static_cast<uint8_t>(t1.full & static_cast<uint8_t>(~0x02u));
+    if (nextFull != t1.full) {
+        t1.full = nextFull;
+        setTile(1, x, y, t1);
+    }
 }
 
 void GameState::syncUnitPresenceLayer1() {
@@ -1320,25 +1500,207 @@ void GameState::syncUnitPresenceLayer1() {
     if (w <= 0 || h <= 0) {
         return;
     }
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            auto t1 = getTile(1, x, y);
-            if ((t1.full & 0x01) != 0) {
-                t1.full &= static_cast<uint8_t>(~0x01u);
-                setTile(1, x, y, t1);
-            }
-        }
-    }
+    std::vector<uint8_t> hasUnit(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
     for (const auto& u : _units) {
         if (u.type == 0xFF || u.isInEuropeOrTransit()) {
             continue;
         }
         const int ux = static_cast<int>(u.x);
         const int uy = static_cast<int>(u.y);
-        if (ux >= 0 && ux < w && uy >= 0 && uy < h) {
-            auto t1 = getTile(1, ux, uy);
-            t1.full |= 0x01;
-            setTile(1, ux, uy, t1);
+        if (isInnerMapTile(ux, uy, w, h)) {
+            hasUnit[static_cast<size_t>(uy) * static_cast<size_t>(w) + static_cast<size_t>(ux)] = 1;
+        }
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            auto t1 = getTile(1, x, y);
+            const uint8_t nextFull = hasUnit[idx]
+                ? static_cast<uint8_t>(t1.full | 0x01u)
+                : static_cast<uint8_t>(t1.full & static_cast<uint8_t>(~0x01u));
+            if (nextFull != t1.full) {
+                t1.full = nextFull;
+                setTile(1, x, y, t1);
+            }
+        }
+    }
+}
+
+bool GameState::hasInvalidDosMapFlags() const {
+    const int w = _map.width;
+    const int h = _map.height;
+    if (w <= 0 || h <= 0) {
+        return false;
+    }
+
+    const ExpectedDosMapFlags expected =
+        computeExpectedDosMapFlags(w, h, _colonies, _tribes, _units);
+
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const uint8_t l1 = getTile(1, x, y).full;
+            if (((l1 & 0x01u) != 0) != (expected.hasUnit[idx] != 0)) {
+                return true;
+            }
+            if (((l1 & 0x02u) != 0) != (expected.hasSettlement[idx] != 0)) {
+                return true;
+            }
+            if (expected.owner[idx] >= 0) {
+                const int l2Owner = (getTile(2, x, y).full >> 4) & 0x0F;
+                if (l2Owner != expected.owner[idx]) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    const auto groups = groupActiveUnitsByCoord(_units);
+    for (const auto& [coordKey, group] : groups) {
+        (void)coordKey;
+        if (!isValidTileChainGroup(_units, group)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void GameState::syncDosMapFlags() {
+    const int w = _map.width;
+    const int h = _map.height;
+    if (w > 0 && h > 0) {
+        const ExpectedDosMapFlags expected =
+            computeExpectedDosMapFlags(w, h, _colonies, _tribes, _units);
+
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                auto t1 = getTile(1, x, y);
+                uint8_t nextL1 = t1.full;
+                if (expected.hasUnit[idx]) {
+                    nextL1 |= 0x01u;
+                } else {
+                    nextL1 &= static_cast<uint8_t>(~0x01u);
+                }
+                if (expected.hasSettlement[idx]) {
+                    nextL1 |= 0x02u;
+                } else {
+                    nextL1 &= static_cast<uint8_t>(~0x02u);
+                }
+                if (nextL1 != t1.full) {
+                    t1.full = nextL1;
+                    setTile(1, x, y, t1);
+                }
+
+                if (expected.owner[idx] >= 0) {
+                    auto t2 = getTile(2, x, y);
+                    const uint8_t nextL2 = static_cast<uint8_t>(
+                        (static_cast<uint8_t>(expected.owner[idx]) << 4) | (t2.full & 0x0Fu));
+                    if (nextL2 != t2.full) {
+                        t2.full = nextL2;
+                        setTile(2, x, y, t2);
+                    }
+                }
+            }
+        }
+    }
+
+    const auto groups = groupActiveUnitsByCoord(_units);
+    for (const auto& [coordKey, group] : groups) {
+        (void)coordKey;
+        if (isValidTileChainGroup(_units, group)) {
+            continue;
+        }
+        if (group.size() == 1) {
+            _units[group[0]].transportChain.prevUnitIdx = -1;
+            _units[group[0]].transportChain.nextUnitIdx = -1;
+            continue;
+        }
+
+        // Preserve existing valid ship->passenger adjacency while rebuilding a single valid chain
+        std::unordered_set<int> members(group.begin(), group.end());
+        std::unordered_map<int, std::vector<int>> adj;
+        for (int idx : group) {
+            const int16_t prv = _units[idx].transportChain.prevUnitIdx;
+            const int16_t nxt = _units[idx].transportChain.nextUnitIdx;
+            if (prv >= 0 && prv != idx && members.count(prv) != 0) {
+                adj[idx].push_back(prv);
+                adj[prv].push_back(idx);
+            }
+            if (nxt >= 0 && nxt != idx && members.count(nxt) != 0) {
+                adj[idx].push_back(nxt);
+                adj[nxt].push_back(idx);
+            }
+        }
+
+        std::unordered_set<int> visited;
+        std::vector<std::vector<int>> shipCompsWithPassengers;
+        std::vector<std::vector<int>> otherComps;
+
+        for (int root : group) {
+            if (visited.count(root) != 0) {
+                continue;
+            }
+            std::vector<int> comp;
+            std::queue<int> q;
+            visited.insert(root);
+            q.push(root);
+            while (!q.empty()) {
+                const int cur = q.front();
+                q.pop();
+                comp.push_back(cur);
+                auto it = adj.find(cur);
+                if (it != adj.end()) {
+                    for (int nb : it->second) {
+                        if (visited.insert(nb).second) {
+                            q.push(nb);
+                        }
+                    }
+                }
+            }
+
+            std::vector<int> ships;
+            std::vector<int> nonShips;
+            for (int id : comp) {
+                if (isNavalShipType(_units[id].type)) {
+                    ships.push_back(id);
+                } else {
+                    nonShips.push_back(id);
+                }
+            }
+            if (ships.size() == 1 && !nonShips.empty()) {
+                // Default orientation: [passengers..., ship]
+                std::vector<int> ordered = std::move(nonShips);
+                ordered.push_back(ships[0]);
+                shipCompsWithPassengers.push_back(std::move(ordered));
+            } else {
+                otherComps.push_back(std::move(comp));
+            }
+        }
+
+        std::vector<int> order;
+        order.reserve(group.size());
+        if (!shipCompsWithPassengers.empty()) {
+            order.insert(order.end(), shipCompsWithPassengers[0].begin(), shipCompsWithPassengers[0].end());
+        }
+        for (const auto& comp : otherComps) {
+            order.insert(order.end(), comp.begin(), comp.end());
+        }
+        for (size_t c = 1; c < shipCompsWithPassengers.size(); ++c) {
+            if (c + 1 == shipCompsWithPassengers.size()) {
+                // Orient last ship component as [ship, passengers...] to isolate its passengers
+                order.insert(order.end(), shipCompsWithPassengers[c].rbegin(), shipCompsWithPassengers[c].rend());
+            } else {
+                order.insert(order.end(), shipCompsWithPassengers[c].begin(), shipCompsWithPassengers[c].end());
+            }
+        }
+
+        for (size_t i = 0; i < order.size(); ++i) {
+            const int16_t prv = (i == 0) ? -1 : static_cast<int16_t>(order[i - 1]);
+            const int16_t nxt = (i + 1 < order.size()) ? static_cast<int16_t>(order[i + 1]) : -1;
+            _units[order[i]].transportChain.prevUnitIdx = prv;
+            _units[order[i]].transportChain.nextUnitIdx = nxt;
         }
     }
 }

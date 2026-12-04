@@ -21,9 +21,16 @@
 #include "colonize/GameData.h"
 #include "colonize/PhysSprites.h"
 #include "colonize/TextParser.h"
+#include "game/CombatSystem.h"
+#include "game/ExplorationSystem.h"
 #include "game/MovementSystem.h"
+#include "game/NewGameSetupSystem.h"
+#include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/UnitSelectionDialog.h"
+#include "game/ai/AITurnManager.h"
+#include "game/mapgen/ClassicDosMapGenerator.h"
+#include "game/mapgen/TribePlacementSystem.h"
 #include "models/Colony.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/TileRenderer.h"
@@ -5579,6 +5586,291 @@ TEST(test_save_game_rejects_corrupt_header_bounds) {
   }
 }
 
+TEST(test_dos_save_map_flags_and_tile_chains) {
+  const std::string assetsDir = getTestAssetsPath();
+  Colonize::GameData gameData;
+  assert(gameData.load(assetsDir));
+
+  // 1. All 10 authentic DOS save fixtures pass hasInvalidDosMapFlags() == false
+  for (int slot = 0; slot < 10; ++slot) {
+    char filenameBuf[32];
+    std::snprintf(filenameBuf, sizeof(filenameBuf), "COLONY%02d.SAV", slot);
+    const std::string savPath = ViceroyTest::getSaveFixturePath(filenameBuf);
+    if (!std::filesystem::exists(savPath)) {
+      continue;
+    }
+    auto loaded = Viceroy::loadSaveGameFromFile(savPath);
+    assert(loaded.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(loaded.gameState != nullptr);
+    assert(!loaded.gameState->hasInvalidDosMapFlags());
+  }
+
+  // 2. sendShipToEurope clears Layer 1 & 0x01 on the departure Sea Lane tile
+  {
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Explorer, Colonize::Nation::English, "Drake", 20, 20, true);
+    state->setGameData(&gameData);
+    Colonize::MapTile seaLane{};
+    seaLane.full = Colonize::TerrainFeature::Sea | 0x02; // SeaLane
+    state->setTile(0, 18, 10, seaLane);
+
+    Colonize::UnitData ship{};
+    ship.x = 18;
+    ship.y = 10;
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = 0;
+    const int shipIdx = state->addUnit(ship);
+    assert((state->getTile(1, 18, 10).full & 0x01u) == 0x01u);
+
+    Viceroy::MovementSystem::sendShipToEurope(*state, gameData, shipIdx, false);
+    assert(state->getUnit(shipIdx)->isInEuropeOrTransit());
+    assert((state->getTile(1, 18, 10).full & 0x01u) == 0);
+  }
+
+  // 3. EnteredIndianVillage revert keeps Layer 1 & 0x01 on origin and clear on village
+  // 4. Native Brave stepping onto a Lost City Rumor tile does NOT resolve rumor
+  {
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Explorer, Colonize::Nation::English, "Smith", 20, 20, true);
+    state->setGameData(&gameData);
+
+    Colonize::MapTile grass{};
+    grass.full = 4; // Grassland
+    for (int y = 4; y <= 14; ++y) {
+      for (int x = 4; x <= 14; ++x) {
+        state->setTile(0, x, y, grass);
+        Colonize::MapTile l2{};
+        l2.full = 0xF1u; // Unowned wilderness, continent 1
+        state->setTile(2, x, y, l2);
+      }
+    }
+
+    // Place Indian village at (6, 6)
+    Colonize::TribeData village{};
+    village.x = 6;
+    village.y = 6;
+    village.nation = 4; // Inca
+    village.population = 5;
+    village.mission = -1;
+    state->getTribes().push_back(village);
+    state->updateSettlementLayer1Bit(6, 6);
+
+    Colonize::UnitData colonist{};
+    colonist.x = 5;
+    colonist.y = 6;
+    colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colonist.owner = 0;
+    colonist.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    const int colUnitIdx = state->addUnit(colonist);
+
+    auto moveToVillage = Viceroy::MovementSystem::executeMove(*state, gameData, colUnitIdx, 6, 6);
+    assert(moveToVillage.status == Viceroy::MoveResultStatus::EnteredIndianVillage);
+    assert(state->getUnit(colUnitIdx)->x == 5 && state->getUnit(colUnitIdx)->y == 6);
+    assert((state->getTile(1, 5, 6).full & 0x01u) == 0x01u);
+    assert((state->getTile(1, 6, 6).full & 0x01u) == 0);
+
+    // Find a Lost City Rumor tile inside [5..13]x[8..13] and move a Brave onto it
+    int rumorX = -1, rumorY = -1;
+    for (int ry = 8; ry <= 13 && rumorX < 0; ++ry) {
+      for (int rx = 5; rx <= 13 && rumorX < 0; ++rx) {
+        if (Viceroy::ExplorationSystem::hasRumorAt(*state, rx, ry)) {
+          rumorX = rx;
+          rumorY = ry;
+        }
+      }
+    }
+    assert(rumorX >= 0 && rumorY >= 0);
+
+    Colonize::UnitData brave{};
+    brave.x = static_cast<uint8_t>(rumorX - 1);
+    brave.y = static_cast<uint8_t>(rumorY);
+    brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    brave.owner = 5; // Aztec
+    const int braveIdx = state->addUnit(brave);
+    const size_t unitCountBefore = state->getUnits().size();
+
+    auto braveMove = Viceroy::MovementSystem::executeMove(*state, gameData, braveIdx, rumorX, rumorY);
+    assert(braveMove.status == Viceroy::MoveResultStatus::Success);
+    assert(state->getUnits().size() == unitCountBefore);
+    assert(Viceroy::ExplorationSystem::resolveRumor(*state, gameData, braveIdx, rumorX, rumorY).unitIndex < 0);
+  }
+
+  // 5. Settlement Layer 1 0x02 lifecycle (found, abandon, burn, destroy village)
+  {
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Explorer, Colonize::Nation::French, "Cartier", 20, 20, true);
+    state->setGameData(&gameData);
+
+    Colonize::MapTile grass{};
+    grass.full = 4;
+    for (int y = 4; y <= 12; ++y) {
+      for (int x = 4; x <= 12; ++x) {
+        state->setTile(0, x, y, grass);
+        Colonize::MapTile l2{};
+        l2.full = 0xF1u;
+        state->setTile(2, x, y, l2);
+      }
+    }
+
+    Colonize::UnitData founder{};
+    founder.x = 6;
+    founder.y = 6;
+    founder.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    founder.owner = 1; // French
+    founder.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    const int fIdx = state->addUnit(founder);
+    const int cIdx = Viceroy::UnitActionSystem::executeFoundColony(*state, fIdx, "Quebec", &gameData);
+    assert(cIdx >= 0);
+    assert((state->getTile(1, 6, 6).full & 0x02u) == 0x02u);
+
+    assert(Viceroy::Colony::abandonColony(cIdx, *state, 0));
+    assert((state->getTile(1, 6, 6).full & 0x02u) == 0);
+    assert((state->getTile(1, 6, 6).full & 0x01u) == 0x01u);
+    assert(((state->getTile(2, 6, 6).full >> 4) & 0x0F) == 1);
+
+    // Colony burned by Indians via CombatSystem clears 0x02 and resets Layer 2 to 0x0F
+    Colonize::ColonyData burnCol{};
+    burnCol.x = 10;
+    burnCol.y = 10;
+    burnCol.nation = 1;
+    burnCol.population = 1;
+    burnCol.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    burnCol.occupation[0] = 0;
+    std::snprintf(burnCol.name, sizeof(burnCol.name), "Montreal");
+    const int burnColIdx = state->addColony(burnCol);
+    assert(burnColIdx >= 0);
+    assert((state->getTile(1, 10, 10).full & 0x02u) == 0x02u);
+    Colonize::MapTile l2Claim{};
+    l2Claim.full = (1u << 4) | 0x01u;
+    state->setTile(2, 10, 10, l2Claim);
+
+    Colonize::UnitData attacker{};
+    attacker.x = 9;
+    attacker.y = 10;
+    attacker.type = static_cast<uint8_t>(Colonize::UnitType::MountedWarrior);
+    attacker.owner = 6;
+    const int attIdx = state->addUnit(attacker);
+    const auto odds = Viceroy::CombatSystem::calculateCombatOdds(
+        *state, gameData, attIdx, -1, burnColIdx, -1);
+    auto burnRes = Viceroy::CombatSystem::resolveCombat(
+        *state, gameData, odds, true);
+    assert(burnRes.burnedColony);
+    assert((state->getTile(1, 10, 10).full & 0x02u) == 0);
+    assert(((state->getTile(2, 10, 10).full >> 4) & 0x0F) == 0x0F);
+
+    // removeTribe clears Layer 1 0x02
+    Colonize::TribeData v{};
+    v.x = 8;
+    v.y = 8;
+    v.nation = 4;
+    v.population = 4;
+    state->getTribes().push_back(v);
+    state->updateSettlementLayer1Bit(8, 8);
+    assert((state->getTile(1, 8, 8).full & 0x02u) == 0x02u);
+    state->removeTribe(0);
+    assert((state->getTile(1, 8, 8).full & 0x02u) == 0);
+  }
+
+  // 6. Save-time repair fixes stale 0x01, missing 0x01, ocean L2 0xF, and co-located ships
+  {
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Explorer, Colonize::Nation::Spanish, "Columbus", 20, 20, true);
+    state->setGameData(&gameData);
+
+    // Corrupt tile (3, 3): stale 0x01 with no unit
+    Colonize::MapTile staleL1{};
+    staleL1.full = 0x01;
+    state->setTile(1, 3, 3, staleL1);
+
+    // Two co-located ships with their own passengers at ocean tile (10, 10)
+    Colonize::UnitData s1{};
+    s1.x = 10; s1.y = 10;
+    s1.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    s1.owner = 2;
+    const int s1Idx = state->addUnit(s1);
+
+    Colonize::UnitData p1{};
+    p1.x = 10; p1.y = 10;
+    p1.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    p1.owner = 2;
+    p1.order = Viceroy::UnitActionSystem::kOrderSentry;
+    const int p1Idx = state->addUnit(p1);
+    assert(Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, p1Idx, s1Idx));
+
+    Colonize::UnitData s2{};
+    s2.x = 10; s2.y = 10;
+    s2.type = static_cast<uint8_t>(Colonize::UnitType::Galleon);
+    s2.owner = 2;
+    const int s2Idx = state->addUnit(s2);
+
+    Colonize::UnitData p2{};
+    p2.x = 10; p2.y = 10;
+    p2.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    p2.owner = 2;
+    p2.order = Viceroy::UnitActionSystem::kOrderSentry;
+    const int p2Idx = state->addUnit(p2);
+    assert(Viceroy::MovementSystem::boardUnitOntoShip(*state, gameData, p2Idx, s2Idx));
+
+    // Break Layer 1 & Layer 2 on (10, 10) and clear dirty flag so saveGameToFile must auto-detect
+    state->setTile(1, 10, 10, Colonize::MapTile{});
+    Colonize::MapTile wildL2{};
+    wildL2.full = 0xF0u;
+    state->setTile(2, 10, 10, wildL2);
+    state->markDosStatsDirty(false);
+    assert(state->hasInvalidDosMapFlags());
+
+    const std::string tmpSav = getTestArtifactPath("repaired_dos_flags.sav");
+    auto saveRes = Viceroy::saveGameToFile(*state, tmpSav, &gameData, nullptr);
+    assert(saveRes.status == Viceroy::SaveGameStatus::Success);
+
+    auto reloaded = Viceroy::loadSaveGameFromFile(tmpSav);
+    std::filesystem::remove(tmpSav);
+    assert(reloaded.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(reloaded.gameState != nullptr);
+    reloaded.gameState->setGameData(&gameData);
+    assert(!reloaded.gameState->hasInvalidDosMapFlags());
+    assert((reloaded.gameState->getTile(1, 3, 3).full & 0x01u) == 0);
+    assert((reloaded.gameState->getTile(1, 10, 10).full & 0x01u) == 0x01u);
+    assert(((reloaded.gameState->getTile(2, 10, 10).full >> 4) & 0x0F) == 2);
+
+    auto s1Passengers = Viceroy::MovementSystem::getContainedUnits(*reloaded.gameState, gameData, s1Idx);
+    auto s2Passengers = Viceroy::MovementSystem::getContainedUnits(*reloaded.gameState, gameData, s2Idx);
+    assert(s1Passengers.size() == 1 && s1Passengers[0] == p1Idx);
+    assert(s2Passengers.size() == 1 && s2Passengers[0] == p2Idx);
+  }
+
+  // 7. New Game generation + 5 AI turns + saveGameToFile produces valid DOS map flags
+  {
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Raleigh",
+        Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT, false);
+    state->setGameData(&gameData);
+
+    Viceroy::ClassicDosMapGenerator generator;
+    Viceroy::MapGenParams params = generator.createRandomParams(
+        Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT, 12345u);
+    generator.generate(*state, params, 12345u);
+    Viceroy::TribePlacementSystem::populateTribes(*state, gameData, false, 12345u);
+    Viceroy::NewGameSetupSystem::initializeEconomyAndRecruits(*state, gameData, 12345u);
+    Viceroy::NewGameSetupSystem::initializeStartingExpeditions(*state, gameData, false, 12345u);
+
+    Viceroy::AI::AITurnManager aiManager;
+    for (int t = 0; t < 5; ++t) {
+      Viceroy::TurnSystem::advanceTurn(*state, gameData, &aiManager, false, false);
+    }
+
+    const std::string tmpSav = getTestArtifactPath("new_game_5_turns.sav");
+    auto saveRes = Viceroy::saveGameToFile(*state, tmpSav, &gameData, nullptr);
+    assert(saveRes.status == Viceroy::SaveGameStatus::Success);
+
+    auto reloaded = Viceroy::loadSaveGameFromFile(tmpSav);
+    std::filesystem::remove(tmpSav);
+    assert(reloaded.status == Viceroy::LoadSaveGameStatus::Success);
+    assert(reloaded.gameState != nullptr);
+    assert(!reloaded.gameState->hasInvalidDosMapFlags());
+  }
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -5638,4 +5930,5 @@ void run_save_game_loader_tests() {
   test_dynamic_large_map_save_roundtrip_runner r_large_map;
   test_save_game_dialog_and_slots_runner r_save_dlg;
   test_save_game_rejects_corrupt_header_bounds_runner r_bad_hdr;
+  test_dos_save_map_flags_and_tile_chains_runner r_dos_flags;
 }

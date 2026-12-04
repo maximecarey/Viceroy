@@ -149,7 +149,7 @@ RumorResolution ExplorationSystem::resolveRumor(
     }
 
     auto* unit = state.getUnit(unitIndex);
-    if (!unit) {
+    if (!unit || unit->owner >= Colonize::NUM_NATIONS) {
         return resolution;
     }
 

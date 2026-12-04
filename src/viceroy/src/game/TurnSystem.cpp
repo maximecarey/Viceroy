@@ -650,6 +650,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         c->y = static_cast<uint8_t>(arrival.y);
                     }
                 }
+                state.updateUnitLayer1Bit(arrival.x, arrival.y);
                 FogOfWarSystem::revealTilesAround(state, gameData, static_cast<int>(i));
             }
         }

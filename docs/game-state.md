@@ -692,9 +692,18 @@ The map consists of 4 layers of tile data.
 | Layer | Purpose |
 |-------|---------|
 | 0 | Base terrain + forest + water + physical features |
-| 1 | Tile flags & improvements (`0x01` unit present, `0x02` settlement present, `0x04` depleted prime resource, `0x08` road, `0x10` settlement radius/claimed land, `0x40` plowed field/mine, `0x80` Pacific Ocean) |
+| 1 | Tile flags & improvements (`0x01` unit present on inner map tile `1..mapSizeX-2`, `1..mapSizeY-2`; `0x02` settlement [colony or village] present; `0x04` depleted prime resource; `0x08` road; `0x10` settlement radius/claimed land; `0x40` plowed field/mine; `0x80` Pacific Ocean) |
 | 2 | Regional territory & Indian tribal ownership zone ID (`(l2 >> 4) & 0x0F`: 0–3 European, 4–11 Indian, 15 Wilderness) |
 | 3 | Fog of War / Exploration bitmask per nation (Upper nibble: European powers via `0x10 << playerNation`: Bit 4: English, Bit 5: French, Bit 6: Spanish, Bit 7: Dutch; Lower nibble: Native American trail/exploration) |
+
+> [!IMPORTANT]
+> **MS-DOS `.SAV` Map Flag & Tile Chain Invariants (`VICEROY.EXE` `@UNITFLAG` / `@COLONYFLAG`):**
+> Original `VICEROY.EXE` (`0x65b4`, `0x5e48`, `0x5e76`, `0x5eb0`, `0x6792..0x68b8`) enforces four strict invariants when loading `.SAV` files:
+> 1. **Layer 1 `0x01`**: Set iff an active on-map unit occupies an inner tile (`1 <= x < mapSizeX - 1`, `1 <= y < mapSizeY - 1`); stale `0x01` triggers `@UNITFLAG` (`"Unit Flags Error (%NUMBER0, %NUMBER1) (%STRING0)."`).
+> 2. **Layer 1 `0x02`**: Set iff a Colony or Native village occupies `(x, y)`; stale `0x02` with European owner `< 4` triggers `@COLONYFLAG`.
+> 3. **Layer 2 `(l2 >> 4)`**: Must match the occupying Colony (`0..3`), Tribe (`4..11`), or active inner-map Unit (`u.owner`, including ships at sea); `0x0F` causes `VICEROY.EXE` to treat the unit as missing.
+> 4. **Per-tile `transportChain` list**: All units sharing the exact same `(x, y)` coordinate (on-map and in Europe `228..247`) must form a single symmetric doubly-linked list (`prevUnitIdx` / `nextUnitIdx`).
+> `GameState::syncDosMapFlags()` and `GameState::hasInvalidDosMapFlags()` enforce and repair these invariants (called automatically by `refreshDosSummaryTables()` and `saveGameToFile()` whenever dirty or invalid, while preserving byte-identical round-trips for clean DOS saves).
 
 #### MapTile Union (Layer 0)
 
@@ -928,6 +937,11 @@ public:
     void markDosStatsDirty(bool dirty = true);
     void recomputeTailConnectivity();
     void refreshDosSummaryTables(const Colonize::GameData* gameData = nullptr);
+    void updateUnitLayer1Bit(int x, int y);
+    void updateSettlementLayer1Bit(int x, int y);
+    void syncUnitPresenceLayer1();
+    void syncDosMapFlags();
+    bool hasInvalidDosMapFlags() const;
     void setGameData(const Colonize::GameData* gameData);
     const Colonize::GameData* getGameData() const;
     
@@ -945,6 +959,7 @@ public:
     
     // Tribes
     const std::vector<Colonize::TribeData>& getTribes() const;
+    void removeTribe(int index);
     
     // Trade Routes
     uint16_t getTradeRouteCount() const;

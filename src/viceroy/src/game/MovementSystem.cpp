@@ -198,6 +198,8 @@ void MovementSystem::sendShipToEurope(
             c->setGotoTarget(depX, depY);
         }
     }
+    state.updateUnitLayer1Bit(depX, depY);
+    state.markDosStatsDirty(true);
 }
 
 int MovementSystem::getTotalUsedHolds(
@@ -1106,10 +1108,13 @@ MoveResult MovementSystem::executeMove(
                 cargo->y = static_cast<uint8_t>(result.fromY);
             }
         }
+        state.updateUnitLayer1Bit(result.fromX, result.fromY);
+        state.updateUnitLayer1Bit(toX, toY);
         // Interacting with a native settlement consumes all remaining movement points for the turn
         result.subPointsConsumed = remSubPoints;
         unit->moves = static_cast<uint8_t>(maxSubPoints);
-    } else if (ExplorationSystem::hasRumorAt(state, toX, toY)) {
+    } else if (unit->owner < Colonize::NUM_NATIONS &&
+               ExplorationSystem::hasRumorAt(state, toX, toY)) {
         result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
         result.status = MoveResultStatus::LostCityDiscovered;
     } else {

@@ -922,6 +922,9 @@ CombatResult CombatSystem::resolveCombat(
                 }
             }
 
+            const int oldShipX = static_cast<int>(loser->x);
+            const int oldShipY = static_cast<int>(loser->y);
+            const bool shipWasOnMap = !loser->isInEuropeOrTransit();
             if (nearestDrydockColIdx >= 0) {
                 const auto& col = state.getColonies()[nearestDrydockColIdx];
                 repairPort = col.name;
@@ -936,6 +939,12 @@ CombatResult CombatSystem::resolveCombat(
                 }
                 loser->setEuropeTransitState(Colonize::EuropeTransitState::Docks, loser->owner);
                 loser->order = UnitActionSystem::kOrderSentry;
+            }
+            if (shipWasOnMap) {
+                state.updateUnitLayer1Bit(oldShipX, oldShipY);
+            }
+            if (!loser->isInEuropeOrTransit()) {
+                state.updateUnitLayer1Bit(loser->x, loser->y);
             }
             result.stringTokens = { damagedNation, damagedShipName, repairPort };
 
@@ -1173,7 +1182,7 @@ CombatResult CombatSystem::resolveCombat(
                             if (cx >= 0 && cx < state.getMapWidth() && cy >= 0 && cy < state.getMapHeight()) {
                                 auto t2 = state.getTile(2, cx, cy);
                                 if (((t2.full >> 4) & 0x0F) == odds.defenderOwner) {
-                                    t2.full = (t2.full & 0x0F);
+                                    t2.full = static_cast<uint8_t>(0xF0u | (t2.full & 0x0Fu));
                                     state.setTile(2, cx, cy, t2);
                                 }
                             }
@@ -1181,7 +1190,7 @@ CombatResult CombatSystem::resolveCombat(
                     }
 
                     // Remove colony from state
-                    state.getColonies().erase(state.getColonies().begin() + colIdx);
+                    state.removeColony(colIdx);
                 } else {
                     // Colony raided!
                     result.raidedColony = true;
@@ -1227,8 +1236,12 @@ CombatResult CombatSystem::resolveCombat(
                 result.capturedColony = true;
                 result.dialogName = "CAPTURED";
 
+                const int oldAttX = static_cast<int>(attacker->x);
+                const int oldAttY = static_cast<int>(attacker->y);
                 attacker->x = static_cast<uint8_t>(state.getColonies()[colIdx].x);
                 attacker->y = static_cast<uint8_t>(state.getColonies()[colIdx].y);
+                state.updateUnitLayer1Bit(oldAttX, oldAttY);
+                state.updateUnitLayer1Bit(attacker->x, attacker->y);
 
                 std::string conquerorNationName = "Foreign Power";
                 if (attacker->owner < gameData.getCountries().size()) {
@@ -1262,7 +1275,7 @@ CombatResult CombatSystem::resolveCombat(
         treasure.profession = static_cast<uint8_t>(std::clamp(baseGold / 100, 1, 255));
         state.addUnit(treasure);
 
-        state.getTribes().erase(state.getTribes().begin() + odds.defenderVillageIndex);
+        state.removeTribe(odds.defenderVillageIndex);
         result.dialogName = "LOOT";
         std::string attNat = (attacker->owner < gameData.getCountries().size())
             ? gameData.getCountries()[attacker->owner].nationality : "Spanish";

@@ -301,6 +301,7 @@ int NewGameSetupSystem::initializeStartingExpeditions(
                 }
             }
 
+            state.updateUnitLayer1Bit(arrival.x, arrival.y);
             FogOfWarSystem::revealTilesAround(state, gameData, shipIdx);
             state.setActiveUnitIndex(shipIdx);
             state.setActiveUnitMapPosition(static_cast<uint16_t>(arrival.x), static_cast<uint16_t>(arrival.y));

@@ -391,7 +391,10 @@ public:
     void refreshDosSummaryTables(const Colonize::GameData* gameData = nullptr);
     void recomputeTailConnectivity();
     void updateUnitLayer1Bit(int x, int y);
+    void updateSettlementLayer1Bit(int x, int y);
     void syncUnitPresenceLayer1();
+    void syncDosMapFlags();
+    bool hasInvalidDosMapFlags() const;
     
     // ========================================================================
     // Units
@@ -446,6 +449,7 @@ public:
     int getTribeIndexAt(int x, int y) const;
     const Colonize::TribeData* getTribeAt(int x, int y) const;
     Colonize::TribeData* getTribeAt(int x, int y);
+    void removeTribe(int index);
     
     // ========================================================================
     // Trade Routes

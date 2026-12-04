@@ -2696,12 +2696,16 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
     return false;
   }
 
+  const uint8_t colX = col.x;
+  const uint8_t colY = col.y;
+  const uint8_t colNation = col.nation;
+
   // Spawn colonist unit
   Colonize::UnitData unit{};
-  unit.x = col.x;
-  unit.y = col.y;
+  unit.x = colX;
+  unit.y = colY;
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-  unit.owner = col.nation;
+  unit.owner = colNation;
   unit.moves = 1;
   unit.order = 0;
   unit.profession = (citizenIdx >= 0 && citizenIdx < col.population)
@@ -2712,10 +2716,10 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
   int newUnitIdx = gameState.addUnit(unit);
   gameState.setActiveUnitIndex(newUnitIdx);
 
-  // Clear Indian / nation land claim on tile layer 2
-  auto t2 = gameState.getTile(2, col.x, col.y);
-  t2.full = (t2.full & 0x0F);
-  gameState.setTile(2, col.x, col.y, t2);
+  // Assign tile ownership on layer 2 to the spawned colonist's nation
+  auto t2 = gameState.getTile(2, colX, colY);
+  t2.full = static_cast<uint8_t>(((colNation & 0x0Fu) << 4) | (t2.full & 0x0Fu));
+  gameState.setTile(2, colX, colY, t2);
 
   // Remove colony
   gameState.removeColony(colonyIndex);

@@ -1104,9 +1104,15 @@ void ClassicDiplomacyStrategy::initiateEuropeanAudience(
             for (int uIdx : adjUnits) {
                 if (auto* u = state.getUnit(uIdx)) {
                     if (u->owner == static_cast<uint8_t>(aiNation)) {
+                        const int oldX = static_cast<int>(u->x);
+                        const int oldY = static_cast<int>(u->y);
+                        const bool wasOnMap = !u->isInEuropeOrTransit();
                         MovementSystem::unlinkUnitFromTransportChain(state, uIdx);
                         u->setEuropeTransitState(Colonize::EuropeTransitState::InEurope, static_cast<uint8_t>(aiNation));
                         u->order = static_cast<uint8_t>(Colonize::UnitOrder::None);
+                        if (wasOnMap) {
+                            state.updateUnitLayer1Bit(oldX, oldY);
+                        }
                     }
                 }
             }

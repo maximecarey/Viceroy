@@ -234,6 +234,9 @@ SaveGameResult saveGameToFile(
     }
     if (gameState.isDosStatsDirty()) {
         gameState.refreshDosSummaryTables(gameData);
+    } else if (gameState.hasInvalidDosMapFlags()) {
+        gameState.syncDosMapFlags();
+        gameState.refreshDosSummaryTables(gameData);
     }
 
     Colonize::SaveGame save = gameState.toSaveGame();
