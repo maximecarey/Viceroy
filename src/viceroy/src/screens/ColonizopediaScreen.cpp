@@ -164,13 +164,12 @@ std::vector<StyledParagraphBlock> buildArticleParagraphs(const Colonize::TextEnt
 } // namespace
 
 ColonizopediaScreen::ColonizopediaScreen(
-    const GameState& gameState,
+    const GameState& /*gameState*/,
     const Colonize::GameData* gameData,
     ColonizopediaCategory initialCategory,
     int initialTopicIndex
 )
-    : _gameState(gameState)
-    , _gameData(gameData)
+    : _gameData(gameData)
     , _currentCategory(initialCategory)
     , _currentTopicIndex(initialTopicIndex) {
     assert(_gameData != nullptr && "ColonizopediaScreen requires loaded GameData");

@@ -9,6 +9,7 @@
 #include "colonize/SpriteIndex.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#include "game/TradeRouteSystem.h"
 #include "models/Colony.h"
 #include "rendering/TileRenderer.h"
 #include "widgets/Dialog.h"
@@ -1581,7 +1582,7 @@ ColonyScreen::getIndoorWorkerSpots(const Colonize::ColonyData &colony) const {
 
   // 1. Gather all indoor workers grouped by occupation
   std::unordered_map<uint8_t, std::vector<int>> workersByOccupation;
-  for (int i = 0; i < colony.population; ++i) {
+  for (int i = 0; i < static_cast<int>(colony.population) && i < 32; ++i) {
     bool workingOutside = false;
     for (int t = 0; t < 8; ++t) {
       if (colony.tiles[t] == i) {
@@ -1989,12 +1990,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
       return ScreenResult::PopScreen;
     }
 
-    // 2. Click on bottom bar return area (y >= 194 and x in 100..220)
-    if (vy >= 194 && vx >= 100 && vx <= 220) {
-      return ScreenResult::PopScreen;
-    }
-
-    // 3. Click on top bar colony cycling arrows or colony name (vy <= 14)
+    // 2. Click on top bar colony cycling arrows or colony name (vy <= 14)
     if (vy <= 14) {
       if (_playerColonyIndices.size() > 1) {
         if (vx >= 2 && vx <= 22) {
@@ -2082,9 +2078,10 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
       // 7. Click on grass area (colonists and stationed soldiers at x
       // in 2..121, y in 140..161)
       if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
-        int citizenSlot = 0;
-        for (int i = 0; i < static_cast<int>(col.population); ++i) {
-          int colonistX = 2 + citizenSlot * 8;
+        const int popCount = std::min(static_cast<int>(col.population), 32);
+        const int citizenStep = (popCount > 1) ? std::max(2, std::min(8, (114 - 6) / (popCount - 1))) : 8;
+        for (int i = popCount - 1; i >= 0; --i) {
+          int colonistX = 2 + i * citizenStep;
           int colonistY = 143;
           int colonistSprite = getCitizenSpriteIndex(col.profession[i]);
           int sW = 6, sH = 16;
@@ -2109,7 +2106,6 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
             _dragCurrentY = vy;
             return ScreenResult::Continue;
           }
-          citizenSlot++;
         }
       }
 
@@ -2249,7 +2245,7 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
           if (vx >= b.pos.x && vx < b.pos.x + b.w && vy >= b.pos.y &&
               vy < b.pos.y + b.h) {
             int indoorWorker = -1;
-            for (int i = 0; i < static_cast<int>(col.population); ++i) {
+            for (int i = 0; i < static_cast<int>(col.population) && i < 32; ++i) {
               if (col.occupation[i] == b.occupation) {
                 bool workingOutside = false;
                 for (int t = 0; t < 8; ++t) {
@@ -2567,16 +2563,16 @@ ScreenResult ColonyScreen::handleCargoDrop(int vx, int vy, int draggedCargo,
 
   // Dropping on citizen on grass to arm/equip:
   if (vx >= 2 && vx <= 121 && vy >= 140 && vy <= 161) {
-    int citizenSlot = 0;
-    for (int i = 0; i < static_cast<int>(col.population); ++i) {
-      int colonistX = 2 + citizenSlot * 8;
+    const int popCount = std::min(static_cast<int>(col.population), 32);
+    const int citizenStep = (popCount > 1) ? std::max(2, std::min(8, (114 - 6) / (popCount - 1))) : 8;
+    for (int i = popCount - 1; i >= 0; --i) {
+      int colonistX = 2 + i * citizenStep;
       int colonistY = 143;
       if (vx >= colonistX - 1 && vx <= colonistX + 13 && vy >= colonistY - 1 &&
           vy <= colonistY + 17) {
         handleWarehouseBinCitizenInteraction(draggedCargo, i);
         return ScreenResult::Continue;
       }
-      citizenSlot++;
     }
   }
   return ScreenResult::Continue;
@@ -3230,14 +3226,14 @@ void ColonyScreen::openConstructionDialog(int page) {
     if (page == 0) {
       DialogSpec::Option opt;
       opt.text = getLabel("CTITLE", 6, "(More)");
-      opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+      opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
       opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
       spec.options.push_back(opt);
       dispOptions.push_back({-1, true, false});
     } else {
       DialogSpec::Option opt;
       opt.text = "(Previous)";
-      opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+      opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
       opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
       spec.options.push_back(opt);
       dispOptions.push_back({-1, false, true});
@@ -3246,7 +3242,7 @@ void ColonyScreen::openConstructionDialog(int page) {
     // Footer with (F1 for Help) on right
     DialogSpec::Option opt;
     opt.text = "";
-    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
     spec.options.push_back(opt);
     dispOptions.push_back({-1, false, false});
@@ -3384,7 +3380,7 @@ void ColonyScreen::handleWarehouseBinCitizenInteraction(int bin,
     auto mil = getColonyMilitaryUnitIndices(col);
     _selectedMilitaryUnitIndex =
         mil.empty() ? 0 : static_cast<int>(mil.size() - 1);
-  } else if ((bin == 14 || bin == 13) &&
+  } else if (bin == 14 &&
              Colony::canEquipPioneer(col, citizenIdx)) {
     if (!Colony::equipPioneer(col, *_gameState, citizenIdx)) {
       promptTooManyUnitsDialog();
@@ -3575,7 +3571,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
   {
     DialogSpec::Option opt;
     opt.text = getLabel("CTITLE", 6, "(More)");
-    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
     opt.enabled = true;
     spec.options.push_back(opt);
@@ -3861,7 +3857,7 @@ void ColonyScreen::openOutsideUnitProfessionDialog(int unitIndex) {
   {
     DialogSpec::Option opt;
     opt.text = getLabel("CTITLE", 6, "(More)");
-    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
     opt.enabled = Colony::canAddUnitToColony(colony, unitIndex, *_gameState);
     spec.options.push_back(opt);
@@ -3967,14 +3963,16 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex,
             Colony::equipScout(col, *_gameState, citizenIdx);
           } else if (optionIndex == 5) {
             Colony::armDragoon(col, *_gameState, citizenIdx);
+          } else if (optionIndex == 6) {
+            Colony::blessMissionary(col, *_gameState, citizenIdx);
           } else {
             Colony::abandonColony(_colonyIndex, *_gameState, citizenIdx);
           }
           if (_colonyIndex <
                   static_cast<int>(_gameState->getColonies().size()) &&
               _gameState->getColonies()[_colonyIndex].population == 0) {
-            _gameState->getColonies().erase(_gameState->getColonies().begin() +
-                                            _colonyIndex);
+            TradeRouteSystem::onColonyRemoved(*_gameState, _colonyIndex);
+            _gameState->removeColony(_colonyIndex);
           }
           _pendingPopScreen = true;
         }
@@ -4420,7 +4418,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
   {
     DialogSpec::Option opt;
     opt.text = getLabel("CTITLE", 6, "(More)");
-    opt.rightText = getLabel("LABELS", 204, "(F1 for Help)");
+    opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
     opt.enabled = true;
     spec.options.push_back(opt);
@@ -4535,16 +4533,20 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         Colony::assignToTile(colony, chosenTile, newIdx, *_gameState, gdLocal);
         int cIdxDx = 0, cIdxDy = 0;
         Colony::getOffsetFromTileIndex(chosenTile, cIdxDx, cIdxDy);
-        uint8_t cl0 = _gameState->getTile(0, colony.x + cIdxDx, colony.y + cIdxDy).full;
-        if ((cl0 & Colonize::TerrainFeature::Sea) ==
-            Colonize::TerrainFeature::Sea) {
+        const int ctx = static_cast<int>(colony.x) + cIdxDx;
+        const int cty = static_cast<int>(colony.y) + cIdxDy;
+        const uint8_t cl0 = (ctx >= 0 && ctx < _gameState->getMapWidth() &&
+                             cty >= 0 && cty < _gameState->getMapHeight())
+                                ? _gameState->getTile(0, ctx, cty).full
+                                : 0;
+        if (Colonize::isWaterTile(cl0)) {
           colony.occupation[newIdx] = 8;
         } else {
-          colony.occupation[newIdx] = selectedJob;
+          colony.occupation[newIdx] = (selectedJob == 8) ? 0 : selectedJob;
         }
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::MiniMapTile;
-      } else {
+      } else if (Colony::canAssignToBuilding(colony, selectedJob)) {
         int newIdx =
             Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
         if (newIdx < 0) {
@@ -4554,6 +4556,9 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         Colony::assignToBuilding(colony, newIdx, selectedJob);
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::SettlementBuilding;
+      } else {
+        _activeDialog.reset();
+        return;
       }
       _activeUnitType = ActiveUnitType::Citizen;
       _activeDialog.reset();
@@ -4579,12 +4584,13 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
       if (currentTile >= 0) {
         int dx = 0, dy = 0;
         Colony::getOffsetFromTileIndex(currentTile, dx, dy);
-        uint8_t l0 =
-            _gameState
-                ? _gameState->getTile(0, colony.x + dx, colony.y + dy).full
-                : 0;
-        bool isWater = (l0 & Colonize::TerrainFeature::Sea) ==
-                       Colonize::TerrainFeature::Sea;
+        const int tx = static_cast<int>(colony.x) + dx;
+        const int ty = static_cast<int>(colony.y) + dy;
+        const uint8_t l0 = (_gameState && tx >= 0 && tx < _gameState->getMapWidth() &&
+                            ty >= 0 && ty < _gameState->getMapHeight())
+                               ? _gameState->getTile(0, tx, ty).full
+                               : 0;
+        const bool isWater = Colonize::isWaterTile(l0);
         if (isWater) {
           colony.occupation[citizenIndex] =
               8; // Colonist assigned to a sea/lake tile must be a fisherman
@@ -4594,8 +4600,6 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
           if (bestWaterTile >= 0) {
             Colony::assignToTile(colony, bestWaterTile, citizenIndex,
                                  *_gameState, gdLocal);
-          } else {
-            colony.occupation[citizenIndex] = selectedJob;
           }
         } else {
           colony.occupation[citizenIndex] = selectedJob;

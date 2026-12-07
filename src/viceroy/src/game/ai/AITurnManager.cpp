@@ -313,7 +313,11 @@ AITurnReport AITurnManager::executeAITurn(
 
     // 1. MS-DOS Turn Order: Native American Tribes (0..7) act FIRST
     for (int t = 0; t < 8; ++t) {
-        if (hasTribePresence(state, t)) {
+        const auto* rel = state.getIndianRelations(t);
+        const bool hadPriorCapital =
+            rel && (rel->capitalX != 0 || rel->capitalY != 0) &&
+            !blackboard_.tribes[t].extinctNotified;
+        if (hasTribePresence(state, t) || hadPriorCapital) {
             ++report.nativeTribesProcessed;
             nativeController_->executeNativeTurn(ctx, t, *nativePersonalities_[t]);
         }
@@ -353,11 +357,17 @@ AITurnReport AITurnManager::executeNativeTribeTurn(
     AITurnReport report;
     report.turnNumber = static_cast<int>(state.getTurn());
 
-    if (tribeId >= 0 && tribeId < 8 && hasTribePresence(state, tribeId)) {
-        AIContext ctx{state, gameData, blackboard_, *rng_, activeSink, report, cheatMapRevealed};
-        ++report.nativeTribesProcessed;
-        nativeController_->executeNativeTurn(ctx, tribeId, *nativePersonalities_[tribeId]);
-        state.markDosStatsDirty(true);
+    if (tribeId >= 0 && tribeId < 8) {
+        const auto* rel = state.getIndianRelations(tribeId);
+        const bool hadPriorCapital =
+            rel && (rel->capitalX != 0 || rel->capitalY != 0) &&
+            !blackboard_.tribes[tribeId].extinctNotified;
+        if (hasTribePresence(state, tribeId) || hadPriorCapital) {
+            AIContext ctx{state, gameData, blackboard_, *rng_, activeSink, report, cheatMapRevealed};
+            ++report.nativeTribesProcessed;
+            nativeController_->executeNativeTurn(ctx, tribeId, *nativePersonalities_[tribeId]);
+            state.markDosStatsDirty(true);
+        }
     }
     return report;
 }

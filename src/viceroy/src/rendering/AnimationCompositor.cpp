@@ -130,6 +130,12 @@ void AnimationCompositor::update(float deltaTime) {
     for (auto& track : _tracks) {
         track.update(deltaTime);
     }
+    _tracks.erase(
+        std::remove_if(_tracks.begin(), _tracks.end(),
+                       [](const SpriteTrack& t) {
+                           return t.finished && t.repeatCount >= 0 && !t.onCompleted;
+                       }),
+        _tracks.end());
 }
 
 SDL_Rect AnimationCompositor::calculateViewport(int screenWidth, int screenHeight) const {

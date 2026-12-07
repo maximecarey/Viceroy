@@ -577,6 +577,7 @@ TribePlacementResult TribePlacementSystem::populateTribes(
     spawnStartingBraves(state, rng, result);
     computeInitialTreasuries(state);
 
+    state.getHeader().tribeCount = static_cast<uint16_t>(state.getTribes().size());
     state.markDosStatsDirty();
     state.refreshDosSummaryTables(&gameData);
     return result;

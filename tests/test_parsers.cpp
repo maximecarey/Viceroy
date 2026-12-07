@@ -855,10 +855,13 @@ TEST(test_indexed_pixels_lut_and_transparency) {
     rawPal[10 * 3 + 1] = 37;
     rawPal[10 * 3 + 2] = 50;
 
-    // Color 20: VGA 6-bit: 51, 51, 51 -> 206, 206, 206 (transparent gray)
+    // Color 20 & Color 255: VGA 6-bit: 51, 51, 51 -> 206, 206, 206 (transparent gray)
     rawPal[20 * 3 + 0] = 51;
     rawPal[20 * 3 + 1] = 51;
     rawPal[20 * 3 + 2] = 51;
+    rawPal[255 * 3 + 0] = 51;
+    rawPal[255 * 3 + 1] = 51;
+    rawPal[255 * 3 + 2] = 51;
 
     Colonize::Palette palette(rawPal);
 
@@ -993,10 +996,18 @@ TEST(test_game_menu_lifecycle_and_dynamic_scaling) {
     assert(mockScreen.getScaleX() == 1.0f);
     assert(mockScreen.getScaleY() == 1.0f);
 
-    // Hotkey 'g' opens the GAME section
+    // Plain 'g' without Alt does not intercept unit GoTo shortcut when menu is closed
+    SDL_Event plainG{};
+    plainG.type = SDL_KEYDOWN;
+    plainG.key.keysym.sym = SDLK_g;
+    assert(!menu.handleEvent(plainG).consumed);
+    assert(!menu.isOpen());
+
+    // Hotkey 'Alt+g' opens the GAME section
     SDL_Event keyEvent{};
     keyEvent.type = SDL_KEYDOWN;
     keyEvent.key.keysym.sym = SDLK_g;
+    keyEvent.key.keysym.mod = KMOD_ALT;
     auto res = menu.handleEvent(keyEvent);
     assert(res.consumed);
     assert(menu.isOpen());
@@ -1455,6 +1466,184 @@ TEST(test_scenario_parsing) {
     assert(america->startX == 56 && america->startY == 27);
 }
 
+TEST(test_batch1_parsers_gsound_dialog_wrap_regressions) {
+    // 1. TextUtils::extractHotkey short/empty input safety
+    assert(Colonize::TextUtils::extractHotkey("") == '\0');
+    assert(Colonize::TextUtils::extractHotkey("~") == '\0');
+    assert(Colonize::TextUtils::extractHotkey("~Ok") == 'O');
+
+    // 2. GameData orders, civ levels, and FoundingFather::effect parsing
+    Colonize::GameData gd;
+    assert(gd.load("assets"));
+    assert(!gd.getOrders().empty());
+    assert(!gd.getCivLevels().empty());
+    const auto& fathers = gd.getFoundingFathers();
+    assert(fathers.size() == Colonize::NUM_FOUNDING_FATHERS);
+    for (const auto& f : fathers) {
+        assert(!f.name.empty());
+        assert(!f.effect.empty());
+    }
+
+    // 3. Gsound track table fixes (JineTheCavalry, Hornpipe, TheFriarAndTheNun)
+    if (std::filesystem::exists("assets/GSOUND.COL")) {
+        Colonize::Gsound gsound("assets/GSOUND.COL");
+        assert(gsound.isLoaded());
+        for (auto mid : {Colonize::MusicId::JineTheCavalry,
+                         Colonize::MusicId::Hornpipe,
+                         Colonize::MusicId::TheFriarAndTheNun}) {
+            assert(gsound.hasTrack(mid));
+            auto midi = gsound.createStandardMidi(mid);
+            assert(midi.size() > 64);
+            assert(std::memcmp(&midi[0], "MThd", 4) == 0);
+        }
+    }
+
+    // 4. DialogRenderer::wrapFormattedLines terminates cleanly on oversized centered line
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath("assets/");
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    const Colonize::Font* normalFont = fontManager->getNormalFont();
+    assert(normalFont != nullptr);
+
+    Viceroy::DialogRenderer dialogRenderer(nullptr, 320, 200);
+    dialogRenderer.setFontManager(fontManager);
+
+    Colonize::FormattedText oversizedCentered;
+    oversizedCentered.centered = true;
+    Colonize::TextSpan span;
+    span.text = "Supercalifragilisticexpialidocious centered header exceeding narrow box width";
+    oversizedCentered.spans.push_back(span);
+
+    auto wrapped = dialogRenderer.wrapFormattedLines({oversizedCentered}, 80, *normalFont);
+    assert(wrapped.size() >= 2);
+}
+
+TEST(test_batch4_cache_dialog_map_regressions) {
+    // 1. TextCache differentiates distinct highlightColor & shadowColor
+    {
+        Viceroy::TextCache tc;
+        SDL_Color fg{85, 149, 52, 255};
+        SDL_Color hl1{121, 72, 52, 255};
+        SDL_Color hl2{200, 100, 50, 255};
+        SDL_Color sh1{0, 0, 0, 255};
+
+        Viceroy::CachedTextEntry e1;
+        e1.width = 10;
+        e1.height = 8;
+        tc.store("Hi", fg, Viceroy::FontType::Normal, 1.0f, 1.0f, std::move(e1), hl1, sh1);
+
+        Viceroy::CachedTextEntry e2;
+        e2.width = 20;
+        e2.height = 8;
+        tc.store("Hi", fg, Viceroy::FontType::Normal, 1.0f, 1.0f, std::move(e2), hl2, sh1);
+
+        const auto* r1 = tc.find("Hi", fg, Viceroy::FontType::Normal, 1.0f, 1.0f, hl1, sh1);
+        const auto* r2 = tc.find("Hi", fg, Viceroy::FontType::Normal, 1.0f, 1.0f, hl2, sh1);
+        assert(r1 != nullptr && r1->width == 10);
+        assert(r2 != nullptr && r2->width == 20);
+    }
+
+    // 2. Dialog::setOptions empty list -> _selectedIndex == -1, and %STRING1 boundary check
+    {
+        Viceroy::Dialog dlg(Viceroy::DialogSpec{});
+        dlg.setOptions(std::vector<Viceroy::DialogOption>{});
+        assert(dlg.getSelectedIndex() == -1);
+
+        dlg.addLine("First=%STRING1 Tenth=%STRING10");
+        Viceroy::DialogOption opt;
+        opt.text = "Opt %STRING10 %STRING1";
+        dlg.setOptions(std::vector<Viceroy::DialogOption>{opt});
+        dlg.setPlaceholder("%STRING1", "Alpha");
+        dlg.setPlaceholder("%STRING10", "Omega");
+        auto processed = dlg.getProcessedLines();
+        assert(processed.size() == 1);
+        assert(processed[0].getPlainText() == "First=Alpha Tenth=Omega");
+        assert(dlg.getOptions()[0].text == "Opt Omega Alpha");
+
+        Viceroy::Dialog dlgSingle(Viceroy::DialogSpec{});
+        dlgSingle.addLine("%STRING10 stays %STRING1");
+        dlgSingle.setPlaceholder("%STRING1", "Alpha");
+        assert(dlgSingle.getProcessedLines()[0].getPlainText() == "%STRING10 stays Alpha");
+    }
+
+    // 3. UnitOrder::Plow == 8
+    assert(static_cast<uint8_t>(Colonize::UnitOrder::Plow) == 8);
+
+    // 4. Map::calculateMovementCost aligned to NAMES.TXT & Map::load atomic failure
+    {
+        Colonize::TerrainInfo t{};
+        t.tileType = 2; // Plains
+        assert(Colonize::calculateMovementCost(t) == 1);
+        t.hasLightForest = true; // Mixed Forest
+        assert(Colonize::calculateMovementCost(t) == 2);
+        t.hasLightForest = false;
+        t.tileType = 1; // Desert
+        t.hasLightForest = true; // Scrub Forest
+        assert(Colonize::calculateMovementCost(t) == 1);
+        t.tileType = 6; // Marsh
+        assert(Colonize::calculateMovementCost(t) == 3); // Wetland Forest
+        t.hasLightForest = false;
+        assert(Colonize::calculateMovementCost(t) == 2); // Marsh unforested
+        t.hasHills = true;
+        assert(Colonize::calculateMovementCost(t) == 2); // Hills
+        t.hasHills = false;
+        t.hasMountain = true;
+        assert(Colonize::calculateMovementCost(t) == 3); // Mountains
+
+        Colonize::TerrainInfo arctic{};
+        arctic.isWater = true;
+        arctic.tileType = 0;
+        assert(Colonize::calculateMovementCost(arctic) == 2);
+        Colonize::TerrainInfo ocean{};
+        ocean.isWater = true;
+        ocean.tileType = 1;
+        assert(Colonize::calculateMovementCost(ocean) == 1);
+
+        Colonize::Map validMap;
+        validMap.create(4, 4);
+        validMap.setTile(1, 1, 0x04);
+        const std::string badPath = "/tmp/viceroy_corrupt_map_test.mp";
+        {
+            std::ofstream out(badPath, std::ios::binary | std::ios::trunc);
+            const char bad[10] = {4, 0, 4, 0, 0, 0, 1, 2, 3, 4}; // Truncated
+            out.write(bad, sizeof(bad));
+        }
+        assert(!validMap.load(badPath));
+        assert(validMap.isValid());
+        assert(validMap.getWidth() == 4 && validMap.getTile(1, 1) == 0x04);
+        std::filesystem::remove(badPath);
+    }
+
+    // 5. GameMenu positional mapping handles @ORDERS duplicate Fortify & item 12 (Pillage)
+    if (std::filesystem::exists("assets/MENU.TXT")) {
+        MockTestScreen mockScreen;
+        Viceroy::GameMenu menu(mockScreen);
+        Colonize::TextParser parser;
+        auto menuTf = parser.parseFile("assets/MENU.TXT");
+        menu.initialize(menuTf);
+
+        SDL_Event altO{};
+        altO.type = SDL_KEYDOWN;
+        altO.key.keysym.sym = SDLK_o;
+        altO.key.keysym.mod = KMOD_ALT;
+        assert(menu.handleEvent(altO).consumed);
+        assert(menu.isOpen());
+
+        SDL_Event down{};
+        down.type = SDL_KEYDOWN;
+        down.key.keysym.sym = SDLK_DOWN;
+        for (int i = 0; i < 12; ++i) {
+            assert(menu.handleEvent(down).consumed);
+        }
+        SDL_Event enter{};
+        enter.type = SDL_KEYDOWN;
+        enter.key.keysym.sym = SDLK_RETURN;
+        auto pickRes = menu.handleEvent(enter);
+        assert(pickRes.consumed && pickRes.action == Viceroy::ActionId::Pillage);
+    }
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -1488,6 +1677,8 @@ int main() {
     test_render_utils_and_screen_draw_delegation_runner r19;
     test_game_menu_lifecycle_and_dynamic_scaling_runner r20;
     test_widget_hierarchy_and_dynamic_parent_binding_runner r21;
+    test_batch1_parsers_gsound_dialog_wrap_regressions_runner r22;
+    test_batch4_cache_dialog_map_regressions_runner r23;
 
     run_save_game_loader_tests();
 

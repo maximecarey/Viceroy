@@ -56,6 +56,10 @@ public:
     [[deprecated("Use render(SDL_Renderer*) instead")]]
     void render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager = nullptr);
 
+private:
+    void renderImpl(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager);
+public:
+
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
     void centerOnTile(int tileX, int tileY);
     void centerOnSelectedTile();

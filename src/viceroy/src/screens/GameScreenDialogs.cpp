@@ -1718,8 +1718,9 @@ void GameScreen::onRetireDialogActivated(Dialog& dialog, int optionIndex) {
 
 void GameScreen::onExitToDosDialogActivated(Dialog& dialog, int optionIndex) {
     logDialogActivation(dialog.getName().c_str(), optionIndex);
+    closeActiveDialog();
     if (optionIndex == 0) {
-        std::exit(0);
+        _shouldExitApp = true;
     }
 }
 
@@ -2719,6 +2720,7 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
                 return;
             }
 
+            const uint8_t actorOwner = currUnit->owner;
             // Execute the bribe
             NativeSystem::executeInciteIndians(gameState(), *getGameData(), unitIndex, villageIndex, targetNation, bribePrice);
             closeActiveDialog();
@@ -2727,8 +2729,8 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
             auto warfareDlg = getDialogManager()->createDialog("INDIANWARFARE");
             if (warfareDlg) {
                 std::string myNationName = "Dutch";
-                if (getGameData() && currUnit->owner < getGameData()->getCountries().size()) {
-                    myNationName = getGameData()->getCountries()[currUnit->owner].nationality;
+                if (getGameData() && actorOwner < getGameData()->getCountries().size()) {
+                    myNationName = getGameData()->getCountries()[actorOwner].nationality;
                 }
                 warfareDlg->setPlaceholder("%STRING0", tribeSingular);
                 warfareDlg->setPlaceholder("%STRING1", myNationName);

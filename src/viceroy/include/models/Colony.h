@@ -102,6 +102,7 @@ public:
     static void applyTurnProduction(Colonize::ColonyData& colony,
                                     const GameState& gameState, const Colonize::GameData* gameData);
     static void applyBuildingUpgrade(Colonize::BuildingFlags& b, int buildingIndex);
+    static int getSonsOfLibertyPercent(const Colonize::ColonyData& colony, const GameState& gameState);
     static int getBuildingTier(uint8_t bitmask);
     static uint8_t downgradeBuildingMask(uint8_t bitmask);
     static int downgradeBuilding(Colonize::ColonyData& colony, int family = -1);

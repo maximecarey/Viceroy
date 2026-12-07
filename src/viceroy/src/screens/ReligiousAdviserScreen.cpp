@@ -50,23 +50,16 @@ void ReligiousAdviserScreen::onEnter() {
     ColonyChurchEntry entry;
     entry.colonyIndex = static_cast<int>(cIdx);
     entry.colonyName = col.name;
-    entry.buildingTier =
-        (col.buildings.church == 2) ? 2 : ((col.buildings.church == 1) ? 1 : 0);
+    entry.buildingTier = std::min(2, Colony::getBuildingTier(col.buildings.church));
 
     int preacherCount = 0;
-    int crossProd =
-        (entry.buildingTier == 2) ? 6 : ((entry.buildingTier == 1) ? 3 : 1);
     for (int i = 0; i < col.population && i < 32; ++i) {
       if (col.occupation[i] == 16) { // Preacher job
         preacherCount++;
-        const bool isExpert =
-            (col.profession[i] ==
-             static_cast<uint8_t>(Colonize::Profession::FirebrandPreacher));
-        crossProd += isExpert ? 6 : 3;
       }
     }
     entry.preachersCount = preacherCount;
-    entry.crossesPerTurn = crossProd;
+    entry.crossesPerTurn = Colony::calculateCrossProduction(col, _gameState, _gameData);
     int rowIdx = static_cast<int>(_colonyEntries.size());
     entry.clickRect = SDL_Rect{24, 114 + rowIdx * 12 - 2, 272, 11};
     _colonyEntries.push_back(entry);

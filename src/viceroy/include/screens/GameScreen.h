@@ -365,6 +365,7 @@ private:
     bool _processingAutoMoves = false;
     bool _canAutoEndTurn = false;
     bool _awaitingEndOfTurn = false;
+    bool _shouldExitApp = false;
 };
 
 } // namespace Viceroy

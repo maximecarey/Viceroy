@@ -762,7 +762,7 @@ SDL_Color DialogRenderer::getFontHighlightColor(SDL_Color color) const {
   return _colors.textHighlight;
 }
 
-SDL_Color DialogRenderer::getFontShadowColor(SDL_Color color) const {
+SDL_Color DialogRenderer::getFontShadowColor(SDL_Color /*color*/) const {
   return _colors.fontShadow;
 }
 
@@ -842,7 +842,6 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
   int scaledCheckboxHeight = scaleY(CHECKBOX_SIZE);
   int scaledCheckboxIndent = scaleX(CHECKBOX_INDENT);
   int scaledCheckboxMargin = scaleX(CHECKBOX_MARGIN);
-  int scaledMenuMargin = scaleX(MENU_MARGIN);
   int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
   int scaledHighlightPad = scaleY(MENU_HIGHLIGHT_PAD);
 
@@ -1075,10 +1074,7 @@ std::vector<Colonize::FormattedText> DialogRenderer::wrapFormattedLines(
 
     while (lineIdx < lines.size()) {
       const auto &curLine = lines[lineIdx];
-      if (curLine.spans.empty() || curLine.underscore || curLine.centered) {
-        break;
-      }
-      if (!isFirstLine && curLine.newParagraph) {
+      if (!isFirstLine && (line.centered || curLine.spans.empty() || curLine.underscore || curLine.centered || curLine.newParagraph)) {
         break;
       }
       if (!isFirstLine) {
@@ -1196,7 +1192,7 @@ int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
   int fontHeight = font.getMaxHeight();
   int height = TEXT_PADDING; // Top padding for text section
 
-  const bool compactInputLabelLayout = (dialog.getName() == "LEADERNAME");
+  const bool compactInputLabelLayout = dialog.isCompactInputLayout();
 
   int contentWidth =
       width > 0 ? width
@@ -1239,8 +1235,10 @@ int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
   if (numOptions > 0) {
     int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
     for (const auto &option : dialog.getOptions()) {
-      bool isInputField = !option.text.empty() && option.text.find_first_not_of(
-                                                      '_') == std::string::npos;
+      bool isInputField = !option.text.empty() &&
+          (option.text.find_first_not_of('_') == std::string::npos ||
+           option.isInputField || option.text == "Name:" ||
+           option.text.back() == ':');
       int optionHeight = fontHeight;
       if (option.unitIcon.has_value()) {
         optionHeight = std::max(optionHeight, 16);

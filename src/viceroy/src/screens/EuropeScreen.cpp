@@ -17,14 +17,6 @@
 
 namespace Viceroy {
 
-namespace {
-
-// Price floor constants per CargoType (used for non-trade-goods Food)
-constexpr int kFloorPrices[16] = {1, 1, 1, 1, 1, 1, 1, 1,
-                                  1, 2, 2, 2, 2, 1, 1, 2};
-
-} // namespace
-
 EuropeScreen::EuropeScreen(GameState *gameState, std::function<void()> onClose)
     : _gameState(gameState), _onClose(std::move(onClose)) {}
 
@@ -366,7 +358,9 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
     const int threshold = (nation == Colonize::Nation::Dutch) ? 400 : 200;
     if (tons >= threshold) {
       uint8_t curPrice = _gameState->getEuroPrice(nation, cargo);
-      if (curPrice > kFloorPrices[cargoIdx]) {
+      const auto *cInfo = resolveGameData().getCargoByIndex(cargoIdx);
+      const uint8_t minPrice = static_cast<uint8_t>(cInfo ? std::max(1, cInfo->priceLow) : 1);
+      if (curPrice > minPrice) {
         _gameState->setEuroPrice(nation, cargo, curPrice - 1);
         _gameState->setTradeTons(nation, cargo, 0);
       }
@@ -883,12 +877,8 @@ void EuropeScreen::openRecruitDialog() {
   // MicroProse Colonization passage cost:
   // Base passage cost starts at 80 and scales with recruit count:
   // e.g. 80 + recruitCount * 20 (for count 27, 620 gold).
-  // Peter Minuit founding father reduces recruitment costs by 25%.
+  // (Peter Minuit waives Indian land costs, not European dock passage.)
   int passageCost = 80 + static_cast<int>(recruitCount) * 20;
-  if (_gameState->hasFoundingFather(static_cast<uint8_t>(nation),
-                                    Colonize::FoundingFatherId::PeterMinuit)) {
-    passageCost = (passageCost * 3) / 4;
-  }
 
   DialogSpec spec;
   spec.name = "RECRUIT";
@@ -906,13 +896,11 @@ void EuropeScreen::openRecruitDialog() {
   optNone.enabled = true;
   spec.options.push_back(optNone);
 
-  const auto &professions = getGameData()->getProfessions();
+  const auto &professions = resolveGameData().getProfessions();
   for (int s = 0; s < 3; ++s) {
     uint8_t prof = _gameState->getRecruit(nation, s);
     std::string profName = "Free Colonists";
-    if (prof == 0) {
-      profName = "Free Colonists";
-    } else if (prof < professions.size()) {
+    if (prof < professions.size()) {
       profName = professions[prof].expertTitle.empty()
                      ? professions[prof].name
                      : professions[prof].expertTitle;
@@ -973,29 +961,21 @@ void EuropeScreen::openPurchaseDialog() {
   int artCount = _gameState->getArtilleryCount(nation);
   int artCost = 500 + artCount * 100;
 
-  DialogSpec spec;
-  spec.name = "PURCHASE";
-  spec.width = 190;
-  spec.portraitAsset = "MSS2.SS"; // Immigration / Court Advisor
-  spec.lines = {"The following items are available.  Which shall",
-                "we purchase?"};
+  const auto &gd = resolveGameData();
+  auto getName = [&gd](Colonize::UnitType ut,
+                       const std::string &fallback) -> std::string {
+    const auto *info = gd.getUnitByIndex(static_cast<int>(ut));
+    if (info && !info->name.empty()) {
+      return info->name;
+    }
+    return fallback;
+  };
 
   struct PurchaseOption {
     Colonize::UnitType type;
     std::string name;
     uint32_t cost;
     bool isArtillery = false;
-  };
-
-  auto getName = [this](Colonize::UnitType ut,
-                        const std::string &fallback) -> std::string {
-    if (getGameData()) {
-      const auto *info = getGameData()->getUnitByIndex(static_cast<int>(ut));
-      if (info && !info->name.empty()) {
-        return info->name;
-      }
-    }
-    return fallback;
   };
 
   std::vector<PurchaseOption> items = {
@@ -1013,26 +993,25 @@ void EuropeScreen::openPurchaseDialog() {
       {Colonize::UnitType::Frigate,
        getName(Colonize::UnitType::Frigate, "Frigate"), 5000, false}};
 
-  std::string noneLabel = "None";
-  if (getGameData()) {
-    auto misc = getGameData()->getLabelSectionLines("MISC");
-    if (misc.size() > 3 && !misc[3].empty()) {
-      noneLabel = misc[3];
-    }
-  }
-  DialogSpec::Option optNone;
-  optNone.text = noneLabel;
-  optNone.enabled = true;
-  spec.options.push_back(optNone);
+  const auto &misc = gd.getLabelSectionLines("MISC");
+  const std::string noneLabel = (misc.size() > 3 && !misc[3].empty()) ? misc[3] : "None";
+  const std::string goldLabel = (misc.size() > 59 && !misc[59].empty()) ? misc[59] : "Gold";
 
+  std::vector<DialogOption> dialogOptions;
+  {
+    DialogOption optNone;
+    optNone.text = noneLabel;
+    optNone.enabled = true;
+    dialogOptions.push_back(std::move(optNone));
+  }
   for (const auto &item : items) {
-    DialogSpec::Option opt;
-    opt.text = item.name + " (" + std::to_string(item.cost) + " Gold)";
+    DialogOption opt;
+    opt.text = item.name + " (" + std::to_string(item.cost) + " " + goldLabel + ")";
     opt.enabled = (gold >= item.cost);
-    spec.options.push_back(opt);
+    dialogOptions.push_back(std::move(opt));
   }
 
-  spec.optionActivatedCallback = [this, items, nation, gold](Dialog &/*dlg*/, int index) {
+  auto onPurchaseSelect = [this, items, nation, gold](Dialog &/*dlg*/, int index) {
     if (index > 0 && static_cast<size_t>(index - 1) < items.size()) {
       const auto &item = items[index - 1];
       if (gold >= item.cost) {
@@ -1058,7 +1037,33 @@ void EuropeScreen::openPurchaseDialog() {
       }
     }
     _activeDialog.reset();
+    _ignoreDialogMouseUp = false;
   };
+
+  if (getDialogManager()) {
+    auto dlg = getDialogManager()->createDialog("PURCHASE");
+    if (dlg) {
+      dlg->setOptions(dialogOptions);
+      dlg->setOptionActivatedCallback(std::move(onPurchaseSelect));
+      _activeDialog = std::move(dlg);
+      _ignoreDialogMouseUp = true;
+      return;
+    }
+  }
+
+  DialogSpec spec;
+  spec.name = "PURCHASE";
+  spec.width = 190;
+  spec.portraitAsset = "MSS2.SS"; // Immigration / Court Advisor
+  spec.lines = {"The following items are available.  Which shall",
+                "we purchase?"};
+  for (const auto &dopt : dialogOptions) {
+    DialogSpec::Option sopt;
+    sopt.text = dopt.text;
+    sopt.enabled = dopt.enabled;
+    spec.options.push_back(std::move(sopt));
+  }
+  spec.optionActivatedCallback = std::move(onPurchaseSelect);
 
   _activeDialog = std::make_unique<Dialog>(spec);
   _ignoreDialogMouseUp = true;
@@ -1090,7 +1095,7 @@ void EuropeScreen::openTrainDialog() {
   };
   std::vector<TrainableJob> trainable;
 
-  const auto &jobs = getGameData()->getProfessions();
+  const auto &jobs = resolveGameData().getProfessions();
   for (size_t i = 0; i < jobs.size(); ++i) {
     if (jobs[i].europeCost > 0) {
       trainable.push_back(
@@ -1372,9 +1377,13 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
       auto dockCols = getDockColonistIndices();
       if (!dockCols.empty() && dockCols.front() != colonistUnitIndex) {
         int frontIdx = dockCols.front();
-        std::swap(_gameState->getUnits()[colonistUnitIndex],
-                  _gameState->getUnits()[frontIdx]);
-        _selectedDockColonist = frontIdx;
+        const int unitCount = static_cast<int>(_gameState->getUnits().size());
+        if (colonistUnitIndex >= 0 && colonistUnitIndex < unitCount &&
+            frontIdx >= 0 && frontIdx < unitCount) {
+          std::swap(_gameState->getUnits()[colonistUnitIndex],
+                    _gameState->getUnits()[frontIdx]);
+          _selectedDockColonist = frontIdx;
+        }
       }
       break;
     }
@@ -1907,10 +1916,11 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
     }
 
   const auto *ship = _gameState->getUnit(_selectedShipIndex);
-  if (!ship)
-    return;
+  if (!ship) {
+      return;
+  }
 
-    const auto& gd = resolveGameData();
+  const auto& gd = resolveGameData();
     std::string loadingLabel = "Loading:";
     auto misc = gd.getLabelSectionLines("MISC");
     if (misc.size() > 23 && !misc[23].empty()) {

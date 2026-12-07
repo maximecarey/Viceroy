@@ -86,7 +86,7 @@ ScreenResult LoadGameScreen::handleEvent(const SDL_Event& event) {
     return result;
 }
 
-ScreenResult LoadGameScreen::update(float deltaTime) {
+ScreenResult LoadGameScreen::update(float /*deltaTime*/) {
     return ScreenResult::Continue;
 }
 

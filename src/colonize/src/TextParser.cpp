@@ -392,7 +392,7 @@ std::vector<Placeholder> TextParser::parsePlaceholders(const std::string& text) 
     std::vector<Placeholder> result;
     
     // Pattern for placeholders: %TYPE[INDEX][ suffix]
-    std::regex placeholderRegex(R"(%([A-Z]+)(\d*)(\s+\w+)?)");
+    std::regex placeholderRegex(R"(%([A-Za-z]+)(\d*)(\s+\w+)?)");
     
     auto begin = std::sregex_iterator(text.begin(), text.end(), placeholderRegex);
     auto end = std::sregex_iterator();
@@ -415,10 +415,16 @@ std::vector<Placeholder> TextParser::parsePlaceholders(const std::string& text) 
             ph.type = PlaceholderType::Year;
         } else if (type == "Fs") {
             ph.type = PlaceholderType::Fs;
+        } else {
+            continue;
         }
         
         if (!index.empty()) {
-            ph.index = std::stoi(index);
+            try {
+                ph.index = std::stoi(index);
+            } catch (...) {
+                ph.index = 0;
+            }
         }
         
         ph.suffix = trim(suffix);
@@ -563,7 +569,10 @@ std::string stripFormatting(const std::string& text) {
 }
 
 char extractHotkey(const std::string& text) {
-    for (size_t i = 0; i < text.length() - 1; ++i) {
+    if (text.size() < 2) {
+        return '\0';
+    }
+    for (size_t i = 0; i + 1 < text.length(); ++i) {
         if (text[i] == '~') {
             return text[i + 1];
         }

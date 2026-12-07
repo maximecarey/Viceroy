@@ -33,6 +33,7 @@ private:
     bool _hasOverflowEntry = false;
     HallOfFameEntry _overflowEntry{};
     std::function<void()> _onDismiss;
+    bool _dismissed = false;
 };
 
 } // namespace Viceroy

@@ -15,8 +15,15 @@
 #include "screens/GameScreen.h"
 #include "screens/WoodcutScreen.h"
 #include "TestFixturePaths.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include <cassert>
 #include <filesystem>
@@ -1107,14 +1114,30 @@ static void test_royal_tax_hikes_and_boycotts() {
   auto &state = *statePtr;
   setSingleHumanPlayer(state, 0);
 
-  state.setTaxRate(Colonize::Nation::English, 5);
-  // Add Thomas Paine to Continental Congress
-  state.setFoundingFatherOwner(Colonize::FoundingFatherId::ThomasPaine, 0);
-  state.setLibertyBellsTotal(Colonize::Nation::English, 20);
+  // Thomas Paine: boosts colony Liberty Bell production by +(taxRate)%
+  {
+    auto tpState = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                            Colonize::Nation::English, "PaineTester");
+    setSingleHumanPlayer(*tpState, 0);
+    tpState->setTaxRate(Colonize::Nation::English, 50);
+    tpState->setFoundingFatherOwner(Colonize::FoundingFatherId::ThomasPaine, 0);
+    tpState->setLibertyBellsTotal(Colonize::Nation::English, 20);
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "PaineTown");
+    col.nation = 0;
+    col.x = 15;
+    col.y = 15;
+    col.population = 1;
+    col.buildings.townHall = 1;
+    col.occupation[0] = 17; // Statesman: 1 (Town Hall) + 3 (Statesman) = 4 base -> +50% = 6 bells
+    col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    col.stock[0] = 50;
+    tpState->addColony(col);
+    TurnSystem::advanceTurn(*tpState, gameData);
+    assert(tpState->getLibertyBellsTotal(Colonize::Nation::English) == 20 + 6);
+  }
 
-  // Turn advancement produces Thomas Paine bells equal to current tax rate
-  TurnSystem::advanceTurn(state, gameData);
-  assert(state.getLibertyBellsTotal(Colonize::Nation::English) == 20 + 5);
+  state.setTaxRate(Colonize::Nation::English, 5);
 
   // Fast-forward to Turn 43 and advance to Turn 44 (DOS Discoverer interval = 22, >= 30) to trigger Royal Tax Hike
   state.setGold(Colonize::Nation::English, 15000);
@@ -2485,6 +2508,7 @@ void test_spacebar_skip_and_end_of_turn_option() {
   state->getHeader().events.buildingAColony = 1;
   state->getHeader().events.meetingTheNatives = 1;
   state->getHeader().events.discoveryOfThePacificOcean = 1;
+  state->setReportSonsOfLibertyMembershipEnabled(false);
   state->getHeader().mapSizeX = 58;
   state->getHeader().mapSizeY = 72;
 
@@ -2574,9 +2598,16 @@ void test_spacebar_skip_and_end_of_turn_option() {
   assert(gameScreen->getGameState()->getUnit(1)->moves == 0);
   assert(!gameScreen->isAwaitingEndOfTurn());
 
-  // 2. ORDERS -> No Orders (space bar) via menu shortcut ('o' then 'c') skips
+  // 2. ORDERS -> No Orders (space bar) via menu shortcut ('Alt+o' then 'c') skips
   // active unit
-  sendKey(SDLK_o);
+  {
+    SDL_Event altO{};
+    altO.type = SDL_KEYDOWN;
+    altO.key.keysym.sym = SDLK_o;
+    altO.key.keysym.mod = KMOD_ALT;
+    screenManager.handleEvent(altO);
+    screenManager.applyPendingTransitions();
+  }
   sendKey(SDLK_c);
   assert(gameScreen->getGameState()->getUnit(0)->moves == 3);
   assert(gameScreen->getGameState()->getActiveUnitIndex() == 1);
@@ -2705,6 +2736,115 @@ void test_pioneer_multi_job_tools_consumption() {
   std::cout << "[PASS] test_pioneer_multi_job_tools_consumption" << std::endl;
 }
 
+void test_starvation_vanishing_and_colony_born_profession() {
+  std::cout << "Testing starvation, pop-1 vanishing, and colony-born FreeColonist..." << std::endl;
+  auto gameData = loadGameData();
+  auto state = std::make_unique<GameState>();
+  setSingleHumanPlayer(*state, 0);
+  state->setDifficulty(Colonize::Difficulty::Conquistador);
+  state->setReportFoodShortagesEnabled(true);
+  state->getHeader().events.discoveryOfTheNewWorld = 1;
+  state->getHeader().events.buildingAColony = 1;
+
+  for (int y = 8; y <= 16; ++y) {
+    for (int x = 8; x <= 16; ++x) {
+      Colonize::MapTile t{};
+      t.full = 2; // Plains
+      state->setTile(0, x, y, t);
+    }
+  }
+  // Arctic tile (0 food) for pop-1 vanish test at (14, 14)
+  Colonize::MapTile arctic{};
+  arctic.full = Colonize::TerrainFeature::Sea; // 0x18 Arctic
+  state->setTile(0, 14, 14, arctic);
+
+  // Colony 0: pop 3 on Plains, 0 outdoor farmers, stock food=0 -> center 5 - 6 = -1 food -> loses 1 citizen
+  Colonize::ColonyData starveCol{};
+  std::snprintf(starveCol.name, sizeof(starveCol.name), "Starveburg");
+  starveCol.nation = 0;
+  starveCol.x = 10;
+  starveCol.y = 10;
+  starveCol.population = 3;
+  starveCol.stock[0] = 0;
+  std::fill(std::begin(starveCol.tiles), std::end(starveCol.tiles), -1);
+  starveCol.occupation[0] = 17;
+  starveCol.occupation[1] = 17;
+  starveCol.occupation[2] = 17;
+  state->addColony(starveCol);
+
+  // Colony 1: pop 1 on Arctic (0 food), stock food=0 -> 0 - 2 = -2 food -> vanishes (@VANISH)
+  Colonize::ColonyData vanishCol{};
+  std::snprintf(vanishCol.name, sizeof(vanishCol.name), "LostOutpost");
+  vanishCol.nation = 0;
+  vanishCol.x = 14;
+  vanishCol.y = 14;
+  vanishCol.population = 1;
+  vanishCol.stock[0] = 0;
+  std::fill(std::begin(vanishCol.tiles), std::end(vanishCol.tiles), -1);
+  vanishCol.occupation[0] = 0;
+  state->addColony(vanishCol);
+
+  // Colony 2: pop 1 on Plains with food = 199 (+3 net food -> >= 200 -> spawns FreeColonist)
+  Colonize::ColonyData boomCol{};
+  std::snprintf(boomCol.name, sizeof(boomCol.name), "Boomtown");
+  boomCol.nation = 0;
+  boomCol.x = 10;
+  boomCol.y = 14;
+  boomCol.population = 1;
+  boomCol.stock[0] = 199;
+  std::fill(std::begin(boomCol.tiles), std::end(boomCol.tiles), -1);
+  boomCol.occupation[0] = 17;
+  state->addColony(boomCol);
+
+  // Dummy human unit so LoseNoColonies does not fire unexpectedly
+  Colonize::UnitData ship{};
+  ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+  ship.owner = 0;
+  ship.x = 2;
+  ship.y = 2;
+  state->addUnit(ship);
+
+  auto result = TurnSystem::advanceTurn(*state, gameData);
+
+  // Verify LostOutpost vanished and only Starveburg + Boomtown remain
+  assert(state->getColonies().size() == 2);
+  assert(std::string(state->getColonies()[0].name) == "Starveburg");
+  assert(state->getColonies()[0].population == 2);
+  assert(state->getColonies()[0].occupation[2] == 255);
+  assert(std::string(state->getColonies()[1].name) == "Boomtown");
+
+  bool sawVanish = false;
+  bool sawFamine = false;
+  bool sawBorn = false;
+  for (const auto& a : result.alerts) {
+    if (a.kind == TurnAlertKind::ColonyVanished) {
+      assert(a.dialogName == "VANISH");
+      assert(a.colonyIndex == -1);
+      sawVanish = true;
+    } else if (a.kind == TurnAlertKind::ColonyStarvation) {
+      assert(a.colonyIndex == 0);
+      sawFamine = true;
+    } else if (a.kind == TurnAlertKind::NewColonistBorn) {
+      assert(a.colonyIndex == 1); // Adjusted after removing index 1 (LostOutpost)!
+      sawBorn = true;
+    }
+  }
+  assert(sawVanish && sawFamine && sawBorn);
+
+  // Verify spawned colony-born colonist is FreeColonist (19) with homeSettlementIdx == -1
+  bool foundFreeBorn = false;
+  for (const auto& u : state->getUnits()) {
+    if (u.x == 10 && u.y == 14 &&
+        u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
+      assert(u.profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist));
+      assert(u.homeSettlementIdx == -1);
+      foundFreeBorn = true;
+    }
+  }
+  assert(foundFreeBorn);
+  std::cout << "[PASS] test_starvation_vanishing_and_colony_born_profession" << std::endl;
+}
+
 int main() {
   std::cout << "========================================" << std::endl;
   std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -2730,6 +2870,7 @@ int main() {
   test_building_completed_colony_flow();
   test_spacebar_skip_and_end_of_turn_option();
   test_pioneer_multi_job_tools_consumption();
+  test_starvation_vanishing_and_colony_born_profession();
 
   std::cout << "========================================" << std::endl;
   std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

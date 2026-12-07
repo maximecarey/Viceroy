@@ -117,10 +117,17 @@ void SDLViewer::renderText(const std::string& text, int x, int y, bool alignRigh
     ViewerTextCacheKey key{text, activeFont, scale};
     auto it = _textCache.find(key);
     if (it == _textCache.end()) {
+        if (_textCache.size() >= 256) {
+            clearTextCache();
+        }
+        auto palRGBA = [this](uint8_t idx) {
+            const auto c = getDefaultPalette().getColor(idx);
+            return Colonize::RGBA{c.r, c.g, c.b, 255};
+        };
         Colonize::TextRenderOptions options;
-        options.textColor = {255, 255, 255, 255};
-        options.highlightColor = {200, 200, 200, 255};
-        options.shadowColor = {0, 0, 0, 255};
+        options.textColor = palRGBA(15);      // White
+        options.highlightColor = palRGBA(20); // Light gray highlight
+        options.shadowColor = palRGBA(0);     // Black shadow
 
         Colonize::RenderedText renderedText = activeFont->renderText(text, options);
         SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(_renderer, renderedText);

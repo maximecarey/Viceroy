@@ -39,10 +39,10 @@ cp /path/to/original/colonization/* assets/
 Required asset files include:
 - `VICEROY.PAL` (Color palette)
 - `TERRAIN.SS`, `PHYS0.SS` (Map terrain and unit sprite sheets)
-- `GAME.TXT`, `LABELS.TXT` (Game text, dialogs, and labels)
+- `GAME.TXT`, `LABELS.TXT`, `NAMES.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT` (Game text, dialogs, tables, and rules)
 - `COLDIG.BIN` (Digitized sound effects)
 - `GSOUND.COL` (Soundtrack sequences and audio driver data)
-- `OPENING.MOV`, `CLOSING.MOV`, `WOODCUT.MOV` (Cinematic animations)
+- `OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT` (Cinematic scripts paired with `.SS` sprite sheets)
 
 ---
 
@@ -69,9 +69,9 @@ cmake --build build -j
 ### Running the Game (Viceroy)
 
 ```bash
-./build/bin/viceroy [optional_path_to_assets]
+./build/bin/viceroy [--native|--1x|--320x200|--2x|--3x] [--assets=<dir>] [optional_path_to_assets]
 ```
-If omitted, `viceroy` looks for assets in `./assets/` by default.
+If no assets directory is specified, `viceroy` looks in `./assets/` by default. Supported resolution flags are `--native`/`--1x`/`--320x200` (320×200), `--2x` (640×400, default), and `--3x` (960×600).
 
 ### Asset Viewer Tool (Viewer)
 
@@ -85,19 +85,19 @@ The `viewer` tool allows inspecting any original Colonization asset file directl
 ./build/bin/viewer assets/GSOUND.COL
 
 # View map files or saved games
-./build/bin/viewer assets/COLONIZE.MP
+./build/bin/viewer assets/AMER2.MP
 ./build/bin/viewer assets/COLONY00.SAV
 
 # View animations and pictures
 ./build/bin/viewer assets/OPENING.TXT
-./build/bin/viewer assets/NAMES.PIK
+./build/bin/viewer assets/OPENMENU.PIK
 ```
 
 **Soundtrack Viewer Shortcuts:**
 - `[Space]`: Play / Stop selected music track
 - `[Up]` / `[Down]` or `[Left]` / `[Right]`: Select track
 - `[E]`: Export current track to a Standard MIDI file (`.mid`)
-- `[A]`: Export all 37 tracks to `./midi_export/`
+- `[A]`: Export all 38 tracks to `./midi_export/`
 - `[Q]` / `[Esc]`: Exit
 
 ### Audio & SoundFont (.sf2) Customization
@@ -134,19 +134,24 @@ Comprehensive technical documentation, architectural specifications, and reverse
 
 | Document | Topic |
 | :--- | :--- |
+| 📚 **[Documentation Index](docs/index.md)** | Top-level index of architectural principles and technical documentation. |
 | 📖 **[Development Guide](docs/dev-guide.md)** | System requirements, CMake options, build instructions, and unit tests. |
 | 🏛️ **[Architecture Overview](docs/architecture-overview.md)** | Subsystem boundaries, module dependency graphs, and runtime execution flows. |
+| 🗺️ **[Gameplay Mechanics Roadmap](docs/gameplay-mechanics-epics-stories.md)** | Epics 1–12 v1.0 scope, user stories, acceptance criteria, and Post-1.0 roadmap. |
+| 🤖 **[AI Engines Specification](docs/ai-engines-specification.md)** | MS-DOS `OVL12`–`OVL16` AI algorithms, dialogs, and modular `Viceroy::AI` engines. |
 | 📐 **[Game Formulas & Engine Rules](docs/game-formulas.md)** | Mathematical formulas, production yields, combat mechanics, and AI rules. |
 | 💾 **[Game State Architecture](docs/game-state.md)** | Runtime `GameState` models and binary save file layouts. |
 | 📜 **[Game Data Reference](docs/game-data-reference.md)** | Unit attributes, terrain types, professions, and Founding Fathers reference. |
 | 🎵 **[GSOUND Driver Architecture](docs/gsound-driver-architecture.md)** | Technical reference for Ken Lagace's MIDI bytecode audio driver. |
-| 🎼 **[Music Tracks Reference](docs/music-tracks-reference.md)** | Track catalog and indices for all 37 original musical pieces. |
+| 🎼 **[Music Tracks Reference](docs/music-tracks-reference.md)** | Track catalog and indices for all 38 original musical pieces. |
 | 🔊 **[Sound Effects Reference](docs/sound-effects-reference.md)** | PCM digitized audio format and sound effect ID catalog. |
-| 🗺️ **[Terrain Rendering Specification](docs/terrain-rendering-spec.md)** | 16-state bitmask autotiling, shoreline transitions, and blending rules. |
+| 🖼️ **[Terrain Rendering Specification](docs/terrain-rendering-spec.md)** | 16-state bitmask autotiling, shoreline transitions, and blending rules. |
 | 🎨 **[PHYS0 Sprites Reference](docs/PHYS0-sprites.md)** | Terrain feature and resource sprite indices in `PHYS0.SS`. |
 | 🔍 **[VICEROY.EXE Disassembly Notes](docs/viceroy-disassembly-notes.md)** | 16-bit DOS disassembly notes and decompiled routine references. |
 | ⚠️ **[Codebase Inconsistencies](docs/codebase-inconsistencies.md)** | Known architectural tensions and technical debt audit. |
-|  **[Game Workflows & State Machines](docs/workflows.md)** | End-to-end lifecycle, colony simulation, turn loop, trade, and dialog workflows. |
+| 🔄 **[New Game Flow Plan](docs/workflows.md)** | State machine and component architecture for the multi-phase New Game setup wizard. |
+| 🪟 **[Display Scaling & Zoom Roadmap](docs/display-scaling-and-zoom-roadmap.md)** | Post-1.0 specification for centralized UI scale, smooth zoom, and windowed sub-screens. |
+| 🧩 **[Asset & Save Extension Roadmap](docs/asset-and-save-extension-roadmap.md)** | Post-1.0 specification for `*.EXT` asset overlays, `.SAV` extensions, and large maps. |
 
 For a complete overview and categorized index, see the **[Documentation Index](docs/README.md)**.
 

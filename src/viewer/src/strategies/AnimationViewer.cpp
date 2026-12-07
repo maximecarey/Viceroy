@@ -135,6 +135,9 @@ void AnimationViewer::view(const std::string& txtFilePath, ViewerContext& ctx) {
             }
         }
 
+        if (currentSeq >= sequences.size()) {
+            break;
+        }
         auto currentTime = std::chrono::steady_clock::now();
         const auto& seq = sequences[currentSeq];
         int frameDelay = seq.delay > 0 ? seq.delay : (1000 / DEFAULT_FPS);
@@ -143,9 +146,14 @@ void AnimationViewer::view(const std::string& txtFilePath, ViewerContext& ctx) {
         if (elapsed > frameDelay) {
             auto it = _spriteSheets.find(seq.series);
             if (it != _spriteSheets.end()) {
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                const SDL_Color black = ctx.getPaletteColor(0);
+                SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
                 SDL_RenderClear(renderer);
                 size_t frameCount = it->second->getSpriteCount();
+                if (frameCount == 0) {
+                    _lastFrameTime = currentTime;
+                    continue;
+                }
                 size_t spriteIdx = seq.frame;
                 if (seq.repeats > 0) {
                     spriteIdx += _currentFrame;

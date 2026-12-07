@@ -2,9 +2,11 @@
 #include "Screen.h"
 #include "MapViewportWidget.h"
 #include "colonize/Map.h"
+#include "rendering/EntityRenderer.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/TileRenderer.h"
 #include "game/FogOfWarSystem.h"
+#include "game/NativeSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -322,17 +324,21 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
         }
     }
 
-    std::array<uint8_t, kWindowCells> villageGrid{};
+    const int humanNation = _gameState->getHumanPlayerIndex();
+    std::array<int8_t, kWindowCells> villageGrid;
+    villageGrid.fill(-1);
     for (const auto& tr : _gameState->getTribes()) {
-        if (tr.x < mapWidth && tr.y < mapHeight) {
+        if (tr.population > 0 && tr.x < mapWidth && tr.y < mapHeight) {
             const int px = static_cast<int>(tr.x) - _miniScrollX;
             const int py = static_cast<int>(tr.y) - _miniScrollY;
             if (px >= 0 && px < kInteriorWidth && py >= 0 && py < kInteriorHeight) {
-                villageGrid[static_cast<size_t>(py * kInteriorWidth + px)] = 1;
+                villageGrid[static_cast<size_t>(py * kInteriorWidth + px)] =
+                    static_cast<int8_t>(NativeSystem::getNormalizedNation(tr.nation));
             }
         }
     }
 
+    constexpr int8_t kForeignPrivateerMarker = -2;
     std::array<int8_t, kWindowCells> unitGrid;
     unitGrid.fill(-1);
     for (const auto& u : _gameState->getUnits()) {
@@ -340,7 +346,11 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
             const int px = static_cast<int>(u.x) - _miniScrollX;
             const int py = static_cast<int>(u.y) - _miniScrollY;
             if (px >= 0 && px < kInteriorWidth && py >= 0 && py < kInteriorHeight) {
-                unitGrid[static_cast<size_t>(py * kInteriorWidth + px)] = static_cast<int8_t>(u.owner);
+                const bool isForeignPrivateer =
+                    (u.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
+                    (humanNation < 0 || static_cast<int>(u.owner) != humanNation);
+                unitGrid[static_cast<size_t>(py * kInteriorWidth + px)] =
+                    isForeignPrivateer ? kForeignPrivateerMarker : static_cast<int8_t>(u.owner);
             }
         }
     }
@@ -355,7 +365,7 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
     };
 
     const SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
-    const SDL_Color whiteVillageCol = _screen.getColor(PaletteIndex::White);
+    const SDL_Color privateerCol = _screen.getColor(PaletteIndex::BrownSelection);
 
     // 4. Populate pixel buffer for the 56x39 visible mini-map window
     for (int py = 0; py < kInteriorHeight; ++py) {
@@ -365,8 +375,9 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
 
             SDL_Color color;
             if (tileX >= 0 && tileX < mapWidth && tileY >= 0 && tileY < mapHeight) {
-                const int humanNation = _gameState->getHumanPlayerIndex();
-                const bool isVisible = (humanNation < 0) || FogOfWarSystem::isTileVisible(*_gameState, humanNation, tileX, tileY);
+                const bool isVisible = viewport.isShowingHiddenTerrain() ||
+                                       (humanNation < 0) ||
+                                       FogOfWarSystem::isTileVisible(*_gameState, humanNation, tileX, tileY);
 
                 if (!isVisible) {
                     color = blackCol;
@@ -378,14 +389,24 @@ void MiniMapWidget::renderAt(SDL_Renderer* renderer, int outerScreenX, int outer
                         const int nation = colonyGrid[winIdx] & 0x03;
                         color = nationColors[nation];
                     }
-                    // Priority 2: Indian Villages
-                    else if (villageGrid[winIdx] != 0) {
-                        color = whiteVillageCol; // White village dot (Palette index 15)
+                    // Priority 2: Indian Villages (tribal colors)
+                    else if (villageGrid[winIdx] >= 0) {
+                        const uint8_t tribeColorIdx = EntityRenderer::resolveTribeColorIndex(
+                            villageGrid[winIdx], _gameState->getGameData());
+                        color = _screen.getColor(tribeColorIdx);
                     }
                     // Priority 3: Active / Standing Units
-                    else if (unitGrid[winIdx] >= 0) {
-                        const int nation = unitGrid[winIdx] & 0x03;
-                        color = nationColors[nation];
+                    else if (unitGrid[winIdx] != -1) {
+                        if (unitGrid[winIdx] == kForeignPrivateerMarker) {
+                            color = privateerCol;
+                        } else if (unitGrid[winIdx] >= 4) {
+                            const uint8_t tribeColorIdx = EntityRenderer::resolveTribeColorIndex(
+                                (unitGrid[winIdx] - 4) & 0x07, _gameState->getGameData());
+                            color = _screen.getColor(tribeColorIdx);
+                        } else {
+                            const int nation = unitGrid[winIdx] & 0x03;
+                            color = nationColors[nation];
+                        }
                     }
                     // Priority 4: Base Terrain & Features
                     else {

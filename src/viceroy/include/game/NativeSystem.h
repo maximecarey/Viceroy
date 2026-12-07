@@ -235,9 +235,10 @@ public:
     static void updateAlarmTurn(GameState& state, const Colonize::GameData& gameData);
 
     /**
-     * Pocahontas Founding Father trait: Resets all tensions to Content and clears alarm.
+     * Pocahontas Founding Father trait: Resets tensions to Content and clears alarm.
+     * If nationIdx is in [0, 3], only clears relations/alarm toward that nation.
      */
-    static void applyPocahontas(GameState& state);
+    static void applyPocahontas(GameState& state, int nationIdx = -1);
 
     // =========================================================================
     // 3. Village Entry Contextual Actions (NAMES.TXT @ACTIONS)
@@ -307,7 +308,8 @@ public:
         GameState& state,
         const Colonize::GameData& gameData,
         std::vector<int>& outNewConverts,
-        std::vector<int>& outLostFaithConverts
+        std::vector<int>& outLostFaithConverts,
+        std::vector<uint8_t>* outLostFaithOwners = nullptr
     );
 
     /**

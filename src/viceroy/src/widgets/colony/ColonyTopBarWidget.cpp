@@ -2,6 +2,7 @@
 #include "screens/ColonyScreen.h"
 #include "GameState.h"
 #include "PaletteConstants.h"
+#include "rendering/LabelManager.h"
 
 namespace Viceroy {
 
@@ -15,11 +16,17 @@ void ColonyTopBarWidget::render(SDL_Renderer* /*renderer*/, const Colonize::Colo
 
     const SDL_Color greenCol = _screen.getColor(PaletteIndex::TextGreen);
 
-    // Season and Year from GameState
-    std::string seasonStr = "Spring";
+    // Season and Year from GameState & GameData (@SEASONS)
+    const size_t seasonIdx = (_screen._gameState && _screen._gameState->isAutumn()) ? 1u : 0u;
+    std::string seasonStr = (seasonIdx == 1u) ? "Autumn" : "Spring";
+    if (const auto gd = _screen.getGameData()) {
+        const auto& seasons = gd->getSeasons();
+        if (seasonIdx < seasons.size() && !seasons[seasonIdx].empty()) {
+            seasonStr = seasons[seasonIdx];
+        }
+    }
     int year = 1531;
     if (_screen._gameState) {
-        seasonStr = _screen._gameState->isAutumn() ? "Autumn" : "Spring";
         year = _screen._gameState->getYear();
     }
 
@@ -27,7 +34,15 @@ void ColonyTopBarWidget::render(SDL_Renderer* /*renderer*/, const Colonize::Colo
     if (humanNation < 0) humanNation = colony.nation;
     uint32_t gold = _screen._gameState ? _screen._gameState->getGold(static_cast<Colonize::Nation>(humanNation)) : 0;
 
-    std::string title = std::string(colony.name) + ".  " + seasonStr + ", " + std::to_string(year) + ".  Gold: " + std::to_string(gold) + "$";
+    std::string goldLabel = "Gold:";
+    if (const auto lm = _screen.getLabelManager()) {
+        const std::string lbl = lm->getLabel("CTITLE", 1);
+        if (!lbl.empty()) {
+            goldLabel = lbl;
+        }
+    }
+
+    std::string title = std::string(colony.name) + ".  " + seasonStr + ", " + std::to_string(year) + ".  " + goldLabel + " " + std::to_string(gold) + "$";
     int titleW = _screen.measureText(title, FontType::Tiny);
     int startX = 160 - titleW / 2;
     int startY = 1;

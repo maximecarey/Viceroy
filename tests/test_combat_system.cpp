@@ -660,9 +660,9 @@ void testCoastalFortBombardment() {
     assert(result.stringTokens[3] == "Merchantman");
   }
 
-  // Fortress upgrade (stockade = 3) with garrisoned Artillery bonus (+6 per
+  // Fortress upgrade (stockade = 7 cumulative bitmask) with garrisoned Artillery bonus (+6 per
   // artillery)
-  state.getColonies()[0].buildings.stockade = 3;
+  state.getColonies()[0].buildings.stockade = 7;
   Colonize::UnitData art{};
   art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
   art.owner = 0; // English
@@ -1295,7 +1295,7 @@ void testCombatTokensAndDrydockRouting() {
   CombatOdds oddsArt = CombatSystem::calculateCombatOdds(state, gameData, 0, 1, 0, -1);
   bool foundArtVsNatives = false;
   for (const auto& m : oddsArt.defenseModifiers) {
-    if (m.label == "Artillery vs Natives" && m.percent == 75) {
+    if (m.label == "Artillery Vs. Raid" && m.percent == 75) {
       foundArtVsNatives = true;
     }
   }
@@ -1417,6 +1417,95 @@ void testCombatTokensAndDrydockRouting() {
   std::cout << "[PASS] testCombatTokensAndDrydockRouting\n";
 }
 
+void testMultiHoldSeizureAndFatigueThreshold() {
+  GameState state;
+  setupNations(state);
+  Colonize::GameData gameData = loadTestData();
+
+  // Paint ocean for naval combat and land for Dragoon fatigue check
+  for (int y = 8; y <= 14; ++y) {
+    for (int x = 8; x <= 14; ++x) {
+      Colonize::MapTile sea{};
+      sea.full = Colonize::TerrainFeature::Sea | 1;
+      state.setTile(0, x, y, sea);
+    }
+  }
+  Colonize::MapTile plains{};
+  plains.full = 2;
+  state.setTile(0, 20, 20, plains);
+  state.setTile(0, 21, 20, plains);
+
+  // 1. Frigate defeats loaded Merchantman with 2 holds (Sugar + Tobacco) -> both seized
+  Colonize::UnitData frigate{};
+  frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+  frigate.owner = 0;
+  frigate.x = 10;
+  frigate.y = 10;
+  state.addUnit(frigate);
+
+  Colonize::UnitData merchant{};
+  merchant.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman);
+  merchant.owner = 1;
+  merchant.x = 11;
+  merchant.y = 10;
+  merchant.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Sugar));
+  merchant.cargoHold[0] = 40;
+  merchant.setCargoItem(1, static_cast<uint8_t>(Colonize::CargoType::Tobacco));
+  merchant.cargoHold[1] = 60;
+  merchant.holdsOccupied = 2;
+  state.addUnit(merchant);
+
+  CombatOdds navalOdds = CombatSystem::calculateCombatOdds(state, gameData, 0, 1);
+  CombatResult navalRes = CombatSystem::resolveCombat(state, gameData, navalOdds, true);
+  assert(navalRes.attackerWon);
+  assert(state.getUnit(0)->holdsOccupied == 2);
+  int seizedSugar = 0, seizedTobacco = 0;
+  for (int h = 0; h < 2; ++h) {
+    if (state.getUnit(0)->getCargoItem(h) == static_cast<uint8_t>(Colonize::CargoType::Sugar)) {
+      seizedSugar += state.getUnit(0)->cargoHold[h];
+    } else if (state.getUnit(0)->getCargoItem(h) == static_cast<uint8_t>(Colonize::CargoType::Tobacco)) {
+      seizedTobacco += state.getUnit(0)->cargoHold[h];
+    }
+  }
+  assert(seizedSugar == 40 && seizedTobacco == 60);
+
+  // 2. Fatigue modifier: only when remaining sub-points < 3 (< 1 MP)
+  state.getUnits().clear();
+  Colonize::UnitData dragoon{};
+  dragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon); // 4 MP = 12 sub-points
+  dragoon.owner = 0;
+  dragoon.x = 20;
+  dragoon.y = 20;
+  dragoon.moves = 3; // 9 sub-points left (>= 3): NO fatigue
+  state.addUnit(dragoon);
+
+  Colonize::UnitData def{};
+  def.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  def.owner = 1;
+  def.x = 21;
+  def.y = 20;
+  state.addUnit(def);
+
+  auto hasFatigueMod = [](const CombatOdds& odds) {
+    for (const auto& m : odds.attackModifiers) {
+      if (m.label.find("Fatigue") != std::string::npos ||
+          m.label.find("Movement") != std::string::npos) {
+        return m.percent < 0;
+      }
+    }
+    return false;
+  };
+  CombatOdds oddsRested = CombatSystem::calculateCombatOdds(state, gameData, 0, 1);
+  assert(!hasFatigueMod(oddsRested));
+
+  state.getUnits()[0].moves = 10; // 2 sub-points left (< 3): fatigued
+  CombatOdds oddsTired = CombatSystem::calculateCombatOdds(state, gameData, 0, 1);
+  assert(hasFatigueMod(oddsTired));
+  assert(oddsTired.effectiveAttack < oddsRested.effectiveAttack);
+
+  std::cout << "[PASS] testMultiHoldSeizureAndFatigueThreshold\n";
+}
+
 int main() {
   std::cout << "Running Viceroy Epic 6 Combat System Tests...\n";
   testCombatBaseStrengthAndModifiers();
@@ -1434,6 +1523,7 @@ int main() {
   testCombatSoundEffects();
   testTurnSystemMercenaryOffer();
   testCombatTokensAndDrydockRouting();
+  testMultiHoldSeizureAndFatigueThreshold();
   std::cout << "All Epic 6 Combat System Tests PASSED successfully!\n";
   return 0;
 }

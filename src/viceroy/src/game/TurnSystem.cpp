@@ -72,6 +72,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
     // 1. Process colony turn production, growth, starvation, spoilage, and construction
     auto& colonies = state.getColonies();
+    std::vector<int> vanishedColonyIndices;
     for (size_t cIdx = 0; cIdx < colonies.size(); ++cIdx) {
         auto& col = colonies[cIdx];
         const bool isHumanColony = (humanNation >= 0 && col.nation == static_cast<uint8_t>(humanNation));
@@ -79,9 +80,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
         // Pre-turn SoL and Tory tracking (DOS 0x2DA80)
         const int diffIdx = std::clamp(static_cast<int>(state.getDifficulty()), 0, 4);
         const int toryThreshold = 10 - diffIdx;
-        uint32_t rebelsPre = col.rebelDividend;
-        uint32_t divisorPre = col.rebelDivisor;
-        int solPctPre = (divisorPre > 0) ? static_cast<int>(rebelsPre * 100 / divisorPre) : 0;
+        int solPctPre = Colony::getSonsOfLibertyPercent(col, state);
         const bool hadSol100 = ((col.statusFlags & Colony::kColonyFlagSol100) != 0) || (solPctPre >= 100);
         const bool hadSol50 = ((col.statusFlags & Colony::kColonyFlagSol50) != 0) || (solPctPre >= 50);
         const bool wasInefficient = (col.statusFlags & Colony::kColonyFlagToryInefficient) != 0;
@@ -150,10 +149,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
 
         // Post-turn SoL and Tory tracking (DOS 0x2DA80..0x2DC55)
-        uint32_t rebelsPost = col.rebelDividend;
-        uint32_t divisorPost = col.rebelDivisor;
-        int solPctPost = (divisorPost > 0) ? static_cast<int>(rebelsPost * 100 / divisorPost) : 0;
-        int toriesPost = (static_cast<int>(col.population) * (100 - solPctPost)) / 100;
+        int solPctPost = Colony::getSonsOfLibertyPercent(col, state);
+        int toriesPost = std::max(0, (static_cast<int>(col.population) * (100 - solPctPost) + 50) / 100);
         bool isInefficientPost = (toriesPost >= toryThreshold);
 
         bool majorityChanged = false;
@@ -384,6 +381,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             std::string projName = Colony::getProjectName(prodIdx, &gameData);
                             if (prodIdx < 42) {
                                 Colony::applyBuildingUpgrade(col.buildings, prodIdx);
+                                col.warehouseLevel = static_cast<uint8_t>(
+                                    Colony::getBuildingTier(col.buildings.warehouse));
                             } else {
                                 Colonize::UnitData unit{};
                                 unit.x = col.x;
@@ -530,6 +529,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 unit.moves = 0;
                 unit.order = 0;
                 unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+                unit.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+                unit.homeSettlementIdx = -1;
                 int newUnitIdx = state.addUnit(unit);
 
                 if (isHumanColony && newUnitIdx >= 0) {
@@ -544,10 +545,30 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     result.alerts.push_back(alert);
                 }
             }
-        } else if (col.stock[foodIdx] < 0) {
+        } else if (static_cast<int>(prevStock[foodIdx]) + deltas[foodIdx] < 0) {
             col.stock[foodIdx] = 0;
             if (col.population > 1) {
+                const int removedIdx = static_cast<int>(col.population) - 1;
                 col.population--;
+                if (removedIdx >= 0 && removedIdx < 32) {
+                    col.occupation[removedIdx] = 255;
+                    col.profession[removedIdx] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+                }
+                for (int t = 0; t < 8; ++t) {
+                    if (col.tiles[t] == removedIdx) {
+                        col.tiles[t] = -1;
+                    }
+                }
+                for (int s = 0; s < 3; ++s) {
+                    if (col.schoolSlots[s].teacherIdx == removedIdx) {
+                        col.schoolSlots[s].teacherIdx = 255;
+                        col.schoolSlots[s].turnsWorked = 0;
+                    }
+                    if (col.schoolSlots[s].studentIdx == removedIdx) {
+                        col.schoolSlots[s].studentIdx = 255;
+                        col.schoolSlots[s].turnsWorked = 0;
+                    }
+                }
                 if (isHumanColony && state.isReportFoodShortagesEnabled()) {
                     TurnAlert alert;
                     alert.kind = TurnAlertKind::ColonyStarvation;
@@ -564,11 +585,13 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     alert.kind = TurnAlertKind::ColonyVanished;
                     alert.dialogName = "VANISH";
                     alert.placeholderString0 = std::string(col.name);
-                    alert.colonyIndex = static_cast<int>(cIdx);
+                    alert.colonyIndex = -1;
                     alert.tileX = col.x;
                     alert.tileY = col.y;
                     result.alerts.push_back(alert);
                 }
+                vanishedColonyIndices.push_back(static_cast<int>(cIdx));
+                continue;
             }
         } else if (col.stock[foodIdx] <= 6 && deltas[foodIdx] < 0 &&
                    isHumanColony && state.isReportFoodShortagesEnabled()) {
@@ -722,6 +745,20 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     alert.dialogName = "CARGOREADY0";
                 }
                 result.alerts.push_back(alert);
+            }
+        }
+    }
+
+    // Remove any vanished colonies (population <= 1 starved) in reverse index order
+    for (auto it = vanishedColonyIndices.rbegin(); it != vanishedColonyIndices.rend(); ++it) {
+        const int vIdx = *it;
+        TradeRouteSystem::onColonyRemoved(state, vIdx);
+        state.removeColony(vIdx);
+        for (auto& alert : result.alerts) {
+            if (alert.colonyIndex == vIdx) {
+                alert.colonyIndex = -1;
+            } else if (alert.colonyIndex > vIdx) {
+                --alert.colonyIndex;
             }
         }
     }
@@ -972,12 +1009,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             state.setRecruit(nation, 2, newCandidate);
         }
 
-        // Thomas Paine: Generates national Liberty Bells equal to current tax rate each turn
-        if (state.hasFoundingFather(static_cast<uint8_t>(nation), Colonize::FoundingFatherId::ThomasPaine)) {
-            uint16_t taxBells = state.getTaxRate(nation);
-            state.setLibertyBellsTotal(nation, state.getLibertyBellsTotal(nation) + taxBells);
-            state.setLibertyBellsLastTurn(nation, state.getLibertyBellsLastTurn(nation) + taxBells);
-        }
+        // Thomas Paine's +(taxRate)% Liberty Bell bonus is applied per colony in Colony::calculateBellProduction.
 
         // Continental Congress & Founding Father Election checks (Epic 4)
         if (CongressSystem::isElectionThresholdReached(state, nation)) {
@@ -1060,13 +1092,21 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     state.setInterventionBellsThreshold(threshold);
                 }
 
-                // Advisory notification in the turn following declaration
-                if (!state.isInterventionConsidered()) {
+                const int storedAlly = state.getHeader().interventionAllyNation;
+                const int allyIdx = (storedAlly >= 0 && storedAlly < Colonize::NUM_NATIONS && storedAlly != humanNation)
+                    ? storedAlly
+                    : ((humanNation == 1) ? 2 : 1);
+                const auto* allyCountry = gameData.getCountryByIndex(allyIdx);
+                const std::string allyName = allyCountry ? allyCountry->name : state.getPlayer(allyIdx).country;
+                const std::string allyNat = allyCountry ? allyCountry->nationality : allyName;
+
+                // Advisory notification when post-declaration bells reach 75% of threshold
+                if (!state.isInterventionConsidered() && totalPostBells >= (threshold * 3) / 4) {
                     state.setInterventionConsidered(true);
                     TurnAlert alert;
                     alert.kind = TurnAlertKind::InterventionConsidered;
                     alert.dialogName = "CONSIDER";
-                    alert.placeholderString0 = "France";
+                    alert.placeholderString0 = allyName;
                     alert.placeholderNumber0 = (totalPostBells < threshold) ? (threshold - totalPostBells) : 0;
                     result.alerts.push_back(alert);
                 }
@@ -1074,35 +1114,76 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 if (totalPostBells >= threshold) {
                     state.setForeignInterventionOccurred(true);
 
-                    // Find largest friendly coastal port colony
+                    // Find largest friendly coastal port colony (fall back to any friendly colony only for land troops)
                     int bestPortIdx = -1;
-                    int maxPop = -1;
+                    int maxPortPop = -1;
+                    int bestAnyIdx = -1;
+                    int maxAnyPop = -1;
                     for (size_t c = 0; c < state.getColonies().size(); ++c) {
                         const auto& col = state.getColonies()[c];
-                        if (col.nation == humanNation && col.population > maxPop) {
-                            maxPop = col.population;
-                            bestPortIdx = static_cast<int>(c);
+                        if (col.nation == humanNation) {
+                            if (col.population > maxAnyPop) {
+                                maxAnyPop = col.population;
+                                bestAnyIdx = static_cast<int>(c);
+                            }
+                            if (Colony::isCoastal(col, state) && col.population > maxPortPop) {
+                                maxPortPop = col.population;
+                                bestPortIdx = static_cast<int>(c);
+                            }
                         }
+                    }
+                    if (bestPortIdx < 0) {
+                        bestPortIdx = bestAnyIdx;
                     }
 
                     std::string portName = "Colony";
                     int spawnX = 10, spawnY = 10;
+                    int seaSpawnX = -1, seaSpawnY = -1;
                     if (bestPortIdx >= 0) {
                         const auto& portCol = state.getColonies()[bestPortIdx];
                         portName = portCol.name;
                         spawnX = portCol.x;
                         spawnY = portCol.y;
+                        if (Colony::isCoastal(portCol, state)) {
+                            seaSpawnX = spawnX;
+                            seaSpawnY = spawnY;
+                        }
+                    }
+                    if (seaSpawnX < 0) {
+                        for (int y = 0; y < state.getMapHeight() && seaSpawnX < 0; ++y) {
+                            for (int x = 0; x < state.getMapWidth(); ++x) {
+                                if (MovementSystem::isWaterTile(state, x, y)) {
+                                    seaSpawnX = x;
+                                    seaSpawnY = y;
+                                    break;
+                                }
+                            }
+                        }
+                        if (seaSpawnX < 0) {
+                            seaSpawnX = spawnX;
+                            seaSpawnY = spawnY;
+                        }
+                    }
+
+                    std::string friendLeader = allyNat;
+                    if (const auto* friendEntry = gameData.getGameEntry("FRIEND")) {
+                        if (allyIdx >= 0 && allyIdx < static_cast<int>(friendEntry->lines.size())) {
+                            const std::string line = friendEntry->lines[allyIdx].getPlainText();
+                            if (!line.empty()) {
+                                friendLeader = line;
+                            }
+                        }
                     }
 
                     // Alert 1: @INTERVENTION
                     TurnAlert alertIntervene;
                     alertIntervene.kind = TurnAlertKind::ForeignIntervention;
                     alertIntervene.dialogName = "INTERVENTION";
-                    alertIntervene.placeholderString0 = "France";
+                    alertIntervene.placeholderString0 = allyName;
                     alertIntervene.placeholderString1 = state.getPlayer(humanNation).country;
-                    alertIntervene.placeholderString2 = "French General Lafayette";
+                    alertIntervene.placeholderString2 = friendLeader;
                     alertIntervene.placeholderString3 = portName;
-                    alertIntervene.placeholderString4 = "French";
+                    alertIntervene.placeholderString4 = allyNat;
                     result.alerts.push_back(alertIntervene);
 
                     // Alert 2: @INTERVENE
@@ -1110,7 +1191,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     alertArrival.kind = TurnAlertKind::InterventionForceArrived;
                     alertArrival.dialogName = "INTERVENE";
                     alertArrival.placeholderString0 = portName;
-                    alertArrival.placeholderString1 = "French";
+                    alertArrival.placeholderString1 = allyNat;
                     result.alerts.push_back(alertArrival);
 
                     // Donate 2 Men-O'-War warships + 2 Continental Army + 2 Continental Cavalry
@@ -1118,8 +1199,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         Colonize::UnitData mow{};
                         mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
                         mow.owner = humanNation;
-                        mow.x = spawnX;
-                        mow.y = spawnY;
+                        mow.x = seaSpawnX;
+                        mow.y = seaSpawnY;
                         state.addUnit(mow);
                     }
                     for (int c = 0; c < 2; ++c) {
@@ -1169,15 +1250,26 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
 
             if (refPoolTotal > 0 && (refUnitsOnMap == 0 || (state.getTurn() % 3 == 0))) {
-                // Find a coastal rebel colony to target
+                // Find a coastal rebel colony to target (fall back to any rebel colony if none coastal)
                 int targetColonyIdx = -1;
-                int maxPop = -1;
+                int maxPortPop = -1;
+                int bestAnyIdx = -1;
+                int maxAnyPop = -1;
                 for (size_t c = 0; c < state.getColonies().size(); ++c) {
                     const auto& col = state.getColonies()[c];
-                    if (col.nation == humanNation && col.population > maxPop) {
-                        maxPop = col.population;
-                        targetColonyIdx = static_cast<int>(c);
+                    if (col.nation == humanNation) {
+                        if (col.population > maxAnyPop) {
+                            maxAnyPop = col.population;
+                            bestAnyIdx = static_cast<int>(c);
+                        }
+                        if (Colony::isCoastal(col, state) && col.population > maxPortPop) {
+                            maxPortPop = col.population;
+                            targetColonyIdx = static_cast<int>(c);
+                        }
                     }
+                }
+                if (targetColonyIdx < 0) {
+                    targetColonyIdx = bestAnyIdx;
                 }
 
                 if (targetColonyIdx >= 0) {
@@ -1198,7 +1290,17 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         }
                     }
 
-                    if (waterX < 0) { waterX = targetCol.x; waterY = targetCol.y; }
+                    if (waterX < 0) {
+                        for (int y = 0; y < state.getMapHeight() && waterX < 0; ++y) {
+                            for (int x = 0; x < state.getMapWidth(); ++x) {
+                                if (MovementSystem::isWaterTile(state, x, y)) {
+                                    waterX = x; waterY = y;
+                                    break;
+                                }
+                            }
+                        }
+                        if (waterX < 0) { waterX = targetCol.x; waterY = targetCol.y; }
+                    }
                     if (landX < 0) { landX = targetCol.x; landY = targetCol.y; }
 
                     int landRegulars = std::min(4, static_cast<int>(state.getExpeditionaryForce(0)));
@@ -1274,7 +1376,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
             for (auto& col : state.getColonies()) {
                 if (col.nation == humanNation && col.population >= 3) {
-                    const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+                    const int solPct = Colony::getSonsOfLibertyPercent(col, state);
                     if (solPct <= 70 && (state.getTurn() % 5 == 1)) {
                         int toryUnits = std::max(1, (col.population * (100 - solPct)) / 100);
                         toryUnits = std::min(toryUnits, 3);
@@ -1389,7 +1491,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
             // Warnings before defeat
             else {
-                if (humanControlledPorts == 1 && totalHumanColonies > 1) {
+                if (humanControlledPorts == 1 && totalHumanColonies > 1 && enemyControlledColonies > 0) {
                     TurnAlert alert;
                     alert.kind = TurnAlertKind::RevolutionWarningPorts;
                     alert.dialogName = "WARN1";
@@ -1414,19 +1516,19 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     result.alerts.push_back(alert);
                 }
 
-                // Victory Condition: Control all colonies AND all REF units eliminated
+                // Victory Condition: Control all colonies AND all REF ground units eliminated
                 int remainingRefUnits = 0;
                 for (const auto& u : state.getUnits()) {
                     if (u.type != 0xFF) {
                         if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
                             u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
-                            ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-                              u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.royalFlags != 0)) {
+                            (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) && u.royalFlags != 0)) {
                             remainingRefUnits++;
                         }
                     }
                 }
                 for (int t = 0; t < 4; ++t) {
+                    if (t == 2) continue; // Man-O'-War naval units do not block ground victory
                     remainingRefUnits += state.getExpeditionaryForce(t);
                 }
 
@@ -1668,8 +1770,15 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
         // Exact DOS @KINGFRIGATE trigger (0x2F176..0x2F239):
         // Every 8 turns when pre-revolution player has colonies, 0 warships, and enemy Privateers/>3 warships roam
+        bool hasHumanColony = false;
+        for (const auto& col : state.getColonies()) {
+            if (col.nation == static_cast<uint8_t>(humanNation)) {
+                hasHumanColony = true;
+                break;
+            }
+        }
         if (state.getTurn() > 0 && (state.getTurn() % 8 == 0) &&
-            !state.getColonies().empty() && state.canCreateUnit()) {
+            hasHumanColony && state.canCreateUnit()) {
             bool hasHumanWarship = false;
             bool hasEnemyPrivateer = false;
             int enemyWarships = 0;
@@ -1740,13 +1849,23 @@ TurnExecutionResult TurnSystem::advanceTurn(
     // 4.7. Native American Missions, Convert Generation & Loss of Faith (Epic 5)
     std::vector<int> newConverts;
     std::vector<int> lostFaithConverts;
-    NativeSystem::processMissionConvertsTurn(state, gameData, newConverts, lostFaithConverts);
+    std::vector<uint8_t> lostFaithOwners;
+    NativeSystem::processMissionConvertsTurn(state, gameData, newConverts, lostFaithConverts, &lostFaithOwners);
 
-    if (!lostFaithConverts.empty() && humanNation >= 0) {
-        TurnAlert alert;
-        alert.kind = TurnAlertKind::ConvertsLostFaith;
-        alert.dialogName = "DEADCONVERTS";
-        result.alerts.push_back(alert);
+    if (humanNation >= 0) {
+        bool humanLostConvert = false;
+        for (uint8_t owner : lostFaithOwners) {
+            if (owner == static_cast<uint8_t>(humanNation)) {
+                humanLostConvert = true;
+                break;
+            }
+        }
+        if (humanLostConvert) {
+            TurnAlert alert;
+            alert.kind = TurnAlertKind::ConvertsLostFaith;
+            alert.dialogName = "DEADCONVERTS";
+            result.alerts.push_back(alert);
+        }
     }
 
     // 4.8. Pre-Revolution Total Elimination (@LOSENOCOLONIES, DOS 0x2F2CF)

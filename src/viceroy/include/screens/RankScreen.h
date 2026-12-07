@@ -34,6 +34,7 @@ private:
     std::string _countryName;
     std::string _leaderName;
     std::function<void()> _onDismiss;
+    bool _dismissed = false;
 };
 
 } // namespace Viceroy

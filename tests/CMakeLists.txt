@@ -5,9 +5,7 @@ add_executable(colonize_tests
 
 target_link_libraries(colonize_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(colonize_tests
@@ -31,9 +29,7 @@ add_executable(movement_tests
 
 target_link_libraries(movement_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(movement_tests
@@ -57,9 +53,7 @@ add_executable(turn_tests
 
 target_link_libraries(turn_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(turn_tests
@@ -84,9 +78,7 @@ add_executable(colony_founding_tests
 
 target_link_libraries(colony_founding_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(colony_founding_tests
@@ -111,9 +103,7 @@ add_executable(congress_tests
 
 target_link_libraries(congress_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(congress_tests
@@ -138,9 +128,7 @@ add_executable(labor_adviser_tests
 
 target_link_libraries(labor_adviser_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(labor_adviser_tests
@@ -165,9 +153,7 @@ add_executable(native_tests
 
 target_link_libraries(native_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(native_tests
@@ -192,9 +178,7 @@ add_executable(combat_tests
 
 target_link_libraries(combat_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(combat_tests
@@ -219,9 +203,7 @@ add_executable(revolution_tests
 
 target_link_libraries(revolution_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(revolution_tests
@@ -246,9 +228,7 @@ add_executable(reports_tests
 
 target_link_libraries(reports_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(reports_tests
@@ -273,9 +253,7 @@ add_executable(trade_route_tests
 
 target_link_libraries(trade_route_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(trade_route_tests
@@ -300,9 +278,7 @@ add_executable(ai_tests
 
 target_link_libraries(ai_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(ai_tests
@@ -328,9 +304,7 @@ add_executable(new_game_setup_tests
 
 target_link_libraries(new_game_setup_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(new_game_setup_tests
@@ -355,9 +329,7 @@ add_executable(map_generator_tests
 
 target_link_libraries(map_generator_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(map_generator_tests
@@ -383,9 +355,7 @@ add_executable(epic12_tests
 
 target_link_libraries(epic12_tests
     PRIVATE
-        colonize
         viceroy_lib
-        sdlutil
 )
 
 target_include_directories(epic12_tests

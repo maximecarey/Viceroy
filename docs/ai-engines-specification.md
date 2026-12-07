@@ -195,17 +195,16 @@ flowchart TD
 
 ## 3. European AI Engine (`OVL 13`, `OVL 14`, `OVL 15`, `OVL 03`, `OVL 04`, `OVL 06`)
 
-### 3.1 `EUR_AI_TURN` 5-Stage Pipeline (`OVL13:6d16`)
+### 3.1 `EUR_AI_TURN` 5-Stage Pipeline (`OVL13:6d16` & `ClassicEuropeanController`)
 
-Each AI-controlled European nation runs this exact 5-stage sequence:
-1. **Stage 1 — Europe Economy & Fleet Logistics (`OVL13:5c8c`):** Collect royal subsidy, procure warships/transports/artillery, recruit & arm units in Europe, sell imported cargo, and dispatch Europe ships westward.
-2. **Stage 2 — Colonial Interior Management (`OVL14:035e`):** Run the **AI Colony Governor** on every colony owned by the nation, track shortages (Food, Lumber, Tools, Trade), and record export colonies into the Top-16 Pickup Queue.
-3. **Stage 3 — Continental Congress Nomination:** When `nextFoundingFather == -1`, automatically nominate the highest-weighted eligible Founding Father for the current century (`weight1500` / `weight1600` / `weight1700` modified by leader traits).
-4. **Stage 4 — Strategic Goal Blackboard & Unit Assignment (`OVL13:09de`) + Diplomacy:** Compute continent postures, populate the 64-slot Tactical Goal Queue (`AI_GOAL[64]`), match idle/mobile units to goals using `UnitTypeInfo` 8-bit AI flags, run AI-vs-AI diplomacy (`OVL15:13b0`) every 3 turns, and check AI Independence (`OVL03:1e64`).
-5. **Stage 5 — Two-Pass Unit Decision Engine (`OVL13:20e8`, phases `AI1..AI19`):**
+In original MS-DOS `OVL13:6d16`, each AI-controlled European nation runs: Logistics -> Governor -> Congress -> Blackboard/Diplomacy -> Unit Tactics. In Viceroy (`ClassicEuropeanController::executeNationTurn`), the C++ 5-stage sequence executes as:
+1. **Stage 1 — Colonial Interior Management (`governor_->governColony`, `OVL14:035e`):** Run the **AI Colony Governor** on every colony owned by the nation, track shortages (Food, Lumber, Tools, Trade), and record export colonies into the pickup queue.
+2. **Stage 2 — Continental Congress Nomination & Election (`evaluateFoundingFatherElection`):** When `nextFoundingFather == -1`, nominate the highest-weighted eligible Founding Father for the current century (`weight1500` / `weight1600` / `weight1700` modified by personality traits), and elect when threshold is reached.
+3. **Stage 3 — Europe Economy & Fleet Logistics (`logistics_->manageEuropeAndSubsidies`, `OVL13:5c8c`):** Collect royal subsidy, procure warships/transports/artillery, recruit & arm units in Europe (`passageCost = 80 + recruitCount * 20`, rotating `recruit[2]` with `FreeColonist`), sell imported cargo, and dispatch Europe ships westward.
+4. **Stage 4 — Strategic Blackboard, Goal Matching & 2-Pass Unit Decision Engine (`tactics_->executeContinentalTactics`, `OVL13:09de`, `AI1..AI19`):** Compute continent postures, populate `AIGoal` targets, execute the 2-pass unit loop with the `> 20` step runaway guard:
    - **Pass 0:** Heavy/logistics/transport units first (`UnitType::WagonTrain (12)`, `Treasure (10)`, `Artillery (11)`, and Ships `13..18`).
    - **Pass 1:** Land colonists, scouts, pioneers, missionaries, soldiers, dragoons, regulars, cavalry.
-   - **Per-Unit Loop Guard (`0x52fb8`):** Tracks steps per unit; if a single unit executes **$> 20$** consecutive movement/action steps without terminating its turn, force-skips (`skipUnit`) to guarantee loop termination.
+5. **Stage 5 — Turn Diplomacy Evaluation (`diplomacy_->evaluateTurnDiplomacy`, `OVL15`):** Evaluate bilateral AI-vs-AI diplomacy, border posture, and AI Independence checks (`OVL03:1e64`).
 
 ---
 
@@ -328,7 +327,7 @@ For every AI colony on each turn, the Governor executes three steps:
      - Equips **Dragoons (`4`)** (`50` Horses from European Stable reserve `europeHorsesReserve`, or purchased).
      - Equips **Pioneers (`2`)** (`100` Tools) when pioneer count $<$ total colonies.
      - Assigns **Missionaries (`3`)** every 7 turns after turn `50` when un-missioned tribes exist nearby.
-   - Replaces recruited dock slots via `ExplorationSystem::rollRecruitProfession`.
+   - Replaces recruited dock slot `recruit[2]` with `FreeColonist` in `ClassicEuropeLogistics` (classic DOS rolls `ExplorationSystem::rollRecruitProfession`).
 
 4. **Europe Cargo Unloading, Reserve Pool & Outbound Dispatch (`0x52a55..0x52c8e`):**
    - Ships arriving in Europe sell cash crops/processed goods at European market prices (`TradeRouteSystem::applyMarketVolumeDrift`), **except**:
@@ -363,6 +362,9 @@ Every active European AI unit executes phases `AI1` through `AI19` in sequence u
 | **`AI17`** (`0x20`) | **Overland Wagon Train Hauling** | `WagonTrain (12)` transfers inland colony surpluses to coastal port warehouses. |
 | **`AI18`** (`0x21`) | **High-Seas Return / Atlantic Crossing** | Ships filled to cargo capacity or marked for export sail to nearest `SeaLane` and invoke `MovementSystem::sendShipToEurope`. |
 | **`AI19`** (`0x22`) | **Idle / Holding Position** | Damaged units parked for repair (`L240`) or default idle standby state (`AIBlackboard.h`). |
+
+> [!NOTE]
+> **Implementation Note (`ClassicUnitTactics`):** Actively executes `AI1`–`AI6`, `AI8`–`AI9`, and `AI12`–`AI19` directly; `kOrderAI7` (Coastal Garrison), `kOrderAI10` (Troopship), and `kOrderAI11` (Colonist Ferrier) exist as blackboard order constants whose units are handled via the general garrison (`AI1`/`AI2`) and transport (`AI8`/`AI9`) routines. Similarly, Sections 2–5 include full MS-DOS `OVL12`–`OVL16` reference formulas alongside the core implemented `Viceroy::AI` strategies.
 ---
 
 ### 3.7 Royal Expeditionary Force (REF) & Tory / Intervention Mechanics (`OVL 06`, `OVL 13`)
@@ -462,7 +464,7 @@ stateDiagram-v2
    - Presents **`@SCOUTCOLONY`** (`%STRING0 = colonyName`, Advisor `MSS3.SS`) with 4 options:
      - **Option 0 (`Meet With Mayor`):** Blocked during War of Independence (`@NOMAYORSDURINGREV`, `MSS1.SS`). Otherwise opens European Diplomacy Audience (`initiateAudience`).
      - **Option 1 (`Infiltrate Colony`):** Computes capture threshold:
-       $$T_{\text{capture}} = (\text{fortLevel} + 6) \times \begin{cases} 1, & \text{if } \text{profession} == \text{SeasonedScout (23)} \\ 2, & \text{otherwise} \end{cases}$$
+       $$T_{\text{capture}} = (\text{fortLevel} + 6) \times \begin{cases} 1, & \text{if } \text{profession} == \text{SeasonedScout (22)} \\ 2, & \text{otherwise} \end{cases}$$
        Rolls $r = \text{rand}(1, 36)$:
        - **If $r \le T_{\text{capture}}$ (Captured):** Removes scout unit! Human loses scout and sees **`@LOSTOURSCOUTS`** (`%STRING0 = enemyNation`, `%STRING1 = colonyName`, `MSS3.SS`). Target AI (or defending human against AI scout) gains $50$ Horses into colony stock and sees **`@LOSTTHEIRSCOUTS`**.
        - **Else (Success):** Updates `ColonyData::seenPopulation[humanNation]` and `seenFortLevel[humanNation]`, reveals the $3\times 3$ Fog of War around the colony, consumes the scout's movement points (`moves = 255`), and clears `lastOutcomeDialog` without emitting a separate spy modal.

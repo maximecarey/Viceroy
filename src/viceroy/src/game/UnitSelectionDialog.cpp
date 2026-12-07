@@ -42,12 +42,15 @@ std::string formatTileUnitName(const Colonize::UnitData& unit, const Colonize::G
     }
 
     std::string unitType;
-    if (unit.type == 4) { // Dragoons
+    if (gameData && unit.type < gameData->getUnits().size()) {
+        const std::string& rawName = gameData->getUnits()[unit.type].name;
+        unitType = (unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon))
+            ? rawName
+            : singularizeTitle(rawName);
+    } else if (unit.type == 4) { // Dragoons
         unitType = "Dragoons";
     } else if (unit.type == 1) { // Soldier
         unitType = "Soldier";
-    } else if (gameData && unit.type < gameData->getUnits().size()) {
-        unitType = singularizeTitle(gameData->getUnits()[unit.type].name);
     } else {
         static const char* kFallbackUnitTypes[] = {
             "Colonist", "Soldier", "Pioneer", "Missionary", "Dragoons", "Scout",

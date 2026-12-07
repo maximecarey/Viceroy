@@ -41,6 +41,9 @@ constexpr uint8_t ButtonHighlight = 48;  // RGB(216, 236, 252) - Europe action b
 constexpr uint8_t CoinGold = 148;        // RGB(226, 194, 40) - Gold coin fill
 constexpr uint8_t CoinShadow = 150;      // RGB(165, 125, 28) - Gold coin shadow
 constexpr uint8_t TradeRouteBg = 34;     // RGB(112, 112, 112) - Edit Trade Route screen background
+constexpr uint8_t PrivateerDark = 44;    // RGB(36, 36, 36) - Dark gray badge for foreign Privateers
+constexpr uint8_t DarkSlateGray = 45;    // RGB(28, 28, 28) - Dark panel background
+constexpr uint8_t DeepCharcoal = 46;     // RGB(20, 20, 20) - Deep canvas card background
 
 // Mini-Map Widget Palette Indices
 constexpr uint8_t MiniMapBorder = 6;        // RGB(170, 85, 0) #aa5500 - Classic Brown Mini-Map border

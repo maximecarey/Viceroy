@@ -60,6 +60,7 @@ private:
     size_t _squiggleTotalFrames = 0;
     
     bool _isFullySigned = false;
+    bool _dismissed = false;
 };
 
 } // namespace Viceroy

@@ -52,8 +52,6 @@ add_executable(colony_verifier
 target_link_libraries(colony_verifier
     PRIVATE
         viceroy_lib
-        colonize
-        sdlutil
 )
 target_include_directories(colony_verifier
     PRIVATE

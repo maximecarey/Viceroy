@@ -46,12 +46,16 @@ struct CachedTextEntry {
 struct TextCacheKey {
     std::string text;
     uint32_t colorRGBA = 0;
+    uint32_t highlightRGBA = 0;
+    uint32_t shadowRGBA = 0;
     FontType fontType = FontType::Normal;
     int16_t scaleX100 = 0;
     int16_t scaleY100 = 0;
 
     bool operator==(const TextCacheKey& other) const {
         return colorRGBA == other.colorRGBA &&
+               highlightRGBA == other.highlightRGBA &&
+               shadowRGBA == other.shadowRGBA &&
                fontType == other.fontType &&
                scaleX100 == other.scaleX100 &&
                scaleY100 == other.scaleY100 &&
@@ -62,6 +66,8 @@ struct TextCacheKey {
 struct TextCacheKeyView {
     std::string_view text;
     uint32_t colorRGBA = 0;
+    uint32_t highlightRGBA = 0;
+    uint32_t shadowRGBA = 0;
     FontType fontType = FontType::Normal;
     int16_t scaleX100 = 0;
     int16_t scaleY100 = 0;
@@ -72,6 +78,8 @@ struct TextCacheKeyLess {
 
     bool operator()(const TextCacheKey& a, const TextCacheKey& b) const {
         if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.highlightRGBA != b.highlightRGBA) return a.highlightRGBA < b.highlightRGBA;
+        if (a.shadowRGBA != b.shadowRGBA) return a.shadowRGBA < b.shadowRGBA;
         if (a.fontType != b.fontType) return a.fontType < b.fontType;
         if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
         if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
@@ -80,6 +88,8 @@ struct TextCacheKeyLess {
 
     bool operator()(const TextCacheKey& a, const TextCacheKeyView& b) const {
         if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.highlightRGBA != b.highlightRGBA) return a.highlightRGBA < b.highlightRGBA;
+        if (a.shadowRGBA != b.shadowRGBA) return a.shadowRGBA < b.shadowRGBA;
         if (a.fontType != b.fontType) return a.fontType < b.fontType;
         if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
         if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
@@ -88,6 +98,8 @@ struct TextCacheKeyLess {
 
     bool operator()(const TextCacheKeyView& a, const TextCacheKey& b) const {
         if (a.colorRGBA != b.colorRGBA) return a.colorRGBA < b.colorRGBA;
+        if (a.highlightRGBA != b.highlightRGBA) return a.highlightRGBA < b.highlightRGBA;
+        if (a.shadowRGBA != b.shadowRGBA) return a.shadowRGBA < b.shadowRGBA;
         if (a.fontType != b.fontType) return a.fontType < b.fontType;
         if (a.scaleX100 != b.scaleX100) return a.scaleX100 < b.scaleX100;
         if (a.scaleY100 != b.scaleY100) return a.scaleY100 < b.scaleY100;
@@ -99,8 +111,8 @@ struct TextCacheKeyLess {
  * Global text rendering cache.
  * 
  * Pre-renders text strings into SDL textures and caches them by a composite
- * key of (text, color, fontType, scaleX, scaleY). Shared across all screens
- * via std::shared_ptr to avoid re-rasterizing identical text every frame.
+ * key of (text, color, highlightColor, shadowColor, fontType, scaleX, scaleY).
+ * Shared across all screens via std::shared_ptr to avoid re-rasterizing identical text every frame.
  * 
  * Must be invalidated on window resize since scale factors change.
  */
@@ -118,7 +130,9 @@ public:
      * @return Pointer to the cached entry, or nullptr on cache miss.
      */
     const CachedTextEntry* find(std::string_view text, SDL_Color color,
-                                FontType fontType, float scaleX, float scaleY) const;
+                                FontType fontType, float scaleX, float scaleY,
+                                SDL_Color highlightColor = SDL_Color{0, 0, 0, 0},
+                                SDL_Color shadowColor = SDL_Color{0, 0, 0, 0}) const;
     
     /**
      * Store a rendered text entry in the cache.
@@ -126,7 +140,9 @@ public:
      */
     void store(std::string_view text, SDL_Color color,
                FontType fontType, float scaleX, float scaleY,
-               CachedTextEntry entry);
+               CachedTextEntry entry,
+               SDL_Color highlightColor = SDL_Color{0, 0, 0, 0},
+               SDL_Color shadowColor = SDL_Color{0, 0, 0, 0});
     
     /**
      * Clear all cached entries. Call on window resize.

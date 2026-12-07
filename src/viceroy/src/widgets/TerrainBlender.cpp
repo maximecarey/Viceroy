@@ -131,7 +131,7 @@ int TerrainBlender::getAssignedLandTileIndex(uint8_t terrainByte, int tileY, int
     return std::clamp(baseTile, 0, 9);
 }
 
-int TerrainBlender::getNeighborBlendTerrainType(const GameState& gameState, int fromTileX, int fromTileY,
+int TerrainBlender::getNeighborBlendTerrainType(const GameState& gameState, int /*fromTileX*/, int /*fromTileY*/,
                                                int neighborTileX, int neighborTileY, int centerType) {
     auto getTerrainByte = [&gameState](int x, int y) -> uint8_t {
         if (x < 0 || x >= gameState.getMapWidth() || y < 0 || y >= gameState.getMapHeight()) {
@@ -457,7 +457,7 @@ void TerrainBlender::renderShorelinesToMaster(SDL_Renderer* renderer, AssetManag
 
         const uint64_t key = (static_cast<uint64_t>(spriteIndex) << 32) |
                              (static_cast<uint64_t>(landTileIndex) << 16) |
-                             (needsBlend ? (static_cast<uint64_t>(blendTileIndex) << 8 | blendDirection) : 0);
+                             (needsBlend ? ((1ULL << 15) | (static_cast<uint64_t>(blendTileIndex) << 8) | static_cast<uint64_t>(blendDirection)) : 0ULL);
 
         SDL_Texture* texture = nullptr;
         auto it = _shorelineTextureCache.find(key);

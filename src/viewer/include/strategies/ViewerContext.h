@@ -17,6 +17,10 @@ public:
     virtual std::string resolveAssetPath(const std::string& filename) const = 0;
 
     virtual const Colonize::Palette& getDefaultPalette() const = 0;
+    virtual SDL_Color getPaletteColor(uint8_t index, uint8_t alpha = 255) const {
+        const auto c = getDefaultPalette().getColor(index);
+        return SDL_Color{c.r, c.g, c.b, alpha};
+    }
     virtual Colonize::Font* getUIFont() = 0;
 
     virtual SDL_Texture* createTextureFromPixels(const std::vector<uint8_t>& pixels, int width, int height,

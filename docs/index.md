@@ -24,13 +24,13 @@ All development on Viceroy must adhere to three core principles:
 | [display-scaling-and-zoom-roadmap.md](display-scaling-and-zoom-roadmap.md) | Architecture | Post-1.0 specification for centralized display scaling, independent `uiScale`, aspect-corrected smooth map zoom, and fullscreen/windowed sub-screens. |
 | [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md) | Architecture | Post-1.0 specification for non-destructive `*.EXT` text asset overlays (`@OVERRIDE` / `@INHERIT`), magic-tagged `.SAV` extensions, `> 10` save slots, and a native format for maps larger than `227×255`. |
 | [codebase-inconsistencies.md](codebase-inconsistencies.md) | Architecture | Catalog of known design seams, runtime asset expectations, and technical debt notes. |
-| [ai-engines-specification.md](ai-engines-specification.md) | AI & Diplomacy | Complete inventory of MS-DOS `VICEROY.EXE` European, Native, REF & Diplomacy algorithms, message boxes, and modular `Viceroy::AI` architecture. |
+| [ai-engines-specification.md](ai-engines-specification.md) | AI & Diplomacy | Complete inventory of MS-DOS `VICEROY.EXE` European, Native, REF & Diplomacy algorithms, dialogs, and modular `Viceroy::AI` architecture. |
 | [game-formulas.md](game-formulas.md) | Engine Rules | Exact mathematical formulas and algorithms: colony growth, manufacturing, combat, immigration, taxation, and AI logic. |
-| [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas requiring work, 14 Epics (12 Core + 2 Post-1.0), User Stories, and phased schedule. |
+| [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas, 14 Epics (12 Core v1.0 Completed + 2 Post-1.0), User Stories, and phased schedule. |
 | [game-state.md](game-state.md) | Game Engine | Runtime `GameState` architecture, mirroring binary save files (`SaveGame.h`) for runtime state manipulation. |
 | [game-data-reference.md](game-data-reference.md) | Game Data | Reference for nations, leaders, terrain yields, resources, professions, units, buildings, and Founding Fathers from `GAME.TXT` / `NAMES.TXT`. |
 | [gsound-driver-architecture.md](gsound-driver-architecture.md) | Audio | Ken Lagace's `GSOUND.COL` MIDI driver internals, MZ header layout, sequence bytecode opcodes, and SMF Type 1 conversion. |
-| [music-tracks-reference.md](music-tracks-reference.md) | Audio | Catalog of all 37 soundtrack pieces, national anthems, cinematics, and event fanfares with IDs and byte offsets. |
+| [music-tracks-reference.md](music-tracks-reference.md) | Audio | Catalog of all 38 soundtrack pieces, national anthems, cinematics, and event fanfares with IDs and byte offsets. |
 | [sound-effects-reference.md](sound-effects-reference.md) | Audio | `COLDIG.BIN` digitized audio format, reverse-engineered driver architecture, and sound effect ID mapping. |
 | [terrain-rendering-spec.md](terrain-rendering-spec.md) | Graphics | Map rendering pipeline, 16-state bitmask autotiling, shoreline transitions, dither blending, and layer ordering. |
 | [PHYS0-sprites.md](PHYS0-sprites.md) | Graphics | Index and layout of the 154 physical terrain feature sprites, resources, hills, mountains, and overlays in `PHYS0.SS`. |
@@ -49,7 +49,7 @@ All development on Viceroy must adhere to three core principles:
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
-- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (with Epics 1–11 completed), user stories with acceptance criteria, and phased implementation schedule.
+- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (Epics 1–12 v1.0 completed; Epics 13–14 Post-1.0), user stories with acceptance criteria, and phased implementation schedule.
 - **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
 - **[AI Engines & Diplomacy Specification](ai-engines-specification.md)**: Exhaustive MS-DOS `VICEROY.EXE` AI algorithm inventory (`OVL03`–`OVL16`), interactive audience/raid/war dialogs, and the swappable `Viceroy::AI` architecture.
 - **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.

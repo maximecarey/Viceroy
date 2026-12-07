@@ -247,14 +247,17 @@ void NavalAdviserScreen::render(SDL_Renderer *renderer) {
   drawLineVirtual(314, tableTop, 314, tableTop + headerH + 7 * rowH, darkRed);
 
   // Header labels
-  drawTextVirtual("Ship", 41, tableTop + 3, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(61, "Ship"), 41, tableTop + 3, brightYellow, FontType::Tiny,
                   TextAlign::Center);
-  drawTextVirtual("Cargo", 120, tableTop + 3, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(62, "Cargo"), 120, tableTop + 3, brightYellow, FontType::Tiny,
                   TextAlign::Center);
-  drawTextVirtual("Location", 200, tableTop + 3, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(63, "Location"), 200, tableTop + 3, brightYellow, FontType::Tiny,
                   TextAlign::Center);
-  drawTextVirtual("Destination", 277, tableTop + 3, brightYellow,
+  drawTextVirtual(getLabel(64, "Destination"), 277, tableTop + 3, brightYellow,
                   FontType::Tiny, TextAlign::Center);
+
+  const int humanIdx = std::clamp(_gameState.getHumanPlayerIndex(), 0, 3);
+  const size_t flagSprite = static_cast<size_t>(118 + humanIdx);
 
   int startIdx = _currentPage * kRowsPerPage;
   int endIdx =
@@ -267,7 +270,7 @@ void NavalAdviserScreen::render(SDL_Renderer *renderer) {
     ship.clickRect = SDL_Rect{2, rowY, 312, rowH};
 
     // 1. Ship Column: Flag + Ship Sprite + Type Name
-    drawSprite("ICONS.SS", 118, 6, rowY + 2);
+    drawSprite("ICONS.SS", flagSprite, 6, rowY + 2);
     drawSprite("ICONS.SS", ship.iconIndex, 10, rowY + 3);
     drawTextVirtual(ship.shipType, 26, rowY + 6, brightYellow, FontType::Tiny,
                     TextAlign::Left);
@@ -291,7 +294,7 @@ void NavalAdviserScreen::render(SDL_Renderer *renderer) {
   // Authentic OK Button at bottom right
   SDL_Rect okRect = {286, 184, 30, 14};
   drawStrokedRect(okRect, darkRed, 1, true);
-  drawTextVirtual("OK", 301, 188, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(46, "OK"), 301, 188, brightYellow, FontType::Tiny,
                   TextAlign::Center);
 }
 

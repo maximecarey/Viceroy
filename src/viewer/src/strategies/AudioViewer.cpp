@@ -160,17 +160,24 @@ void AudioViewer::view(const std::string& binFilePath, ViewerContext& ctx) {
         int windowWidth = 800, windowHeight = 600;
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
 
-        // Dark navy/charcoal background
-        SDL_SetRenderDrawColor(renderer, 24, 28, 36, 255);
+        // Dark background from palette
+        const SDL_Color bgColor = ctx.getPaletteColor(45);
+        const SDL_Color cardColor = ctx.getPaletteColor(44);
+        const SDL_Color borderColor = ctx.getPaletteColor(39);
+        const SDL_Color canvasColor = ctx.getPaletteColor(46);
+        const SDL_Color midLineColor = ctx.getPaletteColor(40);
+        const SDL_Color waveColor = ctx.getPaletteColor(10);
+
+        SDL_SetRenderDrawColor(renderer, bgColor.r, bgColor.g, bgColor.b, bgColor.a);
         SDL_RenderClear(renderer);
 
         const auto& sfx = coldig.getSound(currentIdx);
 
         // Header Panel (Card)
         SDL_Rect headerCard = { 20, 20, windowWidth - 40, 110 };
-        SDL_SetRenderDrawColor(renderer, 34, 40, 52, 255);
+        SDL_SetRenderDrawColor(renderer, cardColor.r, cardColor.g, cardColor.b, cardColor.a);
         SDL_RenderFillRect(renderer, &headerCard);
-        SDL_SetRenderDrawColor(renderer, 60, 70, 90, 255);
+        SDL_SetRenderDrawColor(renderer, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
         SDL_RenderDrawRect(renderer, &headerCard);
 
         // Title and index
@@ -203,14 +210,14 @@ void AudioViewer::view(const std::string& binFilePath, ViewerContext& ctx) {
         if (waveH < 100) waveH = 100;
 
         SDL_Rect waveCard = { waveX, waveY, waveW, waveH };
-        SDL_SetRenderDrawColor(renderer, 16, 20, 26, 255);
+        SDL_SetRenderDrawColor(renderer, canvasColor.r, canvasColor.g, canvasColor.b, canvasColor.a);
         SDL_RenderFillRect(renderer, &waveCard);
-        SDL_SetRenderDrawColor(renderer, 60, 70, 90, 255);
+        SDL_SetRenderDrawColor(renderer, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
         SDL_RenderDrawRect(renderer, &waveCard);
 
         // Center line
         int centerY = waveY + waveH / 2;
-        SDL_SetRenderDrawColor(renderer, 45, 55, 70, 255);
+        SDL_SetRenderDrawColor(renderer, midLineColor.r, midLineColor.g, midLineColor.b, midLineColor.a);
         SDL_RenderDrawLine(renderer, waveX, centerY, waveX + waveW, centerY);
 
         // Draw waveform
@@ -219,7 +226,7 @@ void AudioViewer::view(const std::string& binFilePath, ViewerContext& ctx) {
             double samplesPerPixel = static_cast<double>(sampleCount) / waveW;
             int halfH = waveH / 2 - 4;
 
-            SDL_SetRenderDrawColor(renderer, 80, 200, 140, 255); // Teal-green oscilloscope line
+            SDL_SetRenderDrawColor(renderer, waveColor.r, waveColor.g, waveColor.b, waveColor.a); // Oscilloscope line
             for (int x = 0; x < waveW; ++x) {
                 size_t startSample = static_cast<size_t>(x * samplesPerPixel);
                 size_t endSample = static_cast<size_t>((x + 1) * samplesPerPixel);

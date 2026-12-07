@@ -19,6 +19,7 @@
 #include "game/ai/ClassicDiplomacyStrategy.h"
 #include "game/ai/ClassicEuropeLogistics.h"
 #include "game/ai/ClassicSiteEvaluator.h"
+#include "game/ai/ClassicUnitTactics.h"
 #include "models/Colony.h"
 #include "TestFixturePaths.h"
 
@@ -1551,11 +1552,14 @@ void test_dos_1to1_parity(const Colonize::GameData &gd) {
     st->getUnit(wagIdx)->cargoHold[0] = 50;
     st->getUnit(wagIdx)->holdsOccupied = 1;
     MovementSystem::recalculateHoldsOccupied(*st, gd, wagIdx);
+    st->setGold(Colonize::Nation::French, 2000);
+    uint32_t beforeFrenchGold = st->getGold(Colonize::Nation::French);
     uint32_t beforeGold = st->getGold(Colonize::Nation::English);
     auto rCash = mgr.handleMerchantColonyEntry(*st, gd, wagIdx, colIdx);
     assert(hasDialog(rCash.prompts, "TRADEWITH"));
     rCash.prompts[0].onResponse(1);
     assert(st->getGold(Colonize::Nation::English) > beforeGold);
+    assert(st->getGold(Colonize::Nation::French) < beforeFrenchGold);
     assert(st->getUnit(wagIdx)->holdsOccupied == 0);
 
     // Empty merchant -> @TRADENOCARGO
@@ -2253,6 +2257,69 @@ void test_ai_move_visibility_rules(const Colonize::GameData &gd) {
   assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 30, 30, 31, 30, false, true));
 }
 
+void test_batch1_and_2_ai_regressions(const Colonize::GameData &gd) {
+  std::cout << "[Test] Batch 1 & 2 AI regressions (kOrderAI18, Arctic continents, @EXTINCT)..."
+            << std::endl;
+
+  // 1. Arctic excluded from AIBlackboard continent cache
+  {
+    auto st = makeTestWorld(gd);
+    Colonize::MapTile arctic{};
+    arctic.full = Colonize::TerrainFeature::Sea; // 0x18 Arctic
+    st->setTile(0, 15, 15, arctic);
+    AIBlackboard bb;
+    bb.rebuildContinentCache(*st);
+    assert(bb.getContinentId(15, 15) == -1);
+    assert(bb.getContinentId(14, 15) >= 0);
+  }
+
+  // 2. Loaded ship with kOrderAI18 keeps kOrderAI18 across assignUnitOrders
+  {
+    auto st = makeTestWorld(gd);
+    auto ship = makeUnit(1, Colonize::UnitType::Caravel,
+                         Colonize::Profession::FreeColonist, 5, 5);
+    ship.order = kOrderAI18;
+    ship.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Sugar));
+    ship.cargoHold[0] = 50;
+    ship.holdsOccupied = 1;
+    st->addUnit(ship);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeEuropeanNationTurn(*st, gd, 1);
+    // Still kOrderAI18 (not overwritten to kOrderAI8)
+    assert(st->getUnits()[0].order == kOrderAI18);
+  }
+
+  // 3. @EXTINCT fires after last village and brave are removed (capitalX != 0)
+  {
+    auto st = makeTestWorld(gd);
+    auto *rel = st->getIndianRelations(0);
+    assert(rel != nullptr);
+    rel->capitalX = 16;
+    rel->capitalY = 16;
+    rel->aiFlags = 0;
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    auto rep1 = mgr.executeNativeTribeTurn(*st, gd, 0);
+    bool sawExtinct = false;
+    for (const auto &p : rep1.prompts) {
+      if (p.dialogName == "EXTINCT" && p.tribeId == 0) {
+        sawExtinct = true;
+      }
+    }
+    assert(sawExtinct);
+    assert((rel->aiFlags & Colonize::kIndianAiFlagExtinct) != 0);
+
+    // Must not re-fire on subsequent turn
+    auto rep2 = mgr.executeNativeTribeTurn(*st, gd, 0);
+    for (const auto &p : rep2.prompts) {
+      assert(p.dialogName != "EXTINCT");
+    }
+  }
+}
+
 } // namespace
 
 int main() {
@@ -2271,6 +2338,7 @@ int main() {
   test_regression_guardrails_round2(gd);
   test_colony00_caravel_ocean_no_spurious_diplomacy(gd);
   test_ai_move_visibility_rules(gd);
+  test_batch1_and_2_ai_regressions(gd);
   std::cout << "All Epic 8 AI system tests PASSED!" << std::endl;
   return 0;
 }

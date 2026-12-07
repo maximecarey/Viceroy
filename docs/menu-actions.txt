@@ -29,20 +29,20 @@
 ~ORDERS
   ~Activate unit = Activate unit currently under the selected tile
   ~Wait for next unit = Select the next unit in queue to be activated, putting back the current active unit in the queue for the turn
-  ~Fortify = Set the unit to fortify its position (defensive stence)
-  ~Fortify = Not sure why it's repeated
+  ~Fortify = Set the unit to fortify its position (defensive stance)
+  ~Fortify = Alternate order slot for Fortify
   ~Sentry = Set the unit to Sentry, so it would board the next ship if it's in a water-touching colony
-  ~Build Colony = Show @COLONY dialog, which in turns trigger the creation of a colony in the current active tile
-  Join Colony (~B) = Can only be used when a unit (not ships, wagon or artillery) is on a colony tile. Triggering it will automatically assign the colonist to either it's profession it has one and the relative building is built or otherwise assign it to a map tile if available to extract the most valuable resource.
-  Clear Forest (~P) = Only enabled on a forested tile, for pionneers or hardy pionners with sufficient tools count (20), trigger forest clearing, 
-  Plow Fields  (~P) = Only shown on plowable tiles, replacing the above entry, and only for pionners or hardy pioneers with sufficient tools count (20), trigger field plowing
-  Build ~Road = Only enabled for pionneers or hardy pioneers with sufficient tool (20), on road-buildable tile (not water, not mountains, not artic), triggers road building on the active tile
+  ~Build Colony = Show @COLONY dialog, which in turn triggers the creation of a colony on the current active tile
+  Join Colony (~B) = Can only be used when a unit (not ships, wagon or artillery) is on a colony tile. Triggering it will automatically assign the colonist to either its profession if it has one and the relative building is built or otherwise assign it to a map tile if available to extract the most valuable resource.
+  Clear Forest (~P) = Only enabled on a forested tile, for pioneers or hardy pioneers with sufficient tools count (20), trigger forest clearing
+  Plow Fields  (~P) = Only shown on plowable tiles, replacing the above entry, and only for pioneers or hardy pioneers with sufficient tools count (20), trigger field plowing
+  Build ~Road = Only enabled for pioneers or hardy pioneers with sufficient tools (20), on road-buildable tile (not water, not mountains, not arctic), triggers road building on the active tile
   ~Load Cargo = Only enabled on a colony, for units that can carry cargo and still have available cargo spot. Loads resource type with the most quantity
   ~Unload Cargo = Only enabled on a colony, for units that carry cargo and has cargo currently. Unload all resources
-  ~Pillage = Not sure what it does or when it's shown
+  ~Pillage = Strips plowed fields first, then removes roads on the active unit's tile (`UnitActionSystem::executePillage`)
   ~Go to Port = Only shown when the current active unit is a ship, display @SAILPORT dialog
   ~Go to Place = Only shown when the current active unit is a land unit, display @TRAVELPLACE dialog
-  Begin ~Trade Route = Show @TRADESTART dialog and being creation of a trade route. Only shown for Wagons or ships
+  Begin ~Trade Route = Show @TRADESELECT dialog (or @TRADENONE/@TRADENONE2 if none exist) to assign an existing trade route to the active Wagon or ship
   ~Return to Europe = Only enabled for ships that are on ocean tile, send the ship back to europe
   No Orders (~s~p~a~c~e~ bar) = No order for this unit for this turn
   Dump Cargo ~Overboard = Only enabled for ship or wagon, carrying cargos. Dump (empties) the cargo.
@@ -57,7 +57,7 @@
   ~F~5 Economic Adviser = Show Economic Adviser screen
   ~F~6 Colony Adviser = Show Colony Adviser screen
   ~F~7 Naval Adviser = Show Naval Adviser screen
-  ~F~8 Foreign Affairs Advisor = Show Foreigh Affair Advisor screen
+  ~F~8 Foreign Affairs Advisor = Show Foreign Affairs Advisor screen
   ~F~9 Indian Adviser = Show Indian Adviser screen
   ~F~1~0 Colonization Score = Show Colonization Score screen
 
@@ -71,16 +71,16 @@
 @CUP
 ~CHEAT
   ~F~0~1 Create Unit = Show a dialog titled "Select Unit to Create" with the list of units (@UNIT from NAMES.TXT) 
-  ~F~0~2 Debug Info Flags = Unknown
+  ~F~0~2 Debug Info Flags = Toggle diagnostic debug overlay/info flags (`CUP` Cheat Menu)
   ~F~0~4 Reveal Map = Remove fog of war, make whole map visible to player
   ~F~0~5 Set Human Player = Show a dialog allowing to select which nation the player controls
-  ~F~0~6 Kill Indians = Show a dialog listing all the indian tribes (8 first tribes from NAMES.TXT @TRIBES), selecting one remove all their villages and unit
+  ~F~0~6 Kill Indians = Show a dialog listing all the indian tribes (8 first tribes from NAMES.TXT @TRIBES), selecting one removes all their villages and units
   ~F~0~7 Advance Revolution Status = Move revolution to next state (Colony -> Revolutionary war -> Independent)
-  Sound Test = Unknown
-  Memory Check = Unknown
-  ~F~0~8 Show Strategy = Unknown
-  ~F~0~9 Show Colony Sites = Unknown
-  ~F~0~1~0 Test Routine = Unknown
+  Sound Test = Open interactive SFX/music playback test menu (`CUP` Cheat Menu)
+  Memory Check = Display active runtime `GameState` entity/memory summary (`CUP` Cheat Menu)
+  ~F~0~8 Show Strategy = Display AI strategy diagnostic summary for rival European powers
+  ~F~0~9 Show Colony Sites = Highlight top-scored AI colony site evaluations on map/dialog
+  ~F~0~1~0 Test Routine = Execute developer self-test / diagnostic verification routine
 
 @PEDIA
 ~COLONIZOPEDIA
@@ -89,6 +89,6 @@
   Terrain Types = Show a screen with a dialog listing all the terrain type, upon selection show terrain info screen for the selected terrain type
   Colonist Skills = Show a screen with a dialog listing all the job type, upon selection show job info screen for select job type
   Colony Buildings = Show a screen with a dialog listing all the building type, upon selection show building info screen for selected building
-  Founding Fathers = Show a screen with a dialog listing all of the founding fathers, upon selection show founding father information screen for the selected fouding father
-  Miscellaneous = Unknown
-  Complete = Unknown
+  Founding Fathers = Show a screen with a dialog listing all of the founding fathers, upon selection show founding father information screen for the selected founding father
+  Miscellaneous = Open Colonizopedia Miscellaneous topics page (`OpenMiscPediaScreen`)
+  Complete = Open Colonizopedia Complete sorted encyclopedia index (`OpenCompletePediaScreen`)

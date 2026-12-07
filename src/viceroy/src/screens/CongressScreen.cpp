@@ -243,18 +243,13 @@ void CongressScreen::renderActivitiesReport(SDL_Renderer* renderer) {
     uint16_t manOfWar = _gameState.getHeader().expeditionaryForce[2];
     uint16_t artillery = _gameState.getHeader().expeditionaryForce[3];
 
-    // Fallback to starting REF if uninitialized in state
+    // Fallback to baseline REF scaled by difficulty matching GameState::initializeNewGameHeader
     if (regulars == 0 && cavalry == 0 && manOfWar == 0 && artillery == 0) {
-        int diff = static_cast<int>(_gameState.getDifficulty());
-        static const uint16_t kDefRegulars[]  = {15, 17, 21, 25, 31};
-        static const uint16_t kDefCavalry[]   = { 5,  6,  9, 11, 14};
-        static const uint16_t kDefArtillery[] = { 2,  3,  4,  5,  7};
-        static const uint16_t kDefManOfWar[]  = { 2,  2,  3,  4,  4};
-        int dIdx = std::clamp(diff, 0, 4);
-        regulars = kDefRegulars[dIdx];
-        cavalry = kDefCavalry[dIdx];
-        artillery = kDefArtillery[dIdx];
-        manOfWar = kDefManOfWar[dIdx];
+        const int dIdx = std::clamp(static_cast<int>(_gameState.getDifficulty()), 0, 4);
+        regulars = static_cast<uint16_t>(15 + 8 * dIdx);
+        cavalry = static_cast<uint16_t>(5 * (dIdx + 1));
+        manOfWar = static_cast<uint16_t>(2 + 3 * dIdx);
+        artillery = static_cast<uint16_t>(2 + 6 * dIdx);
     }
 
     // Units rendered using standard drawResourceIcons with badge across continuous columns (no gaps)

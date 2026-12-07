@@ -47,7 +47,8 @@ void AIBlackboard::rebuildContinentCache(const GameState& state) {
             if (tileContinentCache[idx] != -1) {
                 continue;
             }
-            if (MovementSystem::isWaterTile(state, x, y)) {
+            if (y == 0 || y == h - 1 || MovementSystem::isWaterTile(state, x, y) ||
+                Colonize::isArcticTile(state.getTile(0, x, y).full)) {
                 continue;
             }
 
@@ -67,7 +68,9 @@ void AIBlackboard::rebuildContinentCache(const GameState& state) {
                         if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
                         const size_t nidx = static_cast<size_t>(ny * w + nx);
                         if (tileContinentCache[nidx] != -1) continue;
-                        if (MovementSystem::isWaterTile(state, nx, ny)) continue;
+                        if (ny == 0 || ny == h - 1 ||
+                            MovementSystem::isWaterTile(state, nx, ny) ||
+                            Colonize::isArcticTile(state.getTile(0, nx, ny).full)) continue;
                         tileContinentCache[nidx] = cid;
                         q.emplace(nx, ny);
                     }

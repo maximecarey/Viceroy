@@ -201,6 +201,8 @@ private:
 
     UnitRenderer _unitRenderer;
     std::unordered_map<std::string, CachedPanelText> _textTextureCache;
+    float _cachedTextScaleX = 0.0f;
+    float _cachedTextScaleY = 0.0f;
     bool _awaitingEndOfTurn = false;
 };
 

@@ -241,7 +241,7 @@ enum class UnitOrder : uint8_t {
     None = 0,
     Sentry = 1,
     TradeRoute = 2,
-    Plow = 9
+    Plow = 8
 };
 
 /**
@@ -1021,6 +1021,9 @@ static_assert(offsetof(StuffData, viewportX) == 0x2D3, "StuffData::viewportX mus
  * Map tile data.
  */
 union MapTile {
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
     struct {
         uint8_t tile : 3;
         uint8_t forest : 1;

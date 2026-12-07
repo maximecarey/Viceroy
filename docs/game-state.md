@@ -174,16 +174,18 @@ Core game progression and settings.
 | `colonyDestroyed` | Colony destroyed |
 | `indianRaid` | Indian raid occurred |
 
-#### Revolution Status Flags (`revolutionFlags`)
+#### Revolution Status Flags (`gameOptions` & `revolutionFlags`)
+
+In `GameState`, the accessors read **either** `SaveGameHeader::gameOptions` flags OR `SaveGameHeader::revolutionFlags` masks (preserving compatibility with MS-DOS `.SAV` flags while keeping getters/setters consistent). Mutators set the corresponding `gameOptions.*` field and clear the `revolutionFlags` mask when passed `false` (except `setIndependenceSigned`, which directly sets/clears `revolutionFlags & 0x02`):
 
 | Mask | Flag / Accessor | Description |
 |:---:|---|---|
-| `0x01` | `isRevolution()` / `setRevolution()` | Set when Declaration of Independence is declared. Closes European docks; begins War of Independence. |
-| `0x02` | `isIndependenceSigned()` | Set when Declaration of Independence ceremony signature is completed (`kRevFlagSigned`). |
-| `0x04` | `isInterventionConsidered()` | Set when post-declaration bells reach 75% of threshold, prompting royal concern alert `@CONSIDER`. |
-| `0x08` | `isForeignInterventionOccurred()` | Set when French Foreign Intervention alliance triggers (complementing `GameOptions::foreignIntervention`). |
-| `0x10` | `isRevolutionVictory()` | Set when all colonies are liberated and all REF ground units are defeated (`@WINNING`). |
-| `0x20` | `isRevolutionDefeat()` | Set when REF conquers all colonies, all ports, or $\ge 90\%$ population (`@LOSING1`..`@LOSING3`). |
+| `0x01` | `isRevolution()` / `setRevolution()` | Writes `gameOptions.revolutionActive`; reads `revolutionActive != 0 \|\| (revolutionFlags & 0x01) != 0`. Closes European docks; begins War of Independence. |
+| `0x02` | `isIndependenceSigned()` / `setIndependenceSigned()` | Directly sets/clears `revolutionFlags & 0x02` (`kRevFlagSigned`) when the Declaration signature ceremony completes. |
+| `0x04` | `isInterventionConsidered()` / `setInterventionConsidered()` | Writes `gameOptions.interventionConsidered`; reads `interventionConsidered != 0 \|\| (revolutionFlags & 0x04) != 0` at 75% bell threshold (`@CONSIDER`). |
+| `0x08` | `isForeignInterventionOccurred()` / `setForeignInterventionOccurred()` | Writes `gameOptions.foreignIntervention`; reads `foreignIntervention != 0 \|\| (revolutionFlags & 0x08) != 0`. Triggers French Foreign Intervention. |
+| `0x10` | `isRevolutionVictory()` / `setRevolutionVictory()` | Writes `gameOptions.revolutionVictory`; reads `revolutionVictory != 0 \|\| (revolutionFlags & 0x10) != 0` (`@WINNING`). |
+| `0x20` | `isRevolutionDefeat()` / `setRevolutionDefeat()` | Writes `gameOptions.revolutionDefeat`; reads `revolutionDefeat != 0 \|\| (revolutionFlags & 0x20) != 0` (`@LOSING1`..`@LOSING3`). |
 
 ---
 
@@ -195,10 +197,10 @@ One `PlayerData` per nation, tracks identity and control.
 |-------|------|------|-------------|
 | `name` | char[] | 24 | Leader/player name |
 | `country` | char[] | 24 | Country name (e.g., "England") |
+| `discoveryFlags` | uint8_t | 1 | Persistent exploration flags (`kPlayerFlagLostCity = 0x40`, `kPlayerFlagLandfall = 0x80`) |
 | `control` | PlayerControl | 1 | Human (0), AI (1), or Withdrawn (2) |
 | `foundedColonies` | uint8_t | 1 | Counter for colony naming |
 | `diplomacy` | uint8_t | 1 | Diplomacy stance |
-| `discoveryFlags` | uint8_t | 1 | Persistent exploration flags (`kPlayerFlagLostCity = 0x40`, `kPlayerFlagLandfall = 0x80`) |
 
 #### OtherData (`nationViewport[4]`, 24 bytes)
 
@@ -234,13 +236,14 @@ One `NationData` per nation, tracks economy and progress.
 | `artilleryCount` | uint16_t | Artillery penalty counter |
 | `boycottBitmap` | uint16_t | 16-bit flags for boycotted goods |
 | `gold` | uint32_t | Treasury amount |
-| `crosses`, `crossesNeeded` | uint16_t | Accumulated crosses and next immigration threshold (`crossesNeeded` initialized to `10`) |
-| `kingRefTaxPool`, `netTradeRevenue` | int16_t | Crown tax revenue & net European trade revenue accumulators |
+| `crosses` | uint16_t | Accumulated crosses |
+| `crossesNeeded` | int16_t | Next immigration threshold (`initialized to 10`) |
+| `kingRefTaxPool`, `netTradeRevenue` | int32_t | Crown tax revenue & net European trade revenue accumulators |
 | `lastSeaLaneX`, `lastSeaLaneY` | uint8_t | Last High Seas departure coordinates (`NationData` offsets 50–51, `VICEROY.EXE [bx-0x7820]`), inherited by newly purchased ships in Europe |
 | `treatyCooldown[4]` | uint8_t[] | Per-nation peace treaty lock duration (synced with `AIBlackboard` `peaceLockTurns`) |
-| `fatherOfferState`, `fatherOfferOffset` | uint8_t / int8_t | Congress selection UI/offer progression state |
-| `lastColonyActionTurn` | uint16_t | Last turn this nation performed AI colony logic |
-| `aiFreeBuyCredits`, `aiEuropeMusketsReserve`, `aiEuropeHorsesReserve` | uint8_t | AI European reserve/procurement budgets |
+| `fatherOfferState`, `fatherOfferOffset` | uint8_t / uint8_t | Congress selection UI/offer progression state |
+| `lastColonyActionTurn` | int16_t | Last turn this nation performed AI colony logic |
+| `aiFreeBuyCredits`, `aiEuropeMusketsReserve`, `aiEuropeHorsesReserve` | uint8_t / uint8_t / uint16_t | AI European reserve/procurement budgets |
 | `euroRelation[4]` | uint8_t[] | Bilateral European diplomatic status bitmask vs. powers `0..3`: `0x01` = broken/expired treaty (`kEuroRelBrokenTreaty`), `0x02` = hostile/grudge (`kEuroRelHostile`), `0x08` = war intent (`kEuroRelWarIntent`), `0x10` = King's European war (`kEuroRelKingsWar`), `0x20` = first contact met (`kEuroRelMet`), `0x40` = active peace treaty (`kEuroRelPeaceTreaty`), `0x80` = Privateer piracy suspicion (`kEuroRelPiracy`, NOT war) |
 | `indianRelation[8]` | uint8_t[] | Relation with each Indian nation |
 | `trade` | TradeData | Economic/trade statistics |
@@ -279,9 +282,10 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `cargoItem[0-5]` | uint8_t (4 bits each) | Cargo type in each bay |
 | `cargoHold[6]` | uint8_t[] | Quantity in active bays `0..holdsOccupied-1`, plus overloaded MS-DOS metadata: `cargoHold[5]` = Pioneer tools (`0..100`, `20` per job), `[2..3]` = native brave LE turn stamp, `[4]` = Wagon Train state flag |
 | `turnsWorked` | uint8_t | Turns spent on current task |
-| `profession` | Profession | Innate profession (or treasure value × 100) |
+| `profession` | uint8_t / Profession | Innate profession (or `gold / 100` for Treasure units, max `255` = `25,500` gold) |
 | `homeSettlementIdx` | int8_t | Origin colony (European) or village (Native) index (`-1` if none/cleared) |
-| `aiRole`, `lastMoveDir` | uint8_t | Persistent AI role assignment & last movement direction |
+| `aiRole` | char | Persistent ASCII AI mission tag (`'X'` = unassigned, `'A'`, `'G'`, `'E'`, etc.) |
+| `lastMoveDir` | uint8_t | Last movement direction (`0..7`, `8` = none) |
 | `transportChain` | TransportChain | Linked list (`prevUnitIdx`, `nextUnitIdx`, carrier flags) for units aboard transports |
 
 #### Unit Orders (`NAMES.TXT @ORDERS` & `UnitActionSystem`)
@@ -524,7 +528,7 @@ To find all units on a transport:
 #### Treasure Units
 
 The Treasure unit type (10) is special:
-- `profession` field stores treasure value × 100 (e.g., 500 = 50,000 gold)
+- `profession` field stores `gold / 100` (e.g., `50` = `5,000` gold; `uint8_t` max `255` = `25,500` gold)
 - Cannot fight, must be escorted
 - Delivers gold to King when reaching Europe (player gets 50% on Galleon, less without)
 - Created when conquistadors defeat Aztec/Inca cities
@@ -555,7 +559,7 @@ Each colony tracks buildings, population, and production.
 | `layoutIndex` | uint8_t | Settlement building visual layout index (`196 (0xC4)` = Layout 0 [Isabella], `216 (0xD8)` = Layout 1 [Recife], `16 (0x10)` = Layout 2 [Trois-Rivières]) |
 | `statusFlags` | uint8_t | Settlement flags (`0x02` SoL 100%, `0x04` SoL >=50%, `0x08` Tory inefficiency, `0x40` coastal port, `0x80` flash CHANGE button) |
 | `population` | uint8_t | Number of colonists |
-| `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Student, 19=Grass) |
+| `occupation[32]` | uint8_t[] | Current job of each colonist slot (maps directly to Profession IDs, e.g. 9=Distiller, 10=Tobacconist, 11=Weaver, 12=FurTrader, 13=Carpenter, 14=Blacksmith, 15=Gunsmith, 16=Preacher, 17=Statesman, 18=Teacher, 19=Grass; students tracked via `schoolSlots`) |
 | `profession[32]` | uint8_t[] | Innate profession of each colonist slot |
 | `tiles[8]` | int8_t[] | Colonist index working each surrounding tile (-1 = none). Indexed in compass-axis order: 0:North, 1:East, 2:South, 3:West, 4:NorthWest, 5:NorthEast, 6:SouthEast, 7:SouthWest |
 | `buildings` | BuildingFlags | What buildings exist |
@@ -568,7 +572,9 @@ Each colony tracks buildings, population, and production.
 | `rebelDivisor` | uint32_t | Rebel sentiment denominator |
 | `aiColonyFlags`, `aiGarrisonNeeded` | uint8_t | Persistent AI colony flags (`kColonyAiFlagEarlyGrowth = 0x80`) & garrison demand |
 | `colonistSkillProgress[16]` | uint8_t[] | Packed 4-bit training/field experience nibbles (`get/setColonistSkillProgress`) |
-| `turnsSinceAIReeval`, `aiPrimaryExportCargo`, `aiExtraDefendersNeeded`, `turnsSinceShipVisit` | uint8_t | Persistent AI colony export, defense, and shipping cadence |
+| `turnsSinceAIReeval` | uint8_t | Turns since AI worker reallocation (capped 127) |
+| `aiPrimaryExportCargo` | int8_t | AI primary export commodity (`-1` = none) |
+| `aiExtraDefendersNeeded`, `turnsSinceShipVisit` | uint8_t | Additional AI field defenders needed & turns since AI ship pickup |
 | `warehouseOverflowMask`, `capitolCount`, `colonyTickAccum`, `rushedOrBonusHammers` | uint8_t / uint16_t | Overflow notifications, Capitol count, tick accumulator, rushed/bonus hammers |
 | `seenPopulation[4]`, `seenFortLevel[4]` | uint8_t[] | Last scouting/visibility snapshot of colony population & fort tier per foreign nation |
 | `schoolSlots[3]` | SchoolSlotData[3] | School faculty slots: 3 slots of 4 bytes (`teacherIdx`, `studentIdx`, `turnsWorked`, `turnsRequired`) |
@@ -697,7 +703,7 @@ The map consists of 4 layers of tile data.
 | Layer | Purpose |
 |-------|---------|
 | 0 | Base terrain + forest + water + physical features |
-| 1 | Tile flags & improvements (`0x01` unit present on inner map tile `1..mapSizeX-2`, `1..mapSizeY-2`; `0x02` settlement [colony or village] present; `0x04` depleted prime resource; `0x08` road; `0x10` settlement radius/claimed land; `0x40` plowed field/mine; `0x80` Pacific Ocean) |
+| 1 | Tile flags & improvements (`0x01` unit present on inner map tile `1..mapSizeX-2`, `1..mapSizeY-2`; `0x02` settlement [colony or village] present; `0x04` depleted prime resource / explored rumor; `0x08` road; `0x10` settlement radius/claimed land; `0x20` Pacific Ocean on water tiles or companion plow bit on plowed land; `0x40` plowed field/improvement) |
 | 2 | Regional territory & Indian tribal ownership zone ID (`(l2 >> 4) & 0x0F`: 0–3 European, 4–11 Indian, 15 Wilderness) |
 | 3 | Fog of War / Exploration bitmask per nation (Upper nibble: European powers via `0x10 << playerNation`: Bit 4: English, Bit 5: French, Bit 6: Spanish, Bit 7: Dutch; Lower nibble: Native American trail/exploration) |
 
@@ -785,13 +791,13 @@ The map consists of 4 layers of tile data.
 
 ##### Dynamic Feature Placement Formula
 Natural resources and Lost City Rumors are not stored statically in the tile map layers. They are calculated dynamically using `TailData::mapFeatureSeed`:
-- `prime_offset = mapFeatureSeed & 0x0F`
-- `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`
-
-Placement formula per $8 \times 8$ tile block:
-$$\text{blockIndex} = \lfloor x / 8 \rfloor + \lfloor y / 8 \rfloor \times \lceil \text{MAP\_WIDTH} / 8 \rceil$$
-- **Lost City Rumor**: Unforested land where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64}$
-- **Prime Resource**: $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$
+- `offsetByte = getMapFeatureSeed()` (`prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8`, `lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7`)
+- **Lost City Rumor** (`ExplorationSystem.cpp`, `TileRenderer.cpp`): Unforested wilderness land (`(l2 >> 4) == 0x0F`, `l1 & 0x04 == 0`) where:
+  $$r_{\text{val}} = (x + 64 \cdot \text{lcr} + 68 \cdot \text{prime} + \lfloor y / 4 \rfloor \cdot 12) \bmod 128$$
+  matches `rumorPatterns[y % 4]` (`{2,19,96,113}`, `{36,53,70,87}`, `{10,27,104,121}`, `{44,61,78,95}`).
+- **Prime Resource** (`TileRenderer.cpp`): Uses `primePatterns[y % 4]` (`{0,10,17,27,34,40,51,57}`, `{4,14,21,31,38,44,55,61}`, `{2,8,19,25,32,42,49,59}`, `{6,12,23,29,36,46,53,63}`):
+  - **Forested**: `(x + 4 * prime + (y / 4) * 12 + 60) % 64` (requires `l1 & 0x04 == 0`)
+  - **Unforested**: `(x + 4 * prime + (y / 4) * 12) % 64` (Mountains `0xA0` downgrade from Big Silver to Small Silver when `l1 & 0x04 != 0`; coastal Fisheries require land within Chebyshev distance `2` and `l1 & 0x04 == 0`).
 
 ---
 
@@ -902,7 +908,8 @@ public:
         Colonize::Nation nation,
         const std::string& leaderName,
         int mapWidth = Colonize::MAP_WIDTH,
-        int mapHeight = Colonize::MAP_HEIGHT
+        int mapHeight = Colonize::MAP_HEIGHT,
+        bool initializeEmptyMap = true
     );
     
     static std::unique_ptr<GameState> loadFromSaveGame(
@@ -990,6 +997,8 @@ public:
     void setMaxColonies(uint32_t limit);
     uint32_t getMaxUnits() const;
     void setMaxUnits(uint32_t limit);
+    bool canCreateUnit(int count = 1) const;
+    bool canCreateColony() const;
 
 private:
     // Mirror of SaveGame structures
@@ -1006,6 +1015,7 @@ private:
     Colonize::TailData _tail{};
     std::array<Colonize::TradeRouteData, 12> _tradeRoutes{};
     const Colonize::GameData* _gameData = nullptr;
+    bool _enforceClassicLimits = true;
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;
@@ -1020,16 +1030,16 @@ When `createNewGame()` is called:
 
 1. **Header**
    - Year: 1492
-   - Season: Spring (autumn = false)
+   - Season: Annual / Spring (`autumn = 0`)
    - Turn: 0
    - Difficulty: As specified
    - All founding fathers: -1 (unclaimed)
    - All events: Not shown
-   - Expeditionary force: Based on difficulty
+   - Expeditionary force: Based on difficulty (`[15 + 8*diff, 5*(diff+1), 2 + 3*diff, 2 + 6*diff]`)
 
 2. **Players**
-   - Player 0: Human, specified nation and name
-   - Players 1-3: AI, other nations, default leader names
+   - Slot `static_cast<int>(nation)`: Human, specified country & leader name
+   - Remaining 3 nation slots (`0..3`): AI, default leader names from `GameData::getLeaders()` (with fallbacks)
 
 3. **Nations**
    - Tax rate: 0%

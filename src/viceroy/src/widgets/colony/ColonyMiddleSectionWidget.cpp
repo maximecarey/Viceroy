@@ -104,14 +104,16 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
                      scaleY); // Crown at x=104
 
   // Working Colonists on grass
+  const int popCount = std::min(static_cast<int>(colony.population), 32);
+  const int citizenStep = (popCount > 1) ? std::max(2, std::min(8, (114 - 6) / (popCount - 1))) : 8;
   int citizenSlot = 0;
   auto iconsSS = _screen._iconsSheet
                      ? _screen._iconsSheet
                      : (_screen._assetManager
                             ? _screen._assetManager->loadSpriteSheet("ICONS.SS")
                             : nullptr);
-  for (int i = 0; i < static_cast<int>(colony.population); ++i) {
-    int colonistX = 2 + citizenSlot * 8;
+  for (int i = 0; i < popCount; ++i) {
+    int colonistX = 2 + citizenSlot * citizenStep;
     int colonistY = 143;
     int colonistSprite = _screen.getCitizenSpriteIndex(colony.profession[i]);
 
@@ -569,7 +571,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
 
   if (!activeRow1.empty()) {
     const int gap = 4;
-    const int totalAvailable = 89; // 302 - 213
+    const int totalAvailable = 87; // 302 - 215
     int numGaps = 0;
     for (size_t i = 0; i + 1 < activeRow1.size(); ++i) {
       if (!activeRow1[i].noGapAfter) {
@@ -680,7 +682,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
   }
 
   int curX2 = 215;
-  const int totalAvailable2 = 89;
+  const int totalAvailable2 = 87; // 302 - 215
   if (!activeRow2.empty()) {
     const int gap = 4;
     int numGaps = 0;
@@ -782,7 +784,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
 
   if (!activeRow3.empty()) {
     const int baseGap = 4;
-    const int totalAvailable3 = 89;
+    const int totalAvailable3 = 87; // 302 - 215
     int numGroups3 = static_cast<int>(activeRow3.size());
     int totalNaturalWidth = 0;
     for (const auto &item : activeRow3) {

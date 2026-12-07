@@ -582,6 +582,14 @@ CombatOdds CombatSystem::calculateCombatOdds(
         targetY = tr.y;
     }
 
+    const auto& miscLabels = gameData.getLabelSectionLines("MISC");
+    auto getCombatLabel = [&miscLabels](size_t idx, const char* fallback) -> std::string {
+        if (idx < miscLabels.size() && !miscLabels[idx].empty()) {
+            return miscLabels[idx];
+        }
+        return fallback;
+    };
+
     // 1. Base Strengths
     odds.baseAttack = getBaseAttack(gameData, attacker->type);
     odds.baseDefense = defender ? getBaseDefense(gameData, defender->type) : 1.0f;
@@ -589,16 +597,16 @@ CombatOdds CombatSystem::calculateCombatOdds(
     // Francis Drake Founding Father Trait (+50% on Privateer)
     if (attacker->type == static_cast<uint8_t>(Colonize::UnitType::Privateer) &&
         state.hasFoundingFather(attacker->owner, Colonize::FoundingFatherId::FrancisDrake)) {
-        odds.attackModifiers.push_back({ "Drake", 50 });
+        odds.attackModifiers.push_back({ getCombatLabel(90, "Drake"), 50 });
     }
     if (defender && defender->type == static_cast<uint8_t>(Colonize::UnitType::Privateer) &&
         state.hasFoundingFather(defender->owner, Colonize::FoundingFatherId::FrancisDrake)) {
-        odds.defenseModifiers.push_back({ "Drake", 50 });
+        odds.defenseModifiers.push_back({ getCombatLabel(90, "Drake"), 50 });
     }
 
     // 2. Attacker Modifiers
     if (isVeteran(*attacker)) {
-        odds.attackModifiers.push_back({ "Veteran", 50 });
+        odds.attackModifiers.push_back({ getCombatLabel(65, "Veteran"), 50 });
     }
 
     const auto attType = static_cast<Colonize::UnitType>(attacker->type);
@@ -617,13 +625,11 @@ CombatOdds CombatSystem::calculateCombatOdds(
 
     if (attType == Colonize::UnitType::Artillery) {
         if (defenderColonyIndex >= 0 || isOpenLand) {
-            odds.attackModifiers.push_back({ "Attack Bonus", 100 });
+            odds.attackModifiers.push_back({ getCombatLabel(77, "Attack Bonus"), 100 });
         }
     } else if (isLandAttacker) {
-        // MicroProse Colonization manual (p. 37):
-        // "Attack Bonus: Because of the possibility of surprise in the wilderness,
-        // the attacker always receives a 50% bonus. This makes units in open terrain very vulnerable."
-        odds.attackModifiers.push_back({ "Attack Bonus", 50 });
+        // MicroProse Colonization manual: surprise attacker always receives +50%
+        odds.attackModifiers.push_back({ getCombatLabel(77, "Attack Bonus"), 50 });
         if (isMountedAttacker && isOpenLand) {
             odds.attackModifiers.push_back({ "Mounted Charge", 50 });
         }
@@ -635,68 +641,72 @@ CombatOdds CombatSystem::calculateCombatOdds(
     if (attacker->owner >= 4 && isRoughTerrain && defender && defender->owner < 4) {
         const bool isScout = (defender->type == static_cast<uint8_t>(Colonize::UnitType::Scout));
         if (!isScout && terrainDefPercent > 0) {
-            odds.attackModifiers.push_back({ "Ambush", terrainDefPercent });
+            odds.attackModifiers.push_back({ getCombatLabel(78, "Ambush"), terrainDefPercent });
         }
     } else if (defender && (defender->type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
                             defender->type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry)) &&
                isRoughTerrain && defenderColonyIndex < 0) {
         if (terrainDefPercent > 0) {
-            odds.attackModifiers.push_back({ "Ambush", terrainDefPercent });
+            odds.attackModifiers.push_back({ getCombatLabel(78, "Ambush"), terrainDefPercent });
         }
     }
 
     if (attacker->owner == static_cast<uint8_t>(Colonize::Nation::Spanish) &&
         (defenderVillageIndex >= 0 || (defender && defender->owner >= 4))) {
-        odds.attackModifiers.push_back({ "Spain Bonus", 50 });
+        odds.attackModifiers.push_back({ getCombatLabel(82, "Spain Bonus"), 50 });
     }
 
-    const int maxSubPoints = MovementSystem::getMaxSubPoints(gameData, attacker->type);
     const int remSubPoints = MovementSystem::getRemainingSubPoints(gameData, *attacker, state);
-    if (remSubPoints < maxSubPoints && maxSubPoints > 0) {
-        const int fatiguePenalty = static_cast<int>(std::round((1.0f - static_cast<float>(remSubPoints) / static_cast<float>(maxSubPoints)) * -100.0f));
+    if (remSubPoints < MovementSystem::kSubPointsPerMove) {
+        const int fatiguePenalty = static_cast<int>(std::round((1.0f - static_cast<float>(remSubPoints) / static_cast<float>(MovementSystem::kSubPointsPerMove)) * -100.0f));
         if (fatiguePenalty < 0) {
-            odds.attackModifiers.push_back({ "Fatigue", fatiguePenalty });
+            odds.attackModifiers.push_back({ getCombatLabel(76, "Fatigue"), fatiguePenalty });
         }
     }
 
     // 3. Defender Modifiers
     if (defender) {
         if (isVeteran(*defender)) {
-            odds.defenseModifiers.push_back({ "Veteran", 50 });
+            odds.defenseModifiers.push_back({ getCombatLabel(65, "Veteran"), 50 });
         }
 
         if (defender->order == UnitActionSystem::kOrderFortified) {
-            odds.defenseModifiers.push_back({ "Fortified", 50 });
+            odds.defenseModifiers.push_back({ getCombatLabel(81, "Fortified"), 50 });
         }
 
-        if (defender->type == static_cast<uint8_t>(Colonize::UnitType::Artillery) && defenderColonyIndex < 0) {
-            odds.defenseModifiers.push_back({ "Artillery In Open", -75 });
+        if (defender->type == static_cast<uint8_t>(Colonize::UnitType::Artillery)) {
+            if (defenderColonyIndex < 0) {
+                odds.defenseModifiers.push_back({ getCombatLabel(84, "Artillery In Open"), -75 });
+            } else {
+                odds.defenseModifiers.push_back({ "Artillery Defense", 100 });
+            }
         }
     }
 
     if (defenderColonyIndex < 0 && terrainDefPercent > 0) {
-        odds.defenseModifiers.push_back({ "Terrain", terrainDefPercent });
+        odds.defenseModifiers.push_back({ getCombatLabel(79, "Terrain"), terrainDefPercent });
     }
 
     if (defenderColonyIndex >= 0 && defenderColonyIndex < static_cast<int>(state.getColonies().size())) {
         const auto& col = state.getColonies()[defenderColonyIndex];
-        if (col.buildings.stockade >= 3) {
-            odds.defenseModifiers.push_back({ "Colony", 200 });
-        } else if (col.buildings.stockade == 2) {
-            odds.defenseModifiers.push_back({ "Colony", 150 });
-        } else if (col.buildings.stockade == 1) {
-            odds.defenseModifiers.push_back({ "Colony", 100 });
+        const int stockadeTier = Colony::getBuildingTier(col.buildings.stockade);
+        if (stockadeTier >= 3) {
+            odds.defenseModifiers.push_back({ getCombatLabel(80, "Colony"), 200 });
+        } else if (stockadeTier == 2) {
+            odds.defenseModifiers.push_back({ getCombatLabel(80, "Colony"), 150 });
+        } else if (stockadeTier == 1) {
+            odds.defenseModifiers.push_back({ getCombatLabel(80, "Colony"), 100 });
         }
 
-        // Note that artillery defending in a fortified colony receives a 75% bonus against Indian raids (Manual p. 132)
+        // Note that artillery defending in a fortified colony receives a 75% bonus against Indian raids
         if (defender && defender->type == static_cast<uint8_t>(Colonize::UnitType::Artillery) &&
-            col.buildings.stockade >= 1 && attacker && attacker->owner >= 4) {
-            odds.defenseModifiers.push_back({ "Artillery vs Natives", 75 });
+            stockadeTier >= 1 && attacker && attacker->owner >= 4) {
+            odds.defenseModifiers.push_back({ getCombatLabel(129, "Artillery Vs. Raid"), 75 });
         }
 
         // Revolutionary War colony modifiers (Story 7.3)
         if (state.isRevolution()) {
-            const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+            const int solPct = Colony::getSonsOfLibertyPercent(col, state);
             const bool isAttackerTory = (attacker && isToryUnit(state, *attacker));
             const bool isDefenderTory = (defender && isToryUnit(state, *defender));
 
@@ -721,7 +731,7 @@ CombatOdds CombatSystem::calculateCombatOdds(
                 }
             }
 
-            // REF Bombardment bonus (+50% for King's troops attacking colony, manual p. 88)
+            // REF Bombardment bonus (+50% for King's troops attacking colony)
             if (isAttackerTory) {
                 odds.attackModifiers.push_back({ "REF Bombardment", 50 });
             }
@@ -782,9 +792,11 @@ CombatResult CombatSystem::resolveCombat(
         result.attackerWon = (dis(gen) < odds.attackerWinProbability);
     }
 
-    auto* attacker = state.getUnit(odds.attackerUnitIndex);
+    int curAttackerIdx = odds.attackerUnitIndex;
+    auto* attacker = state.getUnit(curAttackerIdx);
+    const auto attackerTypeSaved = attacker ? static_cast<Colonize::UnitType>(attacker->type) : Colonize::UnitType::Colonist;
     if (attacker) {
-        const int maxMoves = MovementSystem::getMaxSubPoints(gameData, attacker->type);
+        const int maxMoves = MovementSystem::getMaxSubPoints(gameData, *attacker, state);
         attacker->moves = static_cast<uint8_t>(maxMoves);
     }
 
@@ -976,15 +988,19 @@ CombatResult CombatSystem::resolveCombat(
                         result.victorEmptyHolds = emptyHolds;
                         result.seizableCargoes = seizable;
                     } else {
-                        // Auto-transfer up to emptyHolds
-                        int transferredCount = 0;
-                        for (const auto& item : seizable) {
-                            if (transferredCount >= emptyHolds) break;
+                        // Auto-transfer up to emptyHolds (descending holdIndex to avoid compaction shifts)
+                        std::vector<SeizableCargo> toTransfer(
+                            seizable.begin(),
+                            seizable.begin() + std::min<size_t>(seizable.size(), static_cast<size_t>(emptyHolds)));
+                        std::sort(toTransfer.begin(), toTransfer.end(),
+                                  [](const SeizableCargo& a, const SeizableCargo& b) {
+                                      return a.holdIndex > b.holdIndex;
+                                  });
+                        for (const auto& item : toTransfer) {
                             int cType = -1, cAmt = 0;
                             if (transferSeizedCargo(state, winningUnitIdx, losingUnitIdx, item.holdIndex, cType, cAmt)) {
                                 result.plunderedCargoType = cType;
                                 result.plunderedCargoAmount = cAmt;
-                                transferredCount++;
                             }
                         }
 
@@ -1140,7 +1156,13 @@ CombatResult CombatSystem::resolveCombat(
     // Safely remove the loser after winner promotion processing
     if (shouldRemoveLoser && losingUnitIdx >= 0) {
         state.removeUnit(losingUnitIdx);
+        if (losingUnitIdx == curAttackerIdx) {
+            curAttackerIdx = -1;
+        } else if (losingUnitIdx < curAttackerIdx) {
+            --curAttackerIdx;
+        }
     }
+    attacker = (curAttackerIdx >= 0) ? state.getUnit(curAttackerIdx) : nullptr;
 
     // Colony Siege & Conquest
     if (result.attackerWon && odds.defenderColonyIndex >= 0 &&
@@ -1151,7 +1173,11 @@ CombatResult CombatSystem::resolveCombat(
             if (u.type != 0xFF && u.owner == odds.defenderOwner &&
                 u.x == state.getColonies()[colIdx].x &&
                 u.y == state.getColonies()[colIdx].y) {
-                if (isMilitaryLandUnit(u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
+                if (isMilitaryLandUnit(u.type) ||
+                    u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist) ||
+                    u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer) ||
+                    u.type == static_cast<uint8_t>(Colonize::UnitType::Scout) ||
+                    u.type == static_cast<uint8_t>(Colonize::UnitType::Missionary)) {
                     defendersRemain = true;
                     break;
                 }
@@ -1237,10 +1263,28 @@ CombatResult CombatSystem::resolveCombat(
                         }
                     }
 
-                    // Reduce colony population by 1
+                    // Reduce colony population by 1 and clear vacated tile/school slots
+                    const int removedIdx = static_cast<int>(col.population) - 1;
                     col.population = static_cast<uint8_t>(std::max(1, static_cast<int>(col.population) - 1));
-                    col.occupation[col.population] = 0xFF;
-                    col.profession[col.population] = 0xFF;
+                    if (removedIdx >= 1 && removedIdx < 32) {
+                        col.occupation[removedIdx] = 0xFF;
+                        col.profession[removedIdx] = 0xFF;
+                        for (int t = 0; t < 8; ++t) {
+                            if (col.tiles[t] == removedIdx) {
+                                col.tiles[t] = -1;
+                            }
+                        }
+                        for (int s = 0; s < 3; ++s) {
+                            if (col.schoolSlots[s].teacherIdx == removedIdx) {
+                                col.schoolSlots[s].teacherIdx = 255;
+                                col.schoolSlots[s].turnsWorked = 0;
+                            }
+                            if (col.schoolSlots[s].studentIdx == removedIdx) {
+                                col.schoolSlots[s].studentIdx = 255;
+                                col.schoolSlots[s].turnsWorked = 0;
+                            }
+                        }
+                    }
                 }
             } else {
                 // European or REF conquest
@@ -1276,26 +1320,31 @@ CombatResult CombatSystem::resolveCombat(
         odds.defenderVillageIndex < static_cast<int>(state.getTribes().size()) && attacker) {
         result.destroyedVillage = true;
         const auto& tr = state.getTribes()[odds.defenderVillageIndex];
+        const uint8_t attOwner = attacker->owner;
+        if (attOwner < Colonize::NUM_NATIONS) {
+            state.getNation(attOwner).villagesBurned++;
+        }
 
         const uint8_t indNorm = NativeSystem::getNormalizedNation(tr.nation);
         int baseGold = (indNorm < 2) ? 5000 : 800;
-        if (state.hasFoundingFather(attacker->owner, Colonize::FoundingFatherId::HernanCortes)) {
+        if (state.hasFoundingFather(attOwner, Colonize::FoundingFatherId::HernanCortes)) {
             baseGold = (baseGold * 150) / 100;
         }
         result.treasureSpawnGold = baseGold;
 
         Colonize::UnitData treasure{};
         treasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
-        treasure.owner = attacker->owner;
+        treasure.owner = attOwner;
         treasure.x = tr.x;
         treasure.y = tr.y;
         treasure.profession = static_cast<uint8_t>(std::clamp(baseGold / 100, 1, 255));
         state.addUnit(treasure);
+        attacker = (curAttackerIdx >= 0) ? state.getUnit(curAttackerIdx) : nullptr;
 
         state.removeTribe(odds.defenderVillageIndex);
         result.dialogName = "LOOT";
-        std::string attNat = (attacker->owner < gameData.getCountries().size())
-            ? gameData.getCountries()[attacker->owner].nationality : "Spanish";
+        std::string attNat = (attOwner < gameData.getCountries().size())
+            ? gameData.getCountries()[attOwner].nationality : "Spanish";
         std::string tribeName = (indNorm < gameData.getTribes().size())
             ? gameData.getTribes()[indNorm].singularName : "Indian";
         std::string villageNoun = (indNorm < 2) ? "city" : "village";
@@ -1305,7 +1354,7 @@ CombatResult CombatSystem::resolveCombat(
 
     // Land Combat Sound Effects (Story 6.2 & Story 6.3)
     if (result.soundName.empty()) {
-        const auto attType = attacker ? static_cast<Colonize::UnitType>(attacker->type) : Colonize::UnitType::Colonist;
+        const auto attType = attackerTypeSaved;
 
         if (attType == Colonize::UnitType::Dragoon ||
             attType == Colonize::UnitType::ContinentalCavalry ||
@@ -1379,11 +1428,12 @@ bool CombatSystem::resolveColonyCapture(
     // Transfer colony allegiance (warehouse cargo stock and colonist occupations/professions remain intact)
     col.nation = conquerorNation;
 
-    // Any remaining non-combat units stationed at the colony (e.g. Wagon Trains)
+    // Any remaining non-naval units stationed at the colony (e.g. Wagon Trains)
     // belonging to the old owner transfer allegiance to the conqueror.
     for (size_t i = 0; i < state.getUnits().size(); ++i) {
         auto* u = state.getUnit(static_cast<int>(i));
-        if (u && u->type != 0xFF && u->owner == oldOwner && u->x == col.x && u->y == col.y) {
+        if (u && u->type != 0xFF && u->owner == oldOwner && u->x == col.x && u->y == col.y &&
+            !MovementSystem::isNavalUnit(gameData, u->type)) {
             u->owner = conquerorNation;
         }
     }
@@ -1429,7 +1479,8 @@ bool CombatSystem::checkCoastalFortBombardment(
             }
 
             const auto* col = state.getColonyAt(cx, cy);
-            if (!col || col->buildings.stockade < 2) {
+            const int stockadeTier = col ? Colony::getBuildingTier(col->buildings.stockade) : 0;
+            if (!col || stockadeTier < 2) {
                 continue;
             }
 
@@ -1445,15 +1496,17 @@ bool CombatSystem::checkCoastalFortBombardment(
                     garrisonArtilleryCount++;
                 }
             }
-            const float artBonusPerUnit = (col->buildings.stockade >= 3) ? 6.0f : 4.0f;
+            const float artBonusPerUnit = (stockadeTier >= 3) ? 6.0f : 4.0f;
             const float artilleryBonus = artBonusPerUnit * garrisonArtilleryCount;
 
             CombatOdds odds;
             odds.attackerUnitIndex = -1;
             odds.defenderUnitIndex = shipUnitIndex;
-            odds.attackerName = (col->buildings.stockade >= 3) ? "Coastal Fortress" : "Coastal Fort";
-            odds.defenderName = gameData.getUnitByIndex(ship->type)->name;
-            odds.baseAttack = (col->buildings.stockade >= 3 ? 12.0f : 8.0f) + artilleryBonus;
+            odds.attackerName = (stockadeTier >= 3) ? "Coastal Fortress" : "Coastal Fort";
+            const auto* shipInfo = gameData.getUnitByIndex(ship->type);
+            const std::string shipName = shipInfo ? shipInfo->name : "Ship";
+            odds.defenderName = shipName;
+            odds.baseAttack = (stockadeTier >= 3 ? 12.0f : 8.0f) + artilleryBonus;
             odds.baseDefense = getBaseDefense(gameData, ship->type);
             if (garrisonArtilleryCount > 0) {
                 odds.attackModifiers.push_back({ "Artillery", garrisonArtilleryCount * 50 });
@@ -1464,13 +1517,10 @@ bool CombatSystem::checkCoastalFortBombardment(
             odds.attackerWinPercent = static_cast<int>(std::round(odds.attackerWinProbability * 100.0f));
 
             // Ship enters the fort's zone of patrol - slows progress / expends all remaining moves (manual p. 87)
-            const int maxSub = MovementSystem::getMaxSubPoints(gameData, ship->type);
+            const int maxSub = MovementSystem::getMaxSubPoints(gameData, *ship, state);
             ship->moves = static_cast<uint8_t>(maxSub);
 
-            auto res = resolveCombat(state, gameData, odds);
-            res.soundName = "NavalCannonBlast";
-
-            const std::string fortName = (col->buildings.stockade >= 3) ? "Fortress" : "Fort";
+            const std::string fortName = (stockadeTier >= 3) ? "Fortress" : "Fort";
             std::string shipNation = "";
             std::string shipHomePort = "home port";
             if (ship->type != static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
@@ -1481,8 +1531,9 @@ bool CombatSystem::checkCoastalFortBombardment(
                     shipNation = "Foreign";
                 }
             }
-            const auto* shipInfo = gameData.getUnitByIndex(ship->type);
-            const std::string shipName = shipInfo ? shipInfo->name : "Ship";
+
+            auto res = resolveCombat(state, gameData, odds);
+            res.soundName = "NavalCannonBlast";
 
             if (res.attackerWon) {
                 // Battery damaged or sank the vessel

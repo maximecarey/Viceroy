@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10.0)
+cmake_minimum_required(VERSION 3.16)
 
 get_filename_component(VICEROY_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 if(NOT DEFINED VICEROY_VERSION)
@@ -91,8 +91,6 @@ add_library(viceroy_lib STATIC
     src/screens/ScoreScreen.cpp
     src/screens/RankScreen.cpp
     src/screens/ColonizopediaScreen.cpp
-    src/screens/StaticBackgroundScreen.cpp
-    src/screens/StubScreen.cpp
     src/rendering/AnimationCompositor.cpp
     src/screens/WoodcutScreen.cpp
     src/screens/OpeningCinematicScreen.cpp
@@ -145,9 +143,7 @@ target_include_directories(viceroy_lib PUBLIC
 )
 
 target_link_libraries(viceroy_lib PUBLIC
-    SDL2::SDL2
     sdlutil::sdlutil
-    colonize
 )
 
 if(TARGET SDL2_mixer::SDL2_mixer)

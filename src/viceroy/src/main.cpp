@@ -120,6 +120,7 @@ int main(int argc, char** argv) {
     }
     std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
 
+    {
     // Create dialog renderer
     Viceroy::DialogRenderer dialogRenderer(renderer, windowWidth, windowHeight);
     dialogRenderer.setPalette(fontManager->getPalette());
@@ -209,6 +210,7 @@ int main(int argc, char** argv) {
         if (frameElapsed < TARGET_FRAME_MS) {
             SDL_Delay(TARGET_FRAME_MS - frameElapsed);
         }
+    }
     }
 
     SDL_DestroyRenderer(renderer);

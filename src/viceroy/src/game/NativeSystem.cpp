@@ -53,7 +53,7 @@ int NativeSystem::getIndianLandClaimTribe(const GameState& state,
     }
 
     const uint8_t l0 = state.getTile(0, tileX, tileY).full;
-    if ((l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) {
+    if (Colonize::isWaterTile(l0)) {
         return -1;
     }
 
@@ -202,7 +202,7 @@ std::string NativeSystem::getPortraitAsset(const GameState& state, int villageIn
 // 2. Alarm, Tension & Exclam Indicators
 // =============================================================================
 
-int NativeSystem::calculateVillageAlarm(const GameState& state, const Colonize::GameData& gameData, int villageIndex, uint8_t europeanNation) {
+int NativeSystem::calculateVillageAlarm(const GameState& state, const Colonize::GameData& /*gameData*/, int villageIndex, uint8_t europeanNation) {
     const auto& tribes = state.getTribes();
     if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) {
         return 0;
@@ -300,7 +300,7 @@ int NativeSystem::calculateVillageThreat(
         if (tx < 0 || tx >= state.getMapWidth() || ty < 0 || ty >= state.getMapHeight()) {
             continue;
         }
-        if (state.getTile(0, tx, ty).water) {
+        if (Colonize::isWaterTile(state.getTile(0, tx, ty).full)) {
             continue;
         }
 
@@ -523,9 +523,11 @@ void NativeSystem::updateAlarmTurn(GameState& state, const Colonize::GameData& g
     }
 }
 
-void NativeSystem::applyPocahontas(GameState& state) {
+void NativeSystem::applyPocahontas(GameState& state, int nationIdx) {
+    const bool singleNation = (nationIdx >= 0 && nationIdx < Colonize::NUM_NATIONS);
     for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
-        for (int p = 0; p < 4; ++p) {
+        for (int p = 0; p < Colonize::NUM_NATIONS; ++p) {
+            if (singleNation && p != nationIdx) continue;
             if (auto* rel = state.getIndianRelations(t)) {
                 rel->aggr[p].aggr = 0;
             }
@@ -533,6 +535,7 @@ void NativeSystem::applyPocahontas(GameState& state) {
     }
     for (auto& tr : state.getTribes()) {
         for (int p = 0; p < Colonize::NUM_NATIONS; ++p) {
+            if (singleNation && p != nationIdx) continue;
             tr.alarm[p] = 0;
         }
     }
@@ -558,51 +561,67 @@ std::vector<VillageActionOption> NativeSystem::getAvailableActions(
     uint8_t indNorm = getNormalizedNation(village.nation);
     TribalAttitude att = getAttitude(state, indNorm, unit.owner);
 
+    const auto& actions = gameData.getActions();
+    auto getActionLabel = [&actions](size_t idx, const char* fallback) -> std::string {
+        if (idx < actions.size() && !actions[idx].name.empty()) {
+            return actions[idx].name;
+        }
+        return fallback;
+    };
+
     // Scout Unit
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Scout)) {
-        options.push_back({ VillageAction::AskToSpeakWithChief, "Ask to Speak With Chief", true });
-        options.push_back({ VillageAction::DemandTribute, "Demand Tribute", true });
-        options.push_back({ VillageAction::AttackVillage, "Attack Village", true });
-        options.push_back({ VillageAction::CancelAction, "Cancel Action", true });
+        options.push_back({ VillageAction::AskToSpeakWithChief, getActionLabel(5, "Ask to Speak With Chief"), true });
+        options.push_back({ VillageAction::DemandTribute, getActionLabel(7, "Demand Tribute"), true });
+        options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
+        options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
 
     // Missionary Unit
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Missionary)) {
         if (village.mission < 0) {
-            options.push_back({ VillageAction::EstablishMission, "Establish Mission", true });
+            options.push_back({ VillageAction::EstablishMission, getActionLabel(2, "Establish Mission"), true });
         } else if ((village.mission & 0x0F) != unit.owner) {
-            options.push_back({ VillageAction::DenounceHeresy, "Denounce Heresy of Foreign Mission", true });
+            const int missionOwner = village.mission & 0x0F;
+            const auto* country = gameData.getCountryByIndex(missionOwner);
+            const std::string natPossessive = country ? (country->nationality + "'s") : "Foreign";
+            std::string label = getActionLabel(3, "Denounce Heresy of %Fs Mission");
+            const size_t pos = label.find("%Fs");
+            if (pos != std::string::npos) {
+                label.replace(pos, 3, natPossessive);
+            }
+            options.push_back({ VillageAction::DenounceHeresy, std::move(label), true });
         }
-        options.push_back({ VillageAction::InciteIndians, "Incite Indians", true });
-        options.push_back({ VillageAction::AttackVillage, "Attack Village", true });
-        options.push_back({ VillageAction::CancelAction, "Cancel Action", true });
+        options.push_back({ VillageAction::InciteIndians, getActionLabel(6, "Incite Indians"), true });
+        options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
+        options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
 
     // Trade Carrier: Wagon Train or Merchant Ship
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain) ||
         MovementSystem::isNavalUnit(gameData, unit.type)) {
-        options.push_back({ VillageAction::TradeWithVillage, "Trade With Village", true });
-        options.push_back({ VillageAction::CancelAction, "Cancel Action", true });
+        options.push_back({ VillageAction::TradeWithVillage, getActionLabel(0, "Trade With Village"), true });
+        options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
 
     // Unarmed Colonist or Indentured Servant
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
-        options.push_back({ VillageAction::LiveAmongNatives, "Live Among The Natives", true });
-        options.push_back({ VillageAction::AttackVillage, "Attack Village", true });
-        options.push_back({ VillageAction::CancelAction, "Cancel Action", true });
+        options.push_back({ VillageAction::LiveAmongNatives, getActionLabel(4, "Live Among The Natives"), true });
+        options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
+        options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
 
     // Armed Military Units (Soldier, Dragoon, Artillery)
     if (att == TribalAttitude::War || att == TribalAttitude::Angry) {
-        options.push_back({ VillageAction::EnterHostileVillage, "Enter Hostile Village", true });
+        options.push_back({ VillageAction::EnterHostileVillage, getActionLabel(1, "Enter Hostile Village"), true });
     }
-    options.push_back({ VillageAction::DemandTribute, "Demand Tribute", true });
-    options.push_back({ VillageAction::AttackVillage, "Attack Village", true });
-    options.push_back({ VillageAction::CancelAction, "Cancel Action", true });
+    options.push_back({ VillageAction::DemandTribute, getActionLabel(7, "Demand Tribute"), true });
+    options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
+    options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
     return options;
 }
 
@@ -649,9 +668,9 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
     }
 
     // 3 demanded trade goods based on terrain
-    res.demandedCargos[0] = 14; // Muskets
-    res.demandedCargos[1] = 15; // Tools
-    res.demandedCargos[2] = 13; // Trade Goods
+    res.demandedCargos[0] = static_cast<int>(Colonize::CargoType::Muskets);
+    res.demandedCargos[1] = static_cast<int>(Colonize::CargoType::Tools);
+    res.demandedCargos[2] = static_cast<int>(Colonize::CargoType::TradeGoods);
 
     // If village was already scouted, Chief greets with CHIEFBORED
     if (village.state.scouted) {
@@ -706,7 +725,7 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
                     }
                 } else {
                     // Outer area: only revealed if tile is LAND and belongs to the SAME CONTINENT
-                    bool isWater = (state.getTile(0, tx, ty).water != 0);
+                    bool isWater = Colonize::isWaterTile(state.getTile(0, tx, ty).full);
                     uint8_t tileContinent = state.getTile(2, tx, ty).full & 0x0F;
                     if (!isWater && tileContinent == villageContinent) {
                         if (FogOfWarSystem::revealTile(state, scout->owner, tx, ty)) {
@@ -738,7 +757,7 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
 // 5. Skill Education in Indian Villages ("Live Among The Natives")
 // =============================================================================
 
-int NativeSystem::getVillageSkill(const GameState& state, const Colonize::GameData& gameData, int villageIndex) {
+int NativeSystem::getVillageSkill(const GameState& state, const Colonize::GameData& /*gameData*/, int villageIndex) {
     const auto& tribes = state.getTribes();
     if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) {
         return 0; // Expert Farmer
@@ -765,7 +784,11 @@ int NativeSystem::getVillageSkill(const GameState& state, const Colonize::GameDa
             if (nx >= 0 && nx < state.getMapWidth() && ny >= 0 && ny < state.getMapHeight()) {
                 if (MovementSystem::isWaterTile(state, nx, ny)) hasOcean = true;
                 const auto t0 = state.getTile(0, nx, ny);
-                if (t0.forest != 0) hasForest = true;
+                const uint8_t forestBits = t0.full & Colonize::TerrainFeature::ForestMask;
+                if (forestBits == Colonize::TerrainFeature::LightForest ||
+                    forestBits == Colonize::TerrainFeature::HeavyForest) {
+                    hasForest = true;
+                }
                 if ((t0.full & 0x80) != 0 && (t0.full & 0xC0) != 0xC0) hasMountain = true;
             }
         }
@@ -873,7 +896,7 @@ bool NativeSystem::executeLearnSkill(
 
 MissionEstablishResult NativeSystem::establishMission(
     GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     int unitIndex,
     int villageIndex
 ) {
@@ -917,7 +940,7 @@ MissionEstablishResult NativeSystem::establishMission(
 
 HeresyTrialResult NativeSystem::resolveHeresyTrial(
     GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     int unitIndex,
     int villageIndex
 ) {
@@ -966,7 +989,8 @@ void NativeSystem::processMissionConvertsTurn(
     GameState& state,
     const Colonize::GameData& gameData,
     std::vector<int>& outNewConverts,
-    std::vector<int>& outLostFaithConverts
+    std::vector<int>& outLostFaithConverts,
+    std::vector<uint8_t>* outLostFaithOwners
 ) {
     (void)gameData;
     const auto& tribes = state.getTribes();
@@ -993,8 +1017,10 @@ void NativeSystem::processMissionConvertsTurn(
             newConvert.y = v.y;
             newConvert.turnsWorked = 0; // Tracks 8-turn countdown
 
-            state.addUnit(newConvert);
-            outNewConverts.push_back(static_cast<int>(state.getUnits().size() - 1));
+            int addedIdx = state.addUnit(newConvert);
+            if (addedIdx >= 0) {
+                outNewConverts.push_back(addedIdx);
+            }
         }
     }
 
@@ -1006,6 +1032,9 @@ void NativeSystem::processMissionConvertsTurn(
             u.turnsWorked++;
             if (u.turnsWorked >= 8) {
                 outLostFaithConverts.push_back(i);
+                if (outLostFaithOwners) {
+                    outLostFaithOwners->push_back(u.owner);
+                }
                 state.removeUnit(i);
             }
         }
@@ -1065,22 +1094,26 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
         }
     }
 
+    static constexpr uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
+    static constexpr uint8_t kTools = static_cast<uint8_t>(Colonize::CargoType::Tools);
+    static constexpr uint8_t kTradeGoods = static_cast<uint8_t>(Colonize::CargoType::TradeGoods);
+
     // Consecutive Trade Rule: refused if same cargo brought twice in a row, except Muskets
-    if (v.lastCargoBought == static_cast<int8_t>(cargoType) && cargoType != 14 /* Muskets */) {
+    if (v.lastCargoBought == static_cast<int8_t>(cargoType) && cargoType != kMuskets) {
         res.consecutiveTradeViolation = true;
         res.dialogName = "BADCARGO";
         res.demandedCargo = cargoType;
-        res.alternateDemands[0] = 14; // Muskets
-        res.alternateDemands[1] = 15; // Tools
-        res.alternateDemands[2] = 13; // Trade Goods
+        res.alternateDemands[0] = kMuskets;
+        res.alternateDemands[1] = kTools;
+        res.alternateDemands[2] = kTradeGoods;
         return res;
     }
 
     // Base price per unit: 5 to 15 gold
     int basePrice = 8;
-    if (cargoType == 14) basePrice = 20; // Muskets highly valued
-    if (cargoType == 15) basePrice = 14; // Tools
-    if (cargoType == 13) basePrice = 12; // Trade Goods
+    if (cargoType == kMuskets) basePrice = 20; // Muskets highly valued
+    if (cargoType == kTools) basePrice = 14;   // Tools
+    if (cargoType == kTradeGoods) basePrice = 12; // Trade Goods
 
     res.initialOffer = (basePrice * amount) / 10;
     res.counterOffer = res.initialOffer + (res.initialOffer * 20 / 100);
@@ -1092,7 +1125,7 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
 
 bool NativeSystem::executeTrade(
     GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     int carrierUnitIndex,
     int villageIndex,
     uint8_t cargoType,
@@ -1127,11 +1160,13 @@ bool NativeSystem::executeTrade(
         state.setGold(nat, state.getGold(nat) + goldAmount);
 
         // Arm braves if muskets or horses sold
-        if (cargoType == 14 && amount >= 50) { // Muskets
+        static constexpr uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
+        static constexpr uint8_t kHorses = static_cast<uint8_t>(Colonize::CargoType::Horses);
+        if (cargoType == kMuskets && amount >= 50) {
             if (auto* rel = state.getIndianRelations(indNorm)) {
                 rel->armedBraves += (amount / 50);
             }
-        } else if (cargoType == 12 && amount >= 50) { // Horses
+        } else if (cargoType == kHorses && amount >= 50) {
             if (auto* rel = state.getIndianRelations(indNorm)) {
                 rel->horseHerds += (amount / 50);
             }

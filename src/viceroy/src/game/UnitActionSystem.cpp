@@ -291,8 +291,9 @@ bool UnitActionSystem::canPlowField(
         return false;
     }
     const auto t0 = state.getTile(0, x, y);
-    // Cannot be done on mountain tiles
-    const bool isMountain = ((t0.full & 0xA0) == 0xA0) || ((t0.full & 0x80) != 0 && (t0.full & 0x40) == 0);
+    // Cannot be done on mountain tiles (exclude MajorRiver = 0xC0 so Hills + MajorRiver 0xE0 is plowable)
+    const bool isMajorRiver = (t0.full & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
+    const bool isMountain = !isMajorRiver && ((t0.full & Colonize::TerrainFeature::Mountain) != 0);
     if (isMountain) {
         return false;
     }
@@ -322,9 +323,11 @@ void UnitActionSystem::advanceTurnUnits(
     auto& units = state.getUnits();
     const int humanNation = state.getHumanPlayerIndex();
 
-    for (size_t i = 0; i < units.size(); ++i) {
+    size_t i = 0;
+    while (i < units.size()) {
         auto& u = units[i];
         if (u.type == 0xFF || u.isInEuropeOrTransit()) {
+            ++i;
             continue;
         }
 
@@ -403,6 +406,7 @@ void UnitActionSystem::advanceTurnUnits(
         // 4. Advance Multi-Turn Movement (Go To)
         if (u.order == kOrderGoTo) {
             if (!executeHumanGoTo && humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation)) {
+                ++i;
                 continue;
             }
             const int targetX = u.getGotoX();
@@ -419,37 +423,61 @@ void UnitActionSystem::advanceTurnUnits(
                     u.setGotoTarget(0, 0);
                 } else {
                     size_t stepIdx = 0;
-                    while (stepIdx < path.size() && MovementSystem::hasMovesRemaining(gameData, u, state)) {
+                    bool unitRemoved = false;
+                    while (stepIdx < path.size()) {
+                        const auto* curUnit = state.getUnit(i);
+                        if (!curUnit || curUnit->type == 0xFF ||
+                            !MovementSystem::hasMovesRemaining(gameData, *curUnit, state)) {
+                            break;
+                        }
                         const auto step = path[stepIdx];
+                        const size_t countBefore = units.size();
                         auto res = MovementSystem::executeMove(state, gameData, static_cast<int>(i), step.x, step.y);
+                        if (res.rumor.type == RumorOutcomeType::UnitVanished || units.size() < countBefore) {
+                            unitRemoved = true;
+                            break;
+                        }
+                        auto* postUnit = state.getUnit(i);
+                        if (!postUnit || postUnit->type == 0xFF) {
+                            unitRemoved = true;
+                            break;
+                        }
                         if (res.status != MoveResultStatus::Success &&
                             res.status != MoveResultStatus::Boarded &&
                             res.status != MoveResultStatus::Disembarked &&
                             res.status != MoveResultStatus::LostCityDiscovered) {
                             // Interrupted by enemy / obstacle
-                            u.order = kOrderNone;
-                            u.setGotoTarget(0, 0);
+                            postUnit->order = kOrderNone;
+                            postUnit->setGotoTarget(0, 0);
                             break;
                         }
                         stepIdx++;
-                        if (u.x == targetX && u.y == targetY) {
-                            u.order = kOrderNone;
-                            u.setGotoTarget(0, 0);
+                        if (postUnit->x == targetX && postUnit->y == targetY) {
+                            postUnit->order = kOrderNone;
+                            postUnit->setGotoTarget(0, 0);
                             break;
                         }
                     }
 
-                    if (u.x == targetX && u.y == targetY) {
-                        u.order = kOrderNone;
-                        u.setGotoTarget(0, 0);
-                    } else if (u.order == kOrderGoTo) {
-                        // Exhaust remaining moves for the turn so it doesn't get focused
-                        const int maxSub = MovementSystem::getMaxSubPoints(gameData, u, state);
-                        u.moves = static_cast<uint8_t>(maxSub);
+                    if (unitRemoved) {
+                        // Index i now points to the shifted next unit; re-process i without incrementing
+                        continue;
+                    }
+                    auto* endUnit = state.getUnit(i);
+                    if (endUnit && endUnit->type != 0xFF) {
+                        if (endUnit->x == targetX && endUnit->y == targetY) {
+                            endUnit->order = kOrderNone;
+                            endUnit->setGotoTarget(0, 0);
+                        } else if (endUnit->order == kOrderGoTo) {
+                            // Exhaust remaining moves for the turn so it doesn't get focused
+                            const int maxSub = MovementSystem::getMaxSubPoints(gameData, *endUnit, state);
+                            endUnit->moves = static_cast<uint8_t>(maxSub);
+                        }
                     }
                 }
             }
         }
+        ++i;
     }
 
     // 5. Units on boats on the map without orders automatically switch to sentry at the end of the turn
@@ -483,15 +511,20 @@ UnitActionSystem::FoundColonyCheckResult UnitActionSystem::checkColonyFoundingEl
         return result;
     }
 
-    // Only land colonist / military units can found colonies (not wagon trains, treasure, ships, artillery, or braves)
-    // UnitType values 0 through 9 are colonist and colonial land military units
-    if (u->type > 9) {
+    // Only colonial land colonist / military units can found colonies
+    // (excludes ToryRegular, ToryCavalry, wagon trains, treasure, ships, artillery, and braves)
+    if (u->type > 9 ||
+        u->type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
+        u->type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry)) {
         result.status = FoundColonyStatus::NotAColonist;
         return result;
     }
 
-    // Embarked units cannot build colonies
-    if (gameData && MovementSystem::getCarrierUnitIndex(state, *gameData, unitIndex) >= 0) {
+    // Embarked units cannot build colonies (even when gameData is not provided)
+    const int carrierIdx = gameData
+        ? MovementSystem::getCarrierUnitIndex(state, *gameData, unitIndex)
+        : MovementSystem::getCarrierUnitIndex(state, unitIndex);
+    if (carrierIdx >= 0) {
         result.status = FoundColonyStatus::NotAColonist;
         return result;
     }
@@ -505,11 +538,18 @@ UnitActionSystem::FoundColonyCheckResult UnitActionSystem::checkColonyFoundingEl
         return result;
     }
 
-    // Check if mountain tile
+    // Check if mountain tile (exclude MajorRiver = 0xC0 so Hills + MajorRiver 0xE0 can host a colony)
     const auto t0 = state.getTile(0, x, y);
-    const bool isMountain = ((t0.full & 0xA0) == 0xA0) || ((t0.full & 0x80) != 0 && (t0.full & 0x40) == 0);
+    const bool isMajorRiver = (t0.full & Colonize::TerrainFeature::MajorRiver) == Colonize::TerrainFeature::MajorRiver;
+    const bool isMountain = !isMajorRiver && ((t0.full & Colonize::TerrainFeature::Mountain) != 0);
     if (isMountain) {
         result.status = FoundColonyStatus::OnMountain;
+        return result;
+    }
+
+    // Cannot found a colony directly on an Indian settlement tile
+    if (state.getTribeAt(x, y) != nullptr) {
+        result.status = FoundColonyStatus::TooNearColony;
         return result;
     }
 
@@ -549,6 +589,9 @@ int UnitActionSystem::executeFoundColony(
     const std::string& colonyName,
     const Colonize::GameData* /*gameData*/
 ) {
+    if (!state.canCreateColony()) {
+        return -1;
+    }
     const auto* u = state.getUnit(unitIndex);
     if (!u) return -1;
 
@@ -570,6 +613,8 @@ int UnitActionSystem::executeFoundColony(
     std::strncpy(col.name, colonyName.c_str(), 23);
     col.name[23] = '\0';
     col.population = 1;
+    const int kDiff = 20 + 5 * static_cast<int>(state.getHeader().difficulty);
+    col.rebelDivisor = static_cast<uint32_t>(std::max(1, static_cast<int>(col.population)) * kDiff);
 
     // Base profession of founding colonist
     col.profession[0] = profession;
@@ -581,6 +626,12 @@ int UnitActionSystem::executeFoundColony(
     }
     for (int t = 0; t < 8; ++t) {
         col.tiles[t] = -1;
+    }
+    for (int s = 0; s < 3; ++s) {
+        col.schoolSlots[s].teacherIdx = 255;
+        col.schoolSlots[s].studentIdx = 255;
+        col.schoolSlots[s].turnsWorked = 0;
+        col.schoolSlots[s].turnsRequired = 0;
     }
 
     // Default starting buildings: Town Hall, Carpenter's Shop, Blacksmith's House, and craft houses
@@ -611,6 +662,20 @@ int UnitActionSystem::executeFoundColony(
         col.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
     } else if (unitType == static_cast<uint8_t>(Colonize::UnitType::Scout)) {
         col.stock[static_cast<int>(Colonize::CargoType::Horses)] += 50;
+    }
+
+    // Clear any forest on the founded colony tile (Layer 0 land tiles only)
+    auto foundTile0 = state.getTile(0, x, y);
+    if (!Colonize::isWaterTile(foundTile0.full) && !Colonize::isArcticTile(foundTile0.full)) {
+        foundTile0.full &= static_cast<uint8_t>(~Colonize::TerrainFeature::ForestMask);
+        state.setTile(0, x, y, foundTile0);
+    }
+
+    if (nation >= 0 && nation < Colonize::NUM_NATIONS) {
+        auto& player = state.getPlayer(nation);
+        if (player.foundedColonies < 255) {
+            player.foundedColonies++;
+        }
     }
 
     // Clear Indian land claim on tile and assign to colony nation in layer 2

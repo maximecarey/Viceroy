@@ -11,7 +11,7 @@ static constexpr size_t DS_BASE_OFFSET = 0x3420;
 static constexpr uint16_t TICKS_PER_QUARTER = 72;
 
 static void writeVlq(std::vector<uint8_t>& out, uint32_t value) {
-    uint8_t buffer[4];
+    uint8_t buffer[5];
     int count = 0;
     buffer[count++] = value & 0x7f;
     value >>= 7;
@@ -87,11 +87,11 @@ void Gsound::initializeTrackList() {
     addTrack(MusicId::Cornwall,                 {{0x46d8, 1}, {0x4864, 2}, {0x4871, 3}, {0x499c, 4}});
     addTrack(MusicId::ShadyGrove,               {{0x5612, 1}, {0x56b6, 2}, {0x571e, 3}, {0x572b, 4}, {0x5807, 5}, {0x5909, 6}});
     addTrack(MusicId::FiddlersDance,            {{0x4c90, 1}, {0x4c9e, 2}, {0x4f11, 3}, {0x4f81, 4}, {0x50ce, 5}});
-    addTrack(MusicId::JineTheCavalry,           {{0x3f3e, 1}});
+    addTrack(MusicId::JineTheCavalry,           {{0x2e5e, 1}, {0x30ec, 2}, {0x3432, 3}, {0x354c, 4}, {0x36a6, 5}});
     addTrack(MusicId::JoeClark,                 {{0x2310, 1}, {0x234c, 2}, {0x242a, 3}, {0x2a47, 4}, {0x2ae8, 5}, {0x2b82, 6}});
     addTrack(MusicId::LittleFiddle,             {{0x3860, 1}, {0x380c, 2}, {0x3b66, 3}, {0x3b5d, 4}});
     addTrack(MusicId::BonnyMorn,                {{0x707c, 1}, {0x719e, 2}, {0x729a, 3}, {0x74d1, 4}, {0x755f, 5}, {0x75ef, 6}});
-    addTrack(MusicId::Hornpipe,                 {{0x61f4, 1}, {0x61f4, 2}, {0x6451, 3}, {0x651c, 4}});
+    addTrack(MusicId::Hornpipe,                 {{0x61f4, 1}, {0x6451, 2}, {0x651c, 3}});
     addTrack(MusicId::HoleInTheWall,            {{0x5dae, 1}, {0x5dd9, 2}, {0x5dff, 3}, {0x5e4f, 4}, {0x5e87, 5}});
     addTrack(MusicId::Nightingale,              {{0x5f64, 1}, {0x6060, 2}, {0x6179, 3}});
 
@@ -114,7 +114,7 @@ void Gsound::initializeTrackList() {
 
     // Cutscenes, Discovery & Cinematic Themes
     addTrack(MusicId::OpeningVoyage,            {{0x3f3e, 1}, {0x4104, 2}, {0x4271, 3}, {0x433e, 4}, {0x4419, 5}, {0x4496, 6}, {0x4537, 7}, {0x4603, 8}});
-    addTrack(MusicId::TheFriarAndTheNun,        {{0x7886, 1}, {0x7937, 2}, {0x7958, 3}, {0x796b, 4}, {0x797e, 5}});
+    addTrack(MusicId::TheFriarAndTheNun,        {{0x7886, 1}, {0x7937, 2}, {0x7958, 3}, {0x796b, 4}, {0x797e, 9}});
     addTrack(MusicId::FountainOfYouth,          {{0x6838, 1}, {0x6994, 2}, {0x6b34, 3}, {0x6bc2, 4}, {0x6c5d, 5}, {0x6d45, 6}});
     addTrack(MusicId::HolyCityChime,            {{0x7af8, 1}});
     addTrack(MusicId::VictoryCelebration,       {{0x1edc, 1}, {0x1f70, 2}, {0x1f7b, 3}, {0x1f8a, 4}, {0x2274, 5}, {0x1f99, 9}});
@@ -223,12 +223,12 @@ std::vector<uint8_t> Gsound::decodeVoiceTrack(uint16_t seqOffset, uint8_t channe
             curPos += 2;
         } else if (b == 0xf8) { // Program Change
             if (curPos + 1 >= _data.size()) break;
-            uint8_t prog = _data[curPos + 1];
+            uint8_t prog = static_cast<uint8_t>(_data[curPos + 1] & 0x7f);
             events.push_back({currentTick, 1, {static_cast<uint8_t>(0xc0 | (channel & 0x0f)), prog}});
             curPos += 2;
         } else if (b == 0xf0) { // Pan (Controller 10)
             if (curPos + 1 >= _data.size()) break;
-            uint8_t pan = _data[curPos + 1];
+            uint8_t pan = static_cast<uint8_t>(_data[curPos + 1] & 0x7f);
             events.push_back({currentTick, 1, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 10, pan}});
             curPos += 2;
         } else if (b == 0xf1) { // Channel Volume (Controller 7)

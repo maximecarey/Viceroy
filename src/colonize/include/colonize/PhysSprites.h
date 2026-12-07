@@ -49,8 +49,8 @@ namespace PhysBase {
     constexpr int Hill          = 48;   // 48-63: Hills (16 connection patterns)
     constexpr int Forest        = 64;   // 64-79: Forests (16 connection patterns)
     constexpr int Road          = 80;   // 80-88: Roads (9 sprites)
-    constexpr int Resource      = 89;   // 89-99: Resources
-    constexpr int Special       = 100;  // 100-111: Special tiles
+    constexpr int Resource      = 89;   // 89-102: Resources
+    constexpr int Special       = 103;  // 103-111: Special tiles
     constexpr int Shoreline     = 112;  // 112-139: Shorelines
     constexpr int RiverMouth    = 140;  // 140-147: River mouths
     constexpr int Misc          = 148;  // 148-153: Miscellaneous
@@ -116,7 +116,7 @@ namespace PhysMountain {
     constexpr int WestToSouth       = 38;  // Mountain chain connecting from west to south
     constexpr int T_EastSouthWest   = 39;  // Mountain chain T connecting east, south, west
     constexpr int HeadingNorth      = 40;  // Mountain chain start heading north
-    constexpr int T_NorthEastSouth  = 41;  // Mountain chain T connecting north, east, south
+    constexpr int NorthToEast       = 41;  // Mountain chain connecting north to east (N|E)
     constexpr int NorthToWest       = 42;  // Mountain chain connecting north to west
     constexpr int T_EastNorthWest   = 43;  // Mountain chain T connecting east, north, west
     constexpr int NorthSouth        = 44;  // Mountain chain connecting north to south
@@ -137,9 +137,9 @@ namespace PhysHill {
     constexpr int ConnectingSouth   = 52;  // Hill start connecting south
     constexpr int EastToSouth       = 53;  // Hill connecting east to south, 90 degree
     constexpr int WestToSouth       = 54;  // Hill connecting west to south, 90 degree
-    constexpr int Cross1            = 55;  // Hill cross, north east south west
+    constexpr int T_EastSouthWest   = 55;  // Hill T connecting east, south, west (S|W|E)
     constexpr int ConnectingNorth   = 56;  // Hill start connecting north
-    constexpr int T_NorthEastSouth  = 57;  // Hill T connecting north, east, south
+    constexpr int NorthToEast       = 57;  // Hill connecting north to east (N|E)
     constexpr int NorthToWest       = 58;  // Hill connecting north to west
     constexpr int T_EastNorthWest   = 59;  // Hill T connecting east, north, west
     constexpr int NorthSouth        = 60;  // Hill connecting south to north

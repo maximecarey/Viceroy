@@ -130,109 +130,139 @@ public:
     // Nations
     // ========================================================================
     
-    const Colonize::NationData& getNation(int index) const { return _nations[index]; }
-    Colonize::NationData& getNation(int index) { return _nations[index]; }
-    
-    uint32_t getGold(Colonize::Nation nation) const { 
-        return _nations[static_cast<int>(nation)].gold; 
+    const Colonize::NationData& getNation(int index) const {
+        return _nations[std::clamp(index, 0, Colonize::NUM_NATIONS - 1)];
     }
-    void setGold(Colonize::Nation nation, uint32_t gold) { 
-        _nations[static_cast<int>(nation)].gold = gold; 
+    Colonize::NationData& getNation(int index) {
+        return _nations[std::clamp(index, 0, Colonize::NUM_NATIONS - 1)];
+    }
+    
+    uint32_t getGold(Colonize::Nation nation) const {
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].gold : 0;
+    }
+    void setGold(Colonize::Nation nation, uint32_t gold) {
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].gold = gold;
     }
 
     uint8_t getTaxRate(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].taxRate;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].taxRate : 0;
     }
     void setTaxRate(Colonize::Nation nation, uint8_t rate) {
-        _nations[static_cast<int>(nation)].taxRate = rate;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].taxRate = rate;
     }
 
     uint8_t getRecruit(Colonize::Nation nation, int slotIndex) const;
     void setRecruit(Colonize::Nation nation, int slotIndex, uint8_t recruitProfession);
 
     uint8_t getRecruitCount(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].recruitCount;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].recruitCount : 0;
     }
     void setRecruitCount(Colonize::Nation nation, uint8_t count) {
-        _nations[static_cast<int>(nation)].recruitCount = count;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].recruitCount = count;
     }
 
     uint16_t getLibertyBellsTotal(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].libertyBellsTotal;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].libertyBellsTotal : 0;
     }
     void setLibertyBellsTotal(Colonize::Nation nation, uint16_t value) {
-        _nations[static_cast<int>(nation)].libertyBellsTotal = value;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].libertyBellsTotal = value;
     }
 
     uint16_t getLibertyBellsLastTurn(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].libertyBellsLastTurn;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].libertyBellsLastTurn : 0;
     }
     void setLibertyBellsLastTurn(Colonize::Nation nation, uint16_t value) {
-        _nations[static_cast<int>(nation)].libertyBellsLastTurn = value;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].libertyBellsLastTurn = value;
     }
 
     uint16_t getArtilleryCount(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].artilleryCount;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].artilleryCount : 0;
     }
     void setArtilleryCount(Colonize::Nation nation, uint16_t value) {
-        _nations[static_cast<int>(nation)].artilleryCount = value;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].artilleryCount = value;
     }
 
     uint8_t getVillagesBurned(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].villagesBurned;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].villagesBurned : 0;
     }
     void setVillagesBurned(Colonize::Nation nation, uint8_t value) {
-        _nations[static_cast<int>(nation)].villagesBurned = value;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].villagesBurned = value;
     }
 
     uint16_t getBoycottBitmap(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].boycottBitmap;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].boycottBitmap : 0;
     }
     void setBoycottBitmap(Colonize::Nation nation, uint16_t bitmap) {
-        _nations[static_cast<int>(nation)].boycottBitmap = bitmap;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].boycottBitmap = bitmap;
     }
 
     bool isCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo) const;
     void setCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo, bool boycotted);
 
     int16_t getNextFoundingFather(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].nextFoundingFather;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].nextFoundingFather : -1;
     }
     void setNextFoundingFather(Colonize::Nation nation, int16_t fatherIndex) {
-        _nations[static_cast<int>(nation)].nextFoundingFather = fatherIndex;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].nextFoundingFather = fatherIndex;
     }
 
     uint16_t getFoundingFatherCount(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].foundingFatherCount;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].foundingFatherCount : 0;
     }
     void setFoundingFatherCount(Colonize::Nation nation, uint16_t count) {
-        _nations[static_cast<int>(nation)].foundingFatherCount = count;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].foundingFatherCount = count;
     }
 
     uint16_t getCrosses(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].crosses;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].crosses : 0;
     }
     void setCrosses(Colonize::Nation nation, uint16_t crosses) {
-        _nations[static_cast<int>(nation)].crosses = crosses;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].crosses = crosses;
     }
 
     uint8_t getLastSeaLaneX(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].lastSeaLaneX;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].lastSeaLaneX : 0;
     }
     uint8_t getLastSeaLaneY(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].lastSeaLaneY;
+        const int n = static_cast<int>(nation);
+        return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].lastSeaLaneY : 0;
     }
     void setLastSeaLane(Colonize::Nation nation, uint8_t x, uint8_t y) {
-        auto& n = _nations[static_cast<int>(nation)];
-        n.lastSeaLaneX = x;
-        n.lastSeaLaneY = y;
+        const int n = static_cast<int>(nation);
+        if (n >= 0 && n < Colonize::NUM_NATIONS) {
+            _nations[n].lastSeaLaneX = x;
+            _nations[n].lastSeaLaneY = y;
+        }
     }
 
     const Colonize::TradeData& getTradeData(Colonize::Nation nation) const {
-        return _nations[static_cast<int>(nation)].trade;
+        return _nations[std::clamp(static_cast<int>(nation), 0, Colonize::NUM_NATIONS - 1)].trade;
     }
     Colonize::TradeData& getTradeData(Colonize::Nation nation) {
-        return _nations[static_cast<int>(nation)].trade;
+        return _nations[std::clamp(static_cast<int>(nation), 0, Colonize::NUM_NATIONS - 1)].trade;
     }
 
     uint8_t getEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo) const;

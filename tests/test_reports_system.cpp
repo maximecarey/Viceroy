@@ -13,8 +13,15 @@
 #include "game/SaveGameLoader.h"
 #include "widgets/Dialog.h"
 #include "TestFixturePaths.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include <cassert>
 #include <filesystem>
@@ -200,7 +207,7 @@ void testReligiousAdviserScreen() {
   assert(entries[0].buildingTier == 1);
   assert(entries[0].preachersCount == 1);
   assert(entries[0].crossesPerTurn ==
-         3 + 6); // Church (3) + Expert Preacher (6) = 9
+         2 + 6); // Church (2) + Expert Preacher (6) = 8
 
   // Plymouth
   assert(entries[1].colonyIndex == 1);
@@ -208,7 +215,7 @@ void testReligiousAdviserScreen() {
   assert(entries[1].buildingTier == 2);
   assert(entries[1].preachersCount == 2);
   assert(entries[1].crossesPerTurn ==
-         6 + 3 + 6); // Cathedral (6) + Regular (3) + Expert (6) = 15
+         3 + 6 + 12); // Cathedral (3) + Regular*2 (6) + Expert*2 (12) = 21
 
   // Click on Jamestown row to test drilldown
   SDL_Event clickColony{};

@@ -442,8 +442,10 @@ int MovementSystem::calculateMovementCost(
         return hillCost * kSubPointsPerMove; // 2 MP -> 6 sub-points
     }
 
-    // Forest check
-    if (t0.forest != 0) {
+    // Forest check (LightForest = 0x08, HeavyForest = 0x10; Arctic = 0x18 is unforested)
+    const uint8_t forestBits = t0.full & Colonize::TerrainFeature::ForestMask;
+    if (forestBits == Colonize::TerrainFeature::LightForest ||
+        forestBits == Colonize::TerrainFeature::HeavyForest) {
         const auto& forested = gameData.getForestedTerrain();
         if (t0.tile < forested.size()) {
             return forested[t0.tile].movementCost * kSubPointsPerMove;
@@ -473,6 +475,11 @@ bool MovementSystem::canBoardTransport(
 
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
         return false; // Wagon trains cannot board ships
+    }
+
+    // Do not auto-board a land unit walking into a friendly colony port; only board on water tiles
+    if (!isWaterTile(state, toX, toY)) {
+        return false;
     }
 
     // Check for friendly naval transport at (toX, toY)
@@ -984,16 +991,50 @@ MoveResult MovementSystem::executeMove(
 
     // Check disembarking from transport
     const int carrierIdx = getCarrierUnitIndex(state, gameData, unitIndex);
+    bool didDisembark = false;
     if (carrierIdx >= 0) {
         auto* ship = state.getUnit(carrierIdx);
         if (ship && isNavalUnit(gameData, ship->type) && !isNavalUnit(gameData, unit->type) && !isWaterTile(state, toX, toY)) {
+            if (!canTraverse(state, gameData, *unit, toX, toY)) {
+                result.status = MoveResultStatus::BlockedTerrain;
+                return result;
+            }
+            const int vIdxCheck = NativeSystem::getVillageIndexAt(state, toX, toY);
+            const int cIdxCheck = state.getColonyIndexAt(toX, toY);
+            if (cIdxCheck >= 0 && state.getColonies()[cIdxCheck].nation != unit->owner) {
+                result.status = MoveResultStatus::BlockedEnemy;
+                result.enteredColonyIndex = cIdxCheck;
+                return result;
+            }
             disembarkUnitFromShip(state, gameData, unitIndex, toX, toY);
             result.subPointsConsumed = remSubPoints;
             unit->moves = static_cast<uint8_t>(maxSubPoints); // Disembarking consumes all remaining MP
+            didDisembark = true;
 
-            FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
-            result.status = MoveResultStatus::Disembarked;
-            return result;
+            if (vIdxCheck >= 0) {
+                result.status = MoveResultStatus::EnteredIndianVillage;
+                result.villageIndex = vIdxCheck;
+                unit->x = static_cast<uint8_t>(result.fromX);
+                unit->y = static_cast<uint8_t>(result.fromY);
+                state.updateUnitLayer1Bit(result.fromX, result.fromY);
+                state.updateUnitLayer1Bit(toX, toY);
+                FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+                return result;
+            }
+            if (unit->owner < Colonize::NUM_NATIONS &&
+                ExplorationSystem::hasRumorAt(state, toX, toY)) {
+                result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
+                result.status = MoveResultStatus::LostCityDiscovered;
+                if (result.rumor.type != RumorOutcomeType::UnitVanished) {
+                    FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+                }
+                return result;
+            }
+            if (didDisembark) {
+                FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+                result.status = MoveResultStatus::Disembarked;
+                return result;
+            }
         }
     }
 
@@ -1128,8 +1169,10 @@ MoveResult MovementSystem::executeMove(
         }
     }
 
-    // Reveal shroud
-    FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+    // Reveal shroud (unless unit vanished on a Lost City Rumor)
+    if (result.rumor.type != RumorOutcomeType::UnitVanished) {
+        FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
+    }
 
     return result;
 }

@@ -300,24 +300,30 @@ bool GameData::loadPedia(const std::string& path) {
     
     // Load founding father descriptions from PEDIA
     for (size_t i = 0; i < foundingFathers_.size(); ++i) {
+        foundingFathers_[i].description.clear();
+        foundingFathers_[i].effect.clear();
         std::string entryName = "FATHER" + std::to_string(i);
         if (auto* entry = pedia_.getEntry(entryName)) {
-            std::string fullText;
             bool inEffect = false;
             
-            for (const auto& line : entry->lines) {
+            for (size_t lineIdx = 0; lineIdx < entry->lines.size(); ++lineIdx) {
+                const auto& line = entry->lines[lineIdx];
                 std::string text = line.getPlainText();
-                if (!text.empty()) {
-                    // The effect is typically the last paragraph in {}
-                    if (text.find('{') != std::string::npos) {
-                        inEffect = true;
+                if (text.empty()) {
+                    continue;
+                }
+                if (lineIdx > 0) {
+                    for (const auto& span : line.spans) {
+                        if (span.emphasized) {
+                            inEffect = true;
+                            break;
+                        }
                     }
-                    
-                    if (inEffect) {
-                        foundingFathers_[i].effect += text + " ";
-                    } else {
-                        foundingFathers_[i].description += text + " ";
-                    }
+                }
+                if (inEffect) {
+                    foundingFathers_[i].effect += text + " ";
+                } else {
+                    foundingFathers_[i].description += text + " ";
                 }
             }
         }
@@ -560,7 +566,7 @@ void GameData::parseUnitEntry(const TextEntry& entry) {
 }
 
 void GameData::parseOrderEntry(const TextEntry& entry) {
-    for (const auto& row : entry.tableRows) {
+    auto addRow = [&](const std::vector<std::string>& row) {
         if (row.size() >= 2) {
             UnitOrderInfo order;
             order.name = row[0];
@@ -569,6 +575,17 @@ void GameData::parseOrderEntry(const TextEntry& entry) {
             }
             orders_.push_back(order);
         }
+    };
+    if (!entry.tableRows.empty()) {
+        for (const auto& row : entry.tableRows) {
+            addRow(row);
+        }
+        return;
+    }
+    for (const auto& line : entry.lines) {
+        std::string plain = TextParser::trim(line.getPlainText());
+        if (plain.empty() || plain.find(',') == std::string::npos) continue;
+        addRow(TextParser::parseTableRow(plain));
     }
 }
 
@@ -587,7 +604,7 @@ void GameData::parseTribeEntry(const TextEntry& entry) {
 }
 
 void GameData::parseLevelsEntry(const TextEntry& entry) {
-    for (const auto& row : entry.tableRows) {
+    auto addRow = [&](const std::vector<std::string>& row) {
         if (row.size() >= 3) {
             CivLevel level;
             level.name = row[0];
@@ -595,6 +612,17 @@ void GameData::parseLevelsEntry(const TextEntry& entry) {
             level.settlementPlural = row[2];
             civLevels_.push_back(level);
         }
+    };
+    if (!entry.tableRows.empty()) {
+        for (const auto& row : entry.tableRows) {
+            addRow(row);
+        }
+        return;
+    }
+    for (const auto& line : entry.lines) {
+        std::string plain = TextParser::trim(line.getPlainText());
+        if (plain.empty() || plain.find(',') == std::string::npos) continue;
+        addRow(TextParser::parseTableRow(plain));
     }
 }
 

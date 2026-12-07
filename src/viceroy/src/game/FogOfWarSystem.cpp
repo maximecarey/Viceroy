@@ -122,7 +122,9 @@ bool FogOfWarSystem::revealTilesAround(
                     state.getEventFlags().discoveryOfTheNewWorld == 0 &&
                     !state.hasPendingNewWorldDiscovery()) {
                     const auto t0 = state.getTile(0, tx, ty);
-                    const bool isLand = (t0.full & Colonize::TerrainFeature::Sea) == 0;
+                    const bool isLand = !Colonize::isWaterTile(t0.full) &&
+                                        !Colonize::isArcticTile(t0.full) &&
+                                        ty > 0 && ty < state.getMapHeight() - 1;
                     if (isLand) {
                         bool isCoastal = false;
                         for (int ady = -1; ady <= 1 && !isCoastal; ++ady) {
@@ -132,7 +134,7 @@ bool FogOfWarSystem::revealTilesAround(
                                 const int aty = ty + ady;
                                 if (atx >= 0 && atx < state.getMapWidth() && aty >= 0 && aty < state.getMapHeight()) {
                                     const auto at0 = state.getTile(0, atx, aty);
-                                    if ((at0.full & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea) {
+                                    if (Colonize::isWaterTile(at0.full)) {
                                         isCoastal = true;
                                     }
                                 }

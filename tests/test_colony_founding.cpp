@@ -622,7 +622,7 @@ void test_education_and_arming_flow() {
     assert(col.population == 5);
     assert(col.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 100);
     assert(col.stock[static_cast<int>(Colonize::CargoType::Horses)] == 100);
-    assert(state.getUnits()[0].type == 0xFF); // Unit on map consumed into workforce
+    assert(state.getUnits().empty()); // Unit on map consumed into workforce
 
     // E. Stockade minimum population 3 restriction
     col.buildings.stockade = 1;
@@ -1226,7 +1226,7 @@ static void test_fence_colonists_and_dragging() {
     assert(colRef.population == 3);
     assert(colRef.occupation[2] == 17); // Statesman / Town Hall
     assert(colRef.profession[2] == 6);  // Preserved ExpertOreMiner profession
-    assert(state.getUnits()[colonistUnitIdx].type == 0xFF); // Map unit consumed
+    assert(state.getUnits().empty()); // Map unit consumed
     assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::Citizen);
     assert(colonyScreen.getSelectedCitizenIndex() == 2);
 
@@ -1260,7 +1260,7 @@ static void test_fence_colonists_and_dragging() {
     assert(colRef.population == 4);
     assert(colRef.tiles[1] == 3); // Worker 3 assigned to East tile (index 1)
     assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == initialMuskets + 50); // Muskets returned!
-    assert(state.getUnits()[soldierUnitIdx].type == 0xFF);
+    assert(state.getUnits().empty());
 
     // 3. Drag a colonist from the colony to the barrier / fence
     colonyScreen.setSelectedCitizenIndex(3);
@@ -1294,7 +1294,7 @@ static void test_fence_colonists_and_dragging() {
     assert(colonyScreen.getActiveUnitType() == ColonyScreen::ActiveUnitType::MilitaryUnit);
     assert(colonyScreen.getFocusTarget() == ColonyScreen::FocusTarget::SettlementSentry);
 
-    assert(newUnit.moves == 1);
+    assert(newUnit.moves == 0);
     assert(newUnit.order == 0);
     assert(state.getActiveUnitIndex() == newOutsideUnitIdx);
 
@@ -1324,7 +1324,7 @@ static void test_fence_colonists_and_dragging() {
     assert(res == Viceroy::ScreenResult::PopScreen);
     assert(state.getActiveUnitIndex() == newOutsideUnitIdx);
     const auto& activeUnit = state.getUnits()[state.getActiveUnitIndex()];
-    assert(activeUnit.moves == 1);
+    assert(activeUnit.moves == 0);
     assert(activeUnit.order == 0);
     assert(activeUnit.type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
 
@@ -1883,7 +1883,7 @@ static void test_barrier_profession_selection_dialog() {
     assert(!militaryUnits.empty());
     const auto& scoutUnit = state.getUnits()[militaryUnits.back()];
     assert(scoutUnit.type == static_cast<uint8_t>(Colonize::UnitType::Scout));
-    assert(scoutUnit.moves == 1);
+    assert(scoutUnit.moves == 0);
     assert(scoutUnit.order == 0);
 
     // 3. Test Pioneer equipping with 60 tools
@@ -2946,6 +2946,7 @@ static void test_outside_unit_profession_dialog() {
     int gatedSoldierIdx = state.addUnit(gatedSoldier);
     colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 0;
     uint8_t popBeforeJoin = colRef.population;
+    size_t unitsBeforeJoin = state.getUnits().size();
 
     screen.openOutsideUnitProfessionDialog(gatedSoldierIdx);
     assert(screen.hasActiveDialog());
@@ -2960,7 +2961,79 @@ static void test_outside_unit_profession_dialog() {
     assert(colRef.occupation[popBeforeJoin] == 13);
     assert(colRef.profession[popBeforeJoin] == 21);
     assert(colRef.stock[static_cast<int>(Colonize::CargoType::Muskets)] == 50);
-    assert(state.getUnits()[gatedSoldierIdx].type == 0xFF);
+    assert(state.getUnits().size() == unitsBeforeJoin - 1);
+    assert(state.getUnit(gatedSoldierIdx) == nullptr);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+void test_building_bitmask_tiers_and_founded_sol_divisor() {
+    std::cout << "Testing BuildingFlags Tier 3 bitmasks & founded colony SoL divisor..." << std::endl;
+    auto gameData = loadGameData();
+    GameState state;
+    state.setGameData(&gameData);
+    state.setDifficulty(Colonize::Difficulty::Conquistador); // diff=2 -> kDiff = 20 + 10 = 30
+
+    // Paint land + coastal ocean tile at (12, 10) adjacent to water (13, 10)
+    for (int y = 8; y <= 14; ++y) {
+        for (int x = 8; x <= 14; ++x) {
+            Colonize::MapTile t0{};
+            t0.full = (x >= 13) ? (Colonize::TerrainFeature::Sea | 1) : 2; // Ocean east, Plains land
+            state.setTile(0, x, y, t0);
+        }
+    }
+
+    Colonize::UnitData founder{};
+    founder.x = 12;
+    founder.y = 10;
+    founder.owner = 0;
+    founder.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    founder.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    int fIdx = state.addUnit(founder);
+
+    int cIdx = UnitActionSystem::executeFoundColony(state, fIdx, "Roanoke", &gameData);
+    assert(cIdx >= 0);
+    auto& col = state.getColonies()[cIdx];
+    assert(col.rebelDivisor == 30u);
+    assert(Colony::getSonsOfLibertyPercent(col, state) == 0);
+    for (int s = 0; s < 3; ++s) {
+        assert(col.schoolSlots[s].teacherIdx == 255);
+        assert(col.schoolSlots[s].studentIdx == 255);
+    }
+
+    // Cumulative Tier 3 bitmasks (0 -> 1 -> 3 -> 7)
+    Colony::applyBuildingUpgrade(col.buildings, 0); // Stockade
+    assert(col.buildings.stockade == 1 && Colony::getBuildingTier(col.buildings.stockade) == 1);
+    Colony::applyBuildingUpgrade(col.buildings, 1); // Fort
+    assert(col.buildings.stockade == 3 && Colony::getBuildingTier(col.buildings.stockade) == 2);
+    Colony::applyBuildingUpgrade(col.buildings, 2); // Fortress
+    assert(col.buildings.stockade == 7 && Colony::getBuildingTier(col.buildings.stockade) == 3);
+
+    Colony::applyBuildingUpgrade(col.buildings, 6);  // Docks
+    Colony::applyBuildingUpgrade(col.buildings, 7);  // Drydock
+    Colony::applyBuildingUpgrade(col.buildings, 8);  // Shipyard
+    assert(col.buildings.docks == 7 && Colony::getBuildingTier(col.buildings.docks) == 3);
+
+    Colony::applyBuildingUpgrade(col.buildings, 12); // Schoolhouse
+    assert(Colony::getSchoolCapacity(col) == 1);
+    Colony::applyBuildingUpgrade(col.buildings, 13); // College
+    assert(Colony::getSchoolCapacity(col) == 2);
+    Colony::applyBuildingUpgrade(col.buildings, 14); // University
+    assert(col.buildings.schoolhouse == 7 && Colony::getBuildingTier(col.buildings.schoolhouse) == 3);
+    assert(Colony::getSchoolCapacity(col) == 3);
+
+    Colony::applyBuildingUpgrade(col.buildings, 37); // Church
+    Colony::applyBuildingUpgrade(col.buildings, 38); // Cathedral
+    assert(col.buildings.church == 3 && Colony::getBuildingTier(col.buildings.church) == 2);
+
+    Colony::applyBuildingUpgrade(col.buildings, 39); // Blacksmith's House
+    Colony::applyBuildingUpgrade(col.buildings, 40); // Blacksmith's Shop
+    assert(Colony::getBuildingTier(col.buildings.blacksmithsHouse) == 2);
+    Colony::applyBuildingUpgrade(col.buildings, 41); // Iron Works
+    assert(col.buildings.blacksmithsHouse == 7 && Colony::getBuildingTier(col.buildings.blacksmithsHouse) == 3);
+
+    // Downgrade steps 7 -> 3 -> 1 -> 0 properly
+    assert(Colony::downgradeBuilding(col) >= 0);
 
     std::cout << "  -> Passed!" << std::endl;
 }
@@ -2991,6 +3064,7 @@ int main() {
     test_colony_renaming_dialog();
     test_colony_keyboard_shortcuts_and_howmuch();
     test_outside_unit_profession_dialog();
+    test_building_bitmask_tiers_and_founded_sol_divisor();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

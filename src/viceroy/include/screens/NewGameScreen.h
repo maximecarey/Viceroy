@@ -93,12 +93,12 @@ private:
         {233, 103, 68, 91}   // Viceroy
     };
 
-    static constexpr SDL_Color rectangleColors[5] = {
-        {82, 178, 55, 255}, // Green for Discoverer
-        {58, 138, 220, 255}, // Blue for Explorer
-        {218, 186, 62, 255}, // Yellow for Conquistador
-        {238, 121, 48, 255}, // Orange for Governor
-        {220, 48, 34, 255}  // Red for Viceroy
+    static constexpr uint8_t difficultyColorIndices[5] = {
+        PaletteIndex::SelectionGreen,    // Green for Discoverer
+        PaletteIndex::NationFrance,      // Blue for Explorer
+        PaletteIndex::NationSpain,       // Yellow for Conquistador
+        PaletteIndex::NationNetherlands, // Orange for Governor
+        PaletteIndex::NationEngland      // Red for Viceroy
     };
 };
 
@@ -125,11 +125,11 @@ private:
         {112, 104, 88, 83 },  // Spain
         {211, 104, 88, 83 }   // Netherlands
     };
-    static constexpr SDL_Color nationRectsColors[4] = {
-        {227, 49, 34, 255},   // England - Red
-        {58, 138, 220, 255},   // France - Blue
-        {218, 186, 62, 255},  // Spain - Yellow
-        {238, 121, 48, 255}   // Netherlands - Orange
+    static constexpr uint8_t nationColorIndices[4] = {
+        PaletteIndex::NationEngland,     // England - Red
+        PaletteIndex::NationFrance,      // France - Blue
+        PaletteIndex::NationSpain,       // Spain - Yellow
+        PaletteIndex::NationNetherlands  // Netherlands - Orange
     };
     
 };
@@ -155,11 +155,12 @@ private:
     Colonize::Nation _nation = Colonize::Nation::English;
     std::string _leaderName;
     
-    static const char* getDefaultLeaderName(Colonize::Nation nation);
+    static const char* getDefaultLeaderName(Colonize::Nation nation,
+                                              const Colonize::GameData* gameData = nullptr);
 };
 
 /**
- * Sub-screen for customizing world generation (stub for now).
+ * Sub-screen for customizing world generation.
  */
 class CustomizeSubScreen : public SetupSubScreen {
 public:
@@ -170,14 +171,8 @@ public:
     MapGenParams getResult() const { return _params; }
 
 private:
-    MapGenParams _params = {
-        MapGenParams::LandMass::Medium,
-        MapGenParams::LandForm::Normal,
-        MapGenParams::Temperature::Temperate,
-        MapGenParams::Climate::Normal
-    };
+    MapGenParams _params{};
     int _selectedOption = 0; // 0=LandMass, 1=LandForm, 2=Temperature, 3=Climate
-    // TODO: Custom UI for sliders/options
 };
 
 /**

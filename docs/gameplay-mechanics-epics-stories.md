@@ -29,30 +29,30 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
 - **Data & Audio Subsystems:**
   - Comprehensive Game State representation (`GameState`) mirroring the binary save format (`SaveGame.h`).
   - Cross-platform sound effects mixer (`SoundManager`) and multi-voice MIDI soundtrack player with soundfont support.
-- **World Map Unit Movement, Exploration & Action Engine (Epic 1 — `[COMPLETE]`):**
+- **World Map Unit Movement, Exploration & Action Engine (Epic 1 — `[COMPLETED]`):**
   - Sub-points movement system ($1\text{ MP} = 3\text{ sub-points}$), road/river $\frac{1}{3}\text{ MP}$ discounts, guaranteed 1-step rule, 8-directional A* pathfinding, and drag-move multi-turn `GoTo` orders (`MovementSystem`).
   - Smooth MS-DOS PIT timer-derived movement animation ($0.500\text{s}$ standard, $0.250\text{s}$ fast piece slide, $0.200\text{s}$ inter-step pause).
   - Fog of War sight radius evaluation, one-way biome edge blending onto `PHYS0.SS` shroud tiles, and New World landfall woodcut / `@LANDHO` naming (`FogOfWarSystem`).
   - Unit command states (`Sentry`, `Fortify` $\to$ `Fortified`, `Wait`, `Disband`), Pioneer terrain improvements (Road, Plow, Clear Forest + 20 lumber delivery), transport boarding/disembarkation, and `UnitSelectionDialog` (`UnitActionSystem`).
   - Lost City Rumor mathematical determination and risk/reward resolution (`@LOSTCITY1..9`, `@SCREWED`, `@BURIAL1..3`, `@LOSTCITY0` Fountain of Youth 8-recruit wave, `MSS3.SS` advisor portrait, and *Hernando de Soto* protection in `ExplorationSystem`).
-- **Colony Management, Economy & Turn Lifecycle (Epic 2 & Epic 9 — `[COMPLETE]`):**
+- **Colony Management, Economy & Turn Lifecycle (Epic 2 & Epic 9 — `[COMPLETED]`):**
   - Colony founding flow (`B`) with coastal (`@NOPORT`), native land (`@INDIANLAND`), and sequential `COLONY.TXT` naming (`UnitActionSystem`).
   - Interactive citizen drag-and-drop assignment across outdoor tiles, indoor workshops, harbor docks, fence gate sentry posts, and warehouse equipment bins, plus stockade minimum population floor (`@KEEPSTOCKADE`) and colony abandonment (`@ABANDON`) (`Colony`, `ColonyScreen`).
   - Data-driven outdoor resource harvesting, indoor workshop manufacturing, building/unit construction queues, rush-buying (`@BUYME0`/`@BUYME1`), food consumption/growth/starvation, Sons of Liberty bonuses and Tory inefficiency penalties, church crosses, Schoolhouse/College/University specialty training, and warehouse carrier cargo drag-and-drop transfer with warehouse capacity warnings (`@WAREHOUSEFULL`) (`Colony`, `ColonyScreen`, `TurnSystem`).
   - Two-phase calendar progression (1492–1600 annual, 1600–1850 seasonal), sequential turn-start alert queues, and `WoodcutScreen` overlays (`TurnSystem`).
-- **European Commerce & Transatlantic Transit (Epic 3 — `[COMPLETE]`):**
+- **European Commerce & Transatlantic Transit (Epic 3 — `[COMPLETED]`):**
   - Fully interactive `EuropeScreen` matching `EUROPE.PIK` composition: Top info bar (home port, nation gold, tax rate, net trading summary), 3 transit/harbor boxes ("Bound for America", "Expected Soon", and Harbor Port with 6 cargo hold slots), quayside docks with waiting immigrants, 16 commodity trading bays ($x: 0..303, y: 179..199$) with bid/ask prices and boycott flags, Exit button ($x: 304..320, y: 180..200$), and action shortcuts (`R`, `P`, `T`, `E`/`ESC`).
   - Atlantic sea voyages and transatlantic state machine (`BoundForEurope`, `BoundForAmerica`, `ExpectedSoonInAmerica`, `InPort`, `Docks`) using MicroProse coordinate-space encoding ($x \ge 228$), mid-voyage reversal between "Expected Soon" and "Bound for America", high sea lane confirmation prompt (`@SAILHOME`), Europe departure confirmation (`@SAILAWAY`), and return to the ship's High Seas departure square.
   - Dynamic commodity trading and price fluctuations: bid/ask pricing, tax deductions, volume accumulation in `TradeData`, price drop/rise thresholds down to floors and up to ceilings, and Dutch market stability trait.
   - Royal tax hikes and Boston Tea Party boycotts: periodic King tax demands (`@KINGTAX`), player choices to kiss pinky ring or hold a Tea Party boycott (`@TEAPARTY`), cargo dumped into sea at colonial harbor, parliamentary boycott flags, and boycott resolution via back-taxes (`@KISSUP`) or *Jakob Fugger* in Continental Congress.
   - Immigrant recruitment, specialist university training (`@KINGRECRUIT`), shipyard purchases (`@PURCHASE`), dock colonist orders (`@EUROPEARM`), and escalating artillery costs.
-- **Continental Congress & Founding Fathers System (Epic 4 — `[COMPLETE]`):**
+- **Continental Congress & Founding Fathers System (Epic 4 — `[COMPLETED]`):**
   - National liberty bell accumulation from colony turn ticks into `libertyBellsTotal` and `libertyBellsLastTurn`.
   - Ground-truth reverse-engineered election threshold formulas (`VICEROY.EXE:0x3c0b6`) factoring difficulty, prior father count, 50-year century milestones, and post-declaration threshold.
   - Founding father nomination dialogs (`@WHICHFREEDOM`) and election announcements (`@FREEDOM`) associated with the Political Advisor.
   - Full passive and immediate traits implemented across all 25 Founding Fathers (Fugger boycott clearance, John Paul Jones frigate gift, Las Casas native convert assimilation, Coronado colony visibility, Hudson fur yield, Stuyvesant Custom House unlock, Bolivar SoL boost, Magellan naval MP bonus, Paine tax bells, La Salle stockade, etc.).
   - Interactive `CongressScreen` (`F3` hotkey / menu) with ground-truth Z-index compositing (`VICEROY.EXE:0x1eafa`) over `CCBKGD.PIK`.
-- **Native American Tribes, Diplomacy, Trade & Missions (Epic 5 — `[COMPLETE]`):**
+- **Native American Tribes, Diplomacy, Trade & Missions (Epic 5 — `[COMPLETED]`):**
   - Homeland territory squares, village tiers (`Camps`, `Villages`, `Cities`), capital stars (`ICONS.SS:17`), and authentic surrounding lands totem poles (`ICONS.SS:108`) driven by same-continent octagonal village claim radius (`1/2/3` by tribe tech level), met-tribe visibility (`0x20`), European claim bit (`Layer 1 & 0x10`), and Peter Minuit waivers (`NativeSystem`, `ColonySurroundingsWidget`, `SettlementRenderer`).
   - Data-driven village alarm evaluation (`calculateVillageThreat`, `calculateVillageAlarm`), tension accumulation (`IndianRelationsData::tensionAccumulator` & `aggr`), exclamation markers (1–3 green/cyan/yellow/red exclams with bright/dark tones), and rival European threat coloring.
   - Scout chieftain meetings (`@CHIEFHOWDY`, `@CHIEFGUIDES`, `@CHIEFAREA` shroud revelation across the continent, `@CHIEFGIFT`, `@CHIEFBORED`, `@CHIEFKILL`).
@@ -76,9 +76,11 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - King's Royal Expeditionary Force (REF) baseline initialization by difficulty and dynamic pre-revolution scaling (+1 unit per 100 liberty bells via `@KINGBUY`).
   - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, $+50\%$ REF Bombardment bonus, $+50\%$ Allied Bombardment bonus, and Continental promotions (`ContinentalArmy` unit type 9, `ContinentalCavalry` unit type 7 with $+50\%$ wilderness ambush bonus). Defeated Tory Regulars permanently eliminated; Tory Cavalry demotes to Tory Regular.
   - Custom House automated export during revolution with 0% royal tax (bypasses European port blockade and boycotts; `TurnSystem.cpp`).
-  - French Foreign Intervention Alliance summoned at $100 \times (\text{difficulty} + 1)$ post-declaration bells (`@CONSIDER`, `@INTERVENTION`, `@INTERVENE`, `WoodcutEvent::ForeignIntervention`, spawning 2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry).
+  - French Foreign Intervention Alliance summoned at $100 \times (\text{difficulty} + 1)$ post-declaration bells (`@CONSIDER`, `@INTERVENTION`, `@INTERVENE`, spawning 2 Men-O'-War, 2 Continental Army, 2 Continental Cavalry).
   - Victory and defeat evaluators (`@WINNING`, `@LOSING1`..`@LOSING3`, `@WARN1`..`@WARN3`), `ClosingCelebrationScreen`, official scoring formula with difficulty multipliers, and 24-rank historical epitaph mapping from `@SCORE` (`@EXPLOITS`, `@SCORED`).
-- **In-Game Reports, Advisers & Colonizopedia (Epic 10 — `[IMPLEMENTED & VERIFIED]`):**
+- **Artificial Intelligence (AI) Engines (`Viceroy::AI` — Epic 8 — `[COMPLETED]`):**
+  - Modular MS-DOS-faithful European and Native AI controllers (`ClassicEuropeanController`, `ClassicNativeController`, `AITurnManager`), swappable personality profiles (`AIPersonalityRegistry`), `OVL13` site evaluation and European logistics (`ClassicSiteEvaluator`, `ClassicEuropeLogistics`), `OVL14` 22-step colony governor (`ClassicColonyGovernor`), `AI1..AI19` unit tactics (`ClassicUnitTactics`), and `OVL12`/`OVL16` European & Native diplomacy (`ClassicDiplomacyStrategy`).
+- **In-Game Reports, Advisers & Colonizopedia (Epic 10 — `[COMPLETED]`):**
   - Full suite of 10 interactive in-game advisers (`F1` through `F10`):
     - `F1` Terrain Information (`TerrainInfoScreen`): Tile yields, movement costs, ambush bonuses, improvement potential, deep-linking to Colonizopedia.
     - `F2` Religious Adviser (`ReligiousAdviserScreen`): Cross accumulation, European immigrant progress bar, docks recruit queue, and colony church/preacher census with click-to-zoom.
@@ -91,21 +93,17 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
     - `F9` Indian Adviser (`IndianAdviserScreen`): 8 native tribes, chieftain portraits, alarm levels, settlements discovered, active missions, and skills taught.
     - `F10` Colonization Score (`ScoreScreen`): Breakdown across population, congress, gold, rebel sentiment, and historical epitaph title with rank badges (`SCORE01.SS`..`SCORE24.SS`).
   - Interactive Colonizopedia (`ColonizopediaScreen`): Full in-game reference covering Cargo, Units, Terrain, Skills, Buildings, Founding Fathers, Miscellaneous Concepts, and a sorted Complete index from `PEDIA.TXT` and `MENU.TXT @PEDIA`, featuring 2-column paginated icon-card topic lists with sunken wooden bevel buttons (`(More)` / `(Exit)` from `LABELS.TXT`) and DOS-authentic `WOODPANL.PIK` article pages (`PediaGold` two-line tiny header and multi-line `{...}` emphasis, `TextGreen` body text, Cargo production chain rows with profession icons and 1+6 resource icons, and Unit showcases displaying all unframed icon variations plus single-line `Combat`/`Moves`/`Cargo Holds` stats from `NAMES.TXT` and `LABELS.TXT` directly above the unit title), returning directly to the caller on Escape or `(Exit)`.
+- **Trade Routes, Automated Logistics & Custom House (Epic 11 — `[COMPLETED]`):**
+  - 12-route / 4-stop / 6-cargo CRUD (`TradeRouteSystem`, `EditTradeRouteScreen`), land/sea BFS reachability checks, autonomous Wagon Train and merchant ship execution, manual mapboard load/unload/dump (`L`/`U`/`O`), and Custom House automated European exports.
+- **1:1 DOS Playthrough Parity, Persistence, Settings & Polish (Epic 12 — `[COMPLETED]`):**
+  - Save/load state parity across all 10 `COLONY00.SAV`–`COLONY09.SAV` slots, optional classic 300-unit / 100-colony limits, contextual `GSOUND.COL` `MusicScheduler` + `SoundManager` options sync, Royal Audience integration (`KingAudienceScreen`), retirement & 210-byte `HALLFAME.DAT` (`HallOfFame` / `HallOfFameScreen`, `RankScreen`), Silver mine depletion, Brewster immigration choice, overworld menu/cheat (`CUP`) completeness, tutorial hints (`@TUTORIAL1..19`), and `ColonyReportOptions` gating.
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-With Epics 1–11 completed, the remaining Version 1.0 implementation scope is **Epic 12** (plus Post-1.0 Epics 13–14):
+All 12 Core Version 1.0 Epics (**Epics 1–12**) are completed. Only Post-1.0 Epics 13–14 remain planned:
 
-1. **1:1 DOS Playthrough Parity, Persistence, Settings & Polish (Epic 12):**
-   - Save/load integrity & optional classic 300-unit / 100-colony cap enforcement (`@TOOMANYUNITS`, `@TOOMANYCOLONIES`) gated by a hardcoded engine flag for 1.0 (UI exposure and `.SAV` persistence deferred to Epic 14).
-   - Complete audio integration (remaining `COLDIG.BIN` SFX, contextual `GSOUND.COL` music scheduler, and `SoundOptions` sync to `SoundManager`).
-   - Campaign endgame & Revolution defeat fixes (`@LOSING1..3`, `@LOSENOCOLONIES`), 1600 calendar change (`@TIMECHANGE`), 1800/1850 retirement (`@SOONRETIRING0..1`, `@RETIRING`, `@RETIRING2`), `GAME -> Retire`, and persistent Hall of Fame (`HALLFAME`).
-   - Remaining 1:1 DOS mechanics: Europe Treasure liquidation, Native village buying & multi-hold trade UI (`@BUYWHICH`, `@BUY0..1`, `@TRADEWHICH`, `AttackVillage`), Silver mine depletion (`@DEPLETION`), *William Brewster* cross-immigration choice (`@RECRUITCHOOSE`), and `KingAudienceScreen` + Royal events (`@KINGTAX`, `@KINGWAR`, `@KINGWIFE`, `@KINGNAVACT`, `@KINGSTAMPACT`, etc.).
-   - Remaining overworld menu commands (`View Pieces`, `Find Colony`, `Go to Port`/`Go to Place`, `Pillage`, `Join Colony`, `Activate unit`) and 10 Cheat menu (`CUP`) actions.
-   - `GameOptions::autosave`, `GameOptions::tutorialHints` (`@TUTORIAL1..19`), and remaining 9 `ColonyReportOptions` flags (`labelsOnBuildings`, `labelsOnCargoAndTerrain`, and turn-alert gating including `@TORYMINORITY`, `@TORYMAJORITY`, `@SONSUP`, `@SONSDOWN`).
-   - Remaining 7 woodcut triggers and on-map combat lunge/flash animations.
-2. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
-3. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit, and interactive world-size / generator selection UI in `CustomizeSubScreen`.
+1. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
+2. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit, and interactive world-size / generator selection UI in `CustomizeSubScreen`.
 
 ---
 
@@ -312,7 +310,7 @@ flowchart TD
 
 ---
 
-### Epic 1: World Map Unit Movement, Exploration & Action System `[STATUS: IMPLEMENTED & VERIFIED]`
+### Epic 1: World Map Unit Movement, Exploration & Action System `[COMPLETED]`
 
 **Objective:** Implement authentic turn-based unit navigation, movement point mechanics, fog-of-war exploration, unit command states, terrain improvements, and transport loading.
 
@@ -461,7 +459,7 @@ flowchart TD
 
 ---
 
-### Epic 2: Colony Management & Economic Simulation `[STATUS: IMPLEMENTED & VERIFIED]`
+### Epic 2: Colony Management & Economic Simulation `[COMPLETED]`
 
 **Objective:** Implement colony founding, interactive citizen drag-and-drop job assignment, resource harvesting, building manufacturing pipelines, construction queues, education, population growth, and warehouse logistics.
 
@@ -753,7 +751,7 @@ flowchart TD
 
 ---
 
-### Epic 3: European Port, Global Economy & Maritime Commerce `[COMPLETE]`
+### Epic 3: European Port, Global Economy & Maritime Commerce `[COMPLETED]`
 
 **Objective:** Implement the fully interactive European harbor screen (`EuropeScreen`), Atlantic sea voyage transit, dynamic commodity pricing, King's taxation and boycotts, immigrant recruitment, and shipyard purchases.
 
@@ -919,7 +917,7 @@ flowchart TD
 
 **Objective:** Implement Indian settlements, scout chieftain meetings, skill education in native villages, Jesuit missions, trade bartering, tribal alarm/tension mechanics, raids, and treasure caravan transport.
 
-> [!NOTE] Implementation Status `[COMPLETE]`
+> [!NOTE] Implementation Status `[COMPLETED]`
 > Native diplomacy, tribal attitude, alarm and exclam threat evaluation, missions, heresy trials, trade bartering, consecutive trade rules, skill education, chieftain audiences, shroud revelation, tribute demand, inciting war parties, and treasure caravan transport are fully implemented in [`NativeSystem.h`](../src/viceroy/include/game/NativeSystem.h) / [`NativeSystem.cpp`](../src/viceroy/src/game/NativeSystem.cpp), [`MovementSystem.cpp`](../src/viceroy/src/game/MovementSystem.cpp), [`GameScreenDialogs.cpp`](../src/viceroy/src/screens/GameScreenDialogs.cpp), [`SettlementRenderer.cpp`](../src/viceroy/src/rendering/SettlementRenderer.cpp), [`ColonySurroundingsWidget.cpp`](../src/viceroy/src/widgets/colony/ColonySurroundingsWidget.cpp), and [`TurnSystem.cpp`](../src/viceroy/src/game/TurnSystem.cpp). Verified via dedicated unit test suite [`native_tests`](../tests/test_native_system.cpp) (11 tests, 100% passing) and integration tests in `movement_tests`.
 
 #### Stories
@@ -1124,7 +1122,7 @@ flowchart TD
 
 ---
 
-### Epic 7: Declaration of Independence & The Revolutionary War `[STATUS: IMPLEMENTED & VERIFIED]`
+### Epic 7: Declaration of Independence & The Revolutionary War `[COMPLETED]`
 
 **Objective:** Implement Sons of Liberty prerequisites for independence, the Declaration of Independence ceremony, King's Royal Expeditionary Force (REF) scaling and amphibious invasion, French intervention, victory/defeat scoring, and final celebration cinematics.
 
@@ -1226,7 +1224,7 @@ flowchart TD
 
 ---
 
-### Epic 8: Artificial Intelligence (AI) Engines (European & Native) `[COMPLETE]`
+### Epic 8: Artificial Intelligence (AI) Engines (European & Native) `[COMPLETED]`
 
 **Objective:** Implement MS-DOS-faithful, modular autonomous decision engines, colony site evaluation heuristics, 22-step building priority queues, Europe/naval logistics, swappable leader/tribal personalities, REF amphibious invasion, diplomatic stance evaluators, and native tribal AI with complete user-facing dialog integration (`src/viceroy/include/game/ai/`, `src/viceroy/src/game/ai/`, see [AI Engines & Diplomacy Specification](ai-engines-specification.md)).
 
@@ -1278,7 +1276,7 @@ flowchart TD
 
 ---
 
-### Epic 9: Game Turn Lifecycle, Event Engine & Cutscenes `[COMPLETE]`
+### Epic 9: Game Turn Lifecycle, Event Engine & Cutscenes `[COMPLETED]`
 
 **Objective:** Implement the turn progression pipeline, season toggling, calendar progression, event flag management, woodcut cinematic screens (`WoodcutScreen`), and turn-start notification dialogs.
 
@@ -1290,7 +1288,7 @@ flowchart TD
 
 #### Stories
 
-##### Story 9.1: Turn Lifecycle Orchestrator & Calendar Engine `[COMPLETE]`
+##### Story 9.1: Turn Lifecycle Orchestrator & Calendar Engine `[COMPLETED]`
 - **As a** Player,
 - **I want** the game calendar to progress turns smoothly through the 1492–1600 annual phase and 1600–1850 seasonal phase,
 - **So that** historical time progresses correctly.
@@ -1301,7 +1299,7 @@ flowchart TD
   - Automated turn termination & `End of Turn` option (`GameOptions::endOfTurn`): When `endOfTurn` is OFF (`0`, default) and the player had at least one movable unit during the turn, turns auto-end after the last movable unit exhausts its moves or receives an order/skip. When `endOfTurn` is ON (`1`), or when a turn starts with zero movable units, `GameScreen` pauses (`activeUnit = -1`, `_awaitingEndOfTurn = true`) and flashes `"End of Turn"` (`LABELS.TXT @MISC` index `2`) in `SidePanelWidget` (`PaletteIndex::White` / `PaletteIndex::Black` synchronized with `isSelectionBlinkVisible()`); pressing `Space`, pressing `Enter` (when the selected tile does not contain a friendly colony), or clicking the sidebar info area below the minimap advances to the next turn. `[DONE - GameScreen::focusNextMovableUnit & SidePanelWidget]`
   - Keyboard shortcut: Overworld shortcut key `"e"` / `"E"` opens the Europe screen (`~European Status` from `MENU.TXT`). `[DONE - GameScreen::handleEvent SDLK_e -> ActionId::OpenEuropeScreen]`
 
-##### Story 9.2: Turn-Start Notification & Alert Queue `[COMPLETE]`
+##### Story 9.2: Turn-Start Notification & Alert Queue `[COMPLETED]`
 - **As a** Player,
 - **I want** important colony events and global news presented in a turn-start modal dialog queue,
 - **So that** I am immediately informed of critical economic and military developments.
@@ -1310,7 +1308,7 @@ flowchart TD
   - Sequential modal alert presentation with placeholder interpolation (`%STRING0`, `%STRING1`, `%NUMBER0`). `[DONE - GameScreen::processNextTurnAlert]`
   - Centering map viewport on affected colony or unit coordinates upon alert activation. `[DONE - GameScreen::processNextTurnAlert]`
 
-##### Story 9.3: Woodcut Event Engine (`WoodcutScreen`) `[COMPLETE]`
+##### Story 9.3: Woodcut Event Engine (`WoodcutScreen`) `[COMPLETED]`
 - **As a** Player,
 - **I want** historical milestones to display the classic full-screen woodcut illustrations with authentic descriptions,
 - **So that** major achievements feel momentous.
@@ -1321,7 +1319,7 @@ flowchart TD
 
 ---
 
-### Epic 10: In-Game Reports, Advisers & Colonizopedia [STATUS: IMPLEMENTED & VERIFIED]
+### Epic 10: In-Game Reports, Advisers & Colonizopedia `[COMPLETED]`
 
 **Objective:** Implement the full suite of 10 interactive adviser screens (`F1` through `F10`) and the hyperlinked Colonizopedia encyclopedia system.
 

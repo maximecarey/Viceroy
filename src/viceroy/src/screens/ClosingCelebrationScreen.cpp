@@ -143,6 +143,9 @@ void ClosingCelebrationScreen::onExit() {
 }
 
 ScreenResult ClosingCelebrationScreen::handleEvent(const SDL_Event& event) {
+    if (_isFinished) {
+        return ScreenResult::Continue;
+    }
     if (event.type == SDL_KEYDOWN) {
         if (event.key.keysym.sym == SDLK_ESCAPE ||
             event.key.keysym.sym == SDLK_SPACE ||

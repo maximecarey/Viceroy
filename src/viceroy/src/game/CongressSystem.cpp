@@ -1,5 +1,7 @@
 #include "game/CongressSystem.h"
 #include "game/FogOfWarSystem.h"
+#include "game/NativeSystem.h"
+#include "models/Colony.h"
 #include <algorithm>
 
 namespace Viceroy {
@@ -15,6 +17,9 @@ int CongressSystem::calculateBellsRequired(const GameState& state, Colonize::Nat
     }
 
     const int diff = static_cast<int>(state.getDifficulty());
+    if (state.isRevolution()) {
+        return diff * 1500 + 2000;
+    }
     const bool isHuman = (state.getHumanPlayerIndex() == n);
 
     // Human: S = (D + 3) * 16
@@ -103,7 +108,15 @@ void CongressSystem::electFather(
     state.setFoundingFatherOwner(fatherId, static_cast<int8_t>(n));
     state.setFoundingFatherCount(nation, state.getFoundingFatherCount(nation) + 1);
     state.setLibertyBellsTotal(nation, 0);
+    if (n == state.getHumanPlayerIndex()) {
+        state.setLastKingBuyBells(0);
+    }
     state.getNation(n).nextFoundingFather = -1;
+    for (int o = 0; o < Colonize::NUM_NATIONS; ++o) {
+        if (o != n && state.getNation(o).nextFoundingFather == static_cast<int16_t>(fatherId)) {
+            state.getNation(o).nextFoundingFather = -1;
+        }
+    }
 
     // Apply immediate one-time historical traits
     switch (fatherId) {
@@ -117,7 +130,7 @@ void CongressSystem::electFather(
 
             bool placed = false;
             for (const auto& col : state.getColonies()) {
-                if (col.nation == static_cast<uint8_t>(nation)) {
+                if (col.nation == static_cast<uint8_t>(nation) && Colony::isCoastal(col, state)) {
                     frigate.x = col.x;
                     frigate.y = col.y;
                     placed = true;
@@ -125,9 +138,23 @@ void CongressSystem::electFather(
                 }
             }
             if (!placed) {
-                frigate.setEuropeTransitState(Colonize::EuropeTransitState::InPort, static_cast<uint8_t>(nation));
+                frigate.setEuropeTransitState(Colonize::EuropeTransitState::InEurope, static_cast<uint8_t>(nation));
             }
             state.addUnit(frigate);
+            break;
+        }
+        case Colonize::FoundingFatherId::Pocahontas: {
+            NativeSystem::applyPocahontas(state, n);
+            break;
+        }
+        case Colonize::FoundingFatherId::WilliamBrewster: {
+            for (int slot = 0; slot < 3; ++slot) {
+                uint8_t rec = state.getRecruit(nation, slot);
+                if (rec == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
+                    rec == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
+                    state.setRecruit(nation, slot, static_cast<uint8_t>(Colonize::Profession::FreeColonist));
+                }
+            }
             break;
         }
         case Colonize::FoundingFatherId::BartolomeDeLasCasas: {

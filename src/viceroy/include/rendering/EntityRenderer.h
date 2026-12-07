@@ -121,6 +121,7 @@ public:
     // Native Village Rendering & Metadata
     // ========================================================================
     static int getIndianVillageSpriteIndex(uint8_t nation);
+    static uint8_t resolveTribeColorIndex(int tribeIdx, const Colonize::GameData* gameData);
 
     /**
      * Render an Indian village:

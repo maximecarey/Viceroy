@@ -51,7 +51,7 @@ enum class PlaceholderType {
 };
 
 struct Placeholder {
-    PlaceholderType type;
+    PlaceholderType type = PlaceholderType::String;
     int index = 0;
     std::string suffix;  // Text after the number (e.g., "gold" in "%NUMBER0 gold")
 };

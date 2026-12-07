@@ -103,7 +103,8 @@ void SpriteViewer::view(const Colonize::MadsPack& pack, ViewerContext& ctx) {
             handleSpriteEvent(event, totalFrames, running);
         }
 
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        const SDL_Color black = ctx.getPaletteColor(0);
+        SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
         SDL_RenderClear(renderer);
 
         const auto& sprite = spriteSheet.getSprite(static_cast<size_t>(_currentFrame));

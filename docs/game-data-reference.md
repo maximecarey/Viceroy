@@ -513,51 +513,51 @@ The `TRIBE.TXT` file contains historical starting coordinates for each tribe on 
 
 | Index | Name | Era Weights | Effect |
 |-------|------|-------------|--------|
-| 0 | Adam Smith | 2/8/6 | Allows factory-level buildings |
-| 1 | Jakob Fugger | 0/5/8 | Removes all trade boycotts |
-| 2 | Peter Minuit | 9/1/0 | Indians don't demand land payment |
-| 3 | Peter Stuyvesant | 2/4/8 | Allows Custom House construction |
-| 4 | Jan de Witt | 2/6/10 | Allows trade with foreign colonies |
+| 0 | Adam Smith | 2/8/6 | Allows factory-level buildings ($1.5$ manufactured goods per $1$ raw material) |
+| 1 | Jakob Fugger | 0/5/8 | Forgives all current trade boycotts without back taxes |
+| 2 | Peter Minuit | 9/1/0 | Natives no longer demand payment for their land |
+| 3 | Peter Stuyvesant | 2/4/8 | Allows Custom House construction and European trade during Revolution |
+| 4 | Jan de Witt | 2/6/10 | Allows trade with foreign colonies; expands Foreign Affairs report details |
 
 ### Exploration Fathers
 
 | Index | Name | Era Weights | Effect |
 |-------|------|-------------|--------|
-| 5 | Ferdinand Magellan | 2/10/10 | +1 movement for all ships |
-| 6 | Francisco Coronado | 3/5/7 | All units treat terrain as road |
-| 7 | Hernando de Soto | 5/10/5 | Positive Lost City rumor results |
-| 8 | Henry Hudson | 10/1/0 | Fur trading posts in all villages |
-| 9 | Sieur De La Salle | 7/5/3 | All natives speak your language |
+| 5 | Ferdinand Magellan | 2/10/10 | +1 movement allowance for all naval vessels; shortens Atlantic crossing from west edge to Europe |
+| 6 | Francisco Coronado | 3/5/7 | Reveals all existing colonies and surrounding areas on the map |
+| 7 | Hernando de Soto | 5/10/5 | Lost City Rumors always yield positive results; extended sighting radius for all units |
+| 8 | Henry Hudson | 10/1/0 | Increases output of all Fur trappers by 100% |
+| 9 | Sieur De La Salle | 7/5/3 | Gives all existing and future colonies a stockade at population 3 |
 
 ### Military Fathers
 
 | Index | Name | Era Weights | Effect |
 |-------|------|-------------|--------|
-| 10 | Hernan Cortes | 6/5/1 | Conquered natives join as converts |
-| 11 | George Washington | 0/4/10 | +1 movement, all soldiers veteran |
-| 12 | Paul Revere | 10/2/1 | Auto-arm colonists when attacked |
-| 13 | Francis Drake | 4/8/6 | +50% piracy prizes |
-| 14 | John Paul Jones | 0/6/7 | +50% naval combat bonus |
+| 10 | Hernan Cortes | 6/5/1 | Conquered native settlements always yield abundant treasure; King's galleons transport treasure free of charge |
+| 11 | George Washington | 0/4/10 | Every winning non-veteran soldier or dragoon is automatically upgraded to veteran |
+| 12 | Paul Revere | 10/2/1 | When an undefended colony is attacked, a colonist takes stockpiled muskets to defend |
+| 13 | Francis Drake | 4/8/6 | Increases combat strength of all Privateers by 50% |
+| 14 | John Paul Jones | 0/6/7 | Adds a free Frigate to your colonial navy |
 
 ### Political Fathers
 
 | Index | Name | Era Weights | Effect |
 |-------|------|-------------|--------|
-| 15 | Thomas Jefferson | 4/5/6 | +50% liberty bell production |
-| 16 | Pocahontas | 7/5/3 | Peaceful native relations |
-| 17 | Thomas Paine | 1/2/8 | Bells multiplied by rebel percentage |
-| 18 | Simon Bolivar | 0/4/6 | +20% rebel sentiment in all colonies |
-| 19 | Benjamin Franklin | 5/5/5 | Europeans always offer alliance |
+| 15 | Thomas Jefferson | 4/5/6 | Increases Liberty Bell production of statesmen by 50% |
+| 16 | Pocahontas | 7/5/3 | Reduces all native tension levels to content; halves Indian alarm generation rate |
+| 17 | Thomas Paine | 1/2/8 | Increases Liberty Bell production in all colonies by current tax rate % |
+| 18 | Simon Bolivar | 0/4/6 | Increases Sons of Liberty membership in all colonies by 20% |
+| 19 | Benjamin Franklin | 5/5/5 | King's European wars no longer affect New World relations; Europeans always offer peace in negotiations |
 
 ### Religious Fathers
 
 | Index | Name | Era Weights | Effect |
 |-------|------|-------------|--------|
-| 20 | William Brewster | 7/4/1 | No criminals, only servants |
-| 21 | William Penn | 8/5/2 | +50% cross production |
-| 22 | Jean de Brebeuf | 6/6/1 | Missions work twice as fast |
-| 23 | Juan de Sepulveda | 3/8/3 | Converts can be used as colonists |
-| 24 | Bartolomé de las Casas | 0/5/10 | +50% converts from missions |
+| 20 | William Brewster | 7/4/1 | No more criminals or servants appear on docks; choose which immigrant moves to docks |
+| 21 | William Penn | 8/5/2 | Increases cross production in all colonies by 50% |
+| 22 | Jean de Brebeuf | 6/6/1 | All missionaries function as Jesuit experts |
+| 23 | Juan de Sepulveda | 3/8/3 | Increases chance that subjugated Indians convert and join a colony |
+| 24 | Bartolomé de las Casas | 0/5/10 | Assimilates all currently existing Indian converts into free colonists |
 
 *Era Weights: Probability weights for 1500s/1600s/1700s*
 

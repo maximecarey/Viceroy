@@ -52,7 +52,9 @@ bool HallOfFame::loadFromFile(const std::string& filepath) {
         e.rankIndex = -1;
     }
     in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(kFileSize));
-    if (in.gcount() < static_cast<std::streamsize>(sizeof(HallOfFameEntry))) {
+    const std::streamsize bytesRead = in.gcount();
+    if (bytesRead < static_cast<std::streamsize>(sizeof(HallOfFameEntry)) ||
+        (bytesRead % static_cast<std::streamsize>(sizeof(HallOfFameEntry))) != 0) {
         return false;
     }
     _entries = buf;

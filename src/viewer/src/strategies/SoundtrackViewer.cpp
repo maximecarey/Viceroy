@@ -9,17 +9,17 @@
 #include <algorithm>
 #include <cmath>
 
-static const SDL_Color VOICE_COLORS[] = {
-    { 60, 210, 200, 255 }, // Cyan / Teal
-    { 80, 220, 120, 255 }, // Emerald Green
-    { 240, 190, 60, 255 }, // Amber Gold
-    { 180, 130, 240, 255 }, // Lavender Purple
-    { 240, 100, 120, 255 }, // Coral Rose
-    { 100, 180, 255, 255 }, // Sky Blue
-    { 255, 140, 60, 255 },  // Tangerine
-    { 160, 240, 80, 255 }   // Lime
+static constexpr uint8_t VOICE_PALETTE_INDICES[] = {
+    11,  // Cyan / Bright Cyan
+    10,  // Emerald / Bright Green
+    14,  // Amber / Yellow
+    13,  // Orange
+    12,  // Coral / Red
+    9,   // Sky Blue
+    80,  // Gold Emphasis
+    146  // Bright Yellow
 };
-static constexpr size_t NUM_VOICE_COLORS = sizeof(VOICE_COLORS) / sizeof(VOICE_COLORS[0]);
+static constexpr size_t NUM_VOICE_COLORS = sizeof(VOICE_PALETTE_INDICES) / sizeof(VOICE_PALETTE_INDICES[0]);
 
 void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) {
     Colonize::Gsound gsound;
@@ -225,17 +225,28 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
         int windowWidth = 800, windowHeight = 600;
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
 
+        // Palette-driven viewer UI colors
+        const SDL_Color bgColor = ctx.getPaletteColor(45);
+        const SDL_Color cardColor = ctx.getPaletteColor(44);
+        const SDL_Color borderColor = ctx.getPaletteColor(39);
+        const SDL_Color canvasColor = ctx.getPaletteColor(46);
+        const SDL_Color separatorColor = ctx.getPaletteColor(42);
+        const SDL_Color ledOffColor = ctx.getPaletteColor(40);
+        const SDL_Color gridColor = ctx.getPaletteColor(43);
+        const SDL_Color activeNoteColor = ctx.getPaletteColor(15);
+        const SDL_Color playheadColor = ctx.getPaletteColor(146);
+
         // Dark background
-        SDL_SetRenderDrawColor(renderer, 24, 28, 36, 255);
+        SDL_SetRenderDrawColor(renderer, bgColor.r, bgColor.g, bgColor.b, bgColor.a);
         SDL_RenderClear(renderer);
 
         const auto& track = gsound.getTracks()[currentIdx];
 
         // 1. Header Card
         SDL_Rect headerCard = { 20, 20, windowWidth - 40, 110 };
-        SDL_SetRenderDrawColor(renderer, 34, 40, 52, 255);
+        SDL_SetRenderDrawColor(renderer, cardColor.r, cardColor.g, cardColor.b, cardColor.a);
         SDL_RenderFillRect(renderer, &headerCard);
-        SDL_SetRenderDrawColor(renderer, 60, 70, 90, 255);
+        SDL_SetRenderDrawColor(renderer, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
         SDL_RenderDrawRect(renderer, &headerCard);
 
         // Title and index
@@ -286,9 +297,9 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
         if (cardH < 120) cardH = 120;
 
         SDL_Rect visualCard = { cardX, cardY, cardW, cardH };
-        SDL_SetRenderDrawColor(renderer, 16, 20, 26, 255);
+        SDL_SetRenderDrawColor(renderer, canvasColor.r, canvasColor.g, canvasColor.b, canvasColor.a);
         SDL_RenderFillRect(renderer, &visualCard);
-        SDL_SetRenderDrawColor(renderer, 60, 70, 90, 255);
+        SDL_SetRenderDrawColor(renderer, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
         SDL_RenderDrawRect(renderer, &visualCard);
 
         uint32_t currentTicks = soundManager.getMusicPositionTicks();
@@ -306,11 +317,11 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
         // Draw Voice Lanes
         for (size_t v = 0; v < numVoices; ++v) {
             int laneY = cardY + static_cast<int>(v) * laneH;
-            SDL_Color vColor = VOICE_COLORS[v % NUM_VOICE_COLORS];
+            SDL_Color vColor = ctx.getPaletteColor(VOICE_PALETTE_INDICES[v % NUM_VOICE_COLORS]);
 
             // Lane separator line
             if (v > 0) {
-                SDL_SetRenderDrawColor(renderer, 35, 42, 56, 255);
+                SDL_SetRenderDrawColor(renderer, separatorColor.r, separatorColor.g, separatorColor.b, separatorColor.a);
                 SDL_RenderDrawLine(renderer, cardX, laneY, cardX + cardW, laneY);
             }
 
@@ -333,7 +344,7 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
             if (voiceActive && soundManager.isMusicPlaying() && !soundManager.isMusicPaused()) {
                 SDL_SetRenderDrawColor(renderer, vColor.r, vColor.g, vColor.b, 255);
             } else {
-                SDL_SetRenderDrawColor(renderer, 45, 55, 70, 255);
+                SDL_SetRenderDrawColor(renderer, ledOffColor.r, ledOffColor.g, ledOffColor.b, ledOffColor.a);
             }
             SDL_RenderFillRect(renderer, &ledRect);
         }
@@ -341,7 +352,7 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
         // Draw Beat markers / measure grid
         uint32_t measureTicks = 288; // 4 quarter notes
         if (totalTicks > 0 && gridW > 0) {
-            SDL_SetRenderDrawColor(renderer, 28, 35, 46, 255);
+            SDL_SetRenderDrawColor(renderer, gridColor.r, gridColor.g, gridColor.b, gridColor.a);
             for (uint32_t t = measureTicks; t < totalTicks; t += measureTicks) {
                 int lineX = gridX + static_cast<int>((static_cast<double>(t) / totalTicks) * gridW);
                 SDL_RenderDrawLine(renderer, lineX, cardY, lineX, cardY + cardH);
@@ -353,7 +364,7 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
             for (const auto& note : currentVisualInfo.notes) {
                 if (note.voiceIndex >= numVoices) continue;
                 int laneY = cardY + static_cast<int>(note.voiceIndex) * laneH;
-                SDL_Color vColor = VOICE_COLORS[note.voiceIndex % NUM_VOICE_COLORS];
+                SDL_Color vColor = ctx.getPaletteColor(VOICE_PALETTE_INDICES[note.voiceIndex % NUM_VOICE_COLORS]);
 
                 int noteX = gridX + static_cast<int>((static_cast<double>(note.startTick) / totalTicks) * gridW);
                 int noteW = std::max(2, static_cast<int>((static_cast<double>(note.duration) / totalTicks) * gridW));
@@ -368,7 +379,7 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
                 // Active note highlight
                 bool isNoteSounding = (currentTicks >= note.startTick && currentTicks <= note.startTick + note.duration);
                 if (isNoteSounding && soundManager.isMusicPlaying() && !soundManager.isMusicPaused()) {
-                    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+                    SDL_SetRenderDrawColor(renderer, activeNoteColor.r, activeNoteColor.g, activeNoteColor.b, activeNoteColor.a);
                 } else {
                     SDL_SetRenderDrawColor(renderer, vColor.r, vColor.g, vColor.b, 210);
                 }
@@ -381,7 +392,7 @@ void SoundtrackViewer::view(const std::string& colFilePath, ViewerContext& ctx) 
             int playheadX = gridX + static_cast<int>((static_cast<double>(currentTicks) / totalTicks) * gridW);
             if (playheadX >= gridX && playheadX <= gridX + gridW) {
                 // Golden playhead bar
-                SDL_SetRenderDrawColor(renderer, 255, 225, 100, 255);
+                SDL_SetRenderDrawColor(renderer, playheadColor.r, playheadColor.g, playheadColor.b, playheadColor.a);
                 SDL_RenderDrawLine(renderer, playheadX, cardY, playheadX, cardY + cardH);
 
                 // Small triangular pointer badge at top of playhead

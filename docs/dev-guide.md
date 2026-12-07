@@ -41,14 +41,14 @@ Viceroy/
 │   ├── viceroy/        # Main game client executable & viceroy_lib static library:
 │   │   ├── widgets/    # UI widgets, map viewport, and colony sub-widgets (widgets/colony/)
 │   │   ├── rendering/  # Dialog, Entity, Tile, Unit, Settlement, Resource, WindowFrame renderers, animation compositor, TextCache
-│   │   ├── managers/   # AssetManager, FontManager, and SoundManager (SFX & MIDI mixer)
+│   │   ├── managers/   # AssetManager, FontManager, SoundManager (SFX & MIDI mixer), and MusicScheduler
 │   │   ├── models/     # Domain models (Colony economic, yield, construction, and school model)
-│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction systems, game/ai/, & game/mapgen/
-│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, Cinematics)
+│   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction, HallOfFame systems, game/ai/, & game/mapgen/
+│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, KingAudience, Closing, Cinematics)
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
-│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack)
+│       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack, Palette)
 ├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)
-├── tests/              # 14 CTest executables across 15 test source files (colonize_tests..map_generator_tests)
+├── tests/              # 15 CTest executables across 16 test source files (colonize_tests..epic12_tests)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
@@ -56,10 +56,10 @@ Viceroy/
 ### Key Libraries and Binaries
 
 - **`libcolonize` (`src/colonize`)**: Independent static library with zero external runtime dependencies. Handles reading and decoding:
-  - **MadsPack containers** (`.PIK`, `.SS`, `.FF`, `.MOV`, `.MP`, `.SAV`)
+  - **MadsPack containers** (`.PIK`, `.SS`, `.FF`)
   - **Color Palettes** (`.PAL` VGA 256-color palettes)
   - **Run-Length Encoding (RLE)** and **FAB decompression**
-  - **Text Parsers** (`GAME.TXT`, `LABELS.TXT`, `NAMES.TXT`)
+  - **Text Parsers** (`GAME.TXT`, `LABELS.TXT`, `NAMES.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`, `OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT`)
   - **Digitized Sound Effects** (`COLDIG.BIN`) with WAV export support
   - **General MIDI Soundtrack** (`GSOUND.COL`) bytecode sequence parser and Standard MIDI File (`SMF` Type 1) generator
 - **`sdlutil` (`src/sdlutil`)**: Shared utility library bridging `libcolonize` data models with SDL2:
@@ -133,7 +133,7 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests` — Automated unit test suites
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests`, `build/bin/epic12_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors`, `build/bin/colony_verifier` — Diagnostic tools
 
 ### CMake Build Options
@@ -142,7 +142,7 @@ Configure specific targets or features by passing flags to `cmake -B build`:
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `CMAKE_BUILD_TYPE` | `Release` | Build mode (`Debug`, `Release`, `RelWithDebInfo`). |
+| `CMAKE_BUILD_TYPE` | *(unset; `Release` recommended)* | Build mode (`Debug`, `Release`, `RelWithDebInfo`). |
 | `BUILD_VICEROY` | `ON` | Build the main game client executable (`viceroy`). |
 | `BUILD_VIEWER` | `ON` | Build the standalone asset inspection tool (`viewer`). |
 | `BUILD_TOOLS` | `ON` | Build diagnostic utilities in `tools/`. |
@@ -190,11 +190,12 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/ai_tests
 ./build/bin/new_game_setup_tests
 ./build/bin/map_generator_tests
+./build/bin/epic12_tests
 ```
 
 ### Running via CTest
 
-Alternatively, execute all 14 test suites via CMake's test driver:
+Alternatively, execute all 15 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -204,7 +205,9 @@ Save-game regression tests read MS-DOS reference fixtures from gitignored `tests
 
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across fourteen test executables (15 `.cpp` files):
+The test suite in `tests/` is split across fifteen test executables (16 `.cpp` files):
+- **`epic12_tests` (`test_epic12.cpp` / `epic12_test`)**: End-to-End Playthrough Parity, Persistence, Settings & Polish (Epic 12):
+  - Full-lifecycle simulation checks, Hall of Fame (`HALLFAME.DAT`) round-trips & validation, declaration/victory screens, settings persistence, and customizer parity
 - **`map_generator_tests` (`test_map_generator.cpp` / `map_generator_test`)**: Modular Procedural Map Generation (`game/mapgen/`):
   - Seed determinism across all 4 map layers and `TailData` seeds via `ClassicDosMapGenerator`
   - Default `58×72` world invariants (Arctic `0x18` polar rows, east/west `0x1A` Sea Lanes, normalized forests/hills/mountains, rivers/major rivers, Layer 2 continent IDs matching `TailData::continentTotalTiles`, Layer 1 Pacific Ocean `0x20` & open-ocean fishery suppression `0x04`)
@@ -305,8 +308,8 @@ When `BUILD_TOOLS=ON` is enabled, five diagnostic tools are compiled into `build
 - **`font_inspector`**: Inspects `.FF` bitmap font glyph metrics, baseline alignment, and kerning.
 - **`check_font`**: Quick CLI validation of font dimensions and character set ranges.
 - **`compare_sprites`**: Compares decoded sprite sheet frames and dimensions for regression testing.
-- **`find_colors`**: Scans palettes and sprite assets to locate specific color indices and RGB mappings.
-- **`colony_verifier`**: Validates parsed colony data structures and cross-checks save-game colony fields.
+- **`find_colors`**: Prints a hardcoded 7×10 ASCII cross pattern prototype (`tools/find_colors.cpp`).
+- **`colony_verifier`**: Renders `COLONY*.SAV` `ColonyScreen` PNG verification captures via headless SDL2 (`tools/colony_verifier.cpp`).
 
 ---
 

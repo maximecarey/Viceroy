@@ -18,9 +18,15 @@
 #include <iostream>
 #include <vector>
 
-#define STB_IMAGE_WRITE_STATIC
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 static bool saveSurfaceToPng(SDL_Surface* surface, const std::string& path) {
     if (!surface) return false;
@@ -318,38 +324,49 @@ void testTradeConsecutiveRuleAndMilitarization() {
     wagon.holdsOccupied = 2;
     wagon.setCargoItem(0, 15); // Tools
     wagon.cargoHold[0] = 100;
-    wagon.setCargoItem(1, 14); // Muskets
+    wagon.setCargoItem(1, static_cast<uint8_t>(Colonize::CargoType::Muskets)); // Muskets (15)
     wagon.cargoHold[1] = 100;
     state.addUnit(wagon);
 
+    const uint8_t kTools = static_cast<uint8_t>(Colonize::CargoType::Tools);
+    const uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
+    const uint8_t kHorses = static_cast<uint8_t>(Colonize::CargoType::Horses);
+
     // Initial trade with Tools
-    auto res1 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 15, 100);
+    auto res1 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, kTools, 100);
     assert(res1.accepted);
     assert(!res1.consecutiveTradeViolation);
 
     // Execute trade
-    bool ok1 = NativeSystem::executeTrade(state, gameData, 0, 0, 15, 100, 300);
+    bool ok1 = NativeSystem::executeTrade(state, gameData, 0, 0, kTools, 100, 300);
     assert(ok1);
-    assert(state.getTribes()[0].lastCargoBought == 15);
+    assert(state.getTribes()[0].lastCargoBought == kTools);
 
     // Consecutive trade offering Tools again -> must be rejected (@BADCARGO)
-    auto res2 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 15, 100);
+    auto res2 = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, kTools, 100);
     assert(!res2.accepted);
     assert(res2.consecutiveTradeViolation);
     assert(res2.dialogName == "BADCARGO");
 
     // Consecutive trade exception: Muskets are always accepted even if consecutive
-    state.getTribes()[0].lastCargoBought = 14; // Last was muskets
-    auto resMuskets = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, 14, 100);
+    state.getTribes()[0].lastCargoBought = kMuskets; // Last was muskets
+    auto resMuskets = NativeSystem::evaluateTradeOffer(state, gameData, 0, 0, kMuskets, 100);
     assert(resMuskets.accepted);
     assert(!resMuskets.consecutiveTradeViolation);
 
     // Selling Muskets militarizes braves
     uint8_t indNorm = NativeSystem::getNormalizedNation(village.nation);
     int bravesBefore = state.getIndianRelations(indNorm)->armedBraves;
-    NativeSystem::executeTrade(state, gameData, 0, 0, 14, 100, 500);
+    NativeSystem::executeTrade(state, gameData, 0, 0, kMuskets, 100, 500);
     int bravesAfter = state.getIndianRelations(indNorm)->armedBraves;
     assert(bravesAfter == bravesBefore + 2);
+
+    // Selling Horses (8) increases horseHerds (Coats 12 does not)
+    int herdsBefore = state.getIndianRelations(indNorm)->horseHerds;
+    NativeSystem::executeTrade(state, gameData, 0, 0, static_cast<uint8_t>(Colonize::CargoType::Coats), 100, 200);
+    assert(state.getIndianRelations(indNorm)->horseHerds == herdsBefore);
+    NativeSystem::executeTrade(state, gameData, 0, 0, kHorses, 100, 400);
+    assert(state.getIndianRelations(indNorm)->horseHerds == herdsBefore + 2);
 
     std::cout << "[PASS] testTradeConsecutiveRuleAndMilitarization\n";
 }
@@ -387,9 +404,9 @@ void testChiefAudienceAndShroudRevelation() {
         }
     }
 
-    // Set a water tile at (24, 20) - 4 tiles away (outer area)
+    // Set a water tile (Ocean = 0x19) at (24, 20) - 4 tiles away (outer area)
     auto waterTile = state.getTile(0, 24, 20);
-    waterTile.water = 1;
+    waterTile.full = Colonize::TerrainFeature::Sea | 1;
     state.setTile(0, 24, 20, waterTile);
 
     // Set a tile on a different continent at (20, 25) - 5 tiles away (outer area)
@@ -581,7 +598,10 @@ void testMissionConvertsLossOfFaithTurn() {
     Colonize::GameData gameData;
 
     // Human player: Dutch (3)
-    state.getPlayer(3).control = static_cast<uint8_t>(Colonize::PlayerControl::Human);
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        state.getPlayer(n).control = static_cast<uint8_t>(
+            n == 3 ? Colonize::PlayerControl::Human : Colonize::PlayerControl::AI);
+    }
 
     // Add an active Indian Convert on mapboard with turnsWorked = 7
     Colonize::UnitData convertUnit{};

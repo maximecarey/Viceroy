@@ -23,11 +23,11 @@
 #include "screens/IndianAdviserScreen.h"
 #include "screens/KingAudienceScreen.h"
 #include "screens/LaborAdviserScreen.h"
+#include "screens/MainMenuScreen.h"
 #include "screens/NavalAdviserScreen.h"
 #include "screens/RankScreen.h"
 #include "screens/ReligiousAdviserScreen.h"
 #include "screens/ScoreScreen.h"
-#include "screens/StaticBackgroundScreen.h"
 #include "screens/TerrainInfoScreen.h"
 
 #include <cassert>
@@ -140,6 +140,9 @@ void GameScreen::onExit() {
 }
 
 ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
+  if (_shouldExitApp) {
+    return ScreenResult::Exit;
+  }
 
   if (_activeDialog && _activeDialog->getName() == "COMBAT ANALYSIS") {
     if (event.type == SDL_MOUSEBUTTONUP) {
@@ -218,6 +221,12 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
         };
 
     auto onDismiss = [this, handleAlertClose]() {
+      if (_activeDialog) {
+        const std::string& dn = _activeDialog->getName();
+        if (dn == "WINNING" || dn.rfind("LOSING", 0) == 0) {
+          return;
+        }
+      }
       if (_activeDialog && _activeDialog->getName() == "LOSTCITY0") {
         int sel = _activeDialog->getSelectedIndex();
         if (sel < 0 || sel >= 3) {
@@ -240,6 +249,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     };
     auto onActivated = [this, currentDialogPtr,
                         handleAlertClose](int /*optionIndex*/) {
+      if (_shouldExitApp) {
+        return;
+      }
       if (_pendingDialog) {
         _activeDialog = std::move(_pendingDialog);
       } else if (_activeDialog && _activeDialog.get() == currentDialogPtr &&
@@ -250,7 +262,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       }
     };
     handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
-    return ScreenResult::Continue;
+    return _shouldExitApp ? ScreenResult::Exit : ScreenResult::Continue;
   }
 
   if (_aiPlayback.active) {
@@ -476,7 +488,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     const int activeUnit = gameState().getActiveUnitIndex();
     if (activeUnit >= 0 && getGameData()) {
       const auto *u = gameState().getUnit(activeUnit);
-      if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
+      if (u && MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
         const int targetX = u->x + dx;
         const int targetY = u->y + dy;
         if (targetX >= 0 && targetX < gameState().getMapWidth() &&
@@ -855,6 +867,9 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
 }
 
 ScreenResult GameScreen::update(float deltaTime) {
+  if (_shouldExitApp) {
+    return ScreenResult::Exit;
+  }
   if (auto *assetManager = getAssetManager()) {
     assetManager->updateWaterColorCycle(
         deltaTime, gameState().isWaterColorCyclingEnabled());
@@ -869,7 +884,7 @@ ScreenResult GameScreen::update(float deltaTime) {
       if (dn == "COMBAT ANALYSIS" || dn == "DECLAREWAR" || dn == "CAPTURED") {
         ctx = MusicContext::Military;
       } else if (dn.rfind("VILLAGE", 0) == 0 || dn.rfind("CHIEF", 0) == 0 ||
-                 dn.rfind("INDIAN", 0) == 0 || dn.rfind("TRADE", 0) == 0 ||
+                 dn.rfind("INDIAN", 0) == 0 ||
                  dn.rfind("BUY", 0) == 0 || dn.rfind("HERESY", 0) == 0 ||
                  dn.rfind("LEARN", 0) == 0) {
         ctx = MusicContext::Indian;
@@ -1369,14 +1384,14 @@ void GameScreen::reduce(const Action &action) {
   case ActionId::CheatRevealMap: {
     const int humanNation = gameState().getHumanPlayerIndex();
     if (humanNation >= 0) {
-      const uint8_t mask = static_cast<uint8_t>(1 << humanNation);
+      const uint8_t mask = static_cast<uint8_t>(0x10 << humanNation);
       const int mapW = gameState().getMapWidth();
       const int mapH = gameState().getMapHeight();
       for (int ty = 0; ty < mapH; ++ty) {
         for (int tx = 0; tx < mapW; ++tx) {
-          auto t2 = gameState().getTile(2, tx, ty);
-          t2.full |= mask;
-          gameState().setTile(2, tx, ty, t2);
+          auto t3 = gameState().getTile(3, tx, ty);
+          t3.full |= mask;
+          gameState().setTile(3, tx, ty, t3);
         }
       }
       _mapViewport.markMapDirty();
@@ -1420,9 +1435,14 @@ void GameScreen::openRuntimeToolsDialog() {
       "^Runtime Tools",
       "Press an option or Esc to close.",
   };
+  auto makeOpt = [](const char* text) {
+      DialogSpec::Option opt;
+      opt.text = text;
+      return opt;
+  };
   spec.options = {
-      {"~T Toggle Hidden Terrain"},
-      {"~C Close"},
+      makeOpt("~T Toggle Hidden Terrain"),
+      makeOpt("~C Close"),
   };
   spec.defaultOption = 1;
   spec.smallFont = true;
@@ -1499,7 +1519,7 @@ void GameScreen::openCheatToolsMenu(ActionId id) {
         u.owner = static_cast<uint8_t>(human);
         u.type = static_cast<uint8_t>(choices[opt]);
         if (choices[opt] == Colonize::UnitType::Pioneer) {
-          u.setPioneerTools(5);
+          u.setPioneerTools(100);
         }
         const int newIdx = gameState().addUnit(u);
         if (newIdx >= 0) {
@@ -2271,15 +2291,17 @@ void GameScreen::finishUnitMoveAnimation() {
     if (!enc.prompts.empty()) {
       openedModal = true;
       auto presentNext = std::make_shared<std::function<void(size_t)>>();
-      *presentNext = [this, prompts = enc.prompts, presentNext](size_t idx) {
+      std::weak_ptr<std::function<void(size_t)>> weakNext = presentNext;
+      *presentNext = [this, prompts = enc.prompts, weakNext](size_t idx) {
         if (idx >= prompts.size()) {
           return;
         }
         const size_t next = idx + 1;
+        auto lockedNext = weakNext.lock();
         presentAIDiplomacyPrompt(
             prompts[idx],
-            (next < prompts.size())
-                ? std::function<void()>([presentNext, next]() { (*presentNext)(next); })
+            (next < prompts.size() && lockedNext)
+                ? std::function<void()>([lockedNext, next]() { (*lockedNext)(next); })
                 : std::function<void()>());
       };
       (*presentNext)(0);
@@ -3151,7 +3173,7 @@ void GameScreen::processNextTurnAlert() {
                 Colonize::UnitData frigate{};
                 frigate.owner = static_cast<uint8_t>(nation);
                 frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
-                frigate.moves = 6;
+                frigate.moves = 0;
                 frigate.setEuropeTransitState(Colonize::EuropeTransitState::InPort,
                                               static_cast<uint8_t>(nation));
                 gameState().addUnit(frigate);
@@ -3508,7 +3530,8 @@ void GameScreen::presentEndgameScoreAndExit(bool wonIndependence,
           closeActiveDialog();
           if (opt == 0) {
             if (getScreenManager()) {
-              getScreenManager()->popScreen();
+              getScreenManager()->setRootScreen(
+                  std::make_unique<MainMenuScreen>());
             }
           } else {
             processNextTurnAlert();
@@ -3520,7 +3543,7 @@ void GameScreen::presentEndgameScoreAndExit(bool wonIndependence,
       }
     }
     if (getScreenManager()) {
-      getScreenManager()->popScreen();
+      getScreenManager()->setRootScreen(std::make_unique<MainMenuScreen>());
     }
   };
 

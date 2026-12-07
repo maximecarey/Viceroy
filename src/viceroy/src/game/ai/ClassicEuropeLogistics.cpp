@@ -24,7 +24,7 @@ int countNationShips(
     for (const auto& u : state.getUnits()) {
         if (static_cast<int>(u.owner) != nation) continue;
         const auto* info = gameData.getUnitByIndex(u.type);
-        if (!info || !info->isNaval) continue;
+        if (!info || !MovementSystem::isNavalUnit(gameData, u.type)) continue;
         if (info->canTransport && info->cargo > 0) {
             ++outTransports;
         }
@@ -246,10 +246,6 @@ void ClassicEuropeLogistics::recruitAndLoadDockUnits(
     // Recruit waiting dock unit if few land units are waiting and treasury allows
     uint8_t recruitCount = ctx.state.getRecruitCount(nEnum);
     uint32_t passageCost = static_cast<uint32_t>(80 + static_cast<int>(recruitCount) * 20);
-    if (ctx.state.hasFoundingFather(static_cast<uint8_t>(nation),
-                                    Colonize::FoundingFatherId::PeterMinuit)) {
-        passageCost = (passageCost * 3u) / 4u;
-    }
     if (dockedLandUnits.size() < 2 &&
         ctx.state.getGold(nEnum) >= passageCost + reserve &&
         ctx.state.canCreateUnit()) {

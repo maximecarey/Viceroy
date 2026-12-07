@@ -578,12 +578,12 @@ void Dialog::selectPrevious() {
 
 void Dialog::setOptions(const std::vector<DialogOption> &options) {
   _options = options;
-  _selectedIndex = 0;
+  _selectedIndex = _options.empty() ? -1 : 0;
 }
 
 void Dialog::setOptions(std::vector<DialogOption> &&options) {
   _options = std::move(options);
-  _selectedIndex = 0;
+  _selectedIndex = _options.empty() ? -1 : 0;
 }
 
 void Dialog::toggleCurrentCheckbox() {
@@ -677,11 +677,20 @@ void Dialog::setPlaceholder(const std::string &placeholder,
   const std::vector<std::string> patterns = {"{" + placeholder + "$}",
                                              "{" + placeholder + "}",
                                              placeholder + "$", placeholder};
+  const bool endsWithDigit = !placeholder.empty() &&
+                             std::isdigit(static_cast<unsigned char>(placeholder.back()));
 
   for (auto &opt : _options) {
-    for (const auto &pattern : patterns) {
+    for (size_t patIdx = 0; patIdx < patterns.size(); ++patIdx) {
+      const auto &pattern = patterns[patIdx];
+      const bool checkDigitBoundary = endsWithDigit && (patIdx == 3);
       size_t pos = 0;
       while ((pos = opt.text.find(pattern, pos)) != std::string::npos) {
+        if (checkDigitBoundary && pos + pattern.length() < opt.text.size() &&
+            std::isdigit(static_cast<unsigned char>(opt.text[pos + pattern.length()]))) {
+          pos += pattern.length();
+          continue;
+        }
         opt.text.replace(pos, pattern.length(), value);
         pos += value.length();
       }
@@ -706,9 +715,18 @@ std::string Dialog::applyPlaceholders(const std::string &text) const {
     const std::vector<std::string> patterns = {"{" + placeholder + "$}",
                                                "{" + placeholder + "}",
                                                placeholder + "$", placeholder};
-    for (const auto &pattern : patterns) {
+    const bool endsWithDigit = !placeholder.empty() &&
+                               std::isdigit(static_cast<unsigned char>(placeholder.back()));
+    for (size_t patIdx = 0; patIdx < patterns.size(); ++patIdx) {
+      const auto &pattern = patterns[patIdx];
+      const bool checkDigitBoundary = endsWithDigit && (patIdx == 3);
       size_t pos = 0;
       while ((pos = result.find(pattern, pos)) != std::string::npos) {
+        if (checkDigitBoundary && pos + pattern.length() < result.size() &&
+            std::isdigit(static_cast<unsigned char>(result[pos + pattern.length()]))) {
+          pos += pattern.length();
+          continue;
+        }
         result.replace(pos, pattern.length(), value);
         pos += value.length();
       }

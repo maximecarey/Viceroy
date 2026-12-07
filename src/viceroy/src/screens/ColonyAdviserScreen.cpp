@@ -111,18 +111,17 @@ void ColonyAdviserScreen::onEnter() {
     }
 
     // Building tiers & press
-    if (col.buildings.stockade == 3)
+    const int stockadeTier = Colony::getBuildingTier(col.buildings.stockade);
+    if (stockadeTier >= 3)
       row.buildingTier = 2; // Fortress
-    else if (col.buildings.stockade == 2)
+    else if (stockadeTier == 2)
       row.buildingTier = 1; // Fort
-    else if (col.buildings.stockade == 1)
+    else if (stockadeTier == 1)
       row.buildingTier = 0; // Stockade
     else
       row.buildingTier = 3; // Basic unfortified
 
-    row.pressTier = (col.buildings.printingPress == 2)
-                        ? 2
-                        : ((col.buildings.printingPress == 1) ? 1 : 0);
+    row.pressTier = std::min(2, Colony::getBuildingTier(col.buildings.printingPress));
 
     // Bells per turn & town hall workers
     int bells = 1;
@@ -260,11 +259,14 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
   int endIdx =
       std::min(static_cast<int>(_rows.size()), startIdx + kRowsPerPage);
 
+  const int humanIdx = std::clamp(_gameState.getHumanPlayerIndex(), 0, 3);
+  const size_t flagSprite = static_cast<size_t>(118 + humanIdx);
+
   if (_adviserMode == 0) {
     // ====================================================================
     // Page 1: Military Garrisons (matching DOS Screenshot 5)
     // ====================================================================
-    drawTextVirtual("Military Garrisons", 160, 17, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(208, "Military Garrisons"), 160, 17, brightYellow, FontType::Tiny,
                     TextAlign::Center);
 
     for (int i = startIdx; i < endIdx; ++i) {
@@ -275,7 +277,7 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
 
       // 1. Colony Icon & Flag with Population
       drawSprite("ICONS.SS", row.buildingTier, 6, rowY + 1);
-      drawSprite("ICONS.SS", 118, 14, rowY - 5);
+      drawSprite("ICONS.SS", flagSprite, 14, rowY - 5);
       drawTextVirtual(std::to_string(row.population), 21, rowY + 1, textWhite,
                       FontType::Tiny, TextAlign::Center);
 
@@ -287,7 +289,7 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
       int gx = 110;
       for (const auto &g : row.garrisons) {
         drawSprite("ICONS.SS", g.spriteIndex, gx, rowY);
-        drawSprite("ICONS.SS", 118, gx + 2, rowY - 6);
+        drawSprite("ICONS.SS", flagSprite, gx + 2, rowY - 6);
         if (g.fortified) {
           drawTextVirtual("F", gx + 6, rowY - 5, getColor(PaletteIndex::Black),
                           FontType::Tiny, TextAlign::Center);
@@ -299,7 +301,7 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
     // ====================================================================
     // Page 2: Sons of Liberty (matching DOS Screenshot 6)
     // ====================================================================
-    drawTextVirtual("Sons of Liberty", 160, 17, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(209, "Sons of Liberty"), 160, 17, brightYellow, FontType::Tiny,
                     TextAlign::Center);
 
     for (int i = startIdx; i < endIdx; ++i) {
@@ -310,7 +312,7 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
 
       // 1. Colony Icon & Flag with Population
       drawSprite("ICONS.SS", row.buildingTier, 6, rowY + 1);
-      drawSprite("ICONS.SS", 118, 14, rowY - 5);
+      drawSprite("ICONS.SS", flagSprite, 14, rowY - 5);
       drawTextVirtual(std::to_string(row.population), 21, rowY + 1, textWhite,
                       FontType::Tiny, TextAlign::Center);
 
@@ -325,10 +327,14 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
 
       // 4. Press / Newspaper name
       if (row.pressTier == 2) {
-        drawTextVirtual("Newspaper", 152, rowY + 3, brightYellow,
+        std::string newsName = "Newspaper";
+        if (_gameData && _gameData->getBuildings().size() > 21) {
+          newsName = _gameData->getBuildings()[21].name;
+        }
+        drawTextVirtual(newsName, 152, rowY + 3, brightYellow,
                         FontType::Tiny, TextAlign::Left);
       } else if (row.pressTier == 1) {
-        drawTextVirtual("Press", 152, rowY + 3, brightYellow, FontType::Tiny,
+        drawTextVirtual(getLabel(202, "Press"), 152, rowY + 3, brightYellow, FontType::Tiny,
                         TextAlign::Left);
       }
 
@@ -349,7 +355,7 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
   // Authentic OK Button at bottom right (Screenshot 5 & 6)
   SDL_Rect okRect = {286, 184, 30, 14};
   drawStrokedRect(okRect, darkRed, 1, true);
-  drawTextVirtual("OK", 301, 188, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(46, "OK"), 301, 188, brightYellow, FontType::Tiny,
                   TextAlign::Center);
 }
 

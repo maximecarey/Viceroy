@@ -49,8 +49,10 @@ void PaletteViewer::view(const std::string& palFilePath, ViewerContext& ctx) {
             }
         }
 
-        // Clear screen with dark gray background
-        SDL_SetRenderDrawColor(renderer, 32, 32, 32, 255);
+        // Clear screen with dark gray background from palette
+        const SDL_Color bg = ctx.getPaletteColor(44);
+        const SDL_Color border = ctx.getPaletteColor(32);
+        SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, bg.a);
         SDL_RenderClear(renderer);
 
         int windowWidth = 800, windowHeight = 600;
@@ -79,7 +81,7 @@ void PaletteViewer::view(const std::string& palFilePath, ViewerContext& ctx) {
             SDL_RenderFillRect(renderer, &colorRect);
 
             // Draw border around color square
-            SDL_SetRenderDrawColor(renderer, 128, 128, 128, 255);
+            SDL_SetRenderDrawColor(renderer, border.r, border.g, border.b, border.a);
             SDL_RenderDrawRect(renderer, &colorRect);
 
             // Render palette index and RGB below color

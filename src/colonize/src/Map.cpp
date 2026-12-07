@@ -1,4 +1,5 @@
 #include "colonize/Map.h"
+#include "colonize/utils.h"
 #include <fstream>
 #include <stdexcept>
 #include <cstring>
@@ -70,47 +71,54 @@ bool Map::load(const std::string& path) {
     
     std::streamsize fileSize = file.tellg();
     file.seekg(0, std::ios::beg);
-    
-    // Read header (6 bytes)
-    CompactMapHeader header;
-    file.read(reinterpret_cast<char*>(&header), sizeof(header));
-    if (!file) return false;
-    
-    // Validate dimensions
-    if (header.width == 0 || header.height == 0 ||
-        header.width > MAX_MAP_WIDTH || header.height > MAX_MAP_HEIGHT) {
+    if (fileSize < static_cast<std::streamsize>(sizeof(CompactMapHeader))) {
         return false;
     }
-    
-    width_ = header.width;
-    height_ = header.height;
-    flags_ = header.flags;
-    
-    int mapSize = width_ * height_;
-    
+
+    // Read header (6 bytes) using explicit little-endian decoding
+    uint8_t headerBytes[6]{};
+    file.read(reinterpret_cast<char*>(headerBytes), sizeof(headerBytes));
+    if (!file || file.gcount() != static_cast<std::streamsize>(sizeof(headerBytes))) {
+        return false;
+    }
+    const uint16_t newWidth = ReadLE<uint16_t>(headerBytes + 0);
+    const uint16_t newHeight = ReadLE<uint16_t>(headerBytes + 2);
+    const uint16_t newFlags = ReadLE<uint16_t>(headerBytes + 4);
+
+    // Validate dimensions
+    if (newWidth == 0 || newHeight == 0 ||
+        newWidth > MAX_MAP_WIDTH || newHeight > MAX_MAP_HEIGHT) {
+        return false;
+    }
+
+    const int mapSize = static_cast<int>(newWidth) * static_cast<int>(newHeight);
+
     // Expected file size: header (6) + tiles (W*H) + skip layer (W*H) + contiguousBody (W*H)
     // = 6 + 3 * W * H
-    std::streamsize expectedSize = sizeof(CompactMapHeader) + mapSize * 3;
+    const std::streamsize expectedSize =
+        static_cast<std::streamsize>(sizeof(CompactMapHeader)) + static_cast<std::streamsize>(mapSize) * 3;
     if (fileSize < expectedSize) {
-        // File too small
         return false;
     }
-    
-    // Read tiles at offset 6 (first W*H bytes after header)
-    tiles_.resize(mapSize);
-    file.read(reinterpret_cast<char*>(tiles_.data()), mapSize);
-    if (!file) return false;
-    
-    // Skip the second W*H bytes (offset 6 + W*H)
+
+    // Read into temporaries before committing so failed loads leave prior state intact
+    std::vector<uint8_t> tmpTiles(mapSize);
+    file.read(reinterpret_cast<char*>(tmpTiles.data()), mapSize);
+    if (!file || file.gcount() != mapSize) return false;
+
     std::vector<uint8_t> skipLayer(mapSize);
     file.read(reinterpret_cast<char*>(skipLayer.data()), mapSize);
-    if (!file) return false;
-    
-    // Read contiguousBody at offset 6 + (W*H * 2)
-    contiguousBody_.resize(mapSize);
-    file.read(reinterpret_cast<char*>(contiguousBody_.data()), mapSize);
-    if (!file) return false;
-    
+    if (!file || file.gcount() != mapSize) return false;
+
+    std::vector<uint8_t> tmpBody(mapSize);
+    file.read(reinterpret_cast<char*>(tmpBody.data()), mapSize);
+    if (!file || file.gcount() != mapSize) return false;
+
+    width_ = newWidth;
+    height_ = newHeight;
+    flags_ = newFlags;
+    tiles_ = std::move(tmpTiles);
+    contiguousBody_ = std::move(tmpBody);
     valid_ = true;
     return true;
 }
@@ -123,12 +131,16 @@ bool Map::save(const std::string& path) const {
         return false;
     }
     
-    // Write header
-    CompactMapHeader header;
-    header.width = static_cast<uint16_t>(width_);
-    header.height = static_cast<uint16_t>(height_);
-    header.flags = flags_;
-    file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    // Write header explicitly in little-endian byte order
+    const uint16_t w = static_cast<uint16_t>(width_);
+    const uint16_t h = static_cast<uint16_t>(height_);
+    const uint16_t f = flags_;
+    const uint8_t headerBytes[6] = {
+        static_cast<uint8_t>(w & 0xFF), static_cast<uint8_t>((w >> 8) & 0xFF),
+        static_cast<uint8_t>(h & 0xFF), static_cast<uint8_t>((h >> 8) & 0xFF),
+        static_cast<uint8_t>(f & 0xFF), static_cast<uint8_t>((f >> 8) & 0xFF)
+    };
+    file.write(reinterpret_cast<const char*>(headerBytes), sizeof(headerBytes));
     
     int mapSize = width_ * height_;
     
@@ -286,29 +298,29 @@ MapData Map::toSaveGameMapData() const {
 // ============================================================================
 
 int calculateMovementCost(const TerrainInfo& terrain) {
+    // Matches NAMES.TXT @UNFORESTED / @FORESTED / @OTHER movement costs
     if (terrain.isWater) {
-        return 1;  // Sea movement
+        return terrain.isArctic() ? 2 : 1;
     }
-    
-    int cost = 1;
-    
-    // Base terrain costs
-    switch (terrain.tileType) {
-        case 6:  // Marsh
-        case 7:  // Swamp
-            cost = 3;
-            break;
-        default:
-            cost = 1;
-            break;
+
+    if (terrain.hasMountain && !terrain.hasMajorRiver) {
+        return 3;
     }
-    
-    // Modifiers
-    if (terrain.hasForest()) cost += 1;
-    if (terrain.hasHills) cost += 1;
-    if (terrain.hasMountain && !terrain.hasMajorRiver) cost += 2;
-    
-    return cost;
+    if (terrain.hasHills) {
+        return 2;
+    }
+
+    if (terrain.hasForest()) {
+        // Scrub Forest (Desert+Forest) = 1; Wetland/Rain (Marsh/Swamp+Forest) = 3; others = 2
+        if (terrain.tileType == 1) return 1;
+        if (terrain.tileType == 6 || terrain.tileType == 7) return 3;
+        return 2;
+    }
+
+    if (terrain.tileType == 6 || terrain.tileType == 7) {
+        return 2; // Marsh / Swamp
+    }
+    return 1;
 }
 
 bool canBuildColony(const TerrainInfo& terrain) {

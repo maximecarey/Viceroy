@@ -115,19 +115,34 @@ void ClassicColonyGovernor::reassignCitizens(
 
     const int pop = std::min<int>(colony->population, 32);
 
-    // Pull all citizens off worked slots and clear stale school assignments before optimal greedy allocation
+    // Pull all citizens off non-school worked slots while preserving active school apprenticeships
     for (int t = 0; t < 8; ++t) {
         colony->tiles[t] = -1;
-    }
-    for (auto& slot : colony->schoolSlots) {
-        slot.teacherIdx = 255;
-        slot.studentIdx = 255;
-        slot.turnsWorked = 0;
-        slot.turnsRequired = 0;
     }
     std::vector<bool> assigned(static_cast<size_t>(pop), false);
     for (int c = 0; c < pop; ++c) {
         colony->occupation[c] = 255;
+    }
+    const int schoolCap = Colony::getSchoolCapacity(*colony);
+    for (int s = 0; s < 3; ++s) {
+        auto& slot = colony->schoolSlots[s];
+        const bool validPair = (s < schoolCap) &&
+                               (slot.teacherIdx < pop) &&
+                               (slot.studentIdx < pop) &&
+                               (slot.teacherIdx != slot.studentIdx) &&
+                               !assigned[slot.teacherIdx] &&
+                               !assigned[slot.studentIdx];
+        if (validPair) {
+            assigned[slot.teacherIdx] = true;
+            assigned[slot.studentIdx] = true;
+            colony->occupation[slot.teacherIdx] = 20; // Teacher (schoolhouse)
+            colony->occupation[slot.studentIdx] = 21; // Student
+        } else {
+            slot.teacherIdx = 255;
+            slot.studentIdx = 255;
+            slot.turnsWorked = 0;
+            slot.turnsRequired = 0;
+        }
     }
 
     const int targetFood = pop * 2 + personality.getProfile().minFoodSurplusTarget;
@@ -362,9 +377,19 @@ int ClassicColonyGovernor::selectNextBuildingProject(
     priorityOrder.push_back(20); // Newspaper
     priorityOrder.push_back(5);  // Arsenal
     priorityOrder.push_back(41); // Iron Works
+    priorityOrder.push_back(23); // Textile Mill
+    priorityOrder.push_back(26); // Cigar Factory
+    priorityOrder.push_back(29); // Rum Factory
+    priorityOrder.push_back(34); // Fur Factory
     priorityOrder.push_back(14); // University
+    priorityOrder.push_back(30); // Capitol
+    priorityOrder.push_back(31); // Capitol Expansion
     if (countContinentWagons(ctx.state, ctx.blackboard, nation, continentId) == 0 && !isCoastal) {
         priorityOrder.push_back(42); // Wagon Train
+    }
+    if (isCoastal) {
+        priorityOrder.push_back(46); // Galleon
+        priorityOrder.push_back(48); // Frigate
     }
     priorityOrder.push_back(43); // Artillery
     if (isCoastal) {

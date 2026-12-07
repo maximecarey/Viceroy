@@ -77,6 +77,44 @@ void MapPostProcessor::generateEasternSeaLanes(std::vector<uint8_t>& layer0, int
             }
         }
     }
+
+    // Flood-fill Sea Lanes from eastern border (x = w - 1 / w - 2) so no isolated
+    // kSeaLane pockets remain trapped west of coastal kOcean buffers.
+    std::vector<uint8_t> reachableSeaLane(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+    std::queue<int> slQueue;
+    for (int y = 1; y <= h - 2; ++y) {
+        for (int x = std::max(0, w - 2); x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if ((layer0[idx] & 0x1F) == kSeaLane && !reachableSeaLane[idx]) {
+                reachableSeaLane[idx] = 1;
+                slQueue.push(static_cast<int>(idx));
+            }
+        }
+    }
+    while (!slQueue.empty()) {
+        const int cur = slQueue.front();
+        slQueue.pop();
+        const int cx = cur % w;
+        const int cy = cur / w;
+        for (int d = 0; d < 8; ++d) {
+            const int nx = cx + kDx8[d];
+            const int ny = cy + kDy8[d];
+            if (nx < 0 || nx >= w || ny < 1 || ny > h - 2) continue;
+            const size_t nIdx = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+            if (!reachableSeaLane[nIdx] && (layer0[nIdx] & 0x1F) == kSeaLane) {
+                reachableSeaLane[nIdx] = 1;
+                slQueue.push(static_cast<int>(nIdx));
+            }
+        }
+    }
+    for (int y = 1; y <= h - 2; ++y) {
+        for (int x = 2; x <= w - 3; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if ((layer0[idx] & 0x1F) == kSeaLane && !reachableSeaLane[idx]) {
+                layer0[idx] = static_cast<uint8_t>((layer0[idx] & 0xE0) | kOcean);
+            }
+        }
+    }
 }
 
 void MapPostProcessor::enforceBorders(

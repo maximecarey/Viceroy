@@ -109,7 +109,7 @@ std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&&
     }
 
     if (isMajorRiver) {
-        indices.push_back(Colonize::PhysBase::MajorRiver + getConnections(tileX, tileY, Colonize::TerrainFeature::MajorRiver));
+        indices.push_back(Colonize::PhysBase::MajorRiver + getConnections(tileX, tileY, Colonize::TerrainFeature::River));
     } else if (hasRiver) {
         indices.push_back(Colonize::PhysBase::SmallRiver + getConnections(tileX, tileY, Colonize::TerrainFeature::River));
     }

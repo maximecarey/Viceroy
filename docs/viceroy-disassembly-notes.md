@@ -138,13 +138,11 @@ The `.COL` files (`ASOUND.COL`, `GSOUND.COL`, `PSOUND.COL`, `RSOUND.COL`) are **
 
 ---
 
-## 6. Recommended Next Steps for Deep-Dive Disassembly
+## 6. Disassembly & Implementation Status Notes
 
-1. **Decompile Turn Engine (`CODE_101:2810` / `FUN_2810_0000`):**
-   Trace exact state transitions between main map UI, colony view, and turn incrementing.
-2. **Decompile Colony Tick Function (`CODE_22:15d9`):**
-   Extract exact integer formulas for resource production, food consumption, starvation, and graduation turn counters.
-3. **Decompile Native AI Attitude Function (`CODE_24:1970`):**
-   Extract the mathematical tension/alarm thresholds for village raids, land complaints, and missionary conversion rates.
-4. **Implement Modern Audio Bridge in CColonize:**
-   Using the discovered driver specs, create an SDL2 / OPL3 / MIDI audio bridge mapping `ASOUND.COL` / `GSOUND.COL` sound IDs to modern audio backends.
+*(All four historical deep-dive areas below have now been reverse-engineered and implemented in `libcolonize` / `Viceroy`, with mathematical rules documented in [`docs/game-formulas.md`](game-formulas.md) and [`docs/ai-engines-specification.md`](ai-engines-specification.md):)*
+
+1. **Turn Engine (`CODE_101:2810` / `FUN_2810_0000`):** Implemented in `TurnSystem` (`src/viceroy/src/game/TurnSystem.cpp`) and documented in `docs/game-formulas.md`.
+2. **Colony Tick Function (`CODE_22:15d9`):** Implemented in `Colony` (`src/viceroy/src/models/Colony.cpp`) and documented in `docs/game-formulas.md`.
+3. **Native AI Attitude Function (`CODE_24:1970`):** Implemented in `NativeSystem` and `ClassicNativeController` (`src/viceroy/src/game/ai/ClassicNativeController.cpp`) and documented in `docs/ai-engines-specification.md`.
+4. **Modern Audio Bridge in Viceroy (`libcolonize`):** Implemented across `Gsound.cpp` (`GSOUND.COL` 38-track MIDI driver), `Coldig.cpp` (`COLDIG.BIN` 35 SFX), `SoundManager.cpp`, and `MusicScheduler.cpp`.

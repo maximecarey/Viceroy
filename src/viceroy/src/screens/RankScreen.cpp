@@ -87,6 +87,10 @@ void RankScreen::onEnter() {
 }
 
 ScreenResult RankScreen::handleEvent(const SDL_Event& event) {
+    if (_dismissed) {
+        return ScreenResult::Continue;
+    }
+
     bool dismiss = false;
     if (event.type == SDL_KEYDOWN) {
         SDL_Keycode key = event.key.keysym.sym;
@@ -99,6 +103,7 @@ ScreenResult RankScreen::handleEvent(const SDL_Event& event) {
     }
 
     if (dismiss) {
+        _dismissed = true;
         if (_onDismiss) {
             auto cb = std::move(_onDismiss);
             cb();

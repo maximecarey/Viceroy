@@ -32,7 +32,9 @@ std::vector<int> buildConnectedComponents(const Colonize::MapData& map, bool mat
         for (int x = 0; x < w; ++x) {
             const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
             if (comp[idx] >= 0) continue;
-            const bool isWater = (map.get(0, x, y).water != 0);
+            const uint8_t tFull = map.get(0, x, y).full;
+            const bool isWater = Colonize::isWaterTile(tFull);
+            if (!matchWater && (Colonize::isArcticTile(tFull) || y == 0 || y == h - 1)) continue;
             if (isWater != matchWater) continue;
 
             const int id = nextId++;
@@ -49,7 +51,9 @@ std::vector<int> buildConnectedComponents(const Colonize::MapData& map, bool mat
                     if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
                     const size_t nIdx = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
                     if (comp[nIdx] >= 0) continue;
-                    const bool nWater = (map.get(0, nx, ny).water != 0);
+                    const uint8_t nFull = map.get(0, nx, ny).full;
+                    const bool nWater = Colonize::isWaterTile(nFull);
+                    if (!matchWater && (Colonize::isArcticTile(nFull) || ny == 0 || ny == h - 1)) continue;
                     if (nWater != matchWater) continue;
                     comp[nIdx] = id;
                     q.push(static_cast<int>(nIdx));
@@ -393,97 +397,109 @@ void GameState::setEuropeMarketVolume(int cargoIndex, int16_t value) {
 }
 
 uint8_t GameState::getRecruit(Colonize::Nation nation, int slotIndex) const {
-    if (slotIndex < 0 || slotIndex >= 3) {
+    const int n = static_cast<int>(nation);
+    if (n < 0 || n >= Colonize::NUM_NATIONS || slotIndex < 0 || slotIndex >= 3) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].recruit[slotIndex];
+    return _nations[n].recruit[slotIndex];
 }
 
 void GameState::setRecruit(Colonize::Nation nation, int slotIndex, uint8_t recruitProfession) {
-    if (slotIndex < 0 || slotIndex >= 3) {
+    const int n = static_cast<int>(nation);
+    if (n < 0 || n >= Colonize::NUM_NATIONS || slotIndex < 0 || slotIndex >= 3) {
         return;
     }
-    _nations[static_cast<int>(nation)].recruit[slotIndex] = recruitProfession;
+    _nations[n].recruit[slotIndex] = recruitProfession;
 }
 
 uint8_t GameState::getEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].trade.euroPrice[cargoIndex];
+    return _nations[n].trade.euroPrice[cargoIndex];
 }
 
 void GameState::setEuroPrice(Colonize::Nation nation, Colonize::CargoType cargo, uint8_t value) {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _nations[static_cast<int>(nation)].trade.euroPrice[cargoIndex] = value;
+    _nations[n].trade.euroPrice[cargoIndex] = value;
 }
 
 int16_t GameState::getTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].trade.nr[cargoIndex];
+    return _nations[n].trade.nr[cargoIndex];
 }
 
 void GameState::setTradeCounterNr(Colonize::Nation nation, Colonize::CargoType cargo, int16_t value) {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _nations[static_cast<int>(nation)].trade.nr[cargoIndex] = value;
+    _nations[n].trade.nr[cargoIndex] = value;
 }
 
 int32_t GameState::getTradeGold(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].trade.gold[cargoIndex];
+    return _nations[n].trade.gold[cargoIndex];
 }
 
 void GameState::setTradeGold(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _nations[static_cast<int>(nation)].trade.gold[cargoIndex] = value;
+    _nations[n].trade.gold[cargoIndex] = value;
 }
 
 int32_t GameState::getTradeTons(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_CARGO_TYPES || n < 0 || n >= Colonize::NUM_NATIONS) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].trade.tons[cargoIndex];
+    return _nations[n].trade.tons[cargoIndex];
 }
 
 void GameState::setTradeTons(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _nations[static_cast<int>(nation)].trade.tons[cargoIndex] = value;
+    _nations[n].trade.tons[cargoIndex] = value;
 }
 
 int32_t GameState::getTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo) const {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return 0;
     }
-    return _nations[static_cast<int>(nation)].trade.tons2[cargoIndex];
+    return _nations[n].trade.tons2[cargoIndex];
 }
 
 void GameState::setTradeTons2(Colonize::Nation nation, Colonize::CargoType cargo, int32_t value) {
+    const int n = static_cast<int>(nation);
     const auto cargoIndex = static_cast<uint8_t>(cargo);
-    if (cargoIndex >= Colonize::NUM_CARGO_TYPES) {
+    if (n < 0 || n >= Colonize::NUM_NATIONS || cargoIndex >= Colonize::NUM_CARGO_TYPES) {
         return;
     }
-    _nations[static_cast<int>(nation)].trade.tons2[cargoIndex] = value;
+    _nations[n].trade.tons2[cargoIndex] = value;
 }
 
 bool GameState::isCargoBoycotted(Colonize::Nation nation, Colonize::CargoType cargo) const {
@@ -999,8 +1015,16 @@ void GameState::initializePlayers(Colonize::Nation humanNation, const std::strin
     for (int i = 0; i < Colonize::NUM_NATIONS; i++) {
         std::memset(&_players[i], 0, sizeof(Colonize::PlayerData));
         
-        // Set country name
-        std::strncpy(_players[i].country, NATION_NAMES[i], 23);
+        // Set country name from GameData if attached, otherwise fallback table
+        const char* countryStr = NATION_NAMES[i];
+        if (_gameData) {
+            if (const auto* country = _gameData->getCountryByIndex(i)) {
+                if (!country->name.empty()) {
+                    countryStr = country->name.c_str();
+                }
+            }
+        }
+        std::strncpy(_players[i].country, countryStr, 23);
         _players[i].country[23] = '\0';
         
         if (i == humanIndex) {
@@ -1011,7 +1035,12 @@ void GameState::initializePlayers(Colonize::Nation humanNation, const std::strin
         } else {
             // AI player
             _players[i].control = static_cast<uint8_t>(Colonize::PlayerControl::AI);
-            std::strncpy(_players[i].name, DEFAULT_LEADER_NAMES[i], 23);
+            const char* aiLeader = DEFAULT_LEADER_NAMES[i];
+            if (_gameData && static_cast<size_t>(i) < _gameData->getLeaders().size() &&
+                !_gameData->getLeaders()[i].name.empty()) {
+                aiLeader = _gameData->getLeaders()[i].name.c_str();
+            }
+            std::strncpy(_players[i].name, aiLeader, 23);
             _players[i].name[23] = '\0';
         }
         
@@ -1105,35 +1134,41 @@ int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::Game
     const int natIdx = static_cast<int>(nation);
     int popScore = 0;
 
+    auto scoreProfession = [](uint8_t prof) -> int {
+        if (prof == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
+            prof == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
+            return 1;
+        }
+        if (prof == static_cast<uint8_t>(Colonize::Profession::FreeColonist) ||
+            prof == static_cast<uint8_t>(Colonize::Profession::IndianConvert) ||
+            prof == 28) {
+            return 2;
+        }
+        return 4; // Specialist
+    };
+
     // 1. Population score across colonies
     for (const auto& col : _colonies) {
         if (col.nation == natIdx) {
             for (int i = 0; i < col.population && i < 32; ++i) {
-                uint8_t prof = col.profession[i];
-                if (prof == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
-                    prof == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
-                    popScore += 1;
-                } else if (prof == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
-                    popScore += 2;
-                } else {
-                    popScore += 4; // Specialist
-                }
+                popScore += scoreProfession(col.profession[i]);
             }
         }
     }
 
-    // 2. Units on map
+    // 2. Units on map/transit (all human colonist-derived land units, excluding REF)
     for (const auto& u : _units) {
         if (u.type != 0xFF && u.owner == natIdx) {
-            if (u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
-                if (u.profession == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
-                    u.profession == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
-                    popScore += 1;
-                } else if (u.profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
-                    popScore += 2;
-                } else {
-                    popScore += 4;
-                }
+            const auto ut = static_cast<Colonize::UnitType>(u.type);
+            if (ut == Colonize::UnitType::Colonist ||
+                ut == Colonize::UnitType::Soldier ||
+                ut == Colonize::UnitType::Pioneer ||
+                ut == Colonize::UnitType::Missionary ||
+                ut == Colonize::UnitType::Dragoon ||
+                ut == Colonize::UnitType::Scout ||
+                ut == Colonize::UnitType::ContinentalArmy ||
+                ut == Colonize::UnitType::ContinentalCavalry) {
+                popScore += scoreProfession(u.profession);
             }
         }
     }
@@ -1166,7 +1201,7 @@ int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::Game
     }
 
     // 8. Post-declaration liberty bells bonus (DOS 0x3A544): +1 per 100 bells, max 100
-    int bellBonus = isIndependenceSigned() ? std::min(100, getPostInterventionBells() / 100) : 0;
+    int bellBonus = (isRevolution() || isIndependenceSigned()) ? std::min(100, getPostInterventionBells() / 100) : 0;
 
     int total = std::max(0, baseScore + earlyBonus + bellBonus);
 
@@ -1227,7 +1262,9 @@ void GameState::recomputeTailConnectivity() {
     bool hasLayer2Continents = false;
     for (int y = 0; y < h && !hasLayer2Continents; ++y) {
         for (int x = 0; x < w; ++x) {
-            if (_map.get(0, x, y).water == 0 && (_map.get(2, x, y).full & 0x0F) != 0) {
+            const uint8_t tFull = _map.get(0, x, y).full;
+            if (!Colonize::isWaterTile(tFull) && !Colonize::isArcticTile(tFull) &&
+                y > 0 && y < h - 1 && (_map.get(2, x, y).full & 0x0F) != 0) {
                 hasLayer2Continents = true;
                 break;
             }
@@ -1250,7 +1287,10 @@ void GameState::recomputeTailConnectivity() {
             const auto tile = _map.get(0, x, y);
             const bool isHill = (tile.full & Colonize::TerrainFeature::Hills) != 0;
             const bool isMountainNoMajorRiver = (tile.full & 0xC0) == Colonize::TerrainFeature::Mountain;
-            if (!isHill && !isMountainNoMajorRiver && !tile.forest && tile.tile >= 2 && tile.tile <= 5) {
+            const uint8_t forestBits = tile.full & Colonize::TerrainFeature::ForestMask;
+            const bool isForested = (forestBits == Colonize::TerrainFeature::LightForest ||
+                                     forestBits == Colonize::TerrainFeature::HeavyForest);
+            if (!isHill && !isMountainNoMajorRiver && !isForested && tile.tile >= 2 && tile.tile <= 5) {
                 if (_tail.continentFertileTiles[cSlot] < 255) {
                     ++_tail.continentFertileTiles[cSlot];
                 }
@@ -1383,7 +1423,9 @@ void GameState::refreshDosSummaryTables(const Colonize::GameData* gameData) {
     bool hasLayer2Continents = false;
     for (int y = 0; y < h && !hasLayer2Continents; ++y) {
         for (int x = 0; x < w; ++x) {
-            if (_map.get(0, x, y).water == 0 && (_map.get(2, x, y).full & 0x0F) != 0) {
+            const uint8_t tFull = _map.get(0, x, y).full;
+            if (!Colonize::isWaterTile(tFull) && !Colonize::isArcticTile(tFull) &&
+                y > 0 && y < h - 1 && (_map.get(2, x, y).full & 0x0F) != 0) {
                 hasLayer2Continents = true;
                 break;
             }

@@ -16,23 +16,22 @@ The main inconsistency themes are:
 
 ## Findings
 
-### 1. Runtime asset expectations depend on deployment contract
+### 1. Runtime asset expectations depend on an external DOS asset bundle
 
-`viceroy` currently attempts to load several files that do not exist in the checked-in asset directory:
+`viceroy` loads original game data files from the runtime asset directory (gitignored under `assets/` and not checked into source control):
 
 - `LABELS.TXT` from `src/viceroy/src/main.cpp`
-- `VICEROY.PAL` from `src/viceroy/src/FontManager.cpp`
-- `NAMES.TXT`, `MENU.TXT`, and `PEDIA.TXT` from `src/colonize/src/GameData.cpp`
+- `VICEROY.PAL` from `src/viceroy/src/managers/FontManager.cpp`
+- `NAMES.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`, and related data files from `src/colonize/src/GameData.cpp`
 
 Context:
 
-- This is partly intentional: `viceroy` accepts the assets root as the first CLI argument and can be launched against an external/full asset set.
-- The intended future layout is to place the executable in or near the assets bundle, which reduces path friction.
+- `viceroy` accepts `--assets=<dir>` (or an explicit positional assets directory argument) or searches standard relative paths from the working directory / executable location (`AssetManager`).
 
 Impact:
 
-- The runtime is already coded to treat some of these as optional, but contributors using only the checked-in `assets/` folder still see a partial-data startup experience.
-- `GameScreen` menu initialization depends on `GameData::getMenu()`, so absent `MENU.TXT` leaves that surface partly configured by convention rather than data.
+- Because original DOS assets are gitignored, running without a populated `assets/` directory (or `--assets=<dir>`) causes startup/loading errors rather than running from checked-in data files.
+- `GameScreen` menu initialization depends on `GameData::getMenu()`, requiring `MENU.TXT` at runtime.
 
 ### 2. [RESOLVED] `viewer` and `viceroy` maintain separate texture conversion pipelines
 
@@ -102,13 +101,13 @@ Status update:
 
 - UI persistence paths for game options, colony report options, and sound options now go through typed `GameState` helpers instead of mutating packed header fields directly.
 - Remaining direct packed-field access in `viceroy` is concentrated inside `GameState` internals (by design for save-structure alignment), not in screen-level dialog code.
-- Domain logic modeling has progressed substantially across `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`), `MovementSystem`, `FogOfWarSystem`, `UnitActionSystem`, `ExplorationSystem`, `TurnSystem`, `CongressSystem`, `NativeSystem`, and `LaborAdviserScreen`, completing Epic 1 (World Map Movement & Exploration), Epic 2 (Colony Management & Economic Simulation), Epic 3 (European Port & Global Commerce), Epic 4 (Continental Congress & Founding Fathers), Epic 5 (Native American Tribes & Diplomacy), and Epic 9 (Turn Lifecycle & Woodcut Events). Full domain service architecture is specified in `docs/gameplay-mechanics-epics-stories.md`.
+- Domain logic modeling is implemented across `Viceroy::Colony` (`src/viceroy/include/models/Colony.h`), `MovementSystem`, `FogOfWarSystem`, `UnitActionSystem`, `ExplorationSystem`, `TurnSystem`, `CongressSystem`, `NativeSystem`, `CombatSystem`, `RevolutionSystem`, `TradeRouteSystem`, `NewGameSetupSystem`, `HallOfFame`, `Viceroy::AI`, `game/mapgen/`, and the full Adviser / `ColonizopediaScreen` suite — completing Epics 1–12. Full domain service architecture is specified in `docs/gameplay-mechanics-epics-stories.md`.
 
 ### 7. [RESOLVED] The `tools/` source tree suggests more build products than CMake actually builds
 
 **Status: Resolved in Priority 5 build tooling enhancements.**
 
-All four diagnostic utilities (`tools/font_inspector.cpp`, `tools/check_font.cpp`, `tools/compare_sprites.cpp`, `tools/find_colors.cpp`) are wired as executable targets in `tools/CMakeLists.txt` and built under `build/bin/`.
+All five diagnostic utilities (`tools/font_inspector.cpp`, `tools/check_font.cpp`, `tools/compare_sprites.cpp`, `tools/find_colors.cpp`, `tools/colony_verifier.cpp`) are wired as executable targets in `tools/CMakeLists.txt` and built under `build/bin/`.
 
 ### 8. [RESOLVED] Viewer asset path handling is less explicit than viceroy's CLI model
 
@@ -135,7 +134,7 @@ Impact:
 
 **Status: Fully specified in `docs/gameplay-mechanics-epics-stories.md`.**
 
-The roadmap from visual presentation to complete, interactive Colonization gameplay has been fully inventoried across 12 Epics and 60+ User Stories with detailed acceptance criteria covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, and AI.
+The roadmap from visual presentation to complete, interactive Colonization gameplay has been specified across 14 Epics (12 Core Version 1.0 Epics completed + 2 Post-1.0 Epics planned) covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, AI, advisers, trade routes, procedural mapgen, and playthrough parity.
 
 ### 11. Decentralized pixel multipliers (`320x200` scale calculations)
 
@@ -167,13 +166,12 @@ Completed items:
 - [x] Execute Phase 3 & Phase 4 of Master Gameplay Roadmap: European Port & Maritime Commerce (Epic 3), and Continental Congress & Founding Fathers (Epic 4).
 - [x] Execute Phase 5 of Master Gameplay Roadmap: Native American Diplomacy, Trade, Missions & Alarm (Epic 5).
 - [x] Execute Phase 6 of Master Gameplay Roadmap: Combat Resolution, Military Warfare & Naval Engagements (Epic 6).
-- [x] Progress on Phase 9: Implement Continental Congress Activities (`F3` / `CongressScreen`) and Labor Adviser Report (`F4` / `LaborAdviserScreen`) (Epic 10 advancement).
+- [x] Complete War of Independence & Continental Army (Epic 7), AI Engines (Epic 8), All Advisers & Colonizopedia (Epic 10), Trade Routes & Custom House (Epic 11), and 1:1 DOS Playthrough Parity, Persistence & Polish (Epic 12).
 
 Remaining areas:
 1. Decouple presentation concerns (hotkey syntax, layout quirks) from `Dialog` and `DialogRenderer` (Item 9).
-2. Execute Phase 7+ of Master Gameplay Roadmap: War of Independence (Epic 7), AI Simulation (Epic 8), and remaining Adviser Reports, Colonizopedia & Trade Routes (Epics 10–12).
-3. Unify pixel multipliers (`320x200` scaling), smooth map zoom, and windowed sub-screen presentation for Post-1.0 (Item 11; [`docs/display-scaling-and-zoom-roadmap.md`](display-scaling-and-zoom-roadmap.md)).
+2. Execute Post-1.0 Epics 13 (Display Scaling, Smooth Map Zoom & Windowed Presentation; [`docs/display-scaling-and-zoom-roadmap.md`](display-scaling-and-zoom-roadmap.md)) and 14 (Asset Format Modernization, Custom Campaigns & Extended Save Files; [`docs/asset-and-save-extension-roadmap.md`](asset-and-save-extension-roadmap.md)) (Item 11).
 
 ## Diagnostics Snapshot
 
-Workspace diagnostics are clean: all 8 automated CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`) pass cleanly, and `viceroy`, `viewer`, and `tools` build without errors.
+Workspace diagnostics are clean: all 15 automated CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`, `trade_route_tests`, `ai_tests`, `new_game_setup_tests`, `map_generator_tests`, `epic12_tests`) pass cleanly, and `viceroy`, `viewer`, and `tools` build without errors.

@@ -96,7 +96,7 @@ public:
      * @param deltaTime Time since last update in seconds.
      * @return The result determining flow control.
      */
-    virtual ScreenResult update(float deltaTime) { return ScreenResult::Continue; }
+    virtual ScreenResult update(float /*deltaTime*/) { return ScreenResult::Continue; }
     
     /**
      * Render the screen.

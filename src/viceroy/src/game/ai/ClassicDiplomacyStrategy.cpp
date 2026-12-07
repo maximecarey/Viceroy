@@ -299,8 +299,6 @@ void ClassicDiplomacyStrategy::evaluateTurnDiplomacy(
 
     const bool atWar = CombatSystem::isAtWar(
         ctx.state, static_cast<uint8_t>(nation), static_cast<uint8_t>(human));
-    const int aiStr = sumNationStrength(ctx.state, ctx.gameData, nation);
-    const int humanStr = sumNationStrength(ctx.state, ctx.gameData, human);
     const auto& prof = personality.getProfile();
 
     // During human War of Independence, foreign AI powers generally avoid surprise colonial wars
@@ -360,9 +358,15 @@ void ClassicDiplomacyStrategy::evaluateTurnDiplomacy(
                         if (auto* priv = state.getUnit(uIdx)) {
                             if (priv->owner == static_cast<uint8_t>(human) &&
                                 priv->type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
+                                const bool wasOnMap = !priv->isInEuropeOrTransit();
+                                const int oldX = priv->x;
+                                const int oldY = priv->y;
                                 MovementSystem::unlinkUnitFromTransportChain(state, uIdx);
                                 priv->setEuropeTransitState(Colonize::EuropeTransitState::InEurope, static_cast<uint8_t>(human));
                                 priv->order = static_cast<uint8_t>(Colonize::UnitOrder::None);
+                                if (wasOnMap) {
+                                    state.updateUnitLayer1Bit(oldX, oldY);
+                                }
                             }
                         }
                     }
@@ -408,9 +412,15 @@ void ClassicDiplomacyStrategy::evaluateTurnDiplomacy(
                     for (int uIdx : currentSiege) {
                         if (auto* unit = state.getUnit(uIdx)) {
                             if (unit->owner == static_cast<uint8_t>(human)) {
+                                const bool wasOnMap = !unit->isInEuropeOrTransit();
+                                const int oldX = unit->x;
+                                const int oldY = unit->y;
                                 MovementSystem::unlinkUnitFromTransportChain(state, uIdx);
                                 unit->setEuropeTransitState(Colonize::EuropeTransitState::InEurope, static_cast<uint8_t>(human));
                                 unit->order = static_cast<uint8_t>(Colonize::UnitOrder::None);
+                                if (wasOnMap) {
+                                    state.updateUnitLayer1Bit(oldX, oldY);
+                                }
                             }
                         }
                     }
@@ -906,6 +916,27 @@ void ClassicDiplomacyStrategy::evaluateSpanishSuccession(AIContext& ctx) const {
     for (auto& u : ctx.state.getUnits()) {
         if (u.type != 0xFF && static_cast<int>(u.owner) == weakestAI) {
             u.owner = static_cast<uint8_t>(strongestAI);
+            if (u.isInEuropeOrTransit()) {
+                u.setEuropeTransitState(u.getEuropeTransitState(), static_cast<uint8_t>(strongestAI));
+            }
+        }
+    }
+    const uint8_t weakMask = static_cast<uint8_t>(0x10u << weakestAI);
+    const uint8_t strongMask = static_cast<uint8_t>(0x10u << strongestAI);
+    const int mapW = ctx.state.getMapWidth();
+    const int mapH = ctx.state.getMapHeight();
+    for (int ty = 0; ty < mapH; ++ty) {
+        for (int tx = 0; tx < mapW; ++tx) {
+            auto t2 = ctx.state.getTile(2, tx, ty);
+            if (((t2.full >> 4) & 0x0F) == static_cast<uint8_t>(weakestAI)) {
+                t2.full = static_cast<uint8_t>((t2.full & 0x0Fu) | (static_cast<uint8_t>(strongestAI) << 4));
+                ctx.state.setTile(2, tx, ty, t2);
+            }
+            auto t3 = ctx.state.getTile(3, tx, ty);
+            if ((t3.full & weakMask) != 0) {
+                t3.full = static_cast<uint8_t>((t3.full & ~weakMask) | strongMask);
+                ctx.state.setTile(3, tx, ty, t3);
+            }
         }
     }
     for (auto& v : ctx.state.getTribes()) {
@@ -1221,7 +1252,7 @@ void ClassicDiplomacyStrategy::resolveScoutColonyEntry(
 ) {
     const auto* col = ctx.state.getColony(colonyIndex);
     const auto* u = ctx.state.getUnit(unitIndex);
-    if (!col || !u || col->nation >= 4) return;
+    if (!col || !u || col->nation >= 4 || u->owner >= Colonize::NUM_NATIONS) return;
 
     const int aiNation = static_cast<int>(col->nation);
     const int humanNation = static_cast<int>(u->owner);
@@ -1319,7 +1350,7 @@ void ClassicDiplomacyStrategy::resolveMerchantColonyEntry(
 ) {
     const auto* col = ctx.state.getColony(colonyIndex);
     auto* u = ctx.state.getUnit(unitIndex);
-    if (!col || !u || col->nation >= 4) return;
+    if (!col || !u || col->nation >= 4 || u->owner >= Colonize::NUM_NATIONS) return;
 
     const int aiNation = static_cast<int>(col->nation);
     const int humanNation = static_cast<int>(u->owner);
@@ -1454,7 +1485,7 @@ void ClassicDiplomacyStrategy::resolveMerchantColonyEntry(
 
     // Options from @TRADEWITH: 0=Barter return cargo, 1=Accept cash offer, 2=Decline
     offer.onResponse = [&state = ctx.state, &gd = ctx.gameData,
-                        humanNation, unitIndex, colonyIndex, offHold, offCargo, offAmt, retCargo, retAmt, cashAlt](int opt) {
+                        aiNation, humanNation, unitIndex, colonyIndex, offHold, offCargo, offAmt, retCargo, retAmt, cashAlt](int opt) {
         auto* colMut = state.getColony(colonyIndex);
         auto* merch = state.getUnit(unitIndex);
         if (!colMut || !merch) return;
@@ -1481,8 +1512,13 @@ void ClassicDiplomacyStrategy::resolveMerchantColonyEntry(
             } else if (opt == 1) {
                 colMut->stock[offCargo] = static_cast<int16_t>(colMut->stock[offCargo] + offAmt);
                 merch->removeCommodityHoldSlot(holdSlot);
+                MovementSystem::recalculateHoldsOccupied(state, gd, unitIndex);
+                const auto aiEnum = static_cast<Colonize::Nation>(aiNation);
                 const auto hEnum = static_cast<Colonize::Nation>(humanNation);
-                state.setGold(hEnum, state.getGold(hEnum) + static_cast<uint32_t>(cashAlt));
+                const uint32_t aiGold = state.getGold(aiEnum);
+                const uint32_t paidGold = std::min<uint32_t>(aiGold, static_cast<uint32_t>(std::max(0, cashAlt)));
+                state.setGold(aiEnum, aiGold - paidGold);
+                state.setGold(hEnum, state.getGold(hEnum) + paidGold);
             }
         }
         merch->moves = 255;

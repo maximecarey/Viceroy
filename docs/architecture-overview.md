@@ -25,7 +25,7 @@ The repository builds seven CMake library/executable targets and groups configur
 | `viceroy` | Executable | `src/viceroy/src/main.cpp` | Main game client executable (`build/bin/viceroy`). | `viceroy_lib` |
 | `viewer` | Executable | `src/viewer/` | Interactive SDL2 asset inspection and export utility (`build/bin/viewer`) using the Strategy Pattern. | `viceroy_lib`, `sdlutil`, `SDL2` |
 | `tools` | Executables | `tools/` | CLI diagnostic utilities (`font_inspector`, `check_font`, `compare_sprites`, `find_colors`, `colony_verifier`). | `colonize`, `viceroy_lib`, `sdlutil` |
-| `tests` | Executables | `tests/` | Automated CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`, `trade_route_tests`, `ai_tests`, `new_game_setup_tests`, `map_generator_tests`). | `colonize`, `viceroy_lib`, `sdlutil` |
+| `tests` | Executables | `tests/` | Automated CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`, `trade_route_tests`, `ai_tests`, `new_game_setup_tests`, `map_generator_tests`, `epic12_tests`). | `colonize`, `viceroy_lib`, `sdlutil` |
 
 ```mermaid
 graph TD
@@ -67,14 +67,14 @@ graph TD
 
 | Header (`src/colonize/include/colonize/`) | Implementation (`src/colonize/src/`) | Responsibility |
 | :--- | :--- | :--- |
-| [`MadsPack.h`](../src/colonize/include/colonize/MadsPack.h) | `MadsPack.cpp` | Unpacks MicroProse MadsPack multi-section archives (`.PIK`, `.SS`, `.FF`, `.MOV`). |
+| [`MadsPack.h`](../src/colonize/include/colonize/MadsPack.h) | `MadsPack.cpp` | Unpacks MicroProse MadsPack multi-section archives (`.PIK`, `.SS`, `.FF`). |
 | [`FabDecompressor.h`](../src/colonize/include/colonize/FabDecompressor.h) | `FabDecompressor.cpp` | LZSS-variant bitstream decompressor for `FAB` compressed chunks. |
 | [`RleDecoder.h`](../src/colonize/include/colonize/RleDecoder.h) | `RleDecoder.cpp` | Run-Length Encoding decoder for sprite scanlines. |
 | [`Palette.h`](../src/colonize/include/colonize/Palette.h) | `Palette.cpp` | 256-color VGA palette parser (`VICEROY.PAL` and embedded palettes) and mutable palette color setter. |
 | [`ColorCycle.h`](../src/colonize/include/colonize/ColorCycle.h) | `ColorCycle.cpp` | MS-DOS `CYCLE.DAT` water palette rotation parser and PIT-rate phase stepper. |
 | [`Picture.h`](../src/colonize/include/colonize/Picture.h) | `Picture.cpp` | Full-screen $320 \times 200$ 8-bit indexed image decoder (`.PIK`). |
 | [`SpriteSheet.h`](../src/colonize/include/colonize/SpriteSheet.h), [`Sprite.h`](../src/colonize/include/colonize/Sprite.h) | `SpriteSheet.cpp` | Sprite sheet parser (`.SS`) with frame dimensions, anchor metadata, and advisor layout headers (`overlapY`, `alignment`, `overlapX`). |
-| [`SpriteIndex.h`](../src/colonize/include/colonize/SpriteIndex.h), [`PhysSprites.h`](../src/colonize/include/colonize/PhysSprites.h) | *(Header-only)* | Symbolic constants for sprite indices in `ICONS.SS`, `BUILDING.SS`, `TERRAIN.SS`, and the 154 terrain feature sprites in `PHYS0.SS`. |
+| [`SpriteIndex.h`](../src/colonize/include/colonize/SpriteIndex.h), [`PhysSprites.h`](../src/colonize/include/colonize/PhysSprites.h) | *(Header-only)* | Symbolic constants for sprite indices in `ICONS.SS` (`SpriteIndex.h`) and the 154 terrain feature sprites in `PHYS0.SS` (`PhysSprites.h`). |
 | [`Font.h`](../src/colonize/include/colonize/Font.h) | `Font.cpp` | Bitmap font parser (`.FF`) supporting per-glyph widths, heights, and pixel bitmaps. |
 | [`Animation.h`](../src/colonize/include/colonize/Animation.h) | `Animation.cpp` | Scripted cutscene animation parser (`OPENING.TXT`, `CLOSING.TXT`). |
 | [`Map.h`](../src/colonize/include/colonize/Map.h) | `Map.cpp` | Standalone map file parser (`AMER2.MP`, `.MP`) and shared `isArcticTile`/`isWaterTile` compact Layer 0 predicates. |
@@ -82,7 +82,7 @@ graph TD
 | [`TextParser.h`](../src/colonize/include/colonize/TextParser.h) | `TextParser.cpp` | Structured `@SECTION` parser for `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `WOODCUT.TXT`, with formatting tags and placeholder metadata. |
 | [`GameData.h`](../src/colonize/include/colonize/GameData.h) | `GameData.cpp` | **Canonical single source of truth for static game rules and text**: loads `NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT` into typed query tables (`TerrainType`, `ResourceType`, `Country`, `Leader`, `BuildingType`, `ProfessionInfo`, `CargoTypeInfo`, `UnitTypeInfo`, `UnitOrderInfo`, `TribeType`, `CivLevel`, `FoundingFather`, `DifficultyLevel`, `TextColors`, and historical tribal dispersal coordinates). |
 | [`Coldig.h`](../src/colonize/include/colonize/Coldig.h), [`SoundId.h`](../src/colonize/include/colonize/SoundId.h) | `Coldig.cpp` | Decoder and WAV exporter for the 35 digitized 8-bit PCM sound effects in `COLDIG.BIN`. |
-| [`Gsound.h`](../src/colonize/include/colonize/Gsound.h), [`MusicId.h`](../src/colonize/include/colonize/MusicId.h) | `Gsound.cpp` | Reverse-engineered parser for Ken Lagace's `GSOUND.COL` 9-voice General MIDI bytecode driver and Standard MIDI File (SMF Type 1) converter for all 37 tracks. |
+| [`Gsound.h`](../src/colonize/include/colonize/Gsound.h), [`MusicId.h`](../src/colonize/include/colonize/MusicId.h) | `Gsound.cpp` | Reverse-engineered parser for Ken Lagace's `GSOUND.COL` 9-voice General MIDI bytecode driver and Standard MIDI File (SMF Type 1) converter for all 38 tracks. |
 | [`AssetTypes.h`](../src/colonize/include/colonize/AssetTypes.h), [`utils.h`](../src/colonize/include/colonize/utils.h) | *(Header-only)* | Common asset enums and binary reading utilities. |
 
 ---
@@ -103,6 +103,7 @@ Bridges `libcolonize` 8-bit indexed pixel buffers to hardware-accelerated `SDL_T
 `src/viceroy` is partitioned into six clear subdirectories:
 
 #### A. Core Root (`include/` & `src/`)
+- [`main.cpp`](../src/viceroy/src/main.cpp): Application entry point, CLI flag parsing (`--native`/`--1x`/`--320x200`, `--2x`, `--3x`, `--assets=<dir>`), SDL2 initialization, service composition, and main 60 FPS loop.
 - [`PaletteConstants.h`](../src/viceroy/include/PaletteConstants.h): Symbolic `PaletteIndex` constants mapping every UI, border, text, selection, mini-map, European nation (`NationEngland`, `NationFrance`, `NationSpain`, `NationNetherlands`), and Native tribe (`TribeInca`..`TribeTupi`) color to its exact index in `VICEROY.PAL`.
 - [`Screen.h`](../src/viceroy/include/Screen.h) / [`Screen.cpp`](../src/viceroy/src/Screen.cpp): Base `Screen` class (virtual $320 \times 200$ coordinate scaling helpers, text/sprite drawing utilities, modal dialog delegation, overlay flag `isOverlay()`) and `ScreenManager` (screen stack, deferred transition queue `Push`/`Pop`/`Replace`/`SetRoot`, global palette lookup, and service injection).
 - [`Version.h.in`](../src/viceroy/include/Version.h.in): CMake template generating `Version.h` from Git tags via [`cmake/GitVersion.cmake`](../cmake/GitVersion.cmake) and [`cmake/UpdateVersion.cmake`](../cmake/UpdateVersion.cmake), exposing `VERSION`, `VERSION_FULL`, `VERSION_STRING`, `BUILD_DATE`, and `GIT_COMMIT`.
@@ -129,6 +130,7 @@ Stateless or state-operating domain services that mutate `GameState` while query
 | **`NativeSystem`** | [`NativeSystem.h`](../src/viceroy/include/game/NativeSystem.h)<br>`NativeSystem.cpp` | Native American tribal domain service: village threat and alarm exclamation calculation (`calculateVillageThreat`), scout chieftain audiences, skill education in villages, Jesuit missionary establishment and heresy trials, tribute extortion, and inciting tribes to war. |
 | **`UnitSelectionDialog`** | [`UnitSelectionDialog.h`](../src/viceroy/include/game/UnitSelectionDialog.h)<br>`UnitSelectionDialog.cpp` | Multi-unit tile selection dialog builder: hierarchical sorting (unordered units first, ordered units pushed to the end, keeping carriers grouped with their boarded passengers), dynamic naming `{Country} {Unit type} ({Colonist profession})`, $16\times16$ composite unit icons, active unit white border, and in-place order clearing (`kOrderNone`). |
 | **`SaveGameLoader` & `SaveSlotEnumerator`** | [`SaveGameLoader.h`](../src/viceroy/include/game/SaveGameLoader.h)<br>`SaveGameLoader.cpp`<br>`SaveSlotEnumerator.cpp` | Enumerates occupied and all 10 `COLONY00.SAV`–`COLONY09.SAV` slots (`"None"` from `LABELS.TXT @MISC`), builds `@LOADGAME`/`@SAVEGAME` and `@LOADGOOD`/`@LOADNOT`/`@LOADERROR`/`@SAVEGOOD`/`@SAVEERROR` dialogs from `GAME.TXT`, and loads/saves `GameState` (refreshing DOS summary tables only when dirty). |
+| **`HallOfFame`** | [`HallOfFame.h`](../src/viceroy/include/game/HallOfFame.h)<br>`HallOfFame.cpp` | Persistent campaign Hall of Fame (`HALLFAME.DAT`, 5 fixed 42-byte records = 210 bytes) with top-5 sorting by `ratingPercent` and strict trailing-byte load validation. |
 
 #### C. Domain Models (`include/models/` & `src/models/`)
 - [`Colony.h`](../src/viceroy/include/models/Colony.h) / [`Colony.cpp`](../src/viceroy/src/models/Colony.cpp): Rich domain model wrapping `Colonize::ColonyData`. Encapsulates:
@@ -144,10 +146,11 @@ Stateless or state-operating domain services that mutate `GameState` while query
 - [`AssetManager.h`](../src/viceroy/include/managers/AssetManager.h) / `AssetManager.cpp`: Loads and caches `.PIK` pictures (`CachedTexture`) and `.SS` sprite sheets (`CachedSpriteSheet`) as RGBA `SDL_Texture` handles via `sdlutil::TextureUtils`, and manages map water color cycling (`CYCLE.DAT`, selectively regenerating cycled sprites in `TERRAIN.SS` and `PHYS0.SS`).
 - [`FontManager.h`](../src/viceroy/include/managers/FontManager.h) / `FontManager.cpp`: Loads and caches the 5 standard bitmap fonts (`FONTINTR.FF`, `FONTSMAL.FF`, `FONTTINY.FF`, `FONTKING.FF`, `FONT-NP.FF`) and the global `VICEROY.PAL` palette.
 - [`SoundManager.h`](../src/viceroy/include/managers/SoundManager.h) / `SoundManager.cpp`: 16-voice digital SFX mixer (`COLDIG.BIN`) and General MIDI soundtrack player (`GSOUND.COL` converted to SMF in-memory), with `SDL2_mixer`, custom SoundFont (`.sf2`) support, and native macOS `AudioToolbox` MusicPlayer fallback.
+- [`MusicScheduler.h`](../src/viceroy/include/managers/MusicScheduler.h) / `MusicScheduler.cpp`: Non-repeating contextual MIDI track scheduler (`K=3` Colonial, `K=1` Independence/Military/Indian) integrated into [`SoundManager`](../src/viceroy/include/managers/SoundManager.h).
 
 #### E. Rendering Layer (`include/rendering/` & `src/rendering/`)
 - [`DialogRenderer.h`](../src/viceroy/include/rendering/DialogRenderer.h) / `DialogRenderer.cpp`: Renders wood-tiled beveled modal dialogs, formatted text lines, hotkeys, checkboxes, text input fields, $16\times16$ unit icons in options, right-aligned yield/cost columns, and authentic MS-DOS advisor/mayor portrait overlays (`MSS0.SS`–`MSS5.SS`, `MYR0.SS`–`MYR3.SS`) using header overlap metadata (`overlapX`, `overlapY`, `alignment`).
-- [`EntityRenderer.h`](../src/viceroy/include/rendering/EntityRenderer.h) / `EntityRenderer.cpp`: Centralized renderer for units (drop shadow, nation-colored order badge with dark-tone order glyph for fortified units via `getUnitOrderTextColor`, black badge with `'X'` for foreign Privateers, and stacked frame), European colonies (stockade tier sprite centered on $16\times16$ cell + nation flag), and Native villages (settlement sprite, mission cross, capital star).
+- [`EntityRenderer.h`](../src/viceroy/include/rendering/EntityRenderer.h) / `EntityRenderer.cpp`: Centralized renderer for units (drop shadow, nation-colored order badge with dark-tone order glyph for fortified units via `getUnitOrderTextColor`, `PaletteIndex::PrivateerDark` badge with black `'X'` for foreign Privateers, and stacked frame), European colonies (stockade tier sprite centered on $16\times16$ cell + nation flag), and Native villages (settlement sprite, mission cross, capital star).
 - [`UnitRenderer.h`](../src/viceroy/include/rendering/UnitRenderer.h) / `UnitRenderer.cpp`: Unit composite sprite, order badge, and damage/cargo indicator rendering primitives used by `EntityRenderer`, `ColonyLotWidget`, and dialogs.
 - [`SettlementRenderer.h`](../src/viceroy/include/rendering/SettlementRenderer.h) / `SettlementRenderer.cpp`: Colony settlement, fortification tier, and Indian village world-map sprite rendering helpers.
 - [`ResourceRenderer.h`](../src/viceroy/include/rendering/ResourceRenderer.h) / `ResourceRenderer.cpp`: Compacted resource icon fanning, surplus/deficit overlays, and small badge counters.
@@ -155,13 +158,13 @@ Stateless or state-operating domain services that mutate `GameState` while query
 - [`TileRenderer.h`](../src/viceroy/include/rendering/TileRenderer.h) / `TileRenderer.cpp`: Reusable 6-pass terrain tile renderer shared across `MapViewportWidget`, `MiniMapWidget`, `ColonySurroundingsWidget`, and `MapViewer`.
 - [`AnimationCompositor.h`](../src/viceroy/include/rendering/AnimationCompositor.h) / `AnimationCompositor.cpp`: Frame-by-frame cutscene sprite compositor for opening/closing sequences.
 - [`LabelManager.h`](../src/viceroy/include/rendering/LabelManager.h) / `LabelManager.cpp`: Fast section/line lookup adapter over `GameData::getLabels()` (`LABELS.TXT`).
-- [`TextCache.h`](../src/viceroy/include/rendering/TextCache.h) / `TextCache.cpp`: Zero-allocation `std::string_view` transparent hash cache for rendered text textures.
+- [`TextCache.h`](../src/viceroy/include/rendering/TextCache.h) / `TextCache.cpp`: Zero-allocation `std::string_view` transparent ordered `std::map` cache (`TextCacheKey` / `TextCacheKeyView`, bounded capacity) keyed on `(text, colorRGBA, highlightRGBA, shadowRGBA, fontType, scaleX100, scaleY100)`.
 - [`RenderUtils.h`](../src/viceroy/include/rendering/RenderUtils.h) / `RenderUtils.cpp`: Low-level SDL drawing primitives, bevels, text alignment enums, and generic compacted resource drawing logic (`drawResourceIcons`).
 
 #### F. UI Widgets (`include/widgets/` & `src/widgets/`)
 - **Overworld & General UI:**
   - [`Dialog.h`](../src/viceroy/include/widgets/Dialog.h) / `Dialog.cpp`: Runtime dialog model and `DialogManager` supporting both `GAME.TXT`-backed dialogs and programmatic `DialogSpec` dialogs. Features an authentic advisor association table (`getAdvisorTypeForDialog`, `getAdvisorAssetForDialog`) mapping dialog entries directly to their canonical advisors (`MSS0.SS` Naval, `MSS1.SS` Military, `MSS2.SS` Economic, `MSS3.SS` Exploration, `MSS4.SS` Religious, `MSS5.SS` Colony) upon instantiation.
-  - [`GameMenu.h`](../src/viceroy/include/widgets/GameMenu.h) / `GameMenu.cpp`: Top bar drop-down menu driven by `MENU.TXT` with hotkey matching and checkmark/disabled states.
+  - [`GameMenu.h`](../src/viceroy/include/widgets/GameMenu.h) / `GameMenu.cpp`: Top bar drop-down menu driven by `MENU.TXT` with hotkey matching, positional `(section, itemIndex)` dispatch (`actionForEntry`), and disabled item states.
   - [`MapViewportWidget.h`](../src/viceroy/include/widgets/MapViewportWidget.h) / `MapViewportWidget.cpp`: Master map texture caching, 8-pass world map rendering (including one-way Fog of War shroud dither blending), incremental visible-tile water color cycling refresh, subpixel unit movement interpolation (`setAnimatingUnit`), active unit blinking, and click/drag-to-move interaction.
   - [`MapCameraController.h`](../src/viceroy/include/widgets/MapCameraController.h) / `MapCameraController.cpp`: Viewport scroll clamping, zoom level calculations ($15\times12$ to $120\times96$), and selection blink timing.
   - [`TerrainBlender.h`](../src/viceroy/include/widgets/TerrainBlender.h) / `TerrainBlender.cpp`: Dither mask blending between adjacent terrain biomes, shoreline cove/corner composition, and Fog of War shroud edges with cycle-generation invalidation for water-cycled masks.
@@ -169,11 +172,11 @@ Stateless or state-operating domain services that mutate `GameState` while query
   - [`SidePanelWidget.h`](../src/viceroy/include/widgets/SidePanelWidget.h) / `SidePanelWidget.cpp`: Right-edge-anchored HUD panel (`PanelLayout`, fixed $80\text{px}$ virtual width with all internal coordinates computed relative to the dynamic panel origin to support multiple screen aspect ratios) displaying mini-map, gold/year/season status, active unit details (mixed fractional thirds movement display, orders, terrain type/features/resources, carrier `With:` cargo/passengers, colony/village overlay, and ordered-last other-unit list), tile inspection context, and the flashing `"End of Turn"` prompt (`LABELS.TXT @MISC` index `2`) with click-to-end-turn info-area hit-testing (`isPointInInfoArea`).
   - [`MiniMapWidget.h`](../src/viceroy/include/widgets/MiniMapWidget.h) / `MiniMapWidget.cpp`: Interactive overview mini-map widget positioned relative to its parent `SidePanelWidget` origin via `renderAt` / `handleEventAt`.
 - **Colony View Sub-Widgets (`include/widgets/colony/` & `src/widgets/colony/`):**
-  - [`ColonyTopBarWidget.h`](../src/viceroy/include/widgets/colony/ColonyTopBarWidget.h) / `.cpp`: Renders colony title, season/year, treasury gold, and spinning gold coin icon.
-  - [`ColonyLotWidget.h`](../src/viceroy/include/widgets/colony/ColonyLotWidget.h) / `.cpp`: Renders parchment lot (`PARCH.SS`), 4 historical building layouts (`BUILDING.SS`), coastal shoreline/rivers, Town Hall bells, fortification barrier fence / stockade / fort / fortress, stationed gate units (`getGateUnits` gathering humanoid military units and unassigned colonists with `isBarrierSentryEligible` filter up to 4 units side-by-side with authentic 11px spacing), manufacturing workshop production badges (Fur Trader coats, Weaver cloth, Tobacconist cigars, Distiller rum, Blacksmith tools, Armory muskets, Church crosses, Carpenter hammers), and dynamically spaced indoor workers standing in front of buildings.
+  - [`ColonyTopBarWidget.h`](../src/viceroy/include/widgets/colony/ColonyTopBarWidget.h) / `.cpp`: Renders colony title, season (`GAME.TXT` / `NAMES.TXT @SEASONS`), year, and treasury gold (`LABELS.TXT @CTITLE[1]`).
+  - [`ColonyLotWidget.h`](../src/viceroy/include/widgets/colony/ColonyLotWidget.h) / `.cpp`: Renders parchment lot (`PARCH.SS`), 6 fallback static layouts plus the DOS 15-slot PRNG layout generator (`BUILDING.SS`, `BDARK.SS`), coastal shoreline/rivers, Town Hall bells, fortification barrier fence / stockade / fort / fortress, stationed gate units (`getGateUnits` gathering humanoid military units and unassigned colonists with `isBarrierSentryEligible` filter up to 4 units side-by-side with authentic 11px spacing), manufacturing workshop production badges (Fur Trader coats, Weaver cloth, Tobacconist cigars, Distiller rum, Blacksmith tools, Armory muskets, Church crosses, Carpenter hammers), and dynamically spaced indoor workers standing in front of buildings.
   - [`ColonySurroundingsWidget.h`](../src/viceroy/include/widgets/colony/ColonySurroundingsWidget.h) / `.cpp`: Renders the $3\times3$ surrounding terrain mini-map (`WOODTILE.SS` frame) using a 3-pass pipeline (Pass 1: base terrain, blending, shorelines, improvements, prime resources, and Indian totem poles for all 9 tiles; Pass 2: center tile settlement building/stockade rendered at $1.5\times$ scale overlapping neighbor tiles, national flag at $(px+6, py+0)$, and top food / bottom ore-lumber center yields on top; Pass 3: surrounding worked tiles with resource icons & numbers drawn after the center colony settlement, and colonist worker sprites drawn above the resource icons with 2px drop shadows).
   - [`ColonyMiddleSectionWidget.h`](../src/viceroy/include/widgets/colony/ColonyMiddleSectionWidget.h) / `.cpp`: Renders `COLONY.PIK` backdrop, Sons of Liberty vs. Tory sentiment summary, standing colonists on grass, harbor docks & ship cargo holds, and the 3 lower-right tab views (View Mode 0: `Harvest / Resources`, View Mode 1: `Units Present`, View Mode 2: `Make` construction panel with `BUY`/`CHANGE` buttons, dynamic hammer stacking, and `(Requires X Tools)` indicator).
-  - [`ColonyWarehouseWidget.h`](../src/viceroy/include/widgets/colony/ColonyWarehouseWidget.h) / `.cpp`: Renders the bottom 16 commodity bins, stock quantities (color-coded for `<100`, $\ge 100$, overcapacity, and `SelectionGreen` for checked Custom House goods), and the `'E'` exit button.
+  - [`ColonyWarehouseWidget.h`](../src/viceroy/include/widgets/colony/ColonyWarehouseWidget.h) / `.cpp`: Renders the bottom 16 commodity bins, stock quantities (color-coded for `<100`, $\ge 100$, overcapacity, and `SelectionGreen` for checked Custom House goods), and the `'Exit'` button (`LABELS.TXT @MISC[210]`).
 
 #### G. Screens (`include/screens/` & `src/screens/`)
 - [`OpeningCinematicScreen.h`](../src/viceroy/include/screens/OpeningCinematicScreen.h) / `.cpp`: Animated intro sequence (`OPENING.TXT` + track `0x34`).
@@ -199,16 +202,14 @@ Stateless or state-operating domain services that mutate `GameState` while query
 - [`WoodcutScreen.h`](../src/viceroy/include/screens/WoodcutScreen.h) / `.cpp`: Modal overlay (`isOverlay() == true`) rendering `WOODFRAM.SS`, `WDCUT01.SS`–`WDCUT13.SS`, 3-slice `NAMEPLAT.SS` plaque, `FONT-NP.FF` engraved title from `WOODCUT.TXT`, and milestone fanfare.
 - [`KingAudienceScreen.h`](../src/viceroy/include/screens/KingAudienceScreen.h) / `.cpp`: Data-driven Royal Audience screen (`KINGLSS1.PIK`, `KING.SS`/`KINGLOSE.SS`/`KINGWIN.SS`, `DialogRenderer`, `PaletteIndex` colors, track `0x3E`) handling `@KINGTAX`/`@KINGWIFE`/`@KINGWAR`/`@KINGNAVACT`/`@KINGSTAMPACT`, `@TAXOPTIONS`, `@KINGVICTORY`, `@KINGMERCY`, `@KINGFRIGATE`, and `@KINGFUND`.
 - [`HallOfFameScreen.h`](../src/viceroy/include/screens/HallOfFameScreen.h) / `.cpp`: Top-5 campaign Hall of Fame viewer (`WOODPANL.PIK`, `@MISC[192]` header) backed by [`HallOfFame`](../src/viceroy/include/game/HallOfFame.h) (`HALLFAME.DAT`, 210 bytes), rendering 3-line formatted entries sorted by `ratingPercent` with yellow highlighting for newly recorded placements (including 6th-place overflow into row 4).
-- [`MusicScheduler.h`](../src/viceroy/include/managers/MusicScheduler.h) / `.cpp`: Non-repeating contextual MIDI track scheduler (`K=3` Colonial, `K=1` Independence/Military/Indian) integrated into [`SoundManager`](../src/viceroy/include/managers/SoundManager.h).
 - [`DeclarationSignatureScreen.h`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) / `.cpp`: Declaration of Independence ceremony screen rendering `assets/DECOIND.PIK` (320x200), animated calligraphic cursive stroke lettering from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparency and pen ascent ($X=126, Y=148$), followed by the signature flourish underline squiggle (`assets/DEC-SQIG.SS`).
 - [`ClosingCelebrationScreen.h`](../src/viceroy/include/screens/ClosingCelebrationScreen.h) / `.cpp`: Victory celebration sequence rendering `CLOSING.TXT` animations with track `0x3D`, followed by the final score rating (`@EXPLOITS`), historical epitaph title from `@SCORE` (24 ranks), and `@SCORED` decision prompt.
-- [`StaticBackgroundScreen.h`](../src/viceroy/include/screens/StaticBackgroundScreen.h) / `.cpp` & [`StubScreen.h`](../src/viceroy/include/screens/StubScreen.h) / `.cpp`: Base screens for full-screen picture displays.
 
 ---
 
 ### 2.4 `src/viewer` — Strategy-Based Asset Inspector & Exporter
 
-`viewer` is a standalone developer tool built around the **Strategy Pattern** ([`ViewerContext.h`](../src/viewer/include/strategies/ViewerContext.h) implemented by [`SDLViewer`](../src/viewer/include/SDLViewer.h)):
+`viewer` is a standalone developer tool built around the **Strategy Pattern** ([`ViewerContext.h`](../src/viewer/include/strategies/ViewerContext.h) implemented by [`SDLViewer.h`](../src/viewer/include/SDLViewer.h) / `SDLViewer.cpp`, alongside [`AssetViewer.h`](../src/viewer/include/AssetViewer.h) / `AssetViewer.cpp`, `main.cpp`, and `stb_image_write.h`):
 
 | Strategy (`src/viewer/include/strategies/`) | Supported Formats | Capabilities |
 | :--- | :--- | :--- |
@@ -219,7 +220,7 @@ Stateless or state-operating domain services that mutate `GameState` while query
 | [`AnimationViewer.h`](../src/viewer/include/strategies/AnimationViewer.h) | `OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT` | Cutscene playback and frame stepping. |
 | [`MapViewer.h`](../src/viewer/include/strategies/MapViewer.h) | `.MP`, `.SAV` | Full map/savegame terrain & entity rendering, layer toggling, and image export (`--export`). |
 | [`AudioViewer.h`](../src/viewer/include/strategies/AudioViewer.h) | `COLDIG.BIN` | Waveform visualization, playback of all 35 digitized SFX, and WAV export (`--export`). |
-| [`SoundtrackViewer.h`](../src/viewer/include/strategies/SoundtrackViewer.h) | `GSOUND.COL` | Interactive 37-track MIDI jukebox player, voice activity display, and SMF `.mid` export (`--export`). |
+| [`SoundtrackViewer.h`](../src/viewer/include/strategies/SoundtrackViewer.h) | `GSOUND.COL` | Interactive 38-track MIDI jukebox player, voice activity display, and SMF `.mid` export (`--export`). |
 
 ---
 
@@ -229,10 +230,10 @@ Stateless or state-operating domain services that mutate `GameState` while query
 
 [`src/viceroy/src/main.cpp`](../src/viceroy/src/main.cpp) is the composition root:
 
-1. Resolves `assetsPath` from CLI `argv[1]` (defaulting to `"assets/"`).
-2. Initializes SDL2 (`VIDEO | EVENTS | AUDIO`), creates a resizable $640 \times 400$ window ($2\times$ virtual $320 \times 200$ resolution) and hardware-accelerated `SDL_Renderer`.
+1. Parses CLI flags (`--native`/`--1x`/`--320x200`, `--2x`, `--3x`, `--assets=<dir>`, or positional directory argument; defaulting to `"assets/"`).
+2. Initializes SDL2 (`VIDEO | EVENTS | AUDIO`), creates a resizable window (default $640 \times 400$ at $2\times$, or selected `--1x`/`--2x`/`--3x` scale over virtual $320 \times 200$) and hardware-accelerated `SDL_Renderer`.
 3. Instantiates `FontManager`, loads standard `.FF` fonts and `VICEROY.PAL`, failing and terminating immediately if either is missing.
-4. Instantiates `Colonize::GameData` and loads all required structured tables and text files (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`), terminating immediately if loading fails.
+4. Instantiates `Colonize::GameData` and loads all required structured tables and text files (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`), terminating immediately if loading fails.
 5. Initializes `DialogManager` from `GameData::getGameText()` and `LabelManager` from `GameData::getLabels()`, terminating immediately if either parsed table is empty.
 6. Initializes `DialogRenderer` and `AssetManager` with the global palette and renderer, and creates `TextCache`.
 7. Initializes `SoundManager` (`COLDIG.BIN` and `GSOUND.COL`).

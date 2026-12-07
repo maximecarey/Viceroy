@@ -72,7 +72,7 @@ sequenceDiagram
 
 ## 3. Memory Layout & Voice Context Structure
 
-The sequencer manages up to 9 concurrent polyphonic voices simultaneously. Each voice maintains a 38-byte context structure in the driver's data segment (`DS_BASE_OFFSET = 0x3420`):
+The sequencer manages up to 9 concurrent polyphonic voices simultaneously. Each voice maintains a 40-byte (`0x28`-byte) context structure in the driver's data segment (`DS_BASE_OFFSET = 0x3420`):
 
 | Voice Index | Structure Address | Default Channel | Typical Role |
 |:---:|:---:|:---:|---|
@@ -139,7 +139,7 @@ Sequence bytecodes are stored as compact token streams starting from `0x0000` re
 | `0xC1` | `[chor]` | **Set Chorus Level** | Controller 93 (`0xB0 | ch, 93, chor`) |
 | `0xC2` | `[rev]` | **Set Reverb Level** | Controller 91 (`0xB0 | ch, 91, rev`) |
 | `0xEE` | `[semi]` | **Key Transpose** | Signed semitone transpose added to subsequent note pitches |
-| `0xBB` | `[range]` | **Pitch Bend Sensitivity** | RPN 0,0 Data Entry MSB (`CC 101=0, CC 100=0, CC 6=range`) |
+| `0xBB` | `[range]` | **Pitch Bend Sensitivity** | RPN 0,0 Data Entry MSB (`CC 101=0, CC 100=0, CC 6=range` in DOS driver; parsed and skipped (`curPos += 2`) in `Gsound::decodeVoiceTrack`) |
 
 > [!IMPORTANT]
 > **Opcode `0xF1` is Channel Volume, NOT Tempo:**
@@ -169,7 +169,7 @@ When starting a track via `0x19BC`, the driver routine parses the track definiti
 - **Dedicated Percussion / Drum Channel (`0x17E0`)**:
   Loads `DX = 9` and points to context `0x80BE`. When messages are sent, `DX` is OR'd with `0xB0` / `0x90`, targeting **General MIDI Channel 9** (`0x99` Note-On). On General MIDI synths, Channel 9 (10 in 1-based indexing) triggers the drum kit where pitch 38 is Acoustic Snare and pitch 40 is Electric Snare.
 - **Fixed Melodic Channels (`0x17E8`..`0x1820`)**:
-  Assigns fixed channels 8 down to 1 (`0x17E8` = Ch 8, `0x17F0` = Ch 7, ..., `0x1820` = Ch 1). Used by multi-timbral tracks like *Pizarro at Cuzco* (`0x34`).
+  Assigns fixed channels 8 down to 1 (`0x17E8` = Ch 8, `0x17F0` = Ch 7, ..., `0x1820` = Ch 1). Used by multi-timbral tracks like *Opening Voyage* (`0x34`).
 
 ### 5.2 Complete Track Channel Map
 
@@ -180,7 +180,7 @@ When starting a track via `0x19BC`, the driver routine parses the track definiti
 | `0x22` | **Cornwall** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4 |
 | `0x23` | **Shady Grove** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, Voice 5: Ch 6 |
 | `0x24` | **Fiddler's Dance** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
-| `0x25` | **Jine the Cavalry** | Voice 0: Ch 1 |
+| `0x25` | **Jine the Cavalry** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
 | `0x26` | **Joe Clark** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, Voice 5: Ch 6 |
 | `0x27` | **Little Fiddle** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4 |
 | `0x28` | **Love Forever** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
@@ -282,7 +282,7 @@ flowchart TD
 2. **Track 0 Initialization**:
    - Emits Meta Event `0xFF 0x51 0x03 0x12 0x0C 0x00` (Set Tempo to 1,182,720 µs/qn).
 3. **Voice Decoding**:
-   - Running status tracking for Note-On, Note-Off, CC 7 (Volume), CC 10 (Pan), Pitch Bend, CC 91 (Reverb), and Program Changes.
+   - Explicit MIDI channel status bytes for Note-On, Note-Off, CC 7 (Volume), CC 10 (Pan), Pitch Bend, CC 91 (Reverb), CC 93 (Chorus), and Program Changes (`Gsound::decodeVoiceTrack`).
    - Loop counters evaluated with loop start pointers reset upon final loop exit.
 4. **Variable Length Quantity (VLQ)**:
    - Delta times encoded according to the MIDI 1.0 specification.

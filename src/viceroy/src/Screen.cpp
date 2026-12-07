@@ -294,9 +294,10 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                     return true;
                 }
                 if (dialog.isCheckbox()) {
+                    const int sel = dialog.getSelectedIndex();
                     dialog.activateSelectedOption();
                     if (onActivated) {
-                        onActivated(dialog.getSelectedIndex());
+                        onActivated(sel);
                     }
                     return true;
                 }
@@ -328,21 +329,14 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 dialog.selectNext();
                 return true;
             default:
-                if (dialog.isCheckbox() &&
+                if (!dialog.hasInputField() &&
                     event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
                     char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
                     if (dialog.handleHotkey(key)) {
+                        const int sel = dialog.getSelectedIndex();
+                        dialog.activateSelectedOption();
                         if (onActivated) {
-                            onActivated(dialog.getSelectedIndex());
-                        }
-                    }
-                    return true;
-                }
-                if (event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
-                    char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
-                    if (dialog.handleHotkey(key)) {
-                        if (onActivated) {
-                            onActivated(dialog.getSelectedIndex());
+                            onActivated(sel);
                         }
                         return true;
                     }
@@ -785,10 +779,22 @@ ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
         return ScreenResult::Exit;
     }
     
+    const size_t prevCount = _pendingTransitions.size();
     ScreenResult result = _screens.back()->handleEvent(event);
     
     if (result == ScreenResult::PopScreen) {
-        popScreen();
+        bool hasExplicitPopOrReplace = false;
+        for (size_t i = prevCount; i < _pendingTransitions.size(); ++i) {
+            const auto t = _pendingTransitions[i].type;
+            if (t == PendingTransition::Pop || t == PendingTransition::Replace || t == PendingTransition::SetRoot) {
+                hasExplicitPopOrReplace = true;
+                break;
+            }
+        }
+        if (!hasExplicitPopOrReplace) {
+            _pendingTransitions.insert(_pendingTransitions.begin() + static_cast<std::ptrdiff_t>(prevCount),
+                                       TransitionAction{PendingTransition::Pop, nullptr});
+        }
     } else if (result == ScreenResult::Exit) {
         return ScreenResult::Exit;
     }
@@ -803,10 +809,22 @@ ScreenResult ScreenManager::update(float deltaTime) {
         return ScreenResult::Exit;
     }
     
+    const size_t prevCount = _pendingTransitions.size();
     ScreenResult result = _screens.back()->update(deltaTime);
     
     if (result == ScreenResult::PopScreen) {
-        popScreen();
+        bool hasExplicitPopOrReplace = false;
+        for (size_t i = prevCount; i < _pendingTransitions.size(); ++i) {
+            const auto t = _pendingTransitions[i].type;
+            if (t == PendingTransition::Pop || t == PendingTransition::Replace || t == PendingTransition::SetRoot) {
+                hasExplicitPopOrReplace = true;
+                break;
+            }
+        }
+        if (!hasExplicitPopOrReplace) {
+            _pendingTransitions.insert(_pendingTransitions.begin() + static_cast<std::ptrdiff_t>(prevCount),
+                                       TransitionAction{PendingTransition::Pop, nullptr});
+        }
     } else if (result == ScreenResult::Exit) {
         return ScreenResult::Exit;
     }

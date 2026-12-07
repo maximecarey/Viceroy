@@ -23,7 +23,8 @@ void PictureViewer::renderPicture(const Colonize::Picture& picture, int zoomLeve
     dstRect.y = (windowHeight - dstRect.h) / 2;
 
     // Clear screen
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = ctx.getPaletteColor(0);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
 
     // Render the texture

@@ -1,11 +1,11 @@
-cmake_minimum_required(VERSION 3.10.0)
+cmake_minimum_required(VERSION 3.16)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/GitVersion.cmake)
 viceroy_resolve_git_version("${CMAKE_CURRENT_SOURCE_DIR}")
 
 project(Viceroy
     VERSION ${VICEROY_VERSION}
-    DESCRIPTION "A clean room reimplementation of Sid Meier's Colonization"
+    DESCRIPTION "A modern C++17/SDL2 reimplementation of Sid Meier's Colonization"
     LANGUAGES C CXX
 )
 
@@ -81,7 +81,7 @@ include(CPack)
 set(CPACK_PROJECT_NAME ${PROJECT_NAME})
 set(CPACK_PROJECT_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${PROJECT_DESCRIPTION})
-set(CPACK_PACKAGE_VENDOR "Your Name")
+set(CPACK_PACKAGE_VENDOR "Viceroy Contributors")
 
 # Optional: Add installation rules for assets
 install(DIRECTORY assets/

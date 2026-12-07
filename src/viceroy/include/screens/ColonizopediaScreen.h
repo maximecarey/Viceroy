@@ -114,7 +114,6 @@ private:
 
     std::string getLabel(size_t index) const;
 
-    const GameState& _gameState;
     const Colonize::GameData* _gameData;
 
     ColonizopediaCategory _currentCategory{ColonizopediaCategory::Complete};

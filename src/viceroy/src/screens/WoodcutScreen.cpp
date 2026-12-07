@@ -85,20 +85,26 @@ void WoodcutScreen::onEnter() {
 }
 
 ScreenResult WoodcutScreen::handleEvent(const SDL_Event& event) {
+    if (_dismissed) {
+        return ScreenResult::Continue;
+    }
+
     if (event.type == SDL_KEYDOWN) {
         if (event.key.keysym.sym == SDLK_ESCAPE ||
             event.key.keysym.sym == SDLK_RETURN ||
             event.key.keysym.sym == SDLK_SPACE) {
             _dismissed = true;
             if (_onDismiss) {
-                _onDismiss();
+                auto cb = std::move(_onDismiss);
+                cb();
             }
             return ScreenResult::PopScreen;
         }
     } else if (event.type == SDL_MOUSEBUTTONDOWN) {
         _dismissed = true;
         if (_onDismiss) {
-            _onDismiss();
+            auto cb = std::move(_onDismiss);
+            cb();
         }
         return ScreenResult::PopScreen;
     }

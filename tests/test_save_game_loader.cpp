@@ -40,18 +40,16 @@
 #include "screens/NewGameScreen.h"
 #include "screens/WoodcutScreen.h"
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function"
-#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 
-#define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
 
-#if defined(__clang__)
-#pragma clang diagnostic pop
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
 #endif
 
 static std::string getTestArtifactPath(const std::string &filename) {
@@ -286,6 +284,48 @@ TEST(test_screen_manager_set_root_screen) {
   assert(manager.getCurrentScreen() == nullptr);
 }
 
+TEST(test_screen_manager_push_and_pop_ordering) {
+  class PushThenPopScreen : public Viceroy::Screen {
+  public:
+    std::unique_ptr<Viceroy::Screen> nextToPush;
+    bool* exitedOut = nullptr;
+    void onExit() override {
+      if (exitedOut) *exitedOut = true;
+    }
+    Viceroy::ScreenResult handleEvent(const SDL_Event&) override {
+      if (nextToPush && getScreenManager()) {
+        getScreenManager()->pushScreen(std::move(nextToPush));
+      }
+      return Viceroy::ScreenResult::PopScreen;
+    }
+  };
+
+  Viceroy::ScreenManager manager;
+  auto screenB = std::make_unique<DummyTestScreen>("ScreenB");
+  auto* screenBPtr = screenB.get();
+
+  bool screenAExited = false;
+  auto screenA = std::make_unique<PushThenPopScreen>();
+  auto* screenAPtr = screenA.get();
+  screenA->nextToPush = std::move(screenB);
+  screenA->exitedOut = &screenAExited;
+
+  manager.pushScreen(std::move(screenA));
+  manager.applyPendingTransitions();
+  assert(manager.getCurrentScreen() == screenAPtr);
+
+  SDL_Event ev{};
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = SDLK_RETURN;
+  manager.handleEvent(ev);
+  manager.applyPendingTransitions();
+
+  assert(screenAExited);
+  assert(manager.getCurrentScreen() == screenBPtr);
+  assert(screenBPtr->entered);
+  assert(!screenBPtr->exited);
+}
+
 TEST(test_map_viewport_right_click_select_and_center) {
   std::string assetsDir = getTestAssetsPath();
   auto result = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
@@ -364,6 +404,10 @@ TEST(test_mini_map_click_and_scroll) {
   miniMap.bindGameState(*result.gameState);
 
   // Initial click outside mini-map interior (e.g. at virtual x=100, y=100)
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   SDL_Event outsideEvent{};
   outsideEvent.type = SDL_MOUSEBUTTONDOWN;
   outsideEvent.button.button = SDL_BUTTON_LEFT;
@@ -420,6 +464,9 @@ TEST(test_mini_map_click_and_scroll) {
 
   // Further motion after release should NOT be consumed by mini-map
   assert(miniMap.handleEvent(dragEvent, 1.0f, 1.0f, viewport) == false);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 }
 
 TEST(test_mini_map_zoom_viewport_indicator) {
@@ -934,10 +981,10 @@ TEST(test_unit_nation_color_and_order_shortcut) {
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Privateer);
   unit.owner = 0;
   SDL_Color priv = viewport.getUnitNationColor(unit);
-  assert(priv.r == 32 && priv.g == 32 && priv.b == 32);
+  assert(priv.r == 36 && priv.g == 36 && priv.b == 36);
   SDL_Color foreignPriv =
       Viceroy::EntityRenderer::getUnitNationColor(unit, nullptr, nullptr, 3);
-  assert(foreignPriv.r == 32 && foreignPriv.g == 32 && foreignPriv.b == 32);
+  assert(foreignPriv.r == 36 && foreignPriv.g == 36 && foreignPriv.b == 36);
   SDL_Color playerPrivEng =
       Viceroy::EntityRenderer::getUnitNationColor(unit, nullptr, nullptr, 0);
   assert(playerPrivEng.r == 255 && playerPrivEng.g == 0 &&
@@ -1054,6 +1101,7 @@ TEST(test_unit_mouse_click_selection_and_cycle) {
   secondShip.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman);
   secondShip.owner = 2;
   int ship2Idx = result.gameState->addUnit(secondShip);
+  assert(ship2Idx >= 0);
 
   viewport.centerOnTile(48, 34);
 
@@ -1107,7 +1155,14 @@ TEST(test_map_viewport_render_units) {
   viewport.centerOnTile(48, 34);
 
   // Render viewport with units
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   viewport.render(renderer, assetManager, fontManager.get());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
   // Check that some non-zero pixels were drawn in the viewport area
   SDL_LockSurface(surface);
@@ -1190,7 +1245,14 @@ TEST(test_unit_drop_shadow_rendering) {
   assetManager.setDefaultPalette(fontManager->getPalette());
 
   viewport.centerOnTile(48, 34);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   viewport.render(renderer, assetManager, fontManager.get());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   // Count non-black and black pixels on the rendered map
@@ -1707,8 +1769,15 @@ TEST(test_tile_selection_deselection_and_sidebar_rendering) {
   sidePanel.bindGameState(*result.gameState);
 
   // Render active unit mode: Unit 2 at (48, 34)
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
                    nullptr, viewport, 2.0f, 2.0f);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   // Verify unit composite was drawn inside sidebar (X >= 480) and NOT in the
@@ -1732,8 +1801,15 @@ TEST(test_tile_selection_deselection_and_sidebar_rendering) {
   viewport.setSelectedTile(47, 35);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   sidePanel.render(renderer, &assetManager, fontManager.get(), &labelManager,
                    nullptr, viewport, 2.0f, 2.0f);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   SDL_LockSurface(surface);
@@ -1800,7 +1876,14 @@ TEST(test_map_viewport_road_layering_above_mountains_and_resources) {
   assetManager.setDefaultPalette(fontManager->getPalette());
 
   viewport.centerOnTile(46, 35);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   viewport.render(renderer, assetManager, fontManager.get());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   // Verify rendering completed and surface has valid non-zero pixels
@@ -1841,8 +1924,15 @@ TEST(test_side_panel_vertical_divider_bounds) {
   Viceroy::SidePanelWidget sidePanel;
   sidePanel.bindGameState(*result.gameState);
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   sidePanel.render(renderer, nullptr, nullptr, nullptr, nullptr, viewport, 2.0f,
                    2.0f);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   SDL_LockSurface(surface);
@@ -2344,13 +2434,22 @@ TEST(test_colony_screen_events) {
          Viceroy::ScreenResult::Continue);
   assert(colonyScreen.getColonyIndex() == 2);
 
-  // Mouse click on bottom bar (y = 195)
+  // Stray click on bottom bar (x = 160, y = 195) does not exit colony screen
   SDL_Event bottomClick{};
   bottomClick.type = SDL_MOUSEBUTTONDOWN;
   bottomClick.button.button = SDL_BUTTON_LEFT;
   bottomClick.button.x = 160;
   bottomClick.button.y = 195;
   assert(colonyScreen.handleEvent(bottomClick) ==
+         Viceroy::ScreenResult::Continue);
+
+  // Mouse click on Exit button (x = 310, y = 190) closes colony screen
+  SDL_Event exitClick{};
+  exitClick.type = SDL_MOUSEBUTTONDOWN;
+  exitClick.button.button = SDL_BUTTON_LEFT;
+  exitClick.button.x = 310;
+  exitClick.button.y = 190;
+  assert(colonyScreen.handleEvent(exitClick) ==
          Viceroy::ScreenResult::PopScreen);
 }
 
@@ -3594,7 +3693,14 @@ TEST(test_fog_of_war_sprite_and_edge_blending) {
   viewport.bindGameState(*res.gameState);
   viewport.initialize();
   viewport.centerOnTile(16, 34);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
   viewport.render(renderer, assetManager, fontManager.get());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
   SDL_RenderPresent(renderer);
 
   // Verify non-zero pixels rendered
@@ -4180,7 +4286,6 @@ TEST(test_vlissingen_colony03) {
 
   int vIdx = -1;
   const auto &colonies = result.gameState->getColonies();
-  const auto &units = result.gameState->getUnits();
 
   std::cout << "All colonies in COLONY03.SAV:" << std::endl;
   for (size_t i = 0; i < colonies.size(); ++i) {
@@ -5931,4 +6036,5 @@ void run_save_game_loader_tests() {
   test_save_game_dialog_and_slots_runner r_save_dlg;
   test_save_game_rejects_corrupt_header_bounds_runner r_bad_hdr;
   test_dos_save_map_flags_and_tile_chains_runner r_dos_flags;
+  test_screen_manager_push_and_pop_ordering_runner r_push_pop;
 }

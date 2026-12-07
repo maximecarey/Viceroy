@@ -299,11 +299,6 @@ std::string SidePanelWidget::formatUnitOrderString(uint8_t order, const Colonize
 
 std::string SidePanelWidget::formatColonistProfession(const Colonize::UnitData& unit, const Colonize::GameData* gameData) {
     const uint8_t prof = unit.profession;
-    if (prof == 19) return "Free Colonist";
-    if (prof == 25) return "Indentured Servant";
-    if (prof == 26) return "Petty Criminal";
-    if (prof == 27) return "Indian Convert";
-
     if (gameData && prof < gameData->getProfessions().size()) {
         const auto& p = gameData->getProfessions()[prof];
         if (!p.expertTitle.empty()) {
@@ -311,6 +306,11 @@ std::string SidePanelWidget::formatColonistProfession(const Colonize::UnitData& 
         }
         if (!p.name.empty()) return p.name;
     }
+
+    if (prof == 19) return "Free Colonist";
+    if (prof == 25) return "Indentured Servant";
+    if (prof == 26) return "Petty Criminal";
+    if (prof == 27) return "Indian Convert";
 
     static const char* kJobs[] = {
         "Expert Farmer", "Master Sugar Planter", "Master Tobacco Planter", "Master Cotton Planter",
@@ -782,6 +782,18 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
                                     const std::string& text, const PanelLayout& layout,
                                     int localX, int localY, SDL_Color color, bool flatColor) {
     if (!font || text.empty()) return;
+
+    if (layout.scaleX != _cachedTextScaleX || layout.scaleY != _cachedTextScaleY ||
+        _textTextureCache.size() >= 256) {
+        for (auto& [_, item] : _textTextureCache) {
+            if (item.texture) {
+                SDL_DestroyTexture(item.texture);
+            }
+        }
+        _textTextureCache.clear();
+        _cachedTextScaleX = layout.scaleX;
+        _cachedTextScaleY = layout.scaleY;
+    }
 
     const std::string cacheKey = text + "_" + std::to_string(color.r) + "_" + std::to_string(color.g) + "_" +
                                  std::to_string(color.b) + "_" + std::to_string(layout.scaleX) + "_" +

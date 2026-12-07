@@ -186,16 +186,33 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
                 yields = forList[terrainIdx].yield;
             }
         } else if (isMountain) {
-            terrainName = "Mountains";
-            moveCost = 3;
-            defenseBonus = 100;
-            yields.oreMiner = 2;
-            yields.silverMiner = 1;
+            const auto& other = _gameData->getOtherTerrain();
+            if (other.size() > 3) {
+                terrainName = other[3].name;
+                moveCost = other[3].movementCost;
+                defenseBonus = other[3].defensiveBonus * 25;
+                yields = other[3].yield;
+            } else {
+                terrainName = "Mountains";
+                moveCost = 3;
+                defenseBonus = 150;
+                yields.oreMiner = 4;
+                yields.silverMiner = 1;
+            }
         } else if (isHill) {
-            terrainName = "Hills";
-            moveCost = 2;
-            defenseBonus = 50;
-            yields.oreMiner = 2;
+            const auto& other = _gameData->getOtherTerrain();
+            if (other.size() > 4) {
+                terrainName = other[4].name;
+                moveCost = other[4].movementCost;
+                defenseBonus = other[4].defensiveBonus * 25;
+                yields = other[4].yield;
+            } else {
+                terrainName = "Hills";
+                moveCost = 2;
+                defenseBonus = 100;
+                yields.farmer = 1;
+                yields.oreMiner = 4;
+            }
         } else {
             const auto& unforList = _gameData->getUnforestedTerrain();
             if (terrainIdx < static_cast<int>(unforList.size())) {
@@ -209,8 +226,15 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
 
     std::string fullTerrainName = terrainName;
     if (isForest) {
-        if (fullTerrainName.find("Forest") == std::string::npos && fullTerrainName.find("forest") == std::string::npos) {
-            fullTerrainName += " Forest";
+        std::string forestWord = "Forest";
+        if (_gameData && !_gameData->getOtherTerrainNames().empty() &&
+            !_gameData->getOtherTerrainNames()[0].empty()) {
+            forestWord = _gameData->getOtherTerrainNames()[0];
+        }
+        if (fullTerrainName.find(forestWord) == std::string::npos &&
+            fullTerrainName.find("Forest") == std::string::npos &&
+            fullTerrainName.find("forest") == std::string::npos) {
+            fullTerrainName += " " + forestWord;
         }
     }
 
@@ -290,39 +314,47 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
     std::string primeOreStr;
     std::string primeSilverStr;
 
+    auto getResourceName = [this](int resIdx, const std::string& fallback) {
+        if (_gameData && resIdx >= 0 && resIdx < static_cast<int>(_gameData->getResources().size()) &&
+            !_gameData->getResources()[resIdx].name.empty()) {
+            return _gameData->getResources()[resIdx].name;
+        }
+        return fallback;
+    };
+
     if (resSprite == Colonize::PhysResource::Deer) {
-        primeResName = "Game";
+        primeResName = getResourceName(9, "Game");
         primeFarmerStr = "+2/4";
         primeTrapperStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Fur) {
-        primeResName = "Beaver";
+        primeResName = getResourceName(8, "Beaver");
         primeTrapperStr = "+3";
     } else if (resSprite == Colonize::PhysResource::IronOre) {
-        primeResName = "Minerals";
+        primeResName = getResourceName(6, "Minerals");
         primeOreStr = "+3";
     } else if (resSprite == Colonize::PhysResource::Oasis) {
-        primeResName = "Oasis";
+        primeResName = getResourceName(1, "Oasis");
         primeFarmerStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Wheat) {
-        primeResName = "Wheat";
+        primeResName = getResourceName(2, "Wheat");
         primeFarmerStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Cotton) {
-        primeResName = "Cotton";
+        primeResName = getResourceName(3, "Cotton");
         primePlanterStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Tobacco) {
-        primeResName = "Tobacco";
+        primeResName = getResourceName(4, "Tobacco");
         primePlanterStr = "+2";
     } else if (resSprite == Colonize::PhysResource::SugarCane) {
-        primeResName = "Sugar";
+        primeResName = getResourceName(5, "Sugar");
         primePlanterStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Pine) {
-        primeResName = "Timber";
+        primeResName = getResourceName(10, "Timber");
         primeLumberStr = "+2";
     } else if (resSprite == Colonize::PhysResource::BigSilver) {
-        primeResName = "Silver";
+        primeResName = getResourceName(12, "Silver Deposit");
         primeSilverStr = "+2";
     } else if (resSprite == Colonize::PhysResource::SmallSilver) {
-        primeResName = "Silver";
+        primeResName = getResourceName(12, "Silver Deposit");
         primeSilverStr = "+1";
     }
 

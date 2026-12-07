@@ -11,10 +11,12 @@ namespace Colonize {
 
 bool MadsPack::isCompressed(std::istream &stream)
 {
-    char buffer[12];
-    stream.seekg(std::ios_base::beg);
-    stream.read(buffer, 12);
-    if(!std::strncmp(buffer, "MADSPACK 2.0", 12)) {
+    char buffer[12] = {};
+    stream.seekg(0, std::ios_base::beg);
+    if (!stream.read(buffer, 12) || stream.gcount() != 12) {
+        return false;
+    }
+    if (!std::strncmp(buffer, "MADSPACK 2.0", 12)) {
         return true;
     }
     return false;

@@ -19,12 +19,13 @@ This specification defines Viceroy's planned **non-destructive extension framewo
 
 ### 2.1 Discovery & Load Order
 When `Colonize::GameData::load(...)` parses each mandatory base text asset, `TextParser` (or a merge layer in `GameData`) checks for a companion sidecar overlay file in the same assets directory (and/or an optional user extension directory):
-- `GAME.TXT` $\to$ optional `GAME.TXT.EXT` (dialogs, `@GAMEOPTIONS`, `@REPORT_OPT`, prompts)
+- `GAME.TXT` $\to$ optional `GAME.TXT.EXT` (dialogs, `@GAMEOPTIONS`, `@COLONYOPTIONS`, prompts)
 - `MENU.TXT` $\to$ optional `MENU.TXT.EXT` (top menu bar / dropdown additions)
 - `LABELS.TXT` $\to$ optional `LABELS.TXT.EXT` (UI section labels & captions)
 - `NAMES.TXT` $\to$ optional `NAMES.TXT.EXT` (units, buildings, cargo, professions, scenarios)
 - `PEDIA.TXT` $\to$ optional `PEDIA.TXT.EXT` (Colonizopedia articles)
 - `COLONY.TXT` $\to$ optional `COLONY.TXT.EXT` (colony flavor/text entries)
+- `TRIBE.TXT` $\to$ optional `TRIBE.TXT.EXT` & `WOODCUT.TXT` $\to$ optional `WOODCUT.TXT.EXT` (tribal dispersal tables & woodcut titles)
 
 Base files remain mandatory (fail-fast if absent); `.EXT` companion files are merged automatically when present.
 
@@ -32,7 +33,7 @@ Base files remain mandatory (fail-fast if absent); `.EXT` companion files are me
 `*.EXT` files reuse the exact same Colonization text syntax—`@ENTRY` headers, formatting tags (`^`, `^^`, `{}`, `~`, placeholders such as `%STRING0` / `%NUMBER0`), comments (`;`), and UI directives (`@width=...`, `@smallfont`, `@checkbox`, `@options`, `@default=...`)—extended with explicit entry-level merge directives:
 
 - **`@OVERRIDE`:** Replaces the matching base `@ENTRY` in `TextFile` completely with the UI properties, lines, options, or table rows defined in the `.EXT` entry. Useful when redesigning a prompt, replacing help text, or re-laying out a menu section cleanly.
-- **`@INHERIT`:** Retains the existing base `@ENTRY` (UI properties, body lines, options, or table rows) and merges the `.EXT` additions on top without duplicating unchanged base content. Useful for appending new options to existing checkbox dialogs (e.g., adding new post-1.0 toggles at the bottom of `@GAMEOPTIONS` or `@REPORT_OPT` in `GAME.TXT.EXT`, or appending commands to `@VIEW` in `MENU.TXT.EXT`).
+- **`@INHERIT`:** Retains the existing base `@ENTRY` (UI properties, body lines, options, or table rows) and merges the `.EXT` additions on top without duplicating unchanged base content. Useful for appending new options to existing checkbox dialogs (e.g., adding new post-1.0 toggles at the bottom of `@GAMEOPTIONS` or `@COLONYOPTIONS` in `GAME.TXT.EXT`, or appending commands to `@VIEW` in `MENU.TXT.EXT`).
 - **New `@ENTRY` (no base match):** Any `@NAME` not present in the base file is registered as a new `TextEntry` via `TextFile::addEntry(...)`.
 
 ```text

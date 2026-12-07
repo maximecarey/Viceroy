@@ -251,6 +251,7 @@ private:
     // Platform-native fallback handles (e.g. macOS AudioToolbox when SDL_mixer lacks sf2)
     void* _nativePlayer = nullptr;
     void* _nativeSequence = nullptr;
+    double _nativeTrackLength = 0.0;
 };
 
 } // namespace Viceroy

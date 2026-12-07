@@ -253,8 +253,10 @@ void ForeignAffairsScreen::render(SDL_Renderer *renderer) {
 
     // Row 4: Rebels, Tories
     char buf4[96];
-    std::snprintf(buf4, sizeof(buf4), "Rebels: %-4d    Tories: %-4d", rebels,
-                  tories);
+    const std::string rebelsLbl = getLabel(86, "Rebels");
+    const std::string toriesLbl = getLabel(87, "Tories");
+    std::snprintf(buf4, sizeof(buf4), "%s: %-4d    %s: %-4d",
+                  rebelsLbl.c_str(), rebels, toriesLbl.c_str(), tories);
     drawTextVirtual(buf4, 4, y0 + 34, brightYellow, FontType::Tiny,
                     TextAlign::Left);
   }
@@ -264,7 +266,7 @@ void ForeignAffairsScreen::render(SDL_Renderer *renderer) {
   // Authentic OK Button at bottom right (Screenshot 8)
   SDL_Rect okRect = {286, 184, 30, 14};
   drawStrokedRect(okRect, darkRed, 1, true);
-  drawTextVirtual("OK", 301, 188, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(46, "OK"), 301, 188, brightYellow, FontType::Tiny,
                   TextAlign::Center);
 }
 

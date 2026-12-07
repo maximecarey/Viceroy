@@ -92,7 +92,7 @@ void Animation::parseCreditsEntry(const TextEntry& entry) {
     }
 }
 
-void Animation::parseSequenceEntry(const TextEntry& entry, bool isClosing) {
+void Animation::parseSequenceEntry(const TextEntry& entry, bool /*isClosing*/) {
     // Sequence format: Series, Frame, Repeats, BaseX[, Delay]
     for (const auto& row : entry.tableRows) {
         if (row.size() >= 4) {

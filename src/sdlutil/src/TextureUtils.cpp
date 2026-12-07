@@ -29,6 +29,8 @@ SDL_Surface* createSurfaceFromIndexedPixels(
     }
 
     // Precompute 256-entry lookup table for color mapping and transparency
+    const auto maskColor = palette.getColor(255);
+    const bool hasNonBlackMask = (maskColor.r != 0 || maskColor.g != 0 || maskColor.b != 0);
     uint32_t lut[256];
     for (int i = 0; i < 256; ++i) {
         uint8_t colorIndex = static_cast<uint8_t>(i);
@@ -40,9 +42,9 @@ SDL_Surface* createSurfaceFromIndexedPixels(
         if (transparentGray) {
             if (colorIndex == 255) {
                 isTransparent = true;
-            } else {
+            } else if (hasNonBlackMask) {
                 const auto color = palette.getColor(colorIndex);
-                if (color.r == 206 && color.g == 206 && color.b == 206) {
+                if (color.r == maskColor.r && color.g == maskColor.g && color.b == maskColor.b) {
                     isTransparent = true;
                 }
             }

@@ -89,16 +89,14 @@ void IndianAdviserScreen::onEnter() {
     info.settlementsDiscovered = settlements;
     info.activeMissions = missions;
 
-    // Horse herds (e.g. Apache/Sioux have horse herds)
-    if (t == 3)
-      info.horseHerds = 9;
-    else if (t == 5)
-      info.horseHerds = 13;
-    else if (t == 6)
-      info.horseHerds = 2;
+    const auto *rel = _gameState.getIndianRelations(t);
+    info.horseHerds = rel ? static_cast<int>(rel->horseHerds) : 0;
 
     // Alarm / attitude level (0=Content, 1=Uneasy, 2=Restless, 3=Angry, 4=War)
-    info.attitudeLevel = std::clamp(t % 3, 0, 4);
+    const TribalAttitude att = NativeSystem::getAttitude(
+        _gameState, static_cast<uint8_t>(4 + t), humanIdx);
+    int rawAtt = static_cast<int>(att);
+    info.attitudeLevel = std::clamp(rawAtt, 0, 4);
 
     _tribes.push_back(info);
   }
@@ -188,7 +186,7 @@ void IndianAdviserScreen::render(SDL_Renderer *renderer) {
   // Authentic OK Button at bottom right (Screenshot 9)
   SDL_Rect okRect = {286, 184, 30, 14};
   drawStrokedRect(okRect, darkRed, 1, true);
-  drawTextVirtual("OK", 301, 188, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(46, "OK"), 301, 188, brightYellow, FontType::Tiny,
                   TextAlign::Center);
 }
 

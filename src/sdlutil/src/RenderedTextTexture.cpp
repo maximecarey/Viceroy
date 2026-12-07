@@ -3,7 +3,8 @@
 namespace SDLUtil {
 
 SDL_Texture* createTextureFromRenderedText(SDL_Renderer* renderer, const Colonize::RenderedText& renderedText) {
-    if (renderedText.width <= 0 || renderedText.height <= 0 || renderedText.pixels.empty()) {
+    if (!renderer || renderedText.width <= 0 || renderedText.height <= 0 ||
+        renderedText.pixels.size() < static_cast<size_t>(renderedText.width) * static_cast<size_t>(renderedText.height)) {
         return nullptr;
     }
 
@@ -19,7 +20,10 @@ SDL_Texture* createTextureFromRenderedText(SDL_Renderer* renderer, const Coloniz
         uint32_t* dst = reinterpret_cast<uint32_t*>(surfaceBytes + row * pitch);
         for (int col = 0; col < renderedText.width; ++col) {
             const auto& pixel = renderedText.pixels[static_cast<size_t>(row) * renderedText.width + col];
-            dst[col] = pixel.r | (pixel.g << 8) | (pixel.b << 16) | (pixel.a << 24);
+            dst[col] = static_cast<uint32_t>(pixel.r) |
+                       (static_cast<uint32_t>(pixel.g) << 8) |
+                       (static_cast<uint32_t>(pixel.b) << 16) |
+                       (static_cast<uint32_t>(pixel.a) << 24);
         }
     }
 

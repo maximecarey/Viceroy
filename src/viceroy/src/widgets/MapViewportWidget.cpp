@@ -748,6 +748,9 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
     }
 
     const int nativeTileSize = getNativeTileSize();
+    const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
+    const float zScaleX = scaleX * zoomFactor;
+    const float zScaleY = scaleY * zoomFactor;
     const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
     const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
 
@@ -773,9 +776,9 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
             continue;
         }
 
-        const int screenCenterX = viewportRect.x + static_cast<int>(std::lround((col.x * 16 + 8 - srcX) * scaleX));
-        const int screenCenterY = viewportRect.y + static_cast<int>(std::lround((col.y * 16 + 8 - srcY) * scaleY));
-        const int screenBottomY = viewportRect.y + static_cast<int>(std::lround(((col.y + 1) * 16 - srcY) * scaleY));
+        const int screenCenterX = viewportRect.x + static_cast<int>(std::lround((col.x * 16 + 8 - srcX) * zScaleX));
+        const int screenCenterY = viewportRect.y + static_cast<int>(std::lround((col.y * 16 + 8 - srcY) * zScaleY));
+        const int screenBottomY = viewportRect.y + static_cast<int>(std::lround(((col.y + 1) * 16 - srcY) * zScaleY));
 
         // 1. Draw Population number centered in the middle of the colony (pure unhinted glyph, no highlight, no shadow)
         if (tinyFont) {
@@ -821,10 +824,10 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             SDL_SetTextureBlendMode(popTex, SDL_BLENDMODE_BLEND);
                             const float visualCenterX = (minX + maxX + 1) / 2.0f;
                             const float visualCenterY = (minY + maxY + 1) / 2.0f;
-                            const int posX = screenCenterX - static_cast<int>(std::lround(visualCenterX * scaleX));
-                            const int posY = screenCenterY - static_cast<int>(std::lround(visualCenterY * scaleY));
-                            const int texW = static_cast<int>(std::lround(renderedPop.width * scaleX));
-                            const int texH = static_cast<int>(std::lround(renderedPop.height * scaleY));
+                            const int posX = screenCenterX - static_cast<int>(std::lround(visualCenterX * zScaleX));
+                            const int posY = screenBottomY - (screenBottomY - screenCenterY) - static_cast<int>(std::lround(visualCenterY * zScaleY));
+                            const int texW = static_cast<int>(std::lround(renderedPop.width * zScaleX));
+                            const int texH = static_cast<int>(std::lround(renderedPop.height * zScaleY));
 
                             SDL_Rect popDst{posX, posY, texW, texH};
                             SDL_RenderCopy(renderer, popTex, nullptr, &popDst);
@@ -870,13 +873,13 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             SDL_Texture* nameTex = SDL_CreateTextureFromSurface(renderer, surf);
                             if (nameTex) {
                                 SDL_SetTextureBlendMode(nameTex, SDL_BLENDMODE_BLEND);
-                                const int screenTileLeft = viewportRect.x + static_cast<int>(std::lround((col.x * 16 - srcX) * scaleX));
-                                const int posX = screenTileLeft + static_cast<int>(std::lround(2.0f * scaleX));
+                                const int screenTileLeft = viewportRect.x + static_cast<int>(std::lround((col.x * 16 - srcX) * zScaleX));
+                                const int posX = screenTileLeft + static_cast<int>(std::lround(2.0f * zScaleX));
                                 const int posY = screenBottomY;
-                                const int texW = static_cast<int>(std::lround(renderedName.width * scaleX));
-                                const int texH = static_cast<int>(std::lround(renderedName.height * scaleY));
-                                const int shadowOffX = std::max(1, static_cast<int>(std::lround(1.0f * scaleX)));
-                                const int shadowOffY = std::max(1, static_cast<int>(std::lround(1.0f * scaleY)));
+                                const int texW = static_cast<int>(std::lround(renderedName.width * zScaleX));
+                                const int texH = static_cast<int>(std::lround(renderedName.height * zScaleY));
+                                const int shadowOffX = std::max(1, static_cast<int>(std::lround(1.0f * zScaleX)));
+                                const int shadowOffY = std::max(1, static_cast<int>(std::lround(1.0f * zScaleY)));
 
                                 // Black drop shadow (RGB 0, 0, 0)
                                 SDL_Rect shadowDst{posX + shadowOffX, posY + shadowOffY, texW, texH};
@@ -1125,10 +1128,14 @@ void MapViewportWidget::render(SDL_Renderer* renderer) {
     if (!assetManager) {
         return;
     }
-    render(renderer, *assetManager, _screen.getFontManager().get());
+    renderImpl(renderer, *assetManager, _screen.getFontManager().get());
 }
 
 void MapViewportWidget::render(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager) {
+    renderImpl(renderer, assetManager, fontManager);
+}
+
+void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager) {
     if (_mapDirty || !_masterMapTexture ||
         _masterMapWidth != gameState().getMapWidth() ||
         _masterMapHeight != gameState().getMapHeight()) {

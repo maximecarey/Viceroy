@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10.0)
+cmake_minimum_required(VERSION 3.16)
 if(DEFINED CMAKE_PROJECT_VERSION AND NOT CMAKE_PROJECT_VERSION STREQUAL "")
     project(viewer VERSION ${CMAKE_PROJECT_VERSION} LANGUAGES C CXX)
 else()
@@ -35,8 +35,6 @@ target_include_directories(viewer
 
 target_link_libraries(viewer 
     PRIVATE
-        sdlutil::sdlutil
-        SDL2::SDL2
         viceroy_lib
 )
 

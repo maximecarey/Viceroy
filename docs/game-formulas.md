@@ -48,12 +48,14 @@ Given turn number $T \ge 0$:
   $$\text{Season} = \text{Annual}$$
 - If $T > 108$:
   $$\Delta = T - 108$$
-  $$\text{Year} = 1600 + \left\lfloor \frac{\Delta - 1}{2} \right\rfloor$$
-  $$\text{Season} = \begin{cases} \text{Spring}, & \text{if } \Delta \pmod 2 = 1 \\ \text{Autumn}, & \text{if } \Delta \pmod 2 = 0 \end{cases}$$
+  $$\text{Year} = 1600 + \left\lfloor \frac{\Delta}{2} \right\rfloor$$
+  $$\text{Season} = \begin{cases} \text{Autumn}, & \text{if } \Delta \pmod 2 = 1 \\ \text{Spring}, & \text{if } \Delta \pmod 2 = 0 \end{cases}$$
+
+*(Turn $108$ is `1600 Annual`, Turn $109$ is `1600 Autumn`, Turn $110$ is `1601 Spring`, matching `TurnSystem::advanceCalendar`.)*
 
 ### End-Game Limits
-- Normal Game Limit: **1800** (Turn 508)
-- Hard Cutoff / Extension Limit: **1850** (Turn 608)
+- Normal Game Limit: **1800** (Turn 508 Spring)
+- Hard Cutoff / Extension Limit: **1850** (Turn 608 Spring)
 
 ---
 
@@ -76,20 +78,19 @@ Each bred horse consumes food from the turn surplus according to the turn resolu
 $$\text{Net Food Surplus} = \text{Gross Food Produced} - \text{Total Consumed Food}$$
 $$\text{Total Consumed Food} = \text{Food Required} + \text{Horses Bred}$$
 
-In the colony screen food production row ($y = 163$), total consumed food is rendered using a $5 \times 7$ (or $9 \times 7$ for 2 digits) black badge at $x = 4$ followed by stacked icons of the dominant food type ($\text{Sprite } 57$ Fish when $\text{Gross Fish} \ge \text{Gross Crop}$, otherwise $\text{Sprite } 22$ Corn). Surplus food is rendered immediately after the consumed food divider as a single icon of the surplus commodity without a badge when count is $1$.
+In the colony screen food/bottom-left summary row ($y = 163$, $x = 3..116$, `totalAvailable = 114`), consumed food draws Corn (`Sprite 22`) before Fish (`Sprite 57`) (`consumedCorn = min(totalCorn, consumedFood)`, `consumedFish = consumedFood - consumedCorn`), followed by either missing food (`missingFood` Corn icons with `Sprite 55` Red X) or surplus Corn/Fish, plus Church Crosses (`Sprite 56`) and Town Hall Bells (`Sprite 62`) when present.
 
-### Resource Production Tab (Tab 0: $x = 210..302, y = 130..175$)
-The bottom-right production tab displays the per-turn resource flow and deficits across three rows:
+### Resource Production Tab (Tab 0: $x = 215..302, y = 130..175$)
+The bottom-right production tab displays the per-turn resource flow and deficits across three rows, each starting at $x = 215$ within an available span of $87\text{ px}$ ($302 - 215$):
 - **Row 1 ($y = 136$): Raw Crops & Minerals (Sugar, Tobacco, Cotton, Furs, Ore, Silver)**:
   - Compares gross outdoor turn production (`prod`) against indoor workshop raw demand (`rawNeeded`). For normal workshops, `rawNeeded = workshopCap`; for an Iron Works (`blacksmithsHouse >= 4`), `rawNeeded = ceil(workshopCap * 2 / 3)` (`(workshopCap * 2 + 2) / 3`) to reflect the 2-Ore-to-3-Tools ratio.
   - Outdoor production (`prod`) is rendered first, followed contiguously (`noGapAfter`, advancing at a $3\text{px}$ step from the last normal icon) by any raw deficit (`deficit = max(0, rawNeeded - prod)`) with Sprite 55 (authentic Red X overlay) and red number badge text (`PaletteIndex::DeficitRed`, Index 112).
 - **Row 2 ($y = 150$): Horses & Manufactured Goods (Horses, Rum, Cigars, Cloth, Coats, Tools, Muskets)**:
   - **Horses**: Compares dynamic breeding pasture capacity (`horseCap`) against actual breeding (`bred`). Unbred capacity slots (`horseDeficit = max(0, horseCap - bred)`) are rendered first with Sprite 55 (Red X) overlay and red badge text, followed contiguously (`noGapAfter`, $3\text{px}$ step) by bred horses (`bred`, with count badge suppressed when `horseDeficit > 0` so no `"1"` badge collides with adjacent manufactured goods).
   - **Manufactured Goods**: Compares `workshopCap` against `maxOutput` from `availableRaw = tileProd[raw] + stock[raw]` (plus `toolsProduced` when resolving Armory/Muskets; Iron Works computes `maxOutput = floor(availableRaw * 3 / 2)`). Actual production (`prod = min(workshopCap, maxOutput)`) is rendered first, followed contiguously (`noGapAfter`) by any deficit (`deficit = max(0, workshopCap - prod)`) with Sprite 55 (Red X) overlay.
-- **Row 3 ($y = 164$): Heavy Goods & Construction (Lumber, Hammers, Trade Goods, Tools, Muskets)**:
+- **Row 3 ($y = 164$): Heavy Goods & Construction (Lumber & Hammers)**:
   - **Lumber & Hammers**: Compares carpenter capacity against outdoor lumber harvest. Consumed lumber, deficit lumber with Red X (Sprite 55), surplus lumber, and constructed hammers are displayed sequentially.
-  - **Tools & Muskets**: Compares Blacksmith/Armory capacity against available raw inputs (Ore/Tools); deficits are overlaid with Sprite 55 (Red X).
-  - **Dynamic Horizontal Spacing**: Horizontal layout begins at $x = 213$ within an available span of 89 px ($x = 213..302$). Groups utilize a base gap of 4 px. When positive slack exists, extra space is dynamically allocated to the transition gap between raw inputs (lumber) and finished outputs (hammers) (expanding to 6–8 px). When horizontal space is constrained by many heavy goods, groups scale down proportionally to fit the available bounds.
+  - **Dynamic Horizontal Spacing**: Horizontal layout begins at $x = 215$ within an available span of $87\text{ px}$ ($x = 215..302$). Groups utilize a base gap of $4\text{ px}$. When positive slack exists between lumber and hammers, extra space expands that gap up to $+4\text{ px}$ ($4..8\text{ px}$). When horizontal space is constrained, groups scale down proportionally to fit the available bounds.
 - **Number Mode Toggle**: Number mode (`'n'`) superimposes solid black count badges directly over the resource icons without shifting or indenting icons. When an item has a deficit (`overlaySpriteIdx == 55`), the badge number is rendered in bright red (`PaletteIndex::DeficitRed`).
 
 ### Net Food Balance
@@ -187,15 +188,13 @@ In DOS Colonization (`VICEROY.EXE` offset `0x1D8D0` + `0xC8` / `0xDE`), the 8 ti
 
 ### Colony Mini-Map Worked Tile & Worker Visual Layout
 On the $3 \times 3$ mini-map ($x = 224..295, y = 32..103$):
-- **Worked Tiles Yield Badges & Spacing:**
-  - Starting X for worked tile yields: $x = \text{px} + 4, y = \text{py} + 2$.
-  - In MS-DOS Colonization, repeating resource icons fan out across the tile with tight packing down to $1\text{px}$ step (`availableWidth = 20, center = false, defaultStep = 3, minStep = 1`).
-  - For high yields (such as 20 Lumber or 14 Fish), icons compress to $\text{step} = 1$, rendering all count icons tightly packed into a continuous block/strip extending across the tile frontage.
-  - For moderate yields (such as 6 Ore or 6 Tobacco), icons fan at $\text{step} = 2$ or $3$.
-  - A solid black number badge ($5 \times 7$ for 1 digit, $9 \times 7$ for 2 digits) is superimposed on top of the icons at $(x = \text{px} + 4, y = \text{py} + 2)$ without horizontal indent.
-  - Worked map tiles always display their count badges (both in Number Mode and default mode when icons are compressed).
+- **Worked Tiles Yield Badges & Spacing (`drawDosResourceIcons`):**
+  - Renders icons using `availableWidth = 24` and `centerWidth = (yieldCount <= 2) ? 24 : 16` (shifting/halving `numIcons = max(1, count >> shift)` only when overflowing `availableSpan = 24 - spriteW`, matching `RenderUtils::computeDosResourceIconLayout`).
+  - Worked map tiles automatically display their count badges when `showSurroundingNumbers` is enabled or when compressed/compacted.
 - **Worker Sprite Placement:**
   - Colonists assigned to worked tiles (Free Colonists, Specialists, Native Converts) stand on the right half of the tile at $\text{workerX} = (\text{dy} == -1 ? \text{px} + 13 : \text{px} + 14)$ and $\text{workerY} = \text{py} + 6$ with a 2px drop shadow, grounding feet at $\text{py} + 21$ inside the tile boundary and drawn *after* (above) the resource icons.
+- **Grass Standing Colonists Compaction (`ColonyMiddleSectionWidget` / `ColonyScreen`):**
+  - Colonists standing on the grass strip ($x \approx 5..119$) space dynamically by $\text{citizenStep} = \operatorname{clamp}(\lfloor 108 / (\text{popCount} - 1) \rfloor, 2, 8)$ when $\text{popCount} > 1$ (default `8` when `1`), matching both rendering and reverse-order click/drop hit-testing up to `popCount <= 32`.
 
 ### Colonist Profession Selection Menu Formulas & Yields
 When clicking on a colonist in the colony view (on grass, on a surrounding mini-map tile, or inside a building), the profession selection dialog opens:
@@ -221,7 +220,7 @@ When dragging an internal colonist from the settlement workforce to the barrier/
 - **Title Format:** `Select a Profession for <ExpertPluralTitle> (<CurrentOccupationName>):` (taken dynamically from `LABELS.TXT @CTITLE` line 8 and `NAMES.TXT @JOB`).
 - **Options List:**
   1. `<CurrentOccupationName>`: Selected by default; colonist stays at current assignment in colony.
-  2. `Colonist`: Releases the colonist to the map outside the settlement at `(colony.x, colony.y)` as an active unarmed colonist (`moves = 1`, `order = 0`).
+  2. `Colonist`: Releases the colonist to the map outside the settlement at `(colony.x, colony.y)` as an active unarmed colonist (`moves = 0`, `order = 0`).
   3. `Pioneer`: Displays `(<tools> Tools)` where $\text{tools} = \min(100, \lfloor \text{stockTools} / 20 \rfloor \times 20)$. Enabled if $\text{stockTools} \ge 20$; disabled and grayed out with `PaletteIndex::TextDisabled` showing `(100 Tools)` if $\text{stockTools} < 20$.
   4. `Soldier`: Displays `(50 Muskets)`. Enabled if $\text{stockMuskets} \ge 50$; otherwise disabled and grayed out.
   5. `Scout`: Displays `(50 Horses)`. Enabled if $\text{stockHorses} \ge 50$; otherwise disabled and grayed out.
@@ -298,34 +297,26 @@ Indoor colonists standing in front of colony buildings are dynamically distribut
 ### Number Mode & Compacted Quantity Badge Rules
 Resource icons displayed on the colony screen (settlement lot buildings, 3x3 surrounding terrain tiles, middle section production breakdown, and cargo production summary) follow authentic compaction and badge visibility rules:
 
-1. **Compacted vs. Uncompacted Fanning Rules (`VICEROY.EXE:0x2ee4..0x3046`):**
-   - In *Colonization*, resource quantity displays operate in one of two distinct modes based on whether all $\text{count}$ icons can fit within the slot's $\text{availableWidth}$ with at least $\text{minStep}$ spacing:
-     $$\text{minRequiredWidth} = \text{spriteW} + (\text{count} - 1) \times \text{minStep}$$
-     $$\text{isCompacted} = (\text{count} > 1) \land (\text{minRequiredWidth} > \text{availableWidth})$$
-   - **Mode A: Compacted Item (`isCompacted == true`):**
-     - When individual icons cannot fit with distinguishable spacing, the slot is compacted.
-     - **Always displays the number badge** (`shouldDrawNumber = true`), in **both** Number Mode enabled and disabled.
-     - Draws **exactly ONE representative icon** immediately adjacent to the badge:
-       $$\text{boxX} = \text{actualStartX}, \quad \text{iconsStartX} = \text{boxX} + \text{boxW}, \quad \text{numIcons} = 1$$
-     - Examples in MS-DOS ground truth: Town Hall (19 bells $\to$ `[19]` + 1 bell), Fur Trader (21 coats $\to$ `[21]` + 1 coat), Blacksmith (14 tools $\to$ `[14]` + 1 tool), Stables (10 horses $\to$ `[10]` + 1 horse), Lumberjack tile (20 lumber $\to$ `[20]` + 1 lumber), Fisherman tile (14 fish $\to$ `[14]` + 1 fish), Dock grass food (21 food $\to$ `[21]` + 1 corn), Dock grass bells (19 bells $\to$ `[19]` + 1 bell), Bottom-right coats (`[21]` + 1 coat), and deficit rows (`[count]` + 1 icon).
-   - **Mode B: Uncompacted Fanned Icons (`isCompacted == false`):**
-     - All $\text{count}$ icons are rendered across the slot:
-       $$\text{step} = \min\left(\text{defaultStep}, \; \max\left(\text{minStep}, \; \left\lfloor \frac{\text{availableWidth} - \text{spriteW}}{\text{count} - 1} \right\rfloor \right)\right)$$
-     - **Number Mode Disabled (Default):** NO number badge is drawn. The icons fan cleanly across the slot (e.g. Tobacconist 4 cigars, Church 12 crosses, Center tile 7 corn and 6 tobacco, Bottom-right 6 tobacco, 12 ore, 4 cigars).
-     - **Number Mode Enabled (`'N'` toggle):** The number badge is drawn superimposed on top of the first icon at $\text{boxX} = \text{actualStartX}$. The remaining icons fan out to the right behind/past the badge without any horizontal shifting of the icon strip.
+1. **Compacted & Compressed Fanning Rules (`RenderUtils::drawResourceIconSequence`):**
+   - Resource quantity stacks evaluate whether all `count` icons fit within `availableWidth` at `defaultStep` (`availableSpan = availableWidth - spriteW`):
+     - If `(count - 1) * defaultStep <= availableSpan`: `step = defaultStep`.
+     - Otherwise: `step = max(effectiveMinStep, availableSpan / (count - 1))` (with `isCompressed = (count > 1) && (step < defaultStep)`).
+     - `isCompacted = (count > 1) && (spriteW + (count - 1) * effectiveMinStep > availableWidth)`.
+   - All `numIcons` icons are drawn from `iconsStartX = actualStartX` at spacing `step`; when compressed or compacted (or in Number Mode / on deficit), the black count badge is superimposed on top at `(actualStartX, startY)` (`0px` indent):
+     $$\text{shouldDrawNumber} = \text{drawNumber} \lor (\neg \text{suppressBadge} \land ((\text{overlaySpriteIdx} == 55) \lor \text{isCompacted} \lor \text{isCompressed}))$$
    - **Per-Building Lot Geometry (`ColonyLotWidget`):**
-     - **Town Hall (Liberty Bells):** `(layout.townHall.x + 4, layout.townHall.y + 3)`, `availableWidth = 28, defaultStep = 3, minStep = 1` (at high output, step compresses to 1px so all bells tightly overlap to form a solid continuous block, with badge superimposed on top).
-     - **Church (Crosses):** `(layout.church.x + 2, layout.church.y + 3)`, `availableWidth = 34, defaultStep = 2, minStep = 2` (fits up to 15 crosses; at 12 crosses, fans cleanly across 24px with step 2).
-     - **Workshops (Cigars, Coats, Cloth, Rum, Tools, Muskets):** `(pos.x - 2, pos.y - 1)`, `availableWidth = 24..28, defaultStep = 3, minStep = 1` (low outputs like 4 cigars fan at step 3; large outputs like 14 tools or 21 coats compress to step 1 into a solid continuous block, with badge superimposed on top).
-     - **Carpenter's Shop (Hammers):** `(layout.carpentersShop.x + 1, layout.carpentersShop.y + 3)`, `availableWidth = 26, defaultStep = 3, minStep = 1` (compresses to step 1 into a solid continuous block of hammers).
-     - **Stables (Horses):** `(layout.stables.x + 3, layout.stables.y + 12)`, `availableWidth = 20, defaultStep = 7, minStep = 3`.
+     - **Town Hall (Liberty Bells):** `(layout.townHall.x + 4, layout.townHall.y + 3)`, `availableWidth = 28`, `defaultStep = 6`, `minStep = 2`.
+     - **Church (Crosses):** `(layout.church.x + churchOffsetX, layout.church.y + 3)` (`churchOffsetX = (crosses > 2 || church >= 2) ? 0 : 8`), `availableWidth = 34`, `defaultStep = 11`, `minStep = 2`, `suppressBadge = !drawNumber && (crosses > 2)`.
+     - **Workshops (Rum, Cigars, Cloth, Coats, Tools):** `(max(2, pos.x - 2), max(2, pos.y - 1))`, `availableWidth = 20` (Fur Trader: `pos.x - 3`, `availableWidth = 24`), `defaultStep = 6`, `minStep = 1`.
+     - **Carpenter's Shop (Hammers):** `(layout.carpentersShop.x + 1, layout.carpentersShop.y + 3)`, `availableWidth = 20`, `defaultStep = 6`, `minStep = 1`.
+     - **Armory (Muskets):** `(layout.armory.x + 2, layout.armory.y + 4)`, `availableWidth = 24`, `defaultStep = 6`, `minStep = 2`.
+     - **Stables (Horses):** `(layout.stables.x + 3, layout.stables.y + 12)`, `availableWidth = 20`, `defaultStep = 7`, `minStep = 3`.
 
-2. **Number Badge Visibility & Fanned Icon Stacking:**
-   $$\text{shouldDrawNumber} = \text{drawNumber} \lor (\neg \text{suppressBadge} \land ((\text{overlaySpriteIdx} == 55) \lor \text{isCompacted} \lor \text{isCompressed}))$$
-   - **Number Mode Inactive (Default):** Normal uncompressed stacks fan naturally across the available slot without badges. However, any stack that is compressed ($\text{step} < \text{defaultStep}$, such as high-yield worked tiles or high-capacity workshops), compacted, or displaying a deficit (`overlaySpriteIdx == 55`) automatically displays its count badge even when global Number Mode is inactive (unless explicitly suppressed by `suppressBadge` for wide roof elements like the Church crosses when production fits across the roof).
-   - **Number Mode Active (`'N'` key toggle):** Forces all resource stacks—including low uncompressed counts and church crosses—to display solid black badges with the exact count in white `FontType::Tiny` (`FONTTINY.FF`). `suppressBadge` never suppresses badges when `drawNumber` is active.
-   - **Unindented Superimposed Badges:** Resource icons are **never indented** to make room for numbers; they always start at their natural baseline (`iconsStartX = actualStartX`). When Number Mode is active, the number badge is drawn directly on top of (superimposed above) the first icon at `(actualStartX, startY)`. Toggling Number Mode (`'N'`) draws or removes the badge in place with 0 pixels of horizontal shifting across all icons.
-   - **Mini-Map Worked Tiles & Center Colony Tile:** On $24 \times 24$ mini-map tiles, worked tile resource icons start at $(x = \text{px} + 4, y = \text{py} + 2)$ with `availableWidth = 20`, `defaultStep = 3`, and `minStep = 1`. Large outputs (such as 20 Lumber or 14 Fish) compress to $\text{step} = 1$, tightly packing all icons into a continuous block/strip extending across the tile frontage to the worker on the right, with the count badge superimposed on top on the left. The center colony tile renders its primary food yield on the top row and secondary yield on the bottom row over the palisade base.
+2. **Number Badge Visibility & Mini-Map Tiles:**
+   - **Number Mode Inactive (Default):** Normal uncompressed stacks fan naturally across the available slot without badges. Any stack that is compressed (`step < defaultStep`), compacted, or displaying a deficit (`overlaySpriteIdx == 55`) automatically displays its count badge unless `suppressBadge` is set (Church crosses `> 2`).
+   - **Number Mode Active (`'N'` key toggle):** Forces all resource stacks—including low uncompressed counts and church crosses—to display solid black badges with the exact count in white `FontType::Tiny` (`FONTTINY.FF`).
+   - **Unindented Superimposed Badges:** Resource icons always start at their baseline (`iconsStartX = actualStartX`); toggling `'N'` adds or removes badges in place with zero horizontal shifting.
+   - **Mini-Map Worked Tiles & Center Colony Tile (`ColonySurroundingsWidget`):** Worked tiles use `drawDosResourceIcons` (`availableWidth = 24`, `centerWidth = (yieldCount <= 2) ? 24 : 16`). The center colony tile renders its primary food yield on the top row and secondary yield on the bottom row over the settlement base.
 
 ### Warehouse Storage Capacity, Spoilage & Expansion Formula
 Each colony has a maximum storage capacity for each of the $16$ cargo commodities, determined by effective warehouse level ($\text{level} = \max(\text{colony.warehouseLevel}, (\text{buildings.warehouse} \ge 2) ? 2 : (\text{buildings.warehouse} \ge 1 ? 1 : 0))$):
@@ -448,7 +439,7 @@ $$\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$
 
 Where:
 - Standard: $C_{\text{base}} = 10$, $C_{\text{step}} = 10$ (i.e., 10, 20, 30, 40, 50...).
-- **William Penn:** $+50\%$ Cross production across all colonies.
+- **William Penn:** $+50\%$ preacher cross output across all colonies.
 - **William Brewster:** Removes Petty Criminals and Indentured Servants from the dock recruitment queue, allowing player selection.
 
 ---
@@ -589,12 +580,12 @@ Standard Discoverer ($D=0$) Pre-1600 Progression:
 - **Simon Bolivar:** Increases Sons of Liberty sentiment across all colonies by $+20\%$.
 - **Benjamin Franklin:** Foreign European powers always accept peace proposals; native wars dampened.
 - **Thomas Jefferson:** Increases statesman Liberty Bell production by $+50\%$.
-- **Thomas Paine:** Generates national Liberty Bells equal to current tax rate each turn.
+- **Thomas Paine:** Increases Liberty Bell production by $+\text{Tax Rate}\%$ in all colonies.
 - **Pocahontas:** All Indian tensions reduced to content; alarm generated half as fast.
 - **Father Jean de Brebeuf:** All missionaries function as experts.
 - **William Brewster:** Player chooses dock immigrants; removes criminals/servants from dock queue.
 - **Bartolome de Las Casas:** All currently existing Indian converts in colonies instantly assimilate into free colonists.
-- **William Penn:** Cross production increased by $+50\%$ across all colonies.
+- **William Penn:** Preacher cross output increased by $+50\%$ across all colonies.
 - **Juan de Sepulveda:** Increases chance that subjugated Indians convert.
 
 ### Continental Congress Sprite Layout & Layering Order (`VICEROY.EXE:0x1eafa`)
@@ -799,7 +790,7 @@ After map generation or loading `AMER2.MP`, `TribePlacementSystem::populateTribe
 - **America (`isAmericaMap == true`):** Places villages from `TRIBE.TXT` (`GameData::getTribeDispersal`) with MS-DOS jitter/spacing checks; falls back cleanly to procedural placement if dispersal tables are absent.
 - **Random Worlds (`isAmericaMap == false`):** Places up to 8 tribal capitals over a $5\times5$ coarse grid (western preference for Inca/Aztec in early attempts, scaling distances with $\sqrt{\text{areaScale}}$) and expands subordinate villages outward around capitals (scaling cap with map area up to `Colonize::MAX_TRIBES`), rejecting Desert (`1`), Swamp (`7`), Hills/Mountains (`0x20`/`0xA0`), and Arctic/Water.
 - **Populations, Braves & Treasuries:** Village `population = 3 + 2 * techLevel` (Inca $9$, Aztec $7$, Woodland/Arawak $5$, Nomadic $3$), `mission = -1`, Layer 1 settlement flag `0x02`. Each village spawns $1$ starting `UnitType::Brave` nearby on the same continent (Layer 1 unit flag `0x01`) and adds `techLevel` gold per Hills/Mountain tile within its $5\times5$ vicinity to `IndianRelationsData::tribalGoldTreasury`.
-- **Tribal Land Ownership (Layer 2 Upper Nibble `4..11`):** Every village claims its own tile and nearby same-continent unowned (`0xF0`) land (Chebyshev radius $1$, plus Manhattan distance $\le 3$ around capitals), preserving distant wilderness (`0xF0`) for Lost City Rumors. Starting Braves claim their spawn tile, and `MovementSystem::executeMove` claims unowned non-Arctic land tiles as Braves patrol (`claimUnownedLandForTribe`) without overwriting European colonies or rival tribes.
+- **Tribal Land Ownership (Layer 2 Upper Nibble `4..11`):** Every village claims its own tile and nearby same-continent unowned (`0xF0`) land (Chebyshev radius $1$ for subordinate villages; `dx, dy in [-2, 2]` with Manhattan distance $\le 3$ around capitals), preserving distant wilderness (`0xF0`) for Lost City Rumors. Starting Braves claim their spawn tile, and `MovementSystem::executeMove` claims unowned non-Arctic land tiles as Braves patrol (`claimUnownedLandForTribe`) without overwriting European colonies or rival tribes.
 - **Arctic Polar Passability (`0x18`):** `MovementSystem::isWaterTile` treats `0x18` (`Sea` mask with `TerrainType == 0`) as solid Arctic ice rather than navigable ocean, blocking ships while allowing land movement at `NAMES.TXT @OTHER` `Arctic` cost ($2\text{ MP}$).
 
 #### New Game Starting Expedition, Sea-Lane Placement & Initial Reveal (`VICEROY.EXE:0x657ea..0x658ca`, `0x74f68..0x750ba`, `0x41a60..0x41c8b`)
@@ -1009,7 +1000,7 @@ $$\text{Effective Defense} = \text{Base Defense} \times \prod (1 + \text{Bonus}_
 | :--- | :--- | :--- |
 | **Attack Bonus** | Land unit attacking in wilderness (surprise attack advantage, manual p. 37) | $+50\%$ |
 | **Mounted Charge** | Mounted cavalry (Dragoon, Continental/Tory Cavalry, Mounted Brave/Warrior) attacking in open terrain | $+50\%$ |
-| **Veteran Status** | Veteran Soldier / Veteran Dragoon (`profession == 21` or `24`) | $+50\%$ ($1.5\times$) |
+| **Veteran Status** | Veteran Soldier / Veteran Dragoon (`profession == 21` or `23`) | $+50\%$ ($1.5\times$) |
 | **Artillery vs Colony / Open** | Artillery attacking settlement or open ground | $+100\%$ |
 | **Spain Bonus** | Spanish units attacking Indian settlement or units | $+50\%$ |
 | **Terrain Defense** | Forest / Hills / Mountains / Swamp | $+50\% / +100\% / +150\% / +50\%$ |
@@ -1220,7 +1211,7 @@ When a Scout enters a native village and chooses **"Ask to Speak with Chief"** (
      The village is marked as scouted (`village.state.scouted = true`). A roll $r \in \{1, 2, 3\}$ determines the primary boon:
 
 3. **Outcome 1: Guides (`@CHIEFGUIDES` & `@WELLSEASONED`)**:
-   - If the scout is a regular colonist scout (`profession == 23`), the scout is promoted to **Seasoned Scout** (`profession = 22`).
+   - If the scout is not yet a Seasoned Scout (`profession != 22`, e.g. Free Colonist `19`/`28`), the scout is promoted to **Seasoned Scout** (`profession = 22`).
    - The chief presents `@CHIEFGUIDES`, followed by the congratulatory banner `@WELLSEASONED` ("Our Scouts have improved to Seasoned status, Your Excellency.").
    - If the unit is already a Seasoned Scout, the roll is rerolled to 2 or 3.
 
@@ -1426,12 +1417,11 @@ $$\text{Post-Declaration Bells Required} = 100 \times (\text{difficulty} + 1)$$
 1. At $75\%$ progress toward the required threshold, the King's ministers become concerned, queuing the `@CONSIDER` alert.
 2. Upon reaching the threshold:
    - Queues `@INTERVENTION` followed by `@INTERVENE` dialog.
-   - Pushes `WoodcutScreen(WoodcutEvent::ForeignIntervention)`.
    - Spawns the donated French naval fleet at the player's primary coastal port:
      - 2 Men-O'-War (Naval Strength 24)
      - 2 Continental Army (Strength 4)
      - 2 Continental Cavalry (Strength 5)
-3. **Post-Intervention Scoring:** Every liberty bell produced after the foreign intervention alliance arrives scores **$+1$ point** at the end of the game.
+3. **Post-Intervention Scoring:** Post-intervention liberty bells score **$+1$ point per $100$ bells**, capped at $100$ points ($\min(100,\ \lfloor \text{bells} / 100 \rfloor)$).
 
 ---
 

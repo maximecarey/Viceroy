@@ -769,18 +769,20 @@ void TradeRouteSystem::applyMarketVolumeDrift(
 
     const int threshold = (nation == Colonize::Nation::Dutch) ? 400 : 200;
     uint8_t curPrice = state.getEuroPrice(nation, cargo);
+    int driftAccum = static_cast<int>(state.getTradeCounterNr(nation, cargo)) + deltaTonsExported;
 
-    if (tons >= threshold) {
+    if (driftAccum >= threshold) {
         if (curPrice > minPrice) {
             state.setEuroPrice(nation, cargo, static_cast<uint8_t>(curPrice - 1));
-            state.setTradeTons(nation, cargo, 0);
+            driftAccum = 0;
         }
-    } else if (-tons >= threshold) {
+    } else if (-driftAccum >= threshold) {
         if (curPrice < maxPrice) {
             state.setEuroPrice(nation, cargo, static_cast<uint8_t>(curPrice + 1));
-            state.setTradeTons(nation, cargo, 0);
+            driftAccum = 0;
         }
     }
+    state.setTradeCounterNr(nation, cargo, static_cast<int16_t>(std::clamp(driftAccum, -32768, 32767)));
 }
 
 int TradeRouteSystem::sellCargoHoldInEurope(
@@ -1135,18 +1137,25 @@ std::vector<TradeRouteExecResult> TradeRouteSystem::advanceTradeRouteUnits(
 ) {
     std::vector<TradeRouteExecResult> results;
     const int humanNation = state.getHumanPlayerIndex();
-    const size_t unitCount = state.getUnits().size();
-    for (size_t i = 0; i < unitCount; ++i) {
+    size_t i = 0;
+    while (i < state.getUnits().size()) {
         const auto& u = state.getUnits()[i];
         if (u.type != 0xFF && u.order == UnitActionSystem::kOrderTradeRoute) {
             if (!includeHuman && humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation)) {
+                ++i;
                 continue;
             }
+            const size_t countBefore = state.getUnits().size();
             auto r = executeUnitTradeRoute(state, gameData, static_cast<int>(i), false);
             if (r.routeLoopTriggered || r.revolutionBlockedEurope) {
                 results.push_back(r);
             }
+            if (state.getUnits().size() < countBefore) {
+                // Unit was removed during execution; re-evaluate index i without incrementing
+                continue;
+            }
         }
+        ++i;
     }
     return results;
 }
@@ -1194,7 +1203,7 @@ int TradeRouteSystem::autoLoadBestCargoAtColony(
 
 int TradeRouteSystem::findBestHoldToUnloadAtColony(
     const GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     int unitIndex
 ) {
     const auto* unit = state.getUnit(unitIndex);

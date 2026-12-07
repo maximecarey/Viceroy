@@ -68,7 +68,8 @@ bool isColonistLike(uint8_t unitType) {
 
 bool isCombatLandUnit(const Colonize::GameData& gameData, uint8_t unitType) {
     const auto* info = gameData.getUnitByIndex(unitType);
-    return info && !info->isNaval && (info->canAttack || info->canDefend) &&
+    return info && !MovementSystem::isNavalUnit(gameData, unitType) &&
+           (info->canAttack || info->canDefend) &&
            unitType != static_cast<uint8_t>(Colonize::UnitType::Pioneer) &&
            unitType != static_cast<uint8_t>(Colonize::UnitType::Missionary) &&
            unitType != static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
@@ -531,8 +532,11 @@ void ClassicUnitTactics::assignUnitOrders(
             u.setGotoTarget(0, 0);
         }
 
-        if (info->isNaval) {
-            if (u.getActiveCommodityHoldCount() > 0 && u.order != kOrderAI18) {
+        if (MovementSystem::isNavalUnit(ctx.gameData, u.type)) {
+            if (u.getActiveCommodityHoldCount() > 0) {
+                if (u.order == kOrderAI18) {
+                    continue;
+                }
                 // Loaded ship with commodities wants to sail toward high seas for Europe liquidation
                 int colonyAtHere = ctx.state.getColonyIndexAt(u.x, u.y);
                 if (colonyAtHere >= 0 &&
@@ -652,19 +656,22 @@ bool ClassicUnitTactics::stepSingleUnit(
     const int uy = u->y;
 
     // 1. Settler AI5: Found colony if current tile qualifies, else march toward best site
-    if (u->order == kOrderAI5 || isColonistLike(u->type)) {
-        int currentScore = siteEvaluator_->evaluateColonySite(ctx, nation, ux, uy, personality);
-        if (currentScore > 0) {
-            auto check = UnitActionSystem::checkColonyFoundingEligibility(ctx.state, unitIndex, &ctx.gameData);
-            if (check.status == UnitActionSystem::FoundColonyStatus::Ok) {
-                std::string colName = pickColonyNameForAI(ctx.state, ctx.gameData, nation);
-                int newColIdx = UnitActionSystem::executeFoundColony(
-                    ctx.state, unitIndex, colName, &ctx.gameData);
-                if (newColIdx >= 0) {
-                    if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = true;
-                    ++ctx.report.coloniesFounded;
-                    ctx.blackboard.rebuildContinentCache(ctx.state);
-                    return true;
+    if ((u->order == kOrderAI5 || isColonistLike(u->type)) && !ctx.state.isRevolution()) {
+        const uint8_t curL0 = ctx.state.getTile(0, ux, uy).full;
+        if (!Colonize::isArcticTile(curL0) && uy > 0 && uy < static_cast<int>(ctx.state.getMapHeight()) - 1) {
+            int currentScore = siteEvaluator_->evaluateColonySite(ctx, nation, ux, uy, personality);
+            if (currentScore > 0) {
+                auto check = UnitActionSystem::checkColonyFoundingEligibility(ctx.state, unitIndex, &ctx.gameData);
+                if (check.status == UnitActionSystem::FoundColonyStatus::Ok) {
+                    std::string colName = pickColonyNameForAI(ctx.state, ctx.gameData, nation);
+                    int newColIdx = UnitActionSystem::executeFoundColony(
+                        ctx.state, unitIndex, colName, &ctx.gameData);
+                    if (newColIdx >= 0) {
+                        if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = true;
+                        ++ctx.report.coloniesFounded;
+                        ctx.blackboard.rebuildContinentCache(ctx.state);
+                        return true;
+                    }
                 }
             }
         }
@@ -722,7 +729,7 @@ bool ClassicUnitTactics::stepSingleUnit(
         return false;
     }
 
-    // 3. Pioneer AI4: Build roads / plow near friendly colonies
+    // 3. Pioneer AI4: Build roads / plow near friendly colonies (scanning adjacent colony ring)
     if (u->order == kOrderAI4) {
         int nearColIdx = UnitActionSystem::findNearestFriendlyColony(ctx.state, nation, ux, uy);
         if (nearColIdx >= 0) {
@@ -741,6 +748,33 @@ bool ClassicUnitTactics::stepSingleUnit(
                             return false;
                         }
                     }
+                }
+                const int mapW = static_cast<int>(ctx.state.getMapWidth());
+                const int mapH = static_cast<int>(ctx.state.getMapHeight());
+                int bestTx = -1, bestTy = -1, bestDist = std::numeric_limits<int>::max();
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int tx = static_cast<int>(col->x) + dx;
+                        const int ty = static_cast<int>(col->y) + dy;
+                        if (tx <= 0 || tx >= mapW - 1 || ty <= 0 || ty >= mapH - 1) continue;
+                        if (tx == ux && ty == uy) continue;
+                        if (MovementSystem::isWaterTile(ctx.state, tx, ty)) continue;
+                        const uint8_t tl0 = ctx.state.getTile(0, tx, ty).full;
+                        if (Colonize::isArcticTile(tl0)) continue;
+                        const bool needsRoad = (ctx.state.getTile(1, tx, ty).full & 0x08) == 0;
+                        const bool needsPlow = UnitActionSystem::canPlowField(ctx.state, tx, ty);
+                        if (!needsRoad && !needsPlow) continue;
+                        if (!MovementSystem::canTraverse(ctx.state, ctx.gameData, *u, tx, ty)) continue;
+                        const int d = NativeSystem::octagonalDistance(ux, uy, tx, ty);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            bestTx = tx;
+                            bestTy = ty;
+                        }
+                    }
+                }
+                if (bestTx >= 0) {
+                    return executeMoveStep(ctx, unitIndex, bestTx, bestTy, outRemovedAtOrBeforeSelf);
                 }
                 if (dist > 1) {
                     return executeMoveStep(ctx, unitIndex, col->x, col->y, outRemovedAtOrBeforeSelf);
@@ -1092,10 +1126,22 @@ void ClassicUnitTactics::executeREFInvasion(AIContext& ctx) {
                 if (dx == 0 && dy == 0) continue;
                 const int lx = sx + dx;
                 const int ly = sy + dy;
-                if (lx < 0 || lx >= mapW || ly < 0 || ly >= mapH) continue;
-                if (MovementSystem::isWaterTile(ctx.state, lx, ly)) continue;
+                if (lx <= 0 || lx >= mapW - 1 || ly <= 0 || ly >= mapH - 1) continue;
+                const uint8_t l0 = ctx.state.getTile(0, lx, ly).full;
+                if (MovementSystem::isWaterTile(ctx.state, lx, ly) ||
+                    Colonize::isArcticTile(l0)) continue;
+                if ((l0 & 0xA0) == 0xA0 || ((l0 & 0x80) != 0 && (l0 & 0x40) == 0)) continue;
                 if (ctx.state.getTribeAt(lx, ly) != nullptr) continue;
                 if (ctx.state.getColonyAt(lx, ly) != nullptr) continue;
+                bool foreignOccupied = false;
+                for (const auto& ou : units) {
+                    if (!isUnitDeadOrRemoved(ou) && !ou.isInEuropeOrTransit() &&
+                        ou.x == lx && ou.y == ly && !isToryUnit(ctx.state, ou)) {
+                        foreignOccupied = true;
+                        break;
+                    }
+                }
+                if (foreignOccupied) continue;
                 const int d = NativeSystem::octagonalDistance(lx, ly, rebelColX, rebelColY);
                 if (d < bestLDist) {
                     bestLDist = d;

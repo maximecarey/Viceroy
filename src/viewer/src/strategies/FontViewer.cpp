@@ -117,7 +117,8 @@ void FontViewer::view(const Colonize::MadsPack& pack, ViewerContext& ctx) {
             }
         }
 
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        const SDL_Color black = ctx.getPaletteColor(0);
+        SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
         SDL_RenderClear(renderer);
 
         renderFontGrid(font, _zoomLevel, ctx);

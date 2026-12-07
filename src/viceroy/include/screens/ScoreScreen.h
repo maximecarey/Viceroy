@@ -32,6 +32,7 @@ private:
     const GameState& _gameState;
     const Colonize::GameData* _gameData;
     std::function<void()> _onDismiss;
+    bool _dismissed = false;
 };
 
 } // namespace Viceroy

@@ -1,6 +1,6 @@
 # Colonization Music Soundtrack Reference
 
-This document provides a comprehensive reference of all soundtrack pieces, cinematic themes, national anthems, and event fanfares in Sid Meier's Colonization (MicroProse, 1994).
+This document provides a comprehensive reference of all **38 musical tracks** (25 jukebox tunes, 7 cutscene/event themes, and 6 national anthems/special cues) in Sid Meier's Colonization (MicroProse, 1994).
 
 Music sequences were arranged and programmed by **Ken Lagace**. They are stored in proprietary tokenized MIDI sequence bytecode within the General MIDI driver file **`GSOUND.COL`** (and `ASOUND.COL` for AdLib/Sound Blaster FM synthesis).
 
@@ -111,6 +111,6 @@ The full 4-voice polyphonic national anthems and religious/loss cues are routed 
   - `0x2ab6` (File `0x2cb6`): Anthems & Cues Table (Tracks `0x8020`–`0x8025`, 6 musical entries)
   - `0x2ac4` (File `0x2cc4`): SFX and Driver Stubs Table (Tracks `0x40`–`0x5c`)
 - **Sequence Bytecode (`0x3520`..`0xb4a0`):**
-  - Sequences are packed as streams of variable-length delta time delays, MIDI Note-On/Off byte pairs (pitch + duration), running status channels, control change tokens, and program change (instrument) selectors.
+  - Sequences are packed as streams of `[pitch][duration]` tick pairs (at the hardware `60.88 Hz` tick rate), chords (`0xEC`/`0xED`), subroutines/loops, control change tokens (`0xF0`/`0xF1`/`0xC1`/`0xC2`/`0xF2`), velocity (`0xF4`), and program change (`0xF8`) selectors, which `Gsound::createStandardMidi()` translates into SMF Type 1 VLQ delta-times.
 
 For the in-depth technical analysis, opcode specification, voice context structures, and hardware PIT timing calculations, see **[GSOUND Driver Architecture & Sequence Specification](gsound-driver-architecture.md)**.

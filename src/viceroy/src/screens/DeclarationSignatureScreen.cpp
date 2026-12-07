@@ -114,6 +114,10 @@ void DeclarationSignatureScreen::onEnter() {
 }
 
 ScreenResult DeclarationSignatureScreen::handleEvent(const SDL_Event& event) {
+    if (_dismissed) {
+        return ScreenResult::Continue;
+    }
+
     if (event.type == SDL_KEYDOWN) {
         if (event.key.keysym.sym == SDLK_ESCAPE ||
             event.key.keysym.sym == SDLK_RETURN ||
@@ -132,8 +136,10 @@ ScreenResult DeclarationSignatureScreen::handleEvent(const SDL_Event& event) {
             }
             
             // Second press confirms and continues
+            _dismissed = true;
             if (_onSigned) {
-                _onSigned();
+                auto cb = std::move(_onSigned);
+                cb();
             }
             return ScreenResult::PopScreen;
         }
@@ -149,8 +155,10 @@ ScreenResult DeclarationSignatureScreen::handleEvent(const SDL_Event& event) {
             return ScreenResult::Continue;
         }
         
+        _dismissed = true;
         if (_onSigned) {
-            _onSigned();
+            auto cb = std::move(_onSigned);
+            cb();
         }
         return ScreenResult::PopScreen;
     }
@@ -203,7 +211,8 @@ void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
     SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
     
     // 1. Clear background
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = getColor(PaletteIndex::Black);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
     
     // 2. Compute 320x200 letterbox coordinates

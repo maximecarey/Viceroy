@@ -39,6 +39,7 @@ std::string HallOfFameScreen::getMiscLabel(size_t index, const std::string& fall
 
 void HallOfFameScreen::onEnter() {
     Screen::onEnter();
+    _dismissed = false;
     setBackgroundPicture("WOODPANL.PIK");
     _hallOfFame.loadFromAssetsDir(getAssetsPath());
     _entries = _hallOfFame.getValidEntries();
@@ -61,7 +62,11 @@ ScreenResult HallOfFameScreen::handleEvent(const SDL_Event& event) {
     }
 
     if (dismiss) {
+        if (_dismissed) {
+            return ScreenResult::Continue;
+        }
         if (_onDismiss) {
+            _dismissed = true;
             auto cb = std::move(_onDismiss);
             if (getScreenManager()) {
                 getScreenManager()->popScreen();

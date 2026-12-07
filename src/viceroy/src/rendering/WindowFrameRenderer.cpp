@@ -6,7 +6,7 @@ namespace Viceroy {
 
 void WindowFrameRenderer::drawDialogFrame(SDL_Renderer* renderer,
                                           int x, int y, int width, int height,
-                                          float scaleX, float scaleY,
+                                          float scaleX, float /*scaleY*/,
                                           const FrameColors& colors) {
     if (!renderer) return;
 

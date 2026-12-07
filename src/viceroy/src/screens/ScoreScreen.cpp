@@ -32,6 +32,7 @@ std::string ScoreScreen::getLabel(size_t index, const std::string& fallback) con
 
 void ScoreScreen::onEnter() {
     Screen::onEnter();
+    _dismissed = false;
     setBackgroundPicture("WOODPAN2.PIK");
 
     if (_assetManager) {
@@ -50,7 +51,11 @@ ScreenResult ScoreScreen::handleEvent(const SDL_Event& event) {
         dismiss = true;
     }
     if (dismiss) {
+        if (_dismissed) {
+            return ScreenResult::Continue;
+        }
         if (_onDismiss) {
+            _dismissed = true;
             auto cb = std::move(_onDismiss);
             cb();
             return ScreenResult::Continue;
@@ -119,7 +124,9 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
                 if (prof == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
                     prof == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
                     popScore += 1;
-                } else if (prof == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
+                } else if (prof == static_cast<uint8_t>(Colonize::Profession::FreeColonist) ||
+                           prof == static_cast<uint8_t>(Colonize::Profession::IndianConvert) ||
+                           prof == 28) {
                     popScore += 2;
                 } else {
                     popScore += 4; // Specialist
@@ -136,7 +143,9 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
                 if (u.profession == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
                     u.profession == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
                     popScore += 1;
-                } else if (u.profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist)) {
+                } else if (u.profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist) ||
+                           u.profession == static_cast<uint8_t>(Colonize::Profession::IndianConvert) ||
+                           u.profession == 28) {
                     popScore += 2;
                 } else {
                     popScore += 4;

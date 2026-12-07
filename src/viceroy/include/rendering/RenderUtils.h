@@ -332,8 +332,8 @@ int drawText(SDL_Renderer* renderer,
              TextAlign align = TextAlign::Left,
              float scaleX = 1.0f,
              float scaleY = 1.0f,
-             SDL_Color highlightColor = {121, 72, 52, 255},
-             SDL_Color shadowColor = {0, 0, 0, 255});
+             SDL_Color highlightColor = {0, 0, 0, 0},
+             SDL_Color shadowColor = {0, 0, 0, 0});
 
 /**
  * Draw text using virtual 320x200 coordinates (vx, vy).
@@ -349,8 +349,8 @@ int drawTextVirtual(SDL_Renderer* renderer,
                     TextAlign align = TextAlign::Left,
                     float scaleX = 1.0f,
                     float scaleY = 1.0f,
-                    SDL_Color highlightColor = {121, 72, 52, 255},
-                    SDL_Color shadowColor = {0, 0, 0, 255});
+                    SDL_Color highlightColor = {0, 0, 0, 0},
+                    SDL_Color shadowColor = {0, 0, 0, 0});
 
 /**
  * Draw a menu / list option with selection highlight.
@@ -366,7 +366,7 @@ int drawOption(SDL_Renderer* renderer,
                FontType fontType = FontType::Normal,
                float scaleX = 1.0f,
                float scaleY = 1.0f,
-               SDL_Color textHighlightColor = {121, 72, 52, 255},
-               SDL_Color textShadowColor = {0, 0, 0, 255});
+               SDL_Color textHighlightColor = {0, 0, 0, 0},
+               SDL_Color textShadowColor = {0, 0, 0, 0});
 
 } // namespace Viceroy

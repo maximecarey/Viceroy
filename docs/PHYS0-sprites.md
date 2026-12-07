@@ -101,7 +101,7 @@ This gives 16 possible combinations (0-15) for each feature type, covering all p
 | 38 | Mountain chain connecting from west to south |
 | 39 | Mountain chain T connecting east, south, west |
 | 40 | Mountain chain start heading north |
-| 41 | Mountain chain T connecting north, east, south |
+| 41 | Mountain chain connecting north to east |
 | 42 | Mountain chain connecting north to west |
 | 43 | Mountain chain T connecting east, north, west |
 | 44 | Mountain chain connecting north to south |
@@ -119,9 +119,9 @@ This gives 16 possible combinations (0-15) for each feature type, covering all p
 | 52 | Hill start connecting south |
 | 53 | Hill connecting east to south, 90 degree |
 | 54 | Hill connecting west to south, 90 degree |
-| 55 | Hill cross, north east south west |
+| 55 | Hill T connecting east, south, west |
 | 56 | Hill start connecting north |
-| 57 | Hill T connecting north, east, south |
+| 57 | Hill connecting north to east |
 | 58 | Hill connecting north to west |
 | 59 | Hill T connecting east, north, west |
 | 60 | Hill connecting south to north |
@@ -180,7 +180,7 @@ This gives 16 possible combinations (0-15) for each feature type, covering all p
 | 101 | Big silver patch |
 | 102 | Wheat field |
 
-### Special Tiles (103-110)
+### Special Tiles (103-111)
 | Index | Description |
 |-------|-------------|
 | 103 | Lost city rumour |
@@ -247,7 +247,7 @@ River mouth sprites overlay on water tiles where rivers connect to ocean/lake.
 
 | Index | Name | Description |
 |-------|------|-------------|
-| 148 | Ocean | Ocean water tile |
+| 148 | Ocean / FogOfWar | Ocean water tile (`PhysMisc::FogOfWar` alias for Fog of War shroud) |
 | 149 | PlowedField | Plowed/cultivated field overlay |
 | 150 | CoveSE | 16x16 cove tile, water pocket in SE (land on N, NW, W) |
 | 151 | CoveSW | 16x16 cove tile, water pocket in SW (land on N, NE, E) |

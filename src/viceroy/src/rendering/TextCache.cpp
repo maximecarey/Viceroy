@@ -14,10 +14,13 @@ inline uint32_t toRGBA(SDL_Color color) {
 } // namespace
 
 const CachedTextEntry* TextCache::find(std::string_view text, SDL_Color color,
-                                       FontType fontType, float scaleX, float scaleY) const {
+                                       FontType fontType, float scaleX, float scaleY,
+                                       SDL_Color highlightColor, SDL_Color shadowColor) const {
     TextCacheKeyView key{
         text,
         toRGBA(color),
+        toRGBA(highlightColor),
+        toRGBA(shadowColor),
         fontType,
         static_cast<int16_t>(scaleX * 100.0f),
         static_cast<int16_t>(scaleY * 100.0f)
@@ -31,10 +34,13 @@ const CachedTextEntry* TextCache::find(std::string_view text, SDL_Color color,
 
 void TextCache::store(std::string_view text, SDL_Color color,
                       FontType fontType, float scaleX, float scaleY,
-                      CachedTextEntry entry) {
+                      CachedTextEntry entry,
+                      SDL_Color highlightColor, SDL_Color shadowColor) {
     TextCacheKey key{
         std::string(text),
         toRGBA(color),
+        toRGBA(highlightColor),
+        toRGBA(shadowColor),
         fontType,
         static_cast<int16_t>(scaleX * 100.0f),
         static_cast<int16_t>(scaleY * 100.0f)

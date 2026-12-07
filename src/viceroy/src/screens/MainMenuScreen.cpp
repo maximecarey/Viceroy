@@ -33,12 +33,17 @@ void MainMenuScreen::createMainDialog() {
         spec.y = 28;
         spec.width = 110;
         spec.smallFont = false;
+        auto makeOpt = [](const char* text) {
+            DialogSpec::Option opt;
+            opt.text = text;
+            return opt;
+        };
         spec.options = {
-            {"~N New World", "", std::nullopt, false, true, false},
-            {"~A America", "", std::nullopt, false, true, false},
-            {"~C Customize", "", std::nullopt, false, true, false},
-            {"~L Load Game", "", std::nullopt, false, true, false},
-            {"~H Hall of Fame", "", std::nullopt, false, true, false},
+            makeOpt("~N New World"),
+            makeOpt("~A America"),
+            makeOpt("~C Customize"),
+            makeOpt("~L Load Game"),
+            makeOpt("~H Hall of Fame"),
         };
         _mainDialog = _dialogManager->createDialog(spec);
     }
@@ -160,7 +165,7 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
     return ScreenResult::Continue;
 }
 
-ScreenResult MainMenuScreen::update(float deltaTime) {
+ScreenResult MainMenuScreen::update(float /*deltaTime*/) {
     return ScreenResult::Continue;
 }
 

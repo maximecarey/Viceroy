@@ -20,15 +20,22 @@ namespace Viceroy {
 
 namespace {
 
+DialogSpec::Option makeSimpleOption(const char* text, bool isInput = false) {
+    DialogSpec::Option opt;
+    opt.text = text;
+    opt.isInputField = isInput;
+    return opt;
+}
+
 DialogSpec makeDifficultyFallbackSpec() {
     DialogSpec spec;
     spec.name = "DIFFICULTY";
     spec.options = {
-        {"~D Discoverer"},
-        {"~E Explorer"},
-        {"~C Conquistador"},
-        {"~G Governor"},
-        {"~V Viceroy"},
+        makeSimpleOption("~D Discoverer"),
+        makeSimpleOption("~E Explorer"),
+        makeSimpleOption("~C Conquistador"),
+        makeSimpleOption("~G Governor"),
+        makeSimpleOption("~V Viceroy"),
     };
     spec.defaultOption = 1;
     return spec;
@@ -38,10 +45,10 @@ DialogSpec makeNationFallbackSpec() {
     DialogSpec spec;
     spec.name = "PICKNATION";
     spec.options = {
-        {"~E English"},
-        {"~F French"},
-        {"~S Spanish"},
-        {"~D Dutch"},
+        makeSimpleOption("~E English"),
+        makeSimpleOption("~F French"),
+        makeSimpleOption("~S Spanish"),
+        makeSimpleOption("~D Dutch"),
     };
     spec.defaultOption = 1;
     return spec;
@@ -52,7 +59,7 @@ DialogSpec makeLeaderNameFallbackSpec() {
     spec.name = "LEADERNAME";
     spec.label = "Leader Name";
     spec.options = {
-        {"______", "", std::nullopt, false, true, true},
+        makeSimpleOption("______", true),
     };
     spec.defaultOption = 1;
     return spec;
@@ -79,6 +86,9 @@ void DifficultySubScreen::onEnter() {
 }
 
 SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event) {
+    if (!_dialog) {
+        return SubScreenResult::Continue;
+    }
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         const SDL_Point clickPoint = { event.button.x, event.button.y };
         for (int i = 0; i < 5; i++) {
@@ -113,14 +123,19 @@ SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event
         case SDLK_UP:
         case SDLK_LEFT:
             _dialog->selectPrevious();
+            _selectedDifficulty = static_cast<Colonize::Difficulty>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 4));
             break;
         case SDLK_DOWN:
         case SDLK_RIGHT:
             _dialog->selectNext();
+            _selectedDifficulty = static_cast<Colonize::Difficulty>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 4));
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            _selectedDifficulty = static_cast<Colonize::Difficulty>(_dialog->getSelectedIndex());
+            _selectedDifficulty = static_cast<Colonize::Difficulty>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 4));
             return SubScreenResult::Complete;
         case SDLK_ESCAPE:
             return SubScreenResult::Cancel;
@@ -145,7 +160,7 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
     if (!_dialog || !getLabelManager()) return;
     
     // Draw title text
-    const SDL_Color textColor = getColor(68);
+    const SDL_Color textColor = getColor(PaletteIndex::TextGreen);
     const std::string &choose = getLabelManager()->getLabel("MISC", 162);
     drawTextVirtual(choose, 42, 16, textColor, Viceroy::FontType::Normal, TextAlign::Left);
     const std::string &difficultyLevel = getLabelManager()->getLabel("MISC", 163);
@@ -160,7 +175,7 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
     
     if (selectedIndex >= 0 && selectedIndex < 5) {
         const SDL_Rect& orig = difficultyRects[selectedIndex];
-        const SDL_Color color = rectangleColors[selectedIndex];
+        const SDL_Color color = getColor(difficultyColorIndices[selectedIndex]);
         std::string difficultyName = options[selectedIndex].text + ":";
         std::transform(difficultyName.begin(), difficultyName.end(), difficultyName.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
@@ -168,11 +183,11 @@ void DifficultySubScreen::render(SDL_Renderer* renderer) {
         
         drawStrokedRect(orig, color, 1, true);
         drawTextVirtual(difficultyName, orig.x + 33, orig.y + 40,
-            getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+            getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
         drawTextVirtual(difficultyName, orig.x + 32, orig.y + 40,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
         drawTextVirtual(description, orig.x + 33, orig.y + 48,
-            getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+            getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
         drawTextVirtual(description, orig.x + 32, orig.y + 48,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
     }
@@ -195,6 +210,9 @@ void NationSubScreen::onEnter() {
 }
 
 SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
+    if (!_dialog) {
+        return SubScreenResult::Continue;
+    }
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         const SDL_Point clickPoint = { event.button.x, event.button.y };
         for (int i = 0; i < 4; i++) {
@@ -231,14 +249,19 @@ SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
         case SDLK_UP:
         case SDLK_LEFT:
             _dialog->selectPrevious();
+            _selectedNation = static_cast<Colonize::Nation>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 3));
             break;
         case SDLK_DOWN:
         case SDLK_RIGHT:
             _dialog->selectNext();
+            _selectedNation = static_cast<Colonize::Nation>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 3));
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            _selectedNation = static_cast<Colonize::Nation>(_dialog->getSelectedIndex());
+            _selectedNation = static_cast<Colonize::Nation>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 3));
             return SubScreenResult::Complete;
         case SDLK_ESCAPE:
             return SubScreenResult::Cancel;
@@ -268,24 +291,28 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
     const auto &options = _dialog->getOptions();
     if (selectedIndex >= 0 && selectedIndex < 4) {
         const SDL_Rect& orig = nationRects[selectedIndex];
-        const SDL_Color color = nationRectsColors[selectedIndex];
+        uint8_t colorIdx = nationColorIndices[selectedIndex];
+        if (getGameData() && static_cast<size_t>(selectedIndex) < getGameData()->getCountries().size()) {
+            colorIdx = static_cast<uint8_t>(getGameData()->getCountries()[selectedIndex].colorIndex);
+        }
+        const SDL_Color color = getColor(colorIdx);
         
         drawStrokedRect(orig, color, 1, true);
 
         std::string nationName = options[selectedIndex].text + ":";
         const std::string &power = getLabelManager()->getLabel("MISC", 173 + selectedIndex);
         drawTextVirtual(nationName, orig.x + 45, orig.y + 2,
-            getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+            getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
         drawTextVirtual(nationName, orig.x + 44, orig.y + 2,
             color, Viceroy::FontType::Tiny, TextAlign::Center);
     
         drawTextVirtual(power, orig.x + 44, orig.y + 75,
-            getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+            getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
         drawTextVirtual(power, orig.x + 44, orig.y + 75,
             color, Viceroy::FontType::Tiny, TextAlign::Center);         
     }
 
-    const SDL_Color textColor = getColor(68);
+    const SDL_Color textColor = getColor(PaletteIndex::TextGreen);
 
     const std::string &clickHere = "(" + getLabelManager()->getLabel("MISC", 161) + ")";
     drawTextVirtual(clickHere, 8, 181, textColor, Viceroy::FontType::Tiny, TextAlign::Left);
@@ -301,7 +328,15 @@ void NationSubScreen::render(SDL_Renderer* renderer) {
 // LeaderNameSubScreen
 // ============================================================================
 
-const char* LeaderNameSubScreen::getDefaultLeaderName(Colonize::Nation nation) {
+const char* LeaderNameSubScreen::getDefaultLeaderName(Colonize::Nation nation,
+                                                      const Colonize::GameData* gameData) {
+    const int idx = static_cast<int>(nation);
+    if (gameData && idx >= 0 && idx < static_cast<int>(gameData->getLeaders().size())) {
+        const auto& name = gameData->getLeaders()[idx].name;
+        if (!name.empty()) {
+            return name.c_str();
+        }
+    }
     switch (nation) {
         case Colonize::Nation::English: return "Walter Raleigh";
         case Colonize::Nation::French: return "Jacques Cartier";
@@ -319,7 +354,7 @@ void LeaderNameSubScreen::onEnter() {
         }
         if (_dialog) {
             // Pre-fill with default leader name for the selected nation
-            _leaderName = getDefaultLeaderName(_nation);
+            _leaderName = getDefaultLeaderName(_nation, getGameData().get());
             _dialog->setInputText(_leaderName);
         }
     }
@@ -354,7 +389,7 @@ SubScreenResult LeaderNameSubScreen::handleSubScreenEvent(const SDL_Event& event
         case SDLK_KP_ENTER:
             _leaderName = _dialog->getInputText();
             if (_leaderName.empty()) {
-                _leaderName = getDefaultLeaderName(_nation);
+                _leaderName = getDefaultLeaderName(_nation, getGameData().get());
             }
             return SubScreenResult::Complete;
         case SDLK_ESCAPE:
@@ -373,12 +408,10 @@ void LeaderNameSubScreen::render(SDL_Renderer* renderer) {
 }
 
 // ============================================================================
-// CustomizeSubScreen (stub)
+// CustomizeSubScreen
 // ============================================================================
 
 void CustomizeSubScreen::onEnter() {
-    // TODO: Create custom UI for map generation parameters
-    // For now, just use default params
     _params = MapGenParams{};
 }
 
@@ -502,7 +535,7 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
     setRenderer(renderer);
     if (!getLabelManager()) return;
     // Background picture (CUSTOMIZ.PIK) contains all graphics
-    const SDL_Color textColor = getColor(68);
+    const SDL_Color textColor = getColor(PaletteIndex::TextGreen);
     const std::string &customizeWorld = getLabelManager()->getLabel("MISC", 160);
     drawTextVirtual(customizeWorld, 160, 4, textColor, Viceroy::FontType::Normal, TextAlign::Center);
 
@@ -531,8 +564,8 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
         for(int j = 0; j < 3; j++) {
             if (j != selectedValue) continue; // Only draw rectangle around selected value for each option
             const SDL_Color color = (i == _selectedOption)
-                ? getColor(80)
-                : getColor(68);
+                ? getColor(PaletteIndex::GoldEmphasis)
+                : getColor(PaletteIndex::TextGreen);
 
             SDL_Rect orig = {columnsX[i], rowsY[j], 72, 48};
             drawStrokedRect(orig, color, 1, true);
@@ -541,11 +574,11 @@ void CustomizeSubScreen::render(SDL_Renderer* renderer) {
             auto optionValueName = getLabelManager()->getLabel("MISC", 148 + i * 3 + j); // Get label for each option value
 
             drawTextVirtual(optionName, columnsX[i] + 37, rowsY[j] + 18,
-                getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+                getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
             drawTextVirtual(optionName, columnsX[i] + 36, rowsY[j] + 18,
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
             drawTextVirtual(optionValueName, columnsX[i] + 37, rowsY[j] + 26,
-                getColor(0), Viceroy::FontType::Tiny, TextAlign::Center);
+                getColor(PaletteIndex::Black), Viceroy::FontType::Tiny, TextAlign::Center);
             drawTextVirtual(optionValueName, columnsX[i] + 36, rowsY[j] + 26,
                 color, Viceroy::FontType::Tiny, TextAlign::Center);
         }

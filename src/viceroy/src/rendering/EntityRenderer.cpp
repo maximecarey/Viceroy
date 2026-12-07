@@ -146,7 +146,7 @@ SDL_Color EntityRenderer::getUnitNationColor(const Colonize::UnitData& unit,
         (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
         (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
     if (isForeignPrivateer) {
-        return SDL_Color{32, 32, 32, 255};
+        return getPaletteColor(palette, PaletteIndex::PrivateerDark, SDL_Color{36, 36, 36, 255});
     }
 
     if (unit.owner < 4) {
@@ -196,7 +196,7 @@ SDL_Color EntityRenderer::getUnitNationDarkColor(const Colonize::UnitData& unit,
         (unit.type == static_cast<uint8_t>(Colonize::UnitType::Privateer)) &&
         (humanNation < 0 || unit.owner != static_cast<uint8_t>(humanNation));
     if (isForeignPrivateer) {
-        return SDL_Color{0, 0, 0, 255};
+        return getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
     }
 
     if (unit.owner < 4) {
@@ -609,12 +609,14 @@ uint8_t resolveEuroColorIndex(int nationIdx, const Colonize::GameData* gameData)
 
 SDL_Color defaultEuroFallbackColor(int nationIdx) {
     static const SDL_Color defaultEuroColors[4] = {
-        {224, 32, 32, 255}, {32, 64, 224, 255}, {240, 216, 40, 255}, {232, 120, 24, 255}
+        {255, 0, 0, 255}, {85, 85, 255, 255}, {255, 255, 85, 255}, {255, 113, 0, 255}
     };
     return defaultEuroColors[nationIdx & 0x03];
 }
 
-uint8_t resolveTribeColorIndex(int tribeIdx, const Colonize::GameData* gameData) {
+} // namespace
+
+uint8_t EntityRenderer::resolveTribeColorIndex(int tribeIdx, const Colonize::GameData* gameData) {
     static const uint8_t defaultTribeIndices[8] = {
         PaletteIndex::TribeInca,
         PaletteIndex::TribeAztec,
@@ -631,8 +633,6 @@ uint8_t resolveTribeColorIndex(int tribeIdx, const Colonize::GameData* gameData)
     }
     return defaultTribeIndices[idx];
 }
-
-} // namespace
 
 int EntityRenderer::getIndianVillageSpriteIndex(uint8_t nation) {
     const int normalized = (nation >= 4) ? (nation - 4) : nation;

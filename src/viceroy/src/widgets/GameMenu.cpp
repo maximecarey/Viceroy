@@ -45,84 +45,102 @@ std::vector<char> extractHotkeys(const Colonize::FormattedText& text) {
     return hotkeys;
 }
 
-ActionId actionForPath(const std::string& section, const std::string& item) {
-    static const std::unordered_map<std::string, ActionId> actions = {
-        {"GAME/Game Options", ActionId::OpenGameOptionsDialog},
-        {"GAME/Colony Report Options", ActionId::OpenColonyReportOptionsDialog},
-        {"GAME/Sound Options", ActionId::OpenSoundOptionsDialog},
-        {"GAME/Pick Music", ActionId::OpenPickMusicDialog},
-        {"GAME/Save Game", ActionId::OpenSaveGameDialog},
-        {"GAME/Load Game", ActionId::OpenLoadGameDialog},
-        {"GAME/DECLARE INDEPENDENCE", ActionId::DeclareIndependence},
-        {"GAME/Retire", ActionId::OpenRetireDialog},
-        {"GAME/Exit to DOS", ActionId::OpenExitToDosDialog},
-        {"VIEW/Move Pieces", ActionId::FocusNextMovableUnit},
-        {"VIEW/View Pieces", ActionId::ViewPieces},
-        {"VIEW/European Status", ActionId::OpenEuropeScreen},
-        {"VIEW/Find Colony", ActionId::OpenFindColonyDialog},
-        {"VIEW/Zoom In   Z", ActionId::ZoomIn},
-        {"VIEW/Zoom Out   X", ActionId::ZoomOut},
-        {"VIEW/Zoom Level 120 x 96", ActionId::SetZoom120x96},
-        {"VIEW/Zoom Level 60 x 48", ActionId::SetZoom60x48},
-        {"VIEW/Zoom Level 30 x 24", ActionId::SetZoom30x24},
-        {"VIEW/Zoom Level 15 x 12", ActionId::SetZoom15x12},
-        {"VIEW/Show Hidden Terrain", ActionId::ToggleHiddenTerrain},
-        {"VIEW/Center View", ActionId::CenterView},
-        {"ORDERS/Activate unit", ActionId::ActivateUnitAtSelection},
-        {"ORDERS/Wait for next unit", ActionId::WaitForNextUnit},
-        {"ORDERS/Fortify", ActionId::FortifyActiveUnit},
-        {"ORDERS/Sentry", ActionId::SentryActiveUnit},
-        {"ORDERS/Build Colony", ActionId::OpenBuildColonyDialog},
-        {"ORDERS/Join Colony (B)", ActionId::JoinColony},
-        {"ORDERS/Clear Forest (P)", ActionId::ClearForest},
-        {"ORDERS/Plow Fields  (P)", ActionId::PlowFields},
-        {"ORDERS/Build Road", ActionId::BuildRoad},
-        {"ORDERS/Load Cargo", ActionId::LoadCargo},
-        {"ORDERS/Unload Cargo", ActionId::UnloadCargo},
-        {"ORDERS/Pillage", ActionId::Pillage},
-        {"ORDERS/Go to Port", ActionId::OpenSailToPortDialog},
-        {"ORDERS/Go to Place", ActionId::OpenTravelPlaceDialog},
-        {"ORDERS/Begin Trade Route", ActionId::BeginTradeRoute},
-        {"ORDERS/Return to Europe", ActionId::ReturnToEurope},
-        {"ORDERS/No Orders (space bar)", ActionId::NoOrders},
-        {"ORDERS/Dump Cargo Overboard", ActionId::DumpCargoOverboard},
-        {"ORDERS/Disband Unit (shift-D)", ActionId::OpenSureDisbandDialog},
-        {"REPORTS/F1 Terrain Information", ActionId::OpenTerrainInfoScreen},
-        {"REPORTS/F2 Religious Adviser", ActionId::OpenReligiousAdviserScreen},
-        {"REPORTS/F3 Continental Congress", ActionId::OpenCongressScreen},
-        {"REPORTS/F4 Labor Adviser", ActionId::OpenLaborAdviserScreen},
-        {"REPORTS/F5 Economic Adviser", ActionId::OpenEconomicAdviserScreen},
-        {"REPORTS/F6 Colony Adviser", ActionId::OpenColonyAdviserScreen},
-        {"REPORTS/F7 Naval Adviser", ActionId::OpenNavalAdviserScreen},
-        {"REPORTS/F8 Foreign Affairs Advisor", ActionId::OpenForeignAffairsScreen},
-        {"REPORTS/F9 Indian Adviser", ActionId::OpenIndianAdviserScreen},
-        {"REPORTS/F10 Colonization Score", ActionId::OpenScoreScreen},
-        {"TRADE/Edit Trade Route", ActionId::OpenTradeSelectDialog},
-        {"TRADE/Create Trade Route", ActionId::OpenTradeStartDialog},
-        {"TRADE/Delete Trade Route", ActionId::OpenTradeDeleteDialog},
-        {"CUP/F01 Create Unit", ActionId::CheatCreateUnit},
-        {"CUP/F02 Debug Info Flags", ActionId::CheatDebugInfoFlags},
-        {"CUP/F04 Reveal Map", ActionId::CheatRevealMap},
-        {"CUP/F05 Set Human Player", ActionId::CheatSetHumanPlayer},
-        {"CUP/F06 Kill Indians", ActionId::CheatKillIndians},
-        {"CUP/F07 Advance Revolution Status", ActionId::CheatAdvanceRevolutionStatus},
-        {"CUP/Sound Test", ActionId::CheatSoundTest},
-        {"CUP/Memory Check", ActionId::CheatMemoryCheck},
-        {"CUP/F08 Show Strategy", ActionId::CheatShowStrategy},
-        {"CUP/F09 Show Colony Sites", ActionId::CheatShowColonySites},
-        {"CUP/F010 Test Routine", ActionId::CheatTestRoutine},
-        {"PEDIA/Cargo Types", ActionId::OpenCargoPediaScreen},
-        {"PEDIA/Unit Types", ActionId::OpenUnitPediaScreen},
-        {"PEDIA/Terrain Types", ActionId::OpenTerrainPediaScreen},
-        {"PEDIA/Colonist Skills", ActionId::OpenSkillPediaScreen},
-        {"PEDIA/Colony Buildings", ActionId::OpenBuildingPediaScreen},
-        {"PEDIA/Founding Fathers", ActionId::OpenFatherPediaScreen},
-        {"PEDIA/Miscellaneous", ActionId::OpenMiscPediaScreen},
-        {"PEDIA/Complete", ActionId::OpenCompletePediaScreen},
+ActionId actionForEntry(const std::string& section, size_t itemIndex) {
+    static const std::unordered_map<std::string, std::vector<ActionId>> actionsBySection = {
+        {"GAME", {
+            ActionId::OpenGameOptionsDialog,
+            ActionId::OpenColonyReportOptionsDialog,
+            ActionId::OpenSoundOptionsDialog,
+            ActionId::OpenPickMusicDialog,
+            ActionId::OpenSaveGameDialog,
+            ActionId::OpenLoadGameDialog,
+            ActionId::DeclareIndependence,
+            ActionId::OpenRetireDialog,
+            ActionId::OpenExitToDosDialog,
+        }},
+        {"VIEW", {
+            ActionId::FocusNextMovableUnit,
+            ActionId::ViewPieces,
+            ActionId::OpenEuropeScreen,
+            ActionId::OpenFindColonyDialog,
+            ActionId::ZoomIn,
+            ActionId::ZoomOut,
+            ActionId::SetZoom120x96,
+            ActionId::SetZoom60x48,
+            ActionId::SetZoom30x24,
+            ActionId::SetZoom15x12,
+            ActionId::ToggleHiddenTerrain,
+            ActionId::CenterView,
+        }},
+        {"ORDERS", {
+            ActionId::ActivateUnitAtSelection,
+            ActionId::WaitForNextUnit,
+            ActionId::FortifyActiveUnit,
+            ActionId::FortifyActiveUnit,
+            ActionId::SentryActiveUnit,
+            ActionId::OpenBuildColonyDialog,
+            ActionId::JoinColony,
+            ActionId::ClearForest,
+            ActionId::PlowFields,
+            ActionId::BuildRoad,
+            ActionId::LoadCargo,
+            ActionId::UnloadCargo,
+            ActionId::Pillage,
+            ActionId::OpenSailToPortDialog,
+            ActionId::OpenTravelPlaceDialog,
+            ActionId::BeginTradeRoute,
+            ActionId::ReturnToEurope,
+            ActionId::NoOrders,
+            ActionId::DumpCargoOverboard,
+            ActionId::OpenSureDisbandDialog,
+        }},
+        {"REPORTS", {
+            ActionId::OpenTerrainInfoScreen,
+            ActionId::OpenReligiousAdviserScreen,
+            ActionId::OpenCongressScreen,
+            ActionId::OpenLaborAdviserScreen,
+            ActionId::OpenEconomicAdviserScreen,
+            ActionId::OpenColonyAdviserScreen,
+            ActionId::OpenNavalAdviserScreen,
+            ActionId::OpenForeignAffairsScreen,
+            ActionId::OpenIndianAdviserScreen,
+            ActionId::OpenScoreScreen,
+        }},
+        {"TRADE", {
+            ActionId::OpenTradeSelectDialog,
+            ActionId::OpenTradeStartDialog,
+            ActionId::OpenTradeDeleteDialog,
+        }},
+        {"CUP", {
+            ActionId::CheatCreateUnit,
+            ActionId::CheatDebugInfoFlags,
+            ActionId::CheatRevealMap,
+            ActionId::CheatSetHumanPlayer,
+            ActionId::CheatKillIndians,
+            ActionId::CheatAdvanceRevolutionStatus,
+            ActionId::CheatSoundTest,
+            ActionId::CheatMemoryCheck,
+            ActionId::CheatShowStrategy,
+            ActionId::CheatShowColonySites,
+            ActionId::CheatTestRoutine,
+        }},
+        {"PEDIA", {
+            ActionId::OpenCargoPediaScreen,
+            ActionId::OpenUnitPediaScreen,
+            ActionId::OpenTerrainPediaScreen,
+            ActionId::OpenSkillPediaScreen,
+            ActionId::OpenBuildingPediaScreen,
+            ActionId::OpenFatherPediaScreen,
+            ActionId::OpenMiscPediaScreen,
+            ActionId::OpenCompletePediaScreen,
+        }},
     };
 
-    auto it = actions.find(section + "/" + item);
-    return it == actions.end() ? ActionId::None : it->second;
+    auto it = actionsBySection.find(section);
+    if (it == actionsBySection.end() || itemIndex >= it->second.size()) {
+        return ActionId::None;
+    }
+    return it->second[itemIndex];
 }
 
 } // namespace
@@ -146,6 +164,7 @@ void GameMenu::initialize(const Colonize::TextFile& menuText) {
         section.label = section.formattedLabel.getPlainText();
         section.hotkeys = extractHotkeys(section.formattedLabel);
 
+        size_t optionOrdinal = 0;
         for (const auto& option : entry.options) {
             if (option.indentLevel != 1) {
                 continue;
@@ -155,7 +174,7 @@ void GameMenu::initialize(const Colonize::TextFile& menuText) {
             item.formattedLabel = sanitizeFormattedText(option.text);
             item.label = item.formattedLabel.getPlainText();
             item.hotkeys = extractHotkeys(item.formattedLabel);
-            item.action = actionForPath(entry.name, item.label);
+            item.action = actionForEntry(entry.name, optionOrdinal++);
             item.enabled = item.action != ActionId::None;
             section.items.push_back(std::move(item));
         }
@@ -461,7 +480,9 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_MOUSEMOTION && isOpen()) {
         const int sectionIndex = findSectionAtPoint(event.motion.x, event.motion.y);
         if (sectionIndex >= 0) {
-            openSection(sectionIndex);
+            if (sectionIndex != _openSectionIndex) {
+                openSection(sectionIndex);
+            }
             result.consumed = true;
             return result;
         }
@@ -482,6 +503,10 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
 
     const SDL_Keycode key = event.key.keysym.sym;
     if (key >= SDLK_a && key <= SDLK_z) {
+        const bool hasAlt = (event.key.keysym.mod & KMOD_ALT) != 0;
+        if (!isOpen() && !hasAlt) {
+            return result;
+        }
         auto action = handleHotkey(static_cast<char>(key));
         result.consumed = action.has_value() || isOpen();
         result.action = action;

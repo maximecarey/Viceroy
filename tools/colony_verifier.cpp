@@ -20,8 +20,15 @@
 #include "colonize/GameData.h"
 #include "rendering/DialogRenderer.h"
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../src/viewer/src/stb_image_write.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace fs = std::filesystem;
 
@@ -106,7 +113,7 @@ static std::vector<ColonyInfo> getHumanColonies(int saveIndex, const std::string
     return result;
 }
 
-static bool renderColony(int saveIndex, int colonyIndex, const std::string& assetsDir, const std::string& outPng, int layoutOverride = -1, int warehouseOverride = -1, int numbersOverride = -1, int clearTileIdx = -1, int moveColonistToCarpenter = -1, int barrierDialogCitizen = -1, int removeColonistToMapIdx = -1) {
+static bool renderColony(int saveIndex, int colonyIndex, const std::string& assetsDir, const std::string& outPng, int layoutOverride = -1, int /*warehouseOverride*/ = -1, int numbersOverride = -1, int clearTileIdx = -1, int moveColonistToCarpenter = -1, int barrierDialogCitizen = -1, int removeColonistToMapIdx = -1) {
     char filename[64];
     std::snprintf(filename, sizeof(filename), "COLONY%02d.SAV", saveIndex);
     fs::path savePath = fs::path(assetsDir) / filename;

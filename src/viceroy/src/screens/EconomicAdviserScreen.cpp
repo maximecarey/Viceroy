@@ -1,5 +1,6 @@
 #include "screens/EconomicAdviserScreen.h"
 #include "managers/AssetManager.h"
+#include "models/Colony.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -35,54 +36,58 @@ int EconomicAdviserScreen::calculateTotalBuildingUpkeep() const {
       continue;
 
     // Custom House upkeep = 15
-    if (col.buildings.customHouse > 0)
+    if (Colony::getBuildingTier(col.buildings.customHouse) > 0)
       totalUpkeep += 15;
     // Fort = 10, Fortress = 15
-    if (col.buildings.stockade == 3)
+    const int stockadeTier = Colony::getBuildingTier(col.buildings.stockade);
+    if (stockadeTier >= 3)
       totalUpkeep += 15;
-    else if (col.buildings.stockade == 2)
+    else if (stockadeTier == 2)
       totalUpkeep += 10;
     // Magazine = 10, Arsenal = 15
-    if (col.buildings.armory == 3)
+    const int armoryTier = Colony::getBuildingTier(col.buildings.armory);
+    if (armoryTier >= 3)
       totalUpkeep += 15;
-    else if (col.buildings.armory == 2)
+    else if (armoryTier == 2)
       totalUpkeep += 10;
     // Drydock = 10, Shipyard = 15
-    if (col.buildings.docks == 3)
+    const int docksTier = Colony::getBuildingTier(col.buildings.docks);
+    if (docksTier >= 3)
       totalUpkeep += 15;
-    else if (col.buildings.docks == 2)
+    else if (docksTier == 2)
       totalUpkeep += 10;
     // Capitol = 20
-    if (col.buildings.capitol > 0)
+    if (Colony::getBuildingTier(col.buildings.capitol) > 0)
       totalUpkeep += 20;
     // College = 10, University = 15
-    if (col.buildings.schoolhouse == 3)
+    const int schoolTier = Colony::getBuildingTier(col.buildings.schoolhouse);
+    if (schoolTier >= 3)
       totalUpkeep += 15;
-    else if (col.buildings.schoolhouse == 2)
+    else if (schoolTier == 2)
       totalUpkeep += 10;
     // Newspaper = 10
-    if (col.buildings.printingPress == 2)
+    if (Colony::getBuildingTier(col.buildings.printingPress) >= 2)
       totalUpkeep += 10;
     // Textile Mill = 15
-    if (col.buildings.weaversHouse == 3)
+    if (Colony::getBuildingTier(col.buildings.weaversHouse) >= 3)
       totalUpkeep += 15;
     // Cigar Factory = 15
-    if (col.buildings.tobacconistsHouse == 3)
+    if (Colony::getBuildingTier(col.buildings.tobacconistsHouse) >= 3)
       totalUpkeep += 15;
     // Rum Factory = 15
-    if (col.buildings.rumDistillersHouse == 3)
+    if (Colony::getBuildingTier(col.buildings.rumDistillersHouse) >= 3)
       totalUpkeep += 15;
     // Fur Factory = 15
-    if (col.buildings.furTradersHouse == 3)
+    if (Colony::getBuildingTier(col.buildings.furTradersHouse) >= 3)
       totalUpkeep += 15;
     // Lumber Mill = 10
-    if (col.buildings.carpentersShop == 2)
+    if (Colony::getBuildingTier(col.buildings.carpentersShop) >= 2)
       totalUpkeep += 10;
     // Cathedral = 15
-    if (col.buildings.church == 2)
+    if (Colony::getBuildingTier(col.buildings.church) >= 2)
       totalUpkeep += 15;
     // Iron Works = 15
-    if (col.buildings.blacksmithsHouse == 3)
+    if (Colony::getBuildingTier(col.buildings.blacksmithsHouse) >= 3)
       totalUpkeep += 15;
   }
   return totalUpkeep;
@@ -156,7 +161,7 @@ void EconomicAdviserScreen::render(SDL_Renderer *renderer) {
     // ====================================================================
     // Page 1: European Trade (matching DOS Screenshot 3)
     // ====================================================================
-    drawTextVirtual("European Trade", 160, 17, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(206, "European Trade"), 160, 17, brightYellow, FontType::Tiny,
                     TextAlign::Center);
 
     // Dark red grid lines
@@ -182,13 +187,13 @@ void EconomicAdviserScreen::render(SDL_Renderer *renderer) {
     }
 
     // Column headers
-    drawTextVirtual("Tons", 88, tableTop + 2, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(58, "Tons"), 88, tableTop + 2, brightYellow, FontType::Tiny,
                     TextAlign::Center);
-    drawTextVirtual("Gold", 139, tableTop + 2, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(59, "Gold"), 139, tableTop + 2, brightYellow, FontType::Tiny,
                     TextAlign::Center);
-    drawTextVirtual("Bid Price", 197, tableTop + 2, brightYellow,
+    drawTextVirtual(getLabel(203, "Bid Price"), 197, tableTop + 2, brightYellow,
                     FontType::Tiny, TextAlign::Center);
-    drawTextVirtual("Ask Price", 262, tableTop + 2, brightYellow,
+    drawTextVirtual(getLabel(204, "Ask Price"), 262, tableTop + 2, brightYellow,
                     FontType::Tiny, TextAlign::Center);
 
     static const char *kDefaultCargoNames[16] = {
@@ -240,7 +245,7 @@ void EconomicAdviserScreen::render(SDL_Renderer *renderer) {
     // ====================================================================
     // Page 2: Cargo in Port (matching DOS Screenshot 4)
     // ====================================================================
-    drawTextVirtual("Cargo in Port", 160, 17, brightYellow, FontType::Tiny,
+    drawTextVirtual(getLabel(207, "Cargo in Port"), 160, 17, brightYellow, FontType::Tiny,
                     TextAlign::Center);
 
     int tableTop = 26;
@@ -300,7 +305,7 @@ void EconomicAdviserScreen::render(SDL_Renderer *renderer) {
   // Authentic OK Button at bottom right (Screenshot 3 & 4)
   SDL_Rect okRect = {286, 184, 30, 14};
   drawStrokedRect(okRect, darkRed, 1, true);
-  drawTextVirtual("OK", 301, 188, brightYellow, FontType::Tiny,
+  drawTextVirtual(getLabel(46, "OK"), 301, 188, brightYellow, FontType::Tiny,
                   TextAlign::Center);
 }
 

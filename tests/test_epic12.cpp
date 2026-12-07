@@ -635,7 +635,7 @@ void test_pillage_and_join_colony() {
     assert(Colony::canAddUnitToColony(*colPtr, sIdx, *state));
     assert(Colony::addUnitToColony(*colPtr, *state, sIdx) >= 0);
     assert(colPtr->population == 2);
-    assert(state->getUnit(sIdx)->type == 0xFF);
+    assert(state->getUnit(sIdx) == nullptr && state->getUnits().empty());
     std::cout << "  PASS test_pillage_and_join_colony\n";
 }
 
@@ -780,6 +780,17 @@ void test_code_review_regressions() {
         HallOfFame loaded;
         assert(loaded.loadFromFile(truncPath));
         assert(loaded.getValidEntries().size() == 2 && "Truncated HOF must keep unread slots invalid");
+
+        // Partial trailing record (non-multiple of HallOfFameEntry) must fail and preserve prior entries
+        {
+            std::ofstream out(truncPath, std::ios::binary | std::ios::trunc);
+            assert(out.is_open());
+            auto valid = hof.getValidEntries();
+            out.write(reinterpret_cast<const char*>(valid.data()),
+                      static_cast<std::streamsize>(sizeof(HallOfFameEntry) + 17));
+        }
+        assert(!loaded.loadFromFile(truncPath));
+        assert(loaded.getValidEntries().size() == 2);
         std::filesystem::remove(truncPath);
     }
 

@@ -19,7 +19,7 @@ Scaling factors are currently computed independently in multiple subsystems by d
 ### 1.2 Discrete Overworld Map Zoom
 `MapCameraController` and `MapViewportWidget` currently implement 4 discrete integer zoom steps (`GameState::getZoomLevel()`, clamped `0..3`):
 - Native tile size formula: `16 >> zoomLevel` (`16px` at level `0`, `8px` at `1`, `4px` at `2`, `2px` at `3`).
-- `MapViewportWidget::render` blits the pre-baked `928x1152` master terrain texture (`58x72` tiles @ `16x16`) into fixed virtual bounds `240x193` (`15x12`, `30x24`, `60x48`, `120x96` tiles), then overlays colony labels, unit sprites, and selection cursor scaled by `scaleX`/`scaleY`.
+- `MapViewportWidget::render` blits the pre-baked master terrain texture (e.g., `928x1152` for classic `58x72` maps, dynamically sized from `GameState::getMapWidth() * 16 x GameState::getMapHeight() * 16`) into fixed virtual bounds `240x193` (`15x12`, `30x24`, `60x48`, `120x96` tiles), then overlays colony labels, unit sprites, and selection cursor scaled by `scaleX`/`scaleY`.
 - `MapViewportWidget::handleMouseWheel` steps discretely by `±1` zoom level per wheel tick, matching the `View` menu (`Zoom In`, `Zoom Out`, and the 4 named zoom levels in [GameMenu.cpp](../src/viceroy/src/widgets/GameMenu.cpp)).
 
 ### 1.3 Completed Groundwork (`SidePanelWidget` & `MiniMapWidget`)
@@ -75,10 +75,10 @@ Introduce a single centralized display/scaling authority owned by `ScreenManager
 ### 4.1 Configurable Presentation Mode
 Add a persistent display option letting players choose between two presentation modes for **all screens invoked from inside an active game session** (`GameScreen`):
 - **Scope of Sub-Screens:**
-  - Management screens: `ColonyScreen`, `EuropeScreen`
-  - Reference & scoring screens: `ColonizopediaScreen`, `ScoreScreen`
+  - Management & logistics screens: `ColonyScreen`, `EuropeScreen`, `EditTradeRouteScreen`
+  - Reference, royal & endgame screens: `ColonizopediaScreen`, `ScoreScreen`, `RankScreen`, `HallOfFameScreen`, `KingAudienceScreen`
   - All Adviser screens (`F1`–`F9`): `TerrainInfoScreen`, `ReligiousAdviserScreen`, `CongressScreen`, `LaborAdviserScreen`, `EconomicAdviserScreen`, `ColonyAdviserScreen`, `NavalAdviserScreen`, `ForeignAffairsScreen`, `IndianAdviserScreen`
-- *(Standalone top-level flow screens—`OpeningCinematicScreen`, `MainMenuScreen`, `NewGameScreen`, `LoadGameScreen`—remain full-window framed.)*
+- *(Standalone top-level flow, ceremony, and overlay screens—`OpeningCinematicScreen`, `MainMenuScreen`, `NewGameScreen`, `LoadGameScreen`, `WoodcutScreen`, `DeclarationSignatureScreen`, `ClosingCelebrationScreen`—remain full-window framed.)*
 
 ### 4.2 Mode Behavior
 1. **Fullscreen Mode (Classic Aspect-Corrected):**

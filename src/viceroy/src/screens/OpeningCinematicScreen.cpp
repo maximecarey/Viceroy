@@ -141,6 +141,10 @@ void OpeningCinematicScreen::onExit() {
 }
 
 ScreenResult OpeningCinematicScreen::handleEvent(const SDL_Event& event) {
+    if (_isFinished) {
+        return ScreenResult::Continue;
+    }
+
     if (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN) {
         // Ignore input during initial 0.5s grace period so terminal launch keystrokes don't immediately skip
         if (_elapsedTotalTime < 0.5f) {
@@ -151,7 +155,8 @@ ScreenResult OpeningCinematicScreen::handleEvent(const SDL_Event& event) {
         
         _isFinished = true;
         if (_onFinished) {
-            _onFinished();
+            auto cb = std::move(_onFinished);
+            cb();
         }
         return ScreenResult::PopScreen;
     }
@@ -266,7 +271,8 @@ ScreenResult OpeningCinematicScreen::update(float deltaTime) {
         if (_currentTimelineFrame >= kMaxTimelineFrames) {
             _isFinished = true;
             if (_onFinished) {
-                _onFinished();
+                auto cb = std::move(_onFinished);
+                cb();
             }
             return ScreenResult::PopScreen;
         }
@@ -290,7 +296,8 @@ void OpeningCinematicScreen::render(SDL_Renderer* renderer) {
     float scaleY = static_cast<float>(viewRect.h) / 200.0f;
     
     // Clear letterbox borders to black
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = getColor(PaletteIndex::Black);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
     
     // 2. Render scrolling panoramic ocean/sky landscape (OPENING.PIK, 960x132)

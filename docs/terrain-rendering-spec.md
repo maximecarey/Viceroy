@@ -1,6 +1,6 @@
 # Terrain Rendering Specification
 
-This document describes the complete terrain rendering logic for the CColonize map viewer, reverse-engineered from Sid Meier's Colonization (1994).
+This document describes the complete terrain rendering logic for Viceroy, reverse-engineered from Sid Meier's Colonization (1994).
 
 ## Table of Contents
 
@@ -24,9 +24,9 @@ Each map tile is stored as a single byte with the following bit layout:
 Bit 7  Bit 6  Bit 5  Bit 4  Bit 3  Bit 2  Bit 1  Bit 0
   │      │      │      │      │      └──────┴──────┴────── Terrain Type (0-7)
   │      │      │      └──────┴────────────────────────── Forest (0x08=Light, 0x10=Heavy)
-  │      │      └──────────────────────────────────────── Hills (0x20)
+  │      │      └──────────────────────────────────────── Hills (0x20; combined with 0x80 for Mountain 0xA0)
   │      └─────────────────────────────────────────────── River (0x40)
-  └────────────────────────────────────────────────────── Mountain (0x80)
+  └────────────────────────────────────────────────────── Prominent (0x80; Mountain 0xA0 = 0x20|0x80, Major River 0xC0 = 0x40|0x80)
 ```
 
 ### Terrain Type Values (bits 0-2)
@@ -49,10 +49,11 @@ Bit 7  Bit 6  Bit 5  Bit 4  Bit 3  Bit 2  Bit 1  Bit 0
 | 0x08   | Light Forest | Sparse tree coverage           |
 | 0x10   | Heavy Forest | Dense tree coverage            |
 | 0x18   | Sea          | **Water tile indicator**       |
-| 0x20   | Hills        | Hills terrain                  |
+| 0x20   | Hills        | Hills terrain (`(tile & 0x20) != 0 && (tile & 0x80) == 0`) |
 | 0x40   | River        | River present                  |
-| 0x80   | Mountain     | Mountain terrain               |
-| 0xC0   | Major River  | River + Mountain bits combined |
+| 0x80   | Prominent    | Prominent bit (used in `0xA0` Mountain and `0xC0` Major River) |
+| 0xA0   | Mountain     | Mountain terrain (`0x20 \| 0x80`) |
+| 0xC0   | Major River  | Major river (`0x40 \| 0x80`)  |
 
 ### Detecting Water vs Land
 
@@ -91,14 +92,14 @@ Base terrain is rendered from `TERRAIN.SS` sprite sheet with the following tile 
 
 ```cpp
 int getTileIndex(uint8_t terrain, int y, int mapHeight) {
-    // Arctic for first/last rows
-    if (y == 0 || y == mapHeight - 1) return 9;
+    // Arctic for first/last rows or explicit Arctic tile (0x18)
+    if (y == 0 || y == mapHeight - 1 || (terrain & 0x1F) == 0x18) return 9;
     
     bool isWater = (terrain & 0x18) == 0x18;
     int baseType = terrain & 0x07;
     
     if (isWater) {
-        return 10 + baseType;  // Ocean tiles start at index 10
+        return (baseType == 2) ? 11 : 10;  // 11 = Sea Lane, 10 = Ocean Water
     }
     
     // Desert with forest = cacti
@@ -203,33 +204,34 @@ int spriteIndex = baseIndex + connectionBits;
 
 ## Special Cases
 
-### Major Rivers (0xC0)
+### Major Rivers (0xC0) & Mountains (0xA0)
 
-Major rivers set both the River bit (0x40) and Mountain bit (0x80), creating value 0xC0.
+Major rivers set `0xC0` (`0x40 | 0x80`), whereas mountains require both Hills (`0x20`) and Prominent (`0x80`) bits (`0xA0 = 0x20 | 0x80`):
 
 **Rules:**
-- Render as major river, NOT as mountain
-- Mountain connection checks must exclude 0xC0 tiles
-- River connection checks include 0xC0 tiles
+- Render `0xC0` as major river, NOT as mountain
+- Mountain checks require `(tile & 0xA0) == 0xA0`
+- Hills checks require `(tile & 0x20) != 0 && (tile & 0x80) == 0`
+- River connection checks include `0x40` and `0xC0` tiles
 
 ```cpp
 bool isMajorRiver = (tile & 0xC0) == 0xC0;
-bool hasMountain = (tile & 0x80) && !isMajorRiver;
+bool hasMountain  = (tile & 0xA0) == 0xA0;
+bool hasHills     = (tile & 0x20) != 0 && (tile & 0x80) == 0;
 ```
 
 ### Hills with Mountains
 
-Tiles can have both Hills (0x20) and Mountain (0x80) bits set.
+Tiles with Mountain (`0xA0`) have bit `0x20` set alongside `0x80`:
 
 **Rules:**
 - Render only the mountain (higher priority)
-- Hills connection checks must exclude tiles with mountains
+- Hills connection checks must exclude mountain (`0x80`) tiles
 
 ```cpp
 // When checking hills connections:
-bool hasMountain = (tile & 0x80) != 0;
-bool isMajorRiver = (tile & 0xC0) == 0xC0;
-if (hasMountain && !isMajorRiver) return false;  // Not a hills connection
+bool hasMountain = (tile & 0xA0) == 0xA0;
+if (hasMountain) return false;  // Not a standalone hills connection
 ```
 
 ### Desert with Forest (Cacti)
@@ -329,11 +331,11 @@ For each quadrant, check cardinal and diagonal neighbors:
 | landSE only                   | 118    | Diagonal corner (CornerNW)          |
 
 ### Shoreline Masking & Pixel Sampling
-Shoreline sprites use palette index 255 (gray: RGB 129,129,129) as a mask:
-- **Gray pixels (Index 255)** → Sample from adjacent land terrain texture using the matching sub-tile origin:
+Shoreline sprites use palette index 255 (`RGB(206, 206, 206)`, `PaletteIndex::TransparentMask`) as a mask:
+- **Mask pixels (Index 255)** -> Sample from adjacent land terrain texture using the matching sub-tile origin:
   - **NW Quadrant** `(cornerX=0, cornerY=0)`:
-    - From North (`landN`): `sampleOffsetX = 0, sampleOffsetY = 8` (bottom-left of North land tile)
-    - From West (`landW`): `sampleOffsetX = 8, sampleOffsetY = 0` (top-right of West land tile)
+    - From North (`landN` or InnerSE): `sampleOffsetX = 0, sampleOffsetY = 8` (bottom-left of North land tile)
+    - From West (`landW` or Corner2SE): `sampleOffsetX = 0, sampleOffsetY = 0` (`landNW` diagonal uses `sampleOffsetX = 8, sampleOffsetY = 8`)
 
 | Pattern                    | Sprite | Description          |
 |----------------------------|--------|----------------------|
@@ -412,35 +414,36 @@ if (isRiverMouth) {
 | 103   | Lost City Rumour |
 
 ### Dynamic Resource Calculation
-Resources and Lost City Rumors are placed dynamically based on $8 \times 8$ grid blocks using seeds in `TailData::mapFeatureSeed` (`0x264`, fallback `0x6C` if zero):
-- `prime_offset = mapFeatureSeed & 0x0F`
-- `lcr_offset = (mapFeatureSeed >> 4) & 0x0F`
-- **Lost City Rumours**: Unforested land tiles where $((x \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{lcr\_offset}) \pmod{64} \rightarrow$ Sprite 103 (`LostCityRumour`).
-- **Prime Resources**: Tiles where $(( (x + (\text{isForest} ? 4 : 0)) \pmod 8) + (y \pmod 8) \times 8) == (17 \times \text{blockIndex} + \text{prime\_offset}) \pmod{64}$.
+Resources and Lost City Rumors are placed dynamically from `TailData::mapFeatureSeed` (`offsetByte`, using `prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8` and `lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7`):
+- **Lost City Rumours (`TileRenderer.cpp`, `ExplorationSystem.cpp`)**: Unforested wilderness land (`(l2 >> 4) == 0x0F`, `l1 & 0x04 == 0`) where `rVal = (x + 64 * lcr + 68 * prime + (y / 4) * 12) % 128` matches `rumorPatterns[y % 4]` (`{2,19,96,113}`, `{36,53,70,87}`, `{10,27,104,121}`, `{44,61,78,95}`) -> Sprite 103 (`LostCityRumour`).
+- **Prime Resources (`TileRenderer.cpp`)**: Uses `primePatterns[y % 4]` (`{0,10,17,27,34,40,51,57}`, `{4,14,21,31,38,44,55,61}`, `{2,8,19,25,32,42,49,59}`, `{6,12,23,29,36,46,53,63}`):
+  - **Forested**: `(x + 4 * prime + (y / 4) * 12 + 60) % 64` (requires `l1 & 0x04 == 0`)
+  - **Unforested**: `(x + 4 * prime + (y / 4) * 12) % 64` (Mountains `0xA0` downgrade from Big Silver to Small Silver when `l1 & 0x04 != 0`; coastal Fisheries require land within Chebyshev radius `2` and `l1 & 0x04 == 0`).
 
 ### Native Villages & European Colonies (`ICONS.SS`)
 - **European Colonies**:
-  - Base Colony Defense Sprite (21x16):
+  - Base Colony Defense Sprite (`EntityRenderer::getColonySpriteIndex`, 21x16):
     - Level 0 (None): Sprite 3
-    - Level 1 (Stockade): Sprite 1
-    - Level 2 (Fort): Sprite 0
-    - Level 3 (Fortress): Sprite 2
+    - Level 1 (Stockade): Sprite 0
+    - Level 2 / 3 (Fort): Sprite 1
+    - Level >= 4 / 7 (Fortress): Sprite 2
   - Nation Flag Overlay (6x5 at offset +5, +0 on flagpole):
     - English (0): Sprite 118
     - French (1): Sprite 119
     - Spanish (2): Sprite 120
     - Dutch (3): Sprite 121
   - Colony population badge and centered name label beneath tile.
-- **Indian Villages (21x16 at offset -2, +0)**:
-  - Inca / Aztec: Sprite 11 (Pyramid / City)
-  - Iroquois: Sprite 12 (Longhouse)
-  - Arawak / Cherokee: Sprite 13 (Village)
-  - Apache / Sioux / Tupi: Sprite 10 (Teepee / Camp)
-  - Missionary Cross: Sprite 5 (13x16, rendered if `mission >= 0`)
+- **Indian Villages (`EntityRenderer::getIndianVillageSpriteIndex`, 21x16)**:
+  - Inca (0): Sprite 13 (Stone City)
+  - Aztec (1): Sprite 12 (Step Pyramid)
+  - Arawak (2) / Iroquois (3) / Cherokee (4): Sprite 11 (Longhouse / Village)
+  - Apache (5) / Sioux (6) / Tupi (7): Sprite 10 (Camp / Teepee)
+  - Capital Star Overlay: `ICONS.SS` Sprite 17 (16x16, `isCapital`)
+  - Missionary Cross: Programmatic inline 5x6 black-boxed pixel cross right of exclamation marks (`mission >= 0`)
 
-### Gray Mask (Index 255)
+### Mask Color (Index 255)
 
-Palette index 255 (RGB 129,129,129) is used as a mask in shoreline/cove sprites:
+Palette index 255 (`RGB(206, 206, 206)`, `PaletteIndex::TransparentMask`) is used as a mask in shoreline/cove sprites:
 - Sample from land terrain texture at corresponding position
 - Enables smooth blending between water and various land types
 

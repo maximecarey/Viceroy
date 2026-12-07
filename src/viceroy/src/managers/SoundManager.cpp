@@ -37,6 +37,7 @@ bool SoundManager::initialize() {
     if (Mix_OpenAudio(DEFAULT_SAMPLE_RATE, MIX_DEFAULT_FORMAT, 2, 2048) < 0) {
         std::cerr << "[SoundManager] Failed to open SDL_mixer audio: " 
                   << Mix_GetError() << std::endl;
+        Mix_Quit();
         return false;
     }
 
@@ -65,6 +66,11 @@ bool SoundManager::initialize(const std::string& assetsPath) {
                           << " sound effects from " << coldigFile << std::endl;
 
                 // Pre-convert sound effects into SDL_mixer Mix_Chunk instances
+                for (Mix_Chunk* oldChunk : _sfxChunks) {
+                    if (oldChunk) {
+                        Mix_FreeChunk(oldChunk);
+                    }
+                }
                 _sfxChunks.clear();
                 _sfxWavBuffers.clear();
                 _sfxChunks.reserve(_coldig.soundCount());
@@ -258,29 +264,29 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
                 _nativeSequence = sequence;
                 MusicPlayerSetSequence(player, sequence);
 
-                if (loop) {
-                    UInt32 numTracks = 0;
-                    MusicSequenceGetTrackCount(sequence, &numTracks);
-                    MusicTimeStamp maxTrackLen = 0;
+                UInt32 numTracks = 0;
+                MusicSequenceGetTrackCount(sequence, &numTracks);
+                MusicTimeStamp maxTrackLen = 0;
+                for (UInt32 t = 0; t < numTracks; ++t) {
+                    ::MusicTrack track = nullptr;
+                    MusicSequenceGetIndTrack(sequence, t, &track);
+                    MusicTimeStamp trackLen = 0;
+                    UInt32 sz = sizeof(trackLen);
+                    MusicTrackGetProperty(track, kSequenceTrackProperty_TrackLength, &trackLen, &sz);
+                    if (trackLen > maxTrackLen) {
+                        maxTrackLen = trackLen;
+                    }
+                }
+                _nativeTrackLength = static_cast<double>(maxTrackLen);
+
+                if (loop && maxTrackLen > 0) {
+                    MusicTrackLoopInfo loopInfo;
+                    loopInfo.loopDuration = maxTrackLen;
+                    loopInfo.numberOfLoops = 0; // 0 = infinite loop
                     for (UInt32 t = 0; t < numTracks; ++t) {
                         ::MusicTrack track = nullptr;
                         MusicSequenceGetIndTrack(sequence, t, &track);
-                        MusicTimeStamp trackLen = 0;
-                        UInt32 sz = sizeof(trackLen);
-                        MusicTrackGetProperty(track, kSequenceTrackProperty_TrackLength, &trackLen, &sz);
-                        if (trackLen > maxTrackLen) {
-                            maxTrackLen = trackLen;
-                        }
-                    }
-                    if (maxTrackLen > 0) {
-                        MusicTrackLoopInfo loopInfo;
-                        loopInfo.loopDuration = maxTrackLen;
-                        loopInfo.numberOfLoops = 0; // 0 = infinite loop
-                        for (UInt32 t = 0; t < numTracks; ++t) {
-                            ::MusicTrack track = nullptr;
-                            MusicSequenceGetIndTrack(sequence, t, &track);
-                            MusicTrackSetProperty(track, kSequenceTrackProperty_LoopInfo, &loopInfo, sizeof(loopInfo));
-                        }
+                        MusicTrackSetProperty(track, kSequenceTrackProperty_LoopInfo, &loopInfo, sizeof(loopInfo));
                     }
                 }
 
@@ -291,11 +297,17 @@ void SoundManager::playMidi(const std::vector<uint8_t>& midiBuffer, bool loop, u
             } else {
                 DisposeMusicSequence(sequence);
                 DisposeMusicPlayer(player);
+                _musicPlaying = false;
             }
         } else {
             DisposeMusicPlayer(player);
+            _musicPlaying = false;
         }
+    } else {
+        _musicPlaying = false;
     }
+#else
+    _musicPlaying = false;
 #endif
 }
 
@@ -304,6 +316,7 @@ void SoundManager::stopMusic() {
     _musicPaused = false;
     _playingEventMusic = false;
     _currentMusicId = Colonize::MusicId::None;
+    _nativeTrackLength = 0.0;
 
     if (_currentMixMusic) {
         Mix_HaltMusic();
@@ -369,7 +382,17 @@ bool SoundManager::isMusicPlaying() const {
     if (_nativePlayer) {
         Boolean isPlaying = false;
         if (MusicPlayerIsPlaying(static_cast<MusicPlayer>(_nativePlayer), &isPlaying) == noErr) {
-            return isPlaying != 0;
+            if (isPlaying == 0) {
+                return false;
+            }
+            if (!_musicLoop && _nativeTrackLength > 0.0) {
+                MusicTimeStamp curTime = 0;
+                if (MusicPlayerGetTime(static_cast<MusicPlayer>(_nativePlayer), &curTime) == noErr &&
+                    curTime >= _nativeTrackLength) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 #endif
@@ -473,10 +496,13 @@ void SoundManager::playEventMusic(Colonize::MusicId id) {
     if (!_eventMusicEnabled || id == Colonize::MusicId::None) {
         return;
     }
+    _scheduler.setManualOverride(false);
     _musicMuted = false;
     applyVolumes();
     playMusic(id, false);
-    _playingEventMusic = true;
+    if (_musicPlaying) {
+        _playingEventMusic = true;
+    }
 }
 
 void SoundManager::playManualTrack(Colonize::MusicId id) {

@@ -244,6 +244,9 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
     tribeAI.alarmTowardNation[n] =
         (activeVillages > 0) ? maxAlarm[n] : std::max(tribeAI.alarmTowardNation[n], 0);
   }
+  if (rel && rel->horseHerds > 0 && activeVillages > 0) {
+    tribeAI.horsePool += std::max(1, static_cast<int>(rel->horseHerds) * activeVillages);
+  }
   writeSavHorsePool(rel, tribeAI.horsePool);
 
   // OVL12:1816 Tory-Indian Revolution War Council (@INDIANGRUDGE + P = 1 / (2 *
@@ -908,11 +911,41 @@ void ClassicNativeController::executeSurpriseColonyRaid(
     return;
   }
   if (outcome == 3 && fortLevel < 3) {
-    for (auto &su : ctx.state.getUnits()) {
+    for (size_t sui = 0; sui < ctx.state.getUnits().size(); ++sui) {
+      auto &su = ctx.state.getUnits()[sui];
       if (su.type != 0xFF && static_cast<int>(su.owner) == targetNation &&
           MovementSystem::isNavalUnit(ctx.gameData, su.type) &&
           !su.isInEuropeOrTransit() && su.x == col->x && su.y == col->y) {
         su.setDamaged(true);
+        const int oldShipX = su.x;
+        const int oldShipY = su.y;
+        int nearestDrydockColIdx = -1;
+        int bestPortDist = std::numeric_limits<int>::max();
+        for (size_t ci = 0; ci < ctx.state.getColonies().size(); ++ci) {
+          const auto &dc = ctx.state.getColonies()[ci];
+          if (static_cast<int>(dc.nation) == targetNation &&
+              Colony::getBuildingTier(dc.buildings.docks) >= 2) {
+            const int d = NativeSystem::octagonalDistance(dc.x, dc.y, oldShipX, oldShipY);
+            if (d < bestPortDist) {
+              bestPortDist = d;
+              nearestDrydockColIdx = static_cast<int>(ci);
+            }
+          }
+        }
+        if (nearestDrydockColIdx >= 0) {
+          const auto &dc = ctx.state.getColonies()[nearestDrydockColIdx];
+          su.x = dc.x;
+          su.y = dc.y;
+          su.order = UnitActionSystem::kOrderSentry;
+          ctx.state.updateUnitLayer1Bit(oldShipX, oldShipY);
+          ctx.state.updateUnitLayer1Bit(dc.x, dc.y);
+        } else if (su.type != static_cast<uint8_t>(Colonize::UnitType::Privateer) &&
+                   targetNation < Colonize::NUM_NATIONS) {
+          su.setEuropeTransitState(Colonize::EuropeTransitState::InPort,
+                                   static_cast<uint8_t>(targetNation));
+          su.order = UnitActionSystem::kOrderNone;
+          ctx.state.updateUnitLayer1Bit(oldShipX, oldShipY);
+        }
         const auto *uInfo = ctx.gameData.getUnitByIndex(su.type);
         raidAlert.dialogName = "RAIDSHIP";
         raidAlert.stringTokens = {tPlural, colName,

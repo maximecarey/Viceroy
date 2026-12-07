@@ -54,8 +54,7 @@ bool Colony::isCoastal(const Colonize::ColonyData &colony,
       if (tx >= 0 && tx < gameState.getMapWidth() && ty >= 0 &&
           ty < gameState.getMapHeight()) {
         uint8_t l0 = gameState.getTile(0, tx, ty).full;
-        if ((l0 & Colonize::TerrainFeature::Sea) ==
-            Colonize::TerrainFeature::Sea) {
+        if (Colonize::isWaterTile(l0)) {
           return true;
         }
       }
@@ -176,6 +175,11 @@ static int calculateColonySolPct(const Colonize::ColonyData &colony,
     solPct += 20;
   }
   return std::clamp(solPct, 0, 100);
+}
+
+int Colony::getSonsOfLibertyPercent(const Colonize::ColonyData &colony,
+                                    const GameState &gameState) {
+  return calculateColonySolPct(colony, gameState);
 }
 
 static void getColonySentimentBonuses(const Colonize::ColonyData &colony,
@@ -766,7 +770,8 @@ Colony::calculateTurnProduction(const Colonize::ColonyData &colony,
       int availableRaw =
           std::max(0, static_cast<int>(colony.stock[rawIdx]) + deltas[rawIdx]);
       bool isIronWorks =
-          (pipe.occupation == 14 && colony.buildings.blacksmithsHouse >= 4);
+          (pipe.occupation == 14 &&
+           Colony::getBuildingTier(colony.buildings.blacksmithsHouse) >= 3);
       int maxOutput = isIronWorks ? ((availableRaw * 3) / 2) : availableRaw;
       int produced = std::min(totalCapacity, maxOutput);
       int rawConsumed = isIronWorks ? ((produced * 2 + 2) / 3) : produced;
@@ -790,41 +795,27 @@ Colony::calculateTurnProduction(const Colonize::ColonyData &colony,
 
 static int getBuildingTierForOccupation(const Colonize::BuildingFlags &b,
                                         uint8_t occupation) {
-  auto tierFromFlags = [](uint32_t flags) -> int {
-    if (flags >= 4)
-      return 3;
-    if (flags >= 2)
-      return 2;
-    if (flags >= 1)
-      return 1;
-    return 0;
-  };
-
   switch (occupation) {
   case 9:
-    return tierFromFlags(b.rumDistillersHouse);
+    return Colony::getBuildingTier(b.rumDistillersHouse);
   case 10:
-    return tierFromFlags(b.tobacconistsHouse);
+    return Colony::getBuildingTier(b.tobacconistsHouse);
   case 11:
-    return tierFromFlags(b.weaversHouse);
+    return Colony::getBuildingTier(b.weaversHouse);
   case 12:
-    return tierFromFlags(b.furTradersHouse);
+    return Colony::getBuildingTier(b.furTradersHouse);
   case 13:
-    return (b.carpentersShop >= 2) ? 2 : ((b.carpentersShop >= 1) ? 1 : 0);
+    return std::min(2, Colony::getBuildingTier(b.carpentersShop));
   case 14:
-    return tierFromFlags(b.blacksmithsHouse);
+    return Colony::getBuildingTier(b.blacksmithsHouse);
   case 15:
-    return tierFromFlags(b.armory);
+    return Colony::getBuildingTier(b.armory);
   case 16:
-    return (b.church >= 2) ? 2 : ((b.church >= 1) ? 1 : 0);
+    return std::min(2, Colony::getBuildingTier(b.church));
   case 17:
-    return (b.townHall >= 3)
-               ? 3
-               : ((b.townHall >= 2) ? 2 : ((b.townHall >= 1) ? 1 : 0));
+    return Colony::getBuildingTier(b.townHall);
   case 18:
-    return (b.schoolhouse >= 3)
-               ? 3
-               : ((b.schoolhouse >= 2) ? 2 : ((b.schoolhouse >= 1) ? 1 : 0));
+    return Colony::getBuildingTier(b.schoolhouse);
   default:
     return 0;
   }
@@ -839,7 +830,7 @@ int Colony::calculateHammerProductionCapacity(
 int Colony::calculateHammerProduction(const Colonize::ColonyData &colony,
                                       const GameState &gameState,
                                       const Colonize::GameData *gameData) {
-  if (colony.buildings.carpentersShop <= 0)
+  if (Colony::getBuildingTier(colony.buildings.carpentersShop) <= 0)
     return 0;
   int totalCap = calculateHammerProductionCapacity(colony, gameState, gameData);
   if (totalCap <= 0)
@@ -875,6 +866,12 @@ void Colony::applyTurnProduction(Colonize::ColonyData &colony,
       std::min(65535, static_cast<int>(colony.hammers) + hammers));
 
   int bells = calculateBellProduction(colony, gameState, gameData);
+  if (colony.rebelDivisor == 0) {
+    const int kDiff =
+        20 + 5 * static_cast<int>(gameState.getHeader().difficulty);
+    colony.rebelDivisor = static_cast<uint32_t>(
+        std::max(1, static_cast<int>(colony.population)) * kDiff);
+  }
   colony.rebelDividend += bells;
 }
 
@@ -1126,110 +1123,111 @@ struct BuildingDef {
   bool requiresAdamSmith;
 };
 
+static uint8_t tierToBitmask(int level) {
+  if (level >= 3)
+    return 7;
+  if (level == 2)
+    return 3;
+  if (level == 1)
+    return 1;
+  return 0;
+}
+
 static int getBuildingFamilyLevel(const Colonize::BuildingFlags &b,
                                   BuildingFamily fam) {
   switch (fam) {
   case BuildingFamily::Stockade:
-    if ((b.stockade & 4) || b.stockade >= 4 || b.stockade == 7)
-      return 3;
-    if ((b.stockade & 2) || b.stockade == 2 || b.stockade == 3)
-      return 2;
-    if ((b.stockade & 1) || b.stockade >= 1)
-      return 1;
-    return 0;
+    return Colony::getBuildingTier(b.stockade);
   case BuildingFamily::Warehouse:
-    if (b.warehouse >= 2)
-      return 2;
-    if (b.warehouse >= 1)
-      return 1;
-    return 0;
+    return std::min(2, Colony::getBuildingTier(b.warehouse));
   case BuildingFamily::Armory:
-    return b.armory;
+    return Colony::getBuildingTier(b.armory);
   case BuildingFamily::Docks:
-    return b.docks;
+    return Colony::getBuildingTier(b.docks);
   case BuildingFamily::TownHall:
-    return b.townHall;
+    return Colony::getBuildingTier(b.townHall);
   case BuildingFamily::Schoolhouse:
-    return b.schoolhouse;
+    return Colony::getBuildingTier(b.schoolhouse);
   case BuildingFamily::Stables:
-    return b.stables;
+    return std::min(1, Colony::getBuildingTier(b.stables));
   case BuildingFamily::CustomHouse:
-    return b.customHouse;
+    return std::min(1, Colony::getBuildingTier(b.customHouse));
   case BuildingFamily::PrintingPress:
-    return b.printingPress;
+    return std::min(2, Colony::getBuildingTier(b.printingPress));
   case BuildingFamily::WeaversHouse:
-    return b.weaversHouse;
+    return Colony::getBuildingTier(b.weaversHouse);
   case BuildingFamily::TobacconistsHouse:
-    return b.tobacconistsHouse;
+    return Colony::getBuildingTier(b.tobacconistsHouse);
   case BuildingFamily::RumDistillersHouse:
-    return b.rumDistillersHouse;
+    return Colony::getBuildingTier(b.rumDistillersHouse);
   case BuildingFamily::Capitol:
-    return b.capitol;
+    return std::min(2, Colony::getBuildingTier(b.capitol));
   case BuildingFamily::FurTradersHouse:
-    return b.furTradersHouse;
+    return Colony::getBuildingTier(b.furTradersHouse);
   case BuildingFamily::CarpentersShop:
-    return b.carpentersShop;
+    return std::min(2, Colony::getBuildingTier(b.carpentersShop));
   case BuildingFamily::Church:
-    return b.church;
+    return std::min(2, Colony::getBuildingTier(b.church));
   case BuildingFamily::BlacksmithsHouse:
-    return b.blacksmithsHouse;
+    return Colony::getBuildingTier(b.blacksmithsHouse);
   }
   return 0;
 }
 
 static void setBuildingFamilyLevel(Colonize::BuildingFlags &b,
                                    BuildingFamily fam, int level) {
+  const uint8_t mask = tierToBitmask(level);
   switch (fam) {
   case BuildingFamily::Stockade:
-    b.stockade = (level >= 3) ? 7 : (level == 2 ? 3 : (level == 1 ? 1 : 0));
+    b.stockade = mask;
     break;
   case BuildingFamily::Warehouse:
-    b.warehouse = (level >= 2) ? 3 : (level == 1 ? 1 : 0);
+    b.warehouse = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::Armory:
-    b.armory = level;
+    b.armory = mask;
     break;
   case BuildingFamily::Docks:
-    b.docks = level;
+    b.docks = mask;
     break;
   case BuildingFamily::TownHall:
-    b.townHall = level;
+    b.townHall = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::Schoolhouse:
-    b.schoolhouse = level;
+    b.schoolhouse = mask;
     break;
   case BuildingFamily::Stables:
-    b.stables = level;
+    b.stables = (level >= 1) ? 1 : 0;
     break;
   case BuildingFamily::CustomHouse:
-    b.customHouse = level;
+    b.customHouse = (level >= 1) ? 1 : 0;
     break;
   case BuildingFamily::PrintingPress:
-    b.printingPress = level;
+    b.printingPress = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::WeaversHouse:
-    b.weaversHouse = level;
+    b.weaversHouse = mask;
     break;
   case BuildingFamily::TobacconistsHouse:
-    b.tobacconistsHouse = level;
+    b.tobacconistsHouse = mask;
     break;
   case BuildingFamily::RumDistillersHouse:
-    b.rumDistillersHouse = level;
+    b.rumDistillersHouse = mask;
     break;
   case BuildingFamily::Capitol:
-    b.capitol = level;
+    b.capitol = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::FurTradersHouse:
-    b.furTradersHouse = level;
+    b.furTradersHouse = mask;
     break;
   case BuildingFamily::CarpentersShop:
-    b.carpentersShop = level;
+    b.carpentersShop = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::Church:
-    b.church = level;
+    b.church = tierToBitmask(std::min(2, level));
     break;
   case BuildingFamily::BlacksmithsHouse:
-    b.blacksmithsHouse = level;
+    b.blacksmithsHouse = mask;
     break;
   }
 }
@@ -1308,8 +1306,7 @@ uint8_t Colony::downgradeBuildingMask(uint8_t bitmask) {
 
 int Colony::downgradeBuilding(Colonize::ColonyData &colony, int family) {
   auto downgradeFamily = [&](BuildingFamily fam) -> int {
-    const int curRaw = getBuildingFamilyLevel(colony.buildings, fam);
-    const int tier = getBuildingTier(static_cast<uint8_t>(curRaw));
+    const int tier = getBuildingFamilyLevel(colony.buildings, fam);
     if (tier <= 0)
       return -1;
 
@@ -1528,7 +1525,7 @@ bool Colony::canAssignToBuilding(const Colonize::ColonyData &colony,
     return count < getSchoolCapacity(colony);
   }
   if (occupation == 16) {
-    int churchCap = (colony.buildings.church == 2) ? 3 : 1;
+    int churchCap = (Colony::getBuildingTier(colony.buildings.church) >= 2) ? 3 : 1;
     return count < churchCap;
   }
   return count < 3;
@@ -1571,11 +1568,12 @@ int Colony::calculateIndoorWorkerProduction(
     }
     return output;
   } else if (occupation == 16) {
-    if (colony.buildings.church == 0)
+    const int churchTier = Colony::getBuildingTier(colony.buildings.church);
+    if (churchTier <= 0)
       return 0;
     int baseW = isUnfree ? 2 : 3;
     int output = std::max(0, (isExpert ? 6 : baseW) + solMod);
-    if (colony.buildings.church >= 2) {
+    if (churchTier >= 2) {
       output *= 2;
     }
     if (gameState.hasFoundingFather(colony.nation,
@@ -1584,7 +1582,7 @@ int Colony::calculateIndoorWorkerProduction(
     }
     return output;
   } else if (occupation == 17) {
-    if (colony.buildings.townHall == 0)
+    if (Colony::getBuildingTier(colony.buildings.townHall) <= 0)
       return 0;
     int baseW = isUnfree ? 2 : 3;
     int output = std::max(0, baseW + solMod);
@@ -1674,15 +1672,17 @@ Colony::getAvailableConstructionProjects(const Colonize::ColonyData &colony,
   // Units: 42=Wagon Train, 43=Artillery, 44=Caravel, 45=Merchantman,
   // 46=Galleon, 47=Privateer, 48=Frigate
   projects.push_back(42); // Wagon Train
-  if (colony.buildings.armory >= 1)
+  const int armoryTier = Colony::getBuildingTier(colony.buildings.armory);
+  const int docksTier = Colony::getBuildingTier(colony.buildings.docks);
+  if (armoryTier >= 1)
     projects.push_back(43); // Artillery
-  if (coastal && colony.buildings.docks >= 1)
+  if (coastal && docksTier >= 1)
     projects.push_back(44); // Caravel
-  if (coastal && colony.buildings.docks >= 2) {
+  if (coastal && docksTier >= 2) {
     projects.push_back(45); // Merchantman
     projects.push_back(47); // Privateer
   }
-  if (coastal && colony.buildings.docks >= 3) {
+  if (coastal && docksTier >= 3) {
     projects.push_back(46); // Galleon
     projects.push_back(48); // Frigate
   }
@@ -1884,7 +1884,7 @@ static int spawnEquippedUnit(Colonize::ColonyData &colony, GameState &gameState,
   unit.y = colony.y;
   unit.type = static_cast<uint8_t>(unitType);
   unit.owner = colony.nation;
-  unit.moves = 1;
+  unit.moves = 0;
   unit.order = 0;
   unit.profession = colony.profession[citizenIdx];
   unit.transportChain.nextUnitIdx = -1;
@@ -2136,7 +2136,7 @@ int Colony::addUnitToColony(Colonize::ColonyData &colony, GameState &gameState,
   }
   colony.population++;
 
-  u->type = 0xFF;
+  gameState.removeUnit(unitIdx);
   return newIdx;
 }
 
@@ -2172,7 +2172,6 @@ bool Colony::disarmUnit(Colonize::ColonyData &colony, GameState &gameState,
     u->setPioneerTools(0);
   }
   u->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-  u->moves = 1;
   u->order = 0;
   gameState.setActiveUnitIndex(unitIdx);
   return true;
@@ -2245,19 +2244,30 @@ bool Colony::changeOutsideUnitProfession(Colonize::ColonyData &colony,
 
   if (resolvedTarget == currentType) {
     if (resolvedTarget == Colonize::UnitType::Pioneer) {
-      returnUnitEquipmentToColony(colony, currentType, u->getPioneerTools());
-      const int stock =
-          colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
-      int toolsUsed = std::min(pioneerTools, stock);
+      const int availTools =
+          colony.stock[static_cast<int>(Colonize::CargoType::Tools)] +
+          static_cast<int>(u->getPioneerTools());
+      int toolsUsed = std::min(pioneerTools, availTools);
       toolsUsed = std::min(100, (toolsUsed / 20) * 20);
       if (toolsUsed < 20)
         return false;
+      returnUnitEquipmentToColony(colony, currentType, u->getPioneerTools());
       colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
           static_cast<int16_t>(toolsUsed);
       u->setPioneerTools(static_cast<uint8_t>(toolsUsed));
       u->cargoHold[2] = 0xFF;
     }
     return true;
+  }
+
+  if (resolvedTarget == Colonize::UnitType::Pioneer) {
+    const auto held = getUnitHeldEquipment(*u);
+    const int availTools =
+        colony.stock[static_cast<int>(Colonize::CargoType::Tools)] + held.tools;
+    int toolsUsed = std::min(pioneerTools, availTools);
+    toolsUsed = std::min(100, (toolsUsed / 20) * 20);
+    if (toolsUsed < 20)
+      return false;
   }
 
   returnUnitEquipmentToColony(colony, currentType, u->getPioneerTools());
@@ -2271,8 +2281,6 @@ bool Colony::changeOutsideUnitProfession(Colonize::ColonyData &colony,
         colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
     int toolsUsed = std::min(pioneerTools, stock);
     toolsUsed = std::min(100, (toolsUsed / 20) * 20);
-    if (toolsUsed < 20)
-      return false;
     colony.stock[static_cast<int>(Colonize::CargoType::Tools)] -=
         static_cast<int16_t>(toolsUsed);
     u->setPioneerTools(static_cast<uint8_t>(toolsUsed));
@@ -2492,13 +2500,7 @@ bool Colony::unloadCargoFromCarrier(Colonize::ColonyData &colony,
 }
 
 int Colony::getSchoolCapacity(const Colonize::ColonyData &colony) {
-  if (colony.buildings.schoolhouse == 3)
-    return 3;
-  if (colony.buildings.schoolhouse == 2)
-    return 2;
-  if (colony.buildings.schoolhouse == 1)
-    return 1;
-  return 0;
+  return std::clamp(Colony::getBuildingTier(colony.buildings.schoolhouse), 0, 3);
 }
 
 Colony::SchoolSlot Colony::getSchoolSlot(const Colonize::ColonyData &colony,
@@ -2714,7 +2716,7 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
   unit.y = colY;
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
   unit.owner = colNation;
-  unit.moves = 1;
+  unit.moves = 0;
   unit.order = 0;
   unit.profession = (citizenIdx >= 0 && citizenIdx < col.population)
                         ? col.profession[citizenIdx]

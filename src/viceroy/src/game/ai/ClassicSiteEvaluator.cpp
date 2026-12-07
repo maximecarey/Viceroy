@@ -22,11 +22,12 @@ int ClassicSiteEvaluator::evaluateColonySite(
         return -1;
     }
 
-    if (MovementSystem::isWaterTile(ctx.state, x, y)) {
+    if (ctx.state.isRevolution() || MovementSystem::isWaterTile(ctx.state, x, y)) {
         return -1;
     }
     const uint8_t l0 = ctx.state.getTile(0, x, y).full;
-    if ((l0 & 0xA0) == 0xA0 || ((l0 & 0x80) != 0 && (l0 & 0x40) == 0)) {
+    if (Colonize::isArcticTile(l0) ||
+        (l0 & 0xA0) == 0xA0 || ((l0 & 0x80) != 0 && (l0 & 0x40) == 0)) {
         return -1;
     }
 

@@ -131,9 +131,12 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
     _screen.drawSprite(renderer, "BUILDING.SS", 45, layout.docks.x,
                        layout.docks.y, scaleX, scaleY);
     if (colony.buildings.docks > 0) {
-      size_t dockSprite = 6 + std::min<size_t>(2, colony.buildings.docks - 1);
-      _screen.drawSprite(renderer, "BUILDING.SS", dockSprite, layout.docks.x,
-                         layout.docks.y, scaleX, scaleY);
+      int dockTier = Colony::getBuildingTier(colony.buildings.docks);
+      if (dockTier > 0) {
+        size_t dockSprite = 6 + static_cast<size_t>(std::min(2, dockTier - 1));
+        _screen.drawSprite(renderer, "BUILDING.SS", dockSprite, layout.docks.x,
+                           layout.docks.y, scaleX, scaleY);
+      }
     }
   }
 
@@ -442,8 +445,11 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
     if (colony.buildings.armory > 0)
       drawBldgLabel(tierIdx(3, colony.buildings.armory, 2),
                     layout.armory.x, layout.armory.y);
-    if (colony.buildings.warehouse > 0)
-      drawBldgLabel((colony.buildings.warehouse >= 2) ? 16 : 15,
+    const int effectiveWarehouseLevel = std::max<int>(
+        colony.warehouseLevel,
+        Colony::getBuildingTier(colony.buildings.warehouse));
+    if (effectiveWarehouseLevel > 0)
+      drawBldgLabel((effectiveWarehouseLevel >= 2) ? 16 : 15,
                     layout.warehouse.x, layout.warehouse.y);
     if (colony.buildings.stables > 0)
       drawBldgLabel(17, layout.stables.x, layout.stables.y);

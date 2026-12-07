@@ -1,8 +1,15 @@
 #include "strategies/MapViewer.h"
 #include "TextureUtils.h"
 #include "rendering/TileRenderer.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -403,16 +410,19 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
         int landTileIdx = getTileIndex(landTerrain, landY, mapHeight);
         if (landTileIdx < 0 || landTileIdx >= static_cast<int>(_terrainSprites->getSpriteCount())) return false;
 
+        if (!_physSprites->hasPalette()) return false;
         const auto& coveSprite = _physSprites->getSprite(static_cast<size_t>(spriteIdx));
         const auto& covePixels = coveSprite.getPixels();
         int spriteW = coveSprite.getWidth();
         int spriteH = coveSprite.getHeight();
+        if (covePixels.size() < static_cast<size_t>(spriteW) * static_cast<size_t>(spriteH)) return false;
         const auto& physPalette = _physSprites->getPalette();
 
         const auto& landSprite = _terrainSprites->getSprite(static_cast<size_t>(landTileIdx));
         const auto& landPixels = landSprite.getPixels();
         int landW = landSprite.getWidth();
         int landH = landSprite.getHeight();
+        if (landW <= 0 || landH <= 0 || landPixels.size() < static_cast<size_t>(landW) * static_cast<size_t>(landH)) return false;
 
         int landType = getBaseTerrainType(landTerrain);
         int blendType = getBaseTerrainType(blendTerrain);
@@ -463,10 +473,10 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
                         }
                     }
 
-                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                    row[px] = static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (0xFFu << 24);
                 } else {
                     auto [r, g, b] = physPalette.getColor(palIdx);
-                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                    row[px] = static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (0xFFu << 24);
                 }
             }
         }
@@ -519,16 +529,19 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
             return;
         }
 
+        if (!_physSprites->hasPalette()) return;
         const auto& shoreSprite = _physSprites->getSprite(static_cast<size_t>(spriteIdx));
         const auto& shorePixels = shoreSprite.getPixels();
         int spriteW = shoreSprite.getWidth();
         int spriteH = shoreSprite.getHeight();
+        if (shorePixels.size() < static_cast<size_t>(spriteW) * static_cast<size_t>(spriteH)) return;
         const auto& physPalette = _physSprites->getPalette();
 
         const auto& landSprite = _terrainSprites->getSprite(static_cast<size_t>(landTileIdx));
         const auto& landPixels = landSprite.getPixels();
         int landW = landSprite.getWidth();
         int landH = landSprite.getHeight();
+        if (landW <= 0 || landH <= 0 || landPixels.size() < static_cast<size_t>(landW) * static_cast<size_t>(landH)) return;
 
         SDL_Surface* surface = SDL_CreateRGBSurface(0, spriteW, spriteH, 32,
             0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
@@ -568,10 +581,10 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
 
                     uint8_t landPalIdx = landPixels[static_cast<size_t>(sampleY * landW + sampleX)];
                     auto [r, g, b] = palette.getColor(landPalIdx);
-                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                    row[px] = static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (0xFFu << 24);
                 } else {
                     auto [r, g, b] = physPalette.getColor(palIdx);
-                    row[px] = r | (g << 8) | (b << 16) | (0xFF << 24);
+                    row[px] = static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (0xFFu << 24);
                 }
             }
         }
@@ -697,8 +710,9 @@ void MapViewer::renderShorelines(int x, int y, int scaledTileSize, ViewerContext
 void MapViewer::exportMapToBMP(const std::string& filename, ViewerContext& ctx) {
     if (!_map && !_saveGame) return;
 
-    int mapWidth = _saveGame ? _saveGame->getMapWidth() : _map->getWidth();
+    int mapWidth = _saveGame ? _saveGame->getMapWidth() : std::max(0, _map->getWidth() - 2);
     int mapHeight = _saveGame ? _saveGame->getMapHeight() : _map->getHeight();
+    if (mapWidth <= 0 || mapHeight <= 0) return;
     int tileSize = 16;
 
     int imageWidth = mapWidth * tileSize;
@@ -722,42 +736,43 @@ void MapViewer::exportMapToBMP(const std::string& filename, ViewerContext& ctx) 
     _zoomLevel = 1;
 
     SDL_SetRenderTarget(renderer, renderTarget);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = ctx.getPaletteColor(0);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
 
     int scaledTileSize = tileSize * _zoomLevel;
-    int xOffset = _saveGame ? 0 : -1;
 
     for (int y = 0; y < mapHeight; ++y) {
         for (int x = 0; x < mapWidth; ++x) {
+            int dataX = _saveGame ? x : (x + 1);
             uint8_t tile = 0;
             if (_saveGame) {
-                auto t = _saveGame->getTile(0, x, y);
+                auto t = _saveGame->getTile(0, dataX, y);
                 tile = t.full;
-            } else if (_map->isValidCoord(x + 1, y)) {
-                tile = _map->getTile(x + 1, y);
+            } else if (_map->isValidCoord(dataX, y)) {
+                tile = _map->getTile(dataX, y);
             }
 
             int tileIdx = getTileIndex(tile, y, mapHeight);
             if (tileIdx >= 0 && tileIdx < static_cast<int>(_terrainTextures.size()) && _terrainTextures[tileIdx]) {
-                SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_Rect dstRect = { x * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
                 SDL_RenderCopy(renderer, _terrainTextures[tileIdx], nullptr, &dstRect);
             }
 
-            renderTerrainBlending(x - xOffset, y, scaledTileSize, ctx);
-            renderShorelines(x - xOffset, y, scaledTileSize, ctx);
+            renderTerrainBlending(x, y, scaledTileSize, ctx);
+            renderShorelines(x, y, scaledTileSize, ctx);
 
-            auto indices = getPhysSpriteIndices(x - xOffset, y);
+            auto indices = getPhysSpriteIndices(dataX, y);
             for (int idx : indices) {
                 if (idx >= 0 && idx < static_cast<int>(_physTextures.size()) && _physTextures[idx]) {
-                    SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                    SDL_Rect dstRect = { x * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
                     SDL_RenderCopy(renderer, _physTextures[idx], nullptr, &dstRect);
                 }
             }
 
-            int resourceIdx = getResourceSpriteIndex(x - xOffset, y);
+            int resourceIdx = getResourceSpriteIndex(dataX, y);
             if (resourceIdx >= 0 && resourceIdx < static_cast<int>(_physTextures.size()) && _physTextures[resourceIdx]) {
-                SDL_Rect dstRect = { (x - xOffset) * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
+                SDL_Rect dstRect = { x * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
                 SDL_RenderCopy(renderer, _physTextures[resourceIdx], nullptr, &dstRect);
             }
         }
@@ -788,15 +803,19 @@ void MapViewer::exportMapToBMP(const std::string& filename, ViewerContext& ctx) 
 
     SDL_SetRenderTarget(renderer, nullptr);
 
-    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    const uint8_t* surfaceBytes = static_cast<const uint8_t*>(surface->pixels);
     const size_t pixelCount = static_cast<size_t>(imageWidth) * static_cast<size_t>(imageHeight);
     std::vector<uint8_t> rgbaPixels(pixelCount * 4);
-    for (size_t i = 0; i < pixelCount; ++i) {
-        uint32_t p = pixels[i];
-        rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
-        rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;
-        rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;
-        rgbaPixels[i * 4 + 3] = 255;
+    for (int py = 0; py < imageHeight; ++py) {
+        const uint32_t* row = reinterpret_cast<const uint32_t*>(surfaceBytes + py * surface->pitch);
+        for (int px = 0; px < imageWidth; ++px) {
+            uint32_t p = row[px];
+            size_t i = static_cast<size_t>(py) * static_cast<size_t>(imageWidth) + static_cast<size_t>(px);
+            rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
+            rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;
+            rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;
+            rgbaPixels[i * 4 + 3] = 255;
+        }
     }
 
     if (stbi_write_png(filename.c_str(), imageWidth, imageHeight, 4, rgbaPixels.data(), imageWidth * 4) == 0) {
@@ -933,7 +952,8 @@ void MapViewer::renderMap(ViewerContext& ctx) {
 
     int scaledTileSize = TILE_SIZE * _zoomLevel;
 
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = ctx.getPaletteColor(0);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
 
     int startTileX = _scrollX / scaledTileSize;
@@ -1122,7 +1142,7 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
         std::cout << "Loaded map: " << _map->getWidth() << "x" << _map->getHeight() << "\n";
     }
 
-    int mapWidth = _saveGame ? _saveGame->getMapWidth() : _map->getWidth();
+    int mapWidth = _saveGame ? _saveGame->getMapWidth() : std::max(0, _map->getWidth() - 2);
     int mapHeight = _saveGame ? _saveGame->getMapHeight() : _map->getHeight();
     int tileSize = 16;
     int scaledTileSize = tileSize * _zoomLevel;
@@ -1141,7 +1161,8 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
     }
 
     SDL_SetRenderTarget(renderer, renderTarget);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    const SDL_Color black = ctx.getPaletteColor(0);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
     SDL_RenderClear(renderer);
 
     for (int y = 0; y < mapHeight; ++y) {
@@ -1166,7 +1187,7 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
             renderTerrainBlending(screenX, y, scaledTileSize, ctx);
             renderShorelines(screenX, y, scaledTileSize, ctx);
 
-            auto indices = getPhysSpriteIndices(screenX, y);
+            auto indices = getPhysSpriteIndices(dataX, y);
             for (int idx : indices) {
                 if (idx >= 0 && idx < static_cast<int>(_physTextures.size()) && _physTextures[idx]) {
                     SDL_Rect dstRect = { screenX * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
@@ -1174,7 +1195,7 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
                 }
             }
 
-            int resourceIdx = getResourceSpriteIndex(screenX, y);
+            int resourceIdx = getResourceSpriteIndex(dataX, y);
             if (resourceIdx >= 0 && resourceIdx < static_cast<int>(_physTextures.size()) && _physTextures[resourceIdx]) {
                 SDL_Rect dstRect = { screenX * scaledTileSize, y * scaledTileSize, scaledTileSize, scaledTileSize };
                 SDL_RenderCopy(renderer, _physTextures[resourceIdx], nullptr, &dstRect);
@@ -1199,15 +1220,19 @@ void MapViewer::exportMap(const std::string& mapFilePath, const std::string& out
 
     SDL_SetRenderTarget(renderer, nullptr);
 
-    uint32_t* pixels = static_cast<uint32_t*>(surface->pixels);
+    const uint8_t* surfaceBytes = static_cast<const uint8_t*>(surface->pixels);
     const size_t pixelCount = static_cast<size_t>(imageWidth) * static_cast<size_t>(imageHeight);
     std::vector<uint8_t> rgbaPixels(pixelCount * 4);
-    for (size_t i = 0; i < pixelCount; ++i) {
-        uint32_t p = pixels[i];
-        rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
-        rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;
-        rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;
-        rgbaPixels[i * 4 + 3] = 255;
+    for (int py = 0; py < imageHeight; ++py) {
+        const uint32_t* row = reinterpret_cast<const uint32_t*>(surfaceBytes + py * surface->pitch);
+        for (int px = 0; px < imageWidth; ++px) {
+            uint32_t p = row[px];
+            size_t i = static_cast<size_t>(py) * static_cast<size_t>(imageWidth) + static_cast<size_t>(px);
+            rgbaPixels[i * 4 + 0] = (p >> 16) & 0xFF;
+            rgbaPixels[i * 4 + 1] = (p >> 8) & 0xFF;
+            rgbaPixels[i * 4 + 2] = (p >> 0) & 0xFF;
+            rgbaPixels[i * 4 + 3] = 255;
+        }
     }
 
     if (stbi_write_png(outputPath.c_str(), imageWidth, imageHeight, 4, rgbaPixels.data(), imageWidth * 4) == 0) {

@@ -343,10 +343,17 @@ int drawText(SDL_Renderer* renderer,
     if (!font) font = fontManager->getNormalFont();
     if (!font) return 0;
 
+    if (highlightColor.a == 0) {
+        highlightColor = EntityRenderer::getPaletteColor(nullptr, fontManager, PaletteIndex::BrownHighlight);
+    }
+    if (shadowColor.a == 0) {
+        shadowColor = EntityRenderer::getPaletteColor(nullptr, fontManager, PaletteIndex::Black);
+    }
+
     // Check cache for a pre-rendered texture
     const CachedTextEntry* cached = nullptr;
     if (textCache) {
-        cached = textCache->find(text, color, fontType, scaleX, scaleY);
+        cached = textCache->find(text, color, fontType, scaleX, scaleY, highlightColor, shadowColor);
     }
 
     if (cached && cached->texture) {
@@ -397,7 +404,7 @@ int drawText(SDL_Renderer* renderer,
         entry.texture = texture;
         entry.width = scaledTextWidth;
         entry.height = scaledTextHeight;
-        textCache->store(text, color, fontType, scaleX, scaleY, std::move(entry));
+        textCache->store(text, color, fontType, scaleX, scaleY, std::move(entry), highlightColor, shadowColor);
     } else {
         SDL_DestroyTexture(texture);
     }
@@ -552,10 +559,10 @@ int drawResourceIconSequence(SDL_Renderer* renderer,
         int boxX = actualStartX;
         int boxY = startY;
 
-        SDL_Color blackCol = EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});
+        SDL_Color blackCol = EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::Black);
         SDL_Color textCol = (overlaySpriteIdx == 55)
-            ? EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::DeficitRed, SDL_Color{252, 0, 0, 255})
-            : EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::White, SDL_Color{255, 255, 255, 255});
+            ? EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::DeficitRed)
+            : EntityRenderer::getPaletteColor(assetManager, fontManager, PaletteIndex::White);
 
         drawFilledRect(renderer, blackCol, boxX, boxY, boxW, boxH, scaleX, scaleY);
         drawTextVirtual(renderer, fontManager, textCache, countStr, boxX + textOffsetX, boxY + 1,
