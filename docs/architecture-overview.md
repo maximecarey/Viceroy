@@ -19,7 +19,7 @@ The repository builds seven CMake library/executable targets and groups configur
 
 | Target | CMake Type | Location | Role | Dependencies |
 | :--- | :--- | :--- | :--- | :--- |
-| `colonize` (`colonize::colonize`) | Static Library | `src/colonize/` | Pure C++17 binary and text asset parser library (`MadsPack`, `FAB`, `RLE`, `.PAL`, `.PIK`, `.SS`, `.FF`, `.MP`, `.SAV`, `COLDIG.BIN`, `GSOUND.COL`, `GameData`, `TextParser`). Zero SDL dependencies. | Standard C++17 only |
+| `colonize` (`colonize::colonize`) | Static Library | `src/colonize/` | Pure C++23 binary and text asset parser library (`MadsPack`, `FAB`, `RLE`, `.PAL`, `.PIK`, `.SS`, `.FF`, `.MP`, `.SAV`, `COLDIG.BIN`, `GSOUND.COL`, `GameData`, `TextParser`). Zero SDL dependencies. | Standard C++23 only |
 | `sdlutil` (`sdlutil::sdlutil`) | Static Library | `src/sdlutil/` | Shared SDL2 surface/texture conversion layer (`TextureUtils` 256-color LUT pipeline, `RenderedTextTexture`). | `colonize`, `SDL2` |
 | `viceroy_lib` | Static Library | `src/viceroy/` | Core game engine, domain simulation systems, models, managers, widgets, renderers, and screens (everything except `main.cpp`, enabling direct linking into unit test suites). | `colonize`, `sdlutil`, `SDL2`, `SDL2_mixer` (plus `AudioToolbox`/`CoreFoundation` on macOS) |
 | `viceroy` | Executable | `src/viceroy/src/main.cpp` | Main game client executable (`build/bin/viceroy`). | `viceroy_lib` |
@@ -30,7 +30,7 @@ The repository builds seven CMake library/executable targets and groups configur
 ```mermaid
 graph TD
     subgraph Domain & Parsing Layer
-        COL[colonize<br/>Pure C++17 Asset & Data Library]
+        COL[colonize<br/>Pure C++23 Asset & Data Library]
     end
 
     subgraph Shared SDL Bridge
@@ -61,7 +61,7 @@ graph TD
 
 ## 2. Complete Directory & Component Map
 
-### 2.1 `src/colonize` — Pure C++17 Format & Data Library
+### 2.1 `src/colonize` — Pure C++23 Format & Data Library
 
 `libcolonize` owns all binary decompression, format decoding, and structured text parsing. It **never** includes SDL headers and returns plain, portable C++ data structures.
 

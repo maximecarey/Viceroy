@@ -1,12 +1,12 @@
 # Viceroy
 
-**Viceroy** is a modern, portable C++17 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
+**Viceroy** is a modern, portable C++23 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
 
 The project aims to faithfully preserve and modernize the original DOS game experience on contemporary operating systems (Linux, Windows, macOS) with native high-resolution presentation, cross-platform audio mixing, polyphonic General MIDI soundtrack playback, and comprehensive asset parsing tools.
 
 > [!NOTE]
 > **Implementation Methodology & Disclaimer**
-> Viceroy is a re-implementation, but is **not** a clean-room project. Game logic, mechanics, formulas, and internal data structures are analyzed and extracted from decompiled original DOS binaries using AI-assisted reverse engineering. This approach ensures faithful behavioral parity with Brian Reynolds' original design while building an entirely new, readable, and portable C++17 codebase. No proprietary machine code or copyrighted game assets are hosted in or distributed with this repository.
+> Viceroy is a re-implementation, but is **not** a clean-room project. Game logic, mechanics, formulas, and internal data structures are analyzed and extracted from decompiled original DOS binaries using AI-assisted reverse engineering. This approach ensures faithful behavioral parity with Brian Reynolds' original design while building an entirely new, readable, and portable C++23 codebase. No proprietary machine code or copyrighted game assets are hosted in or distributed with this repository.
 
 ---
 
@@ -48,7 +48,7 @@ Required asset files include:
 
 ## Quick Start: Build & Run
 
-Ensure you have CMake 3.16+, a C++17 compiler, and SDL2 / SDL2_mixer installed.
+Ensure you have CMake 3.20+, a C++23 compiler, and SDL2 / SDL2_mixer installed.
 
 ```bash
 # 1. Configure and build Release binaries

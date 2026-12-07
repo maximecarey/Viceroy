@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document provides the complete, reverse-engineered specification of all **Artificial Intelligence (AI)** and **Diplomatic Interaction** algorithms used in the original 1994 MS-DOS `VICEROY.EXE` executable, together with the modular, personality-swappable C++17 architecture implemented in **Viceroy**.
+This document provides the complete, reverse-engineered specification of all **Artificial Intelligence (AI)** and **Diplomatic Interaction** algorithms used in the original 1994 MS-DOS `VICEROY.EXE` executable, together with the modular, personality-swappable C++23 architecture implemented in **Viceroy**.
 
 Every formula, threshold, turn cadence, overlay routine, scenario, state transition, and user-facing message box (`GAME.TXT` key, advisor/chieftain portrait asset, placeholder bindings, option labels, and resulting `GameState` mutations) is inventoried below.
 

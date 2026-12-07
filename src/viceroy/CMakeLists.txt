@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 get_filename_component(VICEROY_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 if(NOT DEFINED VICEROY_VERSION)
@@ -7,7 +7,7 @@ if(NOT DEFINED VICEROY_VERSION)
 endif()
 project(viceroy VERSION ${VICEROY_VERSION} LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Generate Version.h from template at configure time for IDE availability

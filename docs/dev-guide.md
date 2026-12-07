@@ -36,7 +36,7 @@ The codebase is organized into modular components:
 Viceroy/
 ├── cmake/              # CMake helper modules (GitVersion.cmake, UpdateVersion.cmake)
 ├── src/
-│   ├── colonize/       # libcolonize: Standalone C++17 parser library for DOS asset formats
+│   ├── colonize/       # libcolonize: Standalone C++23 parser library for DOS asset formats
 │   ├── sdlutil/        # SDL2 helper utilities, 256-color LUT texture conversion pipeline
 │   ├── viceroy/        # Main game client executable & viceroy_lib static library:
 │   │   ├── widgets/    # UI widgets, map viewport, and colony sub-widgets (widgets/colony/)
@@ -75,11 +75,11 @@ Viceroy/
 
 ### Compiler Requirements
 
-A modern C++17 compliant compiler is required:
-- **Clang 10+** (macOS Xcode Command Line Tools or Linux)
-- **GCC 9+** (Linux / MinGW)
-- **MSVC 2019+** (Windows)
-- **CMake**: Version 3.16 or newer
+A modern C++23 compliant compiler is required:
+- **Clang 17+ / Apple Clang 16+** (macOS Xcode Command Line Tools or Linux)
+- **GCC 13+** (Linux / MinGW)
+- **MSVC 2022 (19.36+)** (Windows)
+- **CMake**: Version 3.20 or newer
 
 ### External Libraries
 

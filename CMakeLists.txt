@@ -1,18 +1,18 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/GitVersion.cmake)
 viceroy_resolve_git_version("${CMAKE_CURRENT_SOURCE_DIR}")
 
 project(Viceroy
     VERSION ${VICEROY_VERSION}
-    DESCRIPTION "A modern C++17/SDL2 reimplementation of Sid Meier's Colonization"
+    DESCRIPTION "A modern C++23/SDL2 reimplementation of Sid Meier's Colonization"
     LANGUAGES C CXX
 )
 
 message(STATUS "Viceroy version: ${VICEROY_VERSION_FULL} (CMake PROJECT_VERSION=${PROJECT_VERSION})")
 
 # Set C++ standard for all subprojects
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
