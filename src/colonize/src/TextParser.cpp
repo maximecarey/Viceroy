@@ -3,9 +3,370 @@
 #include <fstream>
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <regex>
+#include <type_traits>
 
 namespace Colonize {
+
+namespace {
+
+std::string toLowerAscii(std::string_view input) {
+    std::string out(input);
+    for (char& ch : out) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+std::string toUpperAscii(std::string_view input) {
+    std::string out(input);
+    for (char& ch : out) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+bool isDigitsOnly(std::string_view s) {
+    if (s.empty()) {
+        return false;
+    }
+    for (char ch : s) {
+        if (!std::isdigit(static_cast<unsigned char>(ch))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<bool> parseBoolValue(std::string_view raw) {
+    const std::string lower = toLowerAscii(TextParser::trim(std::string(raw)));
+    if (lower.empty() || lower == "true" || lower == "1" || lower == "yes") {
+        return true;
+    }
+    if (lower == "false" || lower == "0" || lower == "no") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+std::string normalizeMatchText(std::string_view raw) {
+    std::string stripped;
+    stripped.reserve(raw.size());
+    for (char ch : raw) {
+        if (ch == '~' || ch == '#' || ch == '{' || ch == '}') {
+            continue;
+        }
+        stripped.push_back(ch);
+    }
+
+    std::string collapsed;
+    collapsed.reserve(stripped.size());
+    bool prevSpace = true;
+    for (char ch : stripped) {
+        if (std::isspace(static_cast<unsigned char>(ch))) {
+            if (!prevSpace) {
+                collapsed.push_back(' ');
+                prevSpace = true;
+            }
+        } else {
+            collapsed.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+            prevSpace = false;
+        }
+    }
+    if (!collapsed.empty() && collapsed.back() == ' ') {
+        collapsed.pop_back();
+    }
+    return collapsed;
+}
+
+std::optional<OptionControlType> parseOptionControlType(std::string_view raw) {
+    const std::string lower = toLowerAscii(TextParser::trim(std::string(raw)));
+    if (lower == "dropdown" || lower == "select" || lower == "choice") {
+        return OptionControlType::Dropdown;
+    }
+    if (lower == "checkbox" || lower == "check" || lower == "toggle") {
+        return OptionControlType::Checkbox;
+    }
+    if (lower == "input" || lower == "text") {
+        return OptionControlType::Input;
+    }
+    if (lower == "default" || lower == "button" || lower == "normal") {
+        return OptionControlType::Default;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> parsePipeChoices(std::string_view raw) {
+    std::vector<std::string> choices;
+    size_t start = 0;
+    while (start <= raw.size()) {
+        const size_t sep = raw.find('|', start);
+        const std::string_view part = (sep == std::string_view::npos)
+            ? raw.substr(start)
+            : raw.substr(start, sep - start);
+        std::string trimmed = TextParser::trim(std::string(part));
+        if (!trimmed.empty()) {
+            choices.push_back(std::move(trimmed));
+        }
+        if (sep == std::string_view::npos) {
+            break;
+        }
+        start = sep + 1;
+    }
+    return choices;
+}
+
+void extractInlineOptionMetadata(std::string& line,
+                                 std::string& id,
+                                 std::string& action,
+                                 std::string& dialog,
+                                 std::optional<OptionControlType>& controlType,
+                                 std::vector<std::string>& choices) {
+    size_t trimmedEnd = line.size();
+    while (trimmedEnd > 0 &&
+           (line[trimmedEnd - 1] == ' ' || line[trimmedEnd - 1] == '\t' ||
+            line[trimmedEnd - 1] == '\r')) {
+        --trimmedEnd;
+    }
+    if (trimmedEnd == 0) {
+        return;
+    }
+
+    struct TagMatch {
+        size_t tagStart = 0;
+        size_t valStart = 0;
+        std::string key;
+    };
+    std::vector<TagMatch> matches;
+
+    auto isKnownKey = [](std::string_view k) {
+        return k == "id" || k == "action" || k == "dialog" ||
+               k == "type" || k == "choices";
+    };
+
+    for (size_t i = 1; i + 2 < trimmedEnd; ++i) {
+        if ((line[i - 1] != ' ' && line[i - 1] != '\t') || line[i] != '@') {
+            continue;
+        }
+        size_t eq = i + 1;
+        while (eq < trimmedEnd && line[eq] != '=' &&
+               line[eq] != ' ' && line[eq] != '\t') {
+            ++eq;
+        }
+        if (eq >= trimmedEnd || line[eq] != '=' || eq <= i + 1) {
+            continue;
+        }
+        const std::string key = toLowerAscii(std::string_view(line.data() + i + 1, eq - (i + 1)));
+        if (isKnownKey(key)) {
+            matches.push_back(TagMatch{i, eq + 1, key});
+        }
+    }
+
+    if (matches.empty()) {
+        return;
+    }
+
+    auto parseSingleTokenValue = [](std::string_view raw) -> std::optional<std::string> {
+        const std::string trimmed = TextParser::trim(std::string(raw));
+        if (trimmed.empty() || trimmed.find_first_of(" \t\r\n") != std::string::npos) {
+            return std::nullopt;
+        }
+        return trimmed;
+    };
+
+    // Only strip a trailing contiguous run of valid metadata tags
+    size_t validStartIdx = matches.size();
+    for (size_t k = matches.size(); k > 0; --k) {
+        const size_t idx = k - 1;
+        const size_t valEnd = (idx + 1 < matches.size()) ? matches[idx + 1].tagStart : trimmedEnd;
+        const std::string_view rawVal(line.data() + matches[idx].valStart,
+                                      valEnd - matches[idx].valStart);
+        bool ok = false;
+        if (matches[idx].key == "id" || matches[idx].key == "action" || matches[idx].key == "dialog") {
+            ok = parseSingleTokenValue(rawVal).has_value();
+        } else if (matches[idx].key == "type") {
+            if (auto tok = parseSingleTokenValue(rawVal)) {
+                ok = parseOptionControlType(*tok).has_value();
+            }
+        } else if (matches[idx].key == "choices") {
+            ok = !parsePipeChoices(TextParser::trim(std::string(rawVal))).empty();
+        }
+        if (!ok) {
+            break;
+        }
+        validStartIdx = idx;
+    }
+
+    if (validStartIdx >= matches.size()) {
+        return;
+    }
+
+    // Apply left-to-right so rightmost duplicate wins consistently
+    for (size_t idx = validStartIdx; idx < matches.size(); ++idx) {
+        const size_t valEnd = (idx + 1 < matches.size()) ? matches[idx + 1].tagStart : trimmedEnd;
+        const std::string rawVal = TextParser::trim(
+            std::string(line.data() + matches[idx].valStart, valEnd - matches[idx].valStart));
+        const std::string& key = matches[idx].key;
+        if (key == "id") {
+            id = rawVal;
+        } else if (key == "action") {
+            action = rawVal;
+        } else if (key == "dialog") {
+            dialog = rawVal;
+        } else if (key == "type") {
+            controlType = parseOptionControlType(rawVal);
+        } else if (key == "choices") {
+            choices = parsePipeChoices(rawVal);
+        }
+    }
+
+    size_t eraseStart = matches[validStartIdx].tagStart;
+    while (eraseStart > 0 && (line[eraseStart - 1] == ' ' || line[eraseStart - 1] == '\t')) {
+        --eraseStart;
+    }
+    line.erase(eraseStart);
+}
+
+std::optional<size_t> findOptionTarget(const std::vector<TextOption>& options,
+                                       const std::string& target) {
+    for (size_t i = 0; i < options.size(); ++i) {
+        if (!options[i].id.empty() && options[i].id == target) {
+            return i;
+        }
+    }
+    if (isDigitsOnly(target)) {
+        try {
+            const size_t idx = std::stoul(target);
+            if (idx < options.size()) {
+                return idx;
+            }
+        } catch (...) {
+        }
+    }
+    const std::string normTarget = normalizeMatchText(target);
+    if (normTarget.empty()) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < options.size(); ++i) {
+        if (normalizeMatchText(options[i].getPlainText()) == normTarget) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<size_t> findLineTarget(const std::vector<FormattedText>& lines,
+                                     const std::string& target) {
+    if (isDigitsOnly(target)) {
+        try {
+            const size_t idx = std::stoul(target);
+            if (idx < lines.size()) {
+                return idx;
+            }
+        } catch (...) {
+        }
+    }
+    const std::string normTarget = normalizeMatchText(target);
+    if (normTarget.empty()) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (normalizeMatchText(lines[i].getPlainText()) == normTarget) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<size_t> findTableRowTarget(const std::vector<std::vector<std::string>>& rows,
+                                         const std::string& target) {
+    if (isDigitsOnly(target)) {
+        try {
+            const size_t idx = std::stoul(target);
+            if (idx < rows.size()) {
+                return idx;
+            }
+        } catch (...) {
+        }
+    }
+    const std::string normTarget = normalizeMatchText(target);
+    if (normTarget.empty()) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (!rows[i].empty() && normalizeMatchText(rows[i][0]) == normTarget) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+struct CursorState {
+    int lastGroupId = -1;
+    size_t nextInsertIndex = 0;
+};
+
+template <typename Vec, typename Finder>
+void applyPatchToVector(Vec& vec,
+                        const EntryPatchOp& op,
+                        typename Vec::value_type value,
+                        CursorState& cursor,
+                        Finder&& finder,
+                        bool preserveBaseOrdinal = false) {
+    auto resolveInsertPos = [&]() -> size_t {
+        if (op.op == PatchOperation::Append) {
+            return vec.size();
+        }
+        if (cursor.lastGroupId == op.groupId && op.groupId > 0) {
+            return std::min(cursor.nextInsertIndex, vec.size());
+        }
+
+        size_t pos = vec.size();
+        if (op.op == PatchOperation::InsertAt) {
+            if (isDigitsOnly(op.target)) {
+                try {
+                    pos = std::min(static_cast<size_t>(std::stoul(op.target)), vec.size());
+                } catch (...) {
+                    pos = vec.size();
+                }
+            }
+        } else if (op.op == PatchOperation::InsertBefore) {
+            if (auto found = finder(vec, op.target)) {
+                pos = *found;
+            }
+        } else if (op.op == PatchOperation::InsertAfter) {
+            if (auto found = finder(vec, op.target)) {
+                pos = *found + 1;
+            }
+        }
+        return std::min(pos, vec.size());
+    };
+
+    if (op.op == PatchOperation::Replace) {
+        if (auto found = finder(vec, op.target)) {
+            if constexpr (std::is_same_v<typename Vec::value_type, TextOption>) {
+                if (preserveBaseOrdinal && !value.baseOrdinal.has_value()) {
+                    value.baseOrdinal = vec[*found].baseOrdinal;
+                }
+            }
+            vec[*found] = std::move(value);
+        }
+        cursor.lastGroupId = -1;
+        return;
+    }
+
+    const size_t pos = resolveInsertPos();
+    vec.insert(vec.begin() + static_cast<std::ptrdiff_t>(pos), std::move(value));
+    if (op.op == PatchOperation::Append) {
+        cursor.lastGroupId = -1;
+    } else {
+        cursor.lastGroupId = op.groupId;
+        cursor.nextInsertIndex = pos + 1;
+    }
+}
+
+} // namespace
 
 // ============================================================================
 // FormattedText implementation
@@ -107,8 +468,200 @@ bool TextFile::hasEntry(const std::string& name) const {
 
 void TextFile::addEntry(TextEntry entry) {
     std::string name = entry.name;
+    auto it = entryIndex_.find(name);
+    if (it != entryIndex_.end()) {
+        entries_[it->second] = std::move(entry);
+        return;
+    }
     entryIndex_[name] = entries_.size();
     entries_.push_back(std::move(entry));
+}
+
+void TextFile::mergeEntry(TextEntry overlayEntry) {
+    if (overlayEntry.mergeMode == EntryMergeMode::Inherit) {
+        TextEntry* base = getEntry(overlayEntry.name);
+        if (!base) {
+            // Standalone @INHERIT with no base match: register cleanly.
+            // Promote checkbox shorthand lines if needed.
+            if (overlayEntry.ui.checkbox && overlayEntry.options.empty() &&
+                !overlayEntry.ui.hasOptions && !overlayEntry.hasExplicitLines &&
+                !overlayEntry.patchOps.empty()) {
+                overlayEntry.lines.clear();
+                for (const auto& op : overlayEntry.patchOps) {
+                    if (op.kind != EntryPatchOp::TargetKind::Line ||
+                        op.op == PatchOperation::Remove) {
+                        continue;
+                    }
+                    std::string lineCopy = op.rawLine;
+                    std::string id;
+                    std::string action;
+                    std::string dialog;
+                    std::optional<OptionControlType> controlType;
+                    std::vector<std::string> choices;
+                    extractInlineOptionMetadata(lineCopy, id, action, dialog, controlType, choices);
+                    if (id.empty()) id = op.pendingId;
+                    if (action.empty()) action = op.pendingAction;
+                    if (dialog.empty()) dialog = op.pendingDialog;
+                    if (!controlType.has_value()) controlType = op.pendingControlType;
+                    if (choices.empty()) choices = op.pendingChoices;
+                    TextOption opt;
+                    opt.rawText = TextParser::trim(lineCopy);
+                    const size_t firstContent = lineCopy.find_first_not_of(" \t");
+                    if (firstContent != std::string::npos) {
+                        opt.indentLevel = static_cast<int>(firstContent / 2);
+                    }
+                    opt.text = TextParser::parseFormattedLine(lineCopy);
+                    opt.id = std::move(id);
+                    opt.action = std::move(action);
+                    opt.dialog = std::move(dialog);
+                    opt.controlType = controlType.value_or(OptionControlType::Default);
+                    opt.choices = std::move(choices);
+                    overlayEntry.options.push_back(std::move(opt));
+                }
+            }
+            overlayEntry.mergeMode = EntryMergeMode::Default;
+            overlayEntry.patchOps.clear();
+            addEntry(std::move(overlayEntry));
+            return;
+        }
+
+        if (!overlayEntry.label.empty()) {
+            base->label = overlayEntry.label;
+        }
+        if (overlayEntry.ui.width.has_value()) {
+            base->ui.width = overlayEntry.ui.width;
+        }
+        if (overlayEntry.ui.x.has_value()) {
+            base->ui.x = overlayEntry.ui.x;
+        }
+        if (overlayEntry.ui.y.has_value()) {
+            base->ui.y = overlayEntry.ui.y;
+        }
+        if (overlayEntry.ui.defaultOption.has_value()) {
+            base->ui.defaultOption = overlayEntry.ui.defaultOption;
+            base->ui.defaultText.reset();
+        } else if (overlayEntry.ui.defaultText.has_value()) {
+            base->ui.defaultText = overlayEntry.ui.defaultText;
+            base->ui.defaultOption.reset();
+        }
+        if (overlayEntry.ui.advisor.has_value()) {
+            base->ui.advisor = overlayEntry.ui.advisor;
+        }
+        if (overlayEntry.ui.portrait.has_value()) {
+            base->ui.portrait = overlayEntry.ui.portrait;
+        }
+        if (overlayEntry.ui.smallFontOverride.has_value()) {
+            base->ui.smallFont = *overlayEntry.ui.smallFontOverride;
+            base->ui.smallFontOverride = overlayEntry.ui.smallFontOverride;
+        }
+        if (overlayEntry.ui.checkboxOverride.has_value()) {
+            base->ui.checkbox = *overlayEntry.ui.checkboxOverride;
+            base->ui.checkboxOverride = overlayEntry.ui.checkboxOverride;
+        }
+        if (overlayEntry.ui.hasOptions) {
+            base->ui.hasOptions = true;
+        }
+
+        const bool promoteCheckboxLines =
+            base->ui.checkbox &&
+            !overlayEntry.ui.hasOptions && !overlayEntry.hasExplicitLines;
+
+        CursorState lineCursor;
+        CursorState optionCursor;
+        CursorState tableCursor;
+
+        for (const auto& op : overlayEntry.patchOps) {
+            if (op.op == PatchOperation::Remove) {
+                auto kind = op.kind;
+                if (kind == EntryPatchOp::TargetKind::Auto) {
+                    if (promoteCheckboxLines && findOptionTarget(base->options, op.target).has_value()) {
+                        kind = EntryPatchOp::TargetKind::Option;
+                    } else if (!base->options.empty() && findOptionTarget(base->options, op.target).has_value()) {
+                        kind = EntryPatchOp::TargetKind::Option;
+                    } else if (!base->tableRows.empty() && findTableRowTarget(base->tableRows, op.target).has_value()) {
+                        kind = EntryPatchOp::TargetKind::TableRow;
+                    } else {
+                        kind = EntryPatchOp::TargetKind::Line;
+                    }
+                }
+                if (kind == EntryPatchOp::TargetKind::Option) {
+                    if (auto idx = findOptionTarget(base->options, op.target)) {
+                        base->options.erase(base->options.begin() + static_cast<std::ptrdiff_t>(*idx));
+                    }
+                } else if (kind == EntryPatchOp::TargetKind::TableRow) {
+                    if (auto idx = findTableRowTarget(base->tableRows, op.target)) {
+                        base->tableRows.erase(base->tableRows.begin() + static_cast<std::ptrdiff_t>(*idx));
+                    }
+                } else if (kind == EntryPatchOp::TargetKind::Line) {
+                    if (auto idx = findLineTarget(base->lines, op.target)) {
+                        base->lines.erase(base->lines.begin() + static_cast<std::ptrdiff_t>(*idx));
+                    }
+                }
+                continue;
+            }
+
+            const bool promoteTargetMatchedOption =
+                !overlayEntry.hasExplicitLines &&
+                (op.op == PatchOperation::Replace ||
+                 op.op == PatchOperation::InsertBefore ||
+                 op.op == PatchOperation::InsertAfter) &&
+                !base->options.empty() &&
+                !findLineTarget(base->lines, op.target).has_value() &&
+                findOptionTarget(base->options, op.target).has_value();
+
+            if (op.kind == EntryPatchOp::TargetKind::Line &&
+                (promoteCheckboxLines || promoteTargetMatchedOption)) {
+                std::string lineCopy = op.rawLine;
+                std::string id;
+                std::string action;
+                std::string dialog;
+                std::optional<OptionControlType> controlType;
+                std::vector<std::string> choices;
+                extractInlineOptionMetadata(lineCopy, id, action, dialog, controlType, choices);
+                if (id.empty()) id = op.pendingId;
+                if (action.empty()) action = op.pendingAction;
+                if (dialog.empty()) dialog = op.pendingDialog;
+                if (!controlType.has_value()) controlType = op.pendingControlType;
+                if (choices.empty()) choices = op.pendingChoices;
+
+                TextOption opt;
+                opt.rawText = TextParser::trim(lineCopy);
+                const size_t firstContent = lineCopy.find_first_not_of(" \t");
+                if (firstContent != std::string::npos) {
+                    opt.indentLevel = static_cast<int>(firstContent / 2);
+                }
+                opt.text = TextParser::parseFormattedLine(lineCopy);
+                opt.id = std::move(id);
+                opt.action = std::move(action);
+                opt.dialog = std::move(dialog);
+                opt.controlType = controlType.value_or(OptionControlType::Default);
+                opt.choices = std::move(choices);
+                applyPatchToVector(base->options, op, std::move(opt), optionCursor, findOptionTarget, true);
+                continue;
+            }
+
+            if (op.kind == EntryPatchOp::TargetKind::Option && op.option.has_value()) {
+                applyPatchToVector(base->options, op, *op.option, optionCursor, findOptionTarget, true);
+            } else if (op.kind == EntryPatchOp::TargetKind::TableRow && op.tableRow.has_value()) {
+                base->isTable = true;
+                applyPatchToVector(base->tableRows, op, *op.tableRow, tableCursor, findTableRowTarget);
+            } else if (op.kind == EntryPatchOp::TargetKind::Line && op.line.has_value()) {
+                applyPatchToVector(base->lines, op, *op.line, lineCursor, findLineTarget);
+            }
+        }
+        return;
+    }
+
+    // Default or Override: replace in place if present, or append if new
+    overlayEntry.mergeMode = EntryMergeMode::Default;
+    overlayEntry.patchOps.clear();
+    addEntry(std::move(overlayEntry));
+}
+
+void TextFile::mergeFrom(const TextFile& overlay) {
+    for (const auto& entry : overlay.entries_) {
+        mergeEntry(entry);
+    }
 }
 
 std::vector<const TextEntry*> TextFile::getEntriesByPrefix(const std::string& prefix) const {
@@ -153,8 +706,63 @@ TextFile TextParser::parse(const std::string& content) const {
             break;
         }
     }
-    
+    flushActiveEntry(state, file);
+
     return file;
+}
+
+void TextParser::flushActiveEntry(ParseState& state, TextFile& file) const {
+    if (!state.activeEntry.has_value()) {
+        return;
+    }
+    TextEntry finished = std::move(*state.activeEntry);
+    state.activeEntry.reset();
+    state.currentEntry = nullptr;
+
+    if (finished.mergeMode == EntryMergeMode::Inherit && file.hasEntry(finished.name)) {
+        TextEntry* existing = file.getEntry(finished.name);
+        if (existing && existing->mergeMode == EntryMergeMode::Inherit) {
+            if (!finished.label.empty()) existing->label = finished.label;
+            if (finished.ui.width.has_value()) existing->ui.width = finished.ui.width;
+            if (finished.ui.x.has_value()) existing->ui.x = finished.ui.x;
+            if (finished.ui.y.has_value()) existing->ui.y = finished.ui.y;
+            if (finished.ui.defaultOption.has_value()) {
+                existing->ui.defaultOption = finished.ui.defaultOption;
+                existing->ui.defaultText.reset();
+            } else if (finished.ui.defaultText.has_value()) {
+                existing->ui.defaultText = finished.ui.defaultText;
+                existing->ui.defaultOption.reset();
+            }
+            if (finished.ui.advisor.has_value()) existing->ui.advisor = finished.ui.advisor;
+            if (finished.ui.portrait.has_value()) existing->ui.portrait = finished.ui.portrait;
+            if (finished.ui.smallFontOverride.has_value()) {
+                existing->ui.smallFont = *finished.ui.smallFontOverride;
+                existing->ui.smallFontOverride = finished.ui.smallFontOverride;
+            }
+            if (finished.ui.checkboxOverride.has_value()) {
+                existing->ui.checkbox = *finished.ui.checkboxOverride;
+                existing->ui.checkboxOverride = finished.ui.checkboxOverride;
+            }
+            if (finished.ui.hasOptions) existing->ui.hasOptions = true;
+            if (finished.hasExplicitLines) existing->hasExplicitLines = true;
+
+            int maxGroup = 0;
+            for (const auto& op : existing->patchOps) {
+                maxGroup = std::max(maxGroup, op.groupId);
+            }
+            for (auto op : finished.patchOps) {
+                if (op.groupId > 0) {
+                    op.groupId += maxGroup + 1;
+                }
+                existing->patchOps.push_back(std::move(op));
+            }
+            return;
+        }
+        file.mergeEntry(std::move(finished));
+        return;
+    }
+
+    file.addEntry(std::move(finished));
 }
 
 TextFile TextParser::parseFile(const std::string& path) const {
@@ -168,13 +776,41 @@ TextFile TextParser::parseFile(const std::string& path) const {
     return parse(buffer.str());
 }
 
+std::string TextParser::companionExtPath(const std::string& basePath) {
+    return basePath + ".EXT";
+}
+
+TextFile TextParser::parseFileWithOverlays(const std::string& basePath,
+                                           const std::vector<std::string>& overlayPaths) const {
+    TextFile base = parseFile(basePath);
+    if (base.getEntries().empty()) {
+        return base;
+    }
+
+    for (const auto& overlayPath : overlayPaths) {
+        std::error_code ec;
+        if (overlayPath.empty() || !std::filesystem::exists(overlayPath, ec)) {
+            continue;
+        }
+        TextFile overlay = parseFile(overlayPath);
+        base.mergeFrom(overlay);
+    }
+
+    return base;
+}
+
+TextFile TextParser::parseFileWithCompanionExt(const std::string& basePath) const {
+    return parseFileWithOverlays(basePath, {companionExtPath(basePath)});
+}
+
 void TextParser::parseLine(const std::string& line, ParseState& state, TextFile& file) const {
     std::string trimmedLine = trim(line);
     
     // Empty line
     if (trimmedLine.empty()) {
         state.inEmphasis = false;
-        if (state.currentEntry && !state.inOptions) {
+        if (state.currentEntry && !state.inOptions &&
+            !state.currentEntry->hasExplicitLines) {
             // If we already have content lines, mark that we saw an empty line
             // This signals that subsequent lines should be treated as options
             if (!state.currentEntry->lines.empty()) {
@@ -206,12 +842,20 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
         std::string directive = trimmedLine.substr(1);
 
         if (directive == "END") {
-            state.currentEntry = nullptr;
-            state.inOptions = false;
-            state.sawEmptyLine = false;
-            state.inEmphasis = false;
+            flushActiveEntry(state, file);
+            state.resetEntryState();
             state.terminated = true;
             return;
+        }
+
+        // Recognize uppercase overlay/section directives when inside an entry
+        if (state.currentEntry) {
+            const std::string upperDirective = toUpperAscii(directive);
+            if (upperDirective == "OVERRIDE" || upperDirective == "INHERIT" ||
+                upperDirective == "APPEND" || upperDirective == "LINES") {
+                parseDirective(toLowerAscii(directive), state);
+                return;
+            }
         }
         
         // Check if it's a directive (lowercase or has =)
@@ -220,7 +864,7 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             isDirective = true;
         } else {
             // Check if first char is lowercase (directive) or uppercase (entry name)
-            if (!directive.empty() && std::islower(directive[0])) {
+            if (!directive.empty() && std::islower(static_cast<unsigned char>(directive[0]))) {
                 isDirective = true;
             }
         }
@@ -228,23 +872,28 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
         if (isDirective) {
             parseDirective(directive, state);
         } else {
-            // New entry
-            TextEntry entry;
-            entry.name = directive;
-            entry.label = state.currentLabel;
+            // New entry (flush any previous entry first)
+            flushActiveEntry(state, file);
+            state.activeEntry.emplace();
+            state.activeEntry->name = directive;
+            state.activeEntry->label = state.currentLabel;
             state.currentLabel.clear();
-            
-            file.addEntry(std::move(entry));
-            state.currentEntry = file.getEntry(directive);
-            state.inOptions = false;
-            state.sawEmptyLine = false;
-            state.inEmphasis = false;
+            state.currentEntry = &*state.activeEntry;
+            state.resetEntryState();
         }
         return;
     }
     
     // Regular content line
     if (state.currentEntry) {
+        const bool inheritMenuIndentedOption =
+            (state.currentEntry->mergeMode == EntryMergeMode::Inherit) &&
+            !state.inOptions &&
+            state.currentEntry->lines.empty() &&
+            !state.currentEntry->hasExplicitLines &&
+            !line.empty() &&
+            (line[0] == ' ' || line[0] == '\t');
+
         const bool looksLikeImplicitIndentedOption =
             !state.inOptions &&
             !state.sawEmptyLine &&
@@ -253,26 +902,105 @@ void TextParser::parseLine(const std::string& line, ParseState& state, TextFile&
             (line[0] == ' ' || line[0] == '\t') &&
             (state.currentEntry->lines.size() == 1 || !state.currentEntry->options.empty());
 
-        if (state.inOptions || state.sawEmptyLine || looksLikeImplicitIndentedOption) {
+        if (state.inOptions || state.sawEmptyLine || looksLikeImplicitIndentedOption || inheritMenuIndentedOption) {
             // This is an option line (either explicit @options or implicit after empty line)
-            TextOption option;
-            option.rawText = trimmedLine;
+            std::string visibleLine = line;
+            std::string optId;
+            std::string optAction;
+            std::string optDialog;
+            std::optional<OptionControlType> optControlType;
+            std::vector<std::string> optChoices;
+            extractInlineOptionMetadata(visibleLine, optId, optAction, optDialog, optControlType, optChoices);
+            if (optId.empty()) optId = state.pendingOptionId;
+            if (optAction.empty()) optAction = state.pendingOptionAction;
+            if (optDialog.empty()) optDialog = state.pendingOptionDialog;
+            if (!optControlType.has_value()) optControlType = state.pendingOptionControlType;
+            if (optChoices.empty()) optChoices = state.pendingOptionChoices;
+            state.pendingOptionId.clear();
+            state.pendingOptionAction.clear();
+            state.pendingOptionDialog.clear();
+            state.pendingOptionControlType.reset();
+            state.pendingOptionChoices.clear();
 
-            const size_t firstContent = line.find_first_not_of(" \t");
+            TextOption option;
+            option.rawText = trim(visibleLine);
+
+            const size_t firstContent = visibleLine.find_first_not_of(" \t");
             if (firstContent != std::string::npos) {
                 option.indentLevel = static_cast<int>(firstContent / 2);
             }
 
-            option.text = parseFormattedLine(line);
+            option.text = parseFormattedLine(visibleLine);
+            option.id = std::move(optId);
+            option.action = std::move(optAction);
+            option.dialog = std::move(optDialog);
+            option.controlType = optControlType.value_or(OptionControlType::Default);
+            option.choices = std::move(optChoices);
+            if (state.currentEntry->mergeMode != EntryMergeMode::Inherit) {
+                option.baseOrdinal = state.currentEntry->options.size();
+            }
+
+            if (state.currentEntry->mergeMode == EntryMergeMode::Inherit) {
+                EntryPatchOp op;
+                op.op = state.pendingPatchOp;
+                op.kind = EntryPatchOp::TargetKind::Option;
+                op.target = state.pendingPatchTarget;
+                op.groupId = state.patchGroupId;
+                op.option = option;
+                state.currentEntry->patchOps.push_back(std::move(op));
+                if (state.pendingPatchOp == PatchOperation::Replace) {
+                    state.pendingPatchOp = PatchOperation::Append;
+                    state.pendingPatchTarget.clear();
+                }
+            }
+
             state.currentEntry->options.push_back(std::move(option));
         } else if (isTableRow(trimmedLine)) {
             // Table data
             state.currentEntry->isTable = true;
             auto row = parseTableRow(trimmedLine);
-            state.currentEntry->tableRows.push_back(row);
+            if (state.currentEntry->mergeMode == EntryMergeMode::Inherit) {
+                EntryPatchOp op;
+                op.op = state.pendingPatchOp;
+                op.kind = EntryPatchOp::TargetKind::TableRow;
+                op.target = state.pendingPatchTarget;
+                op.groupId = state.patchGroupId;
+                op.tableRow = row;
+                state.currentEntry->patchOps.push_back(std::move(op));
+                if (state.pendingPatchOp == PatchOperation::Replace) {
+                    state.pendingPatchOp = PatchOperation::Append;
+                    state.pendingPatchTarget.clear();
+                }
+            }
+            state.currentEntry->tableRows.push_back(std::move(row));
         } else {
             // Regular formatted text
-            state.currentEntry->lines.push_back(parseFormattedLine(line, state.inEmphasis));
+            FormattedText parsedLine = parseFormattedLine(line, state.inEmphasis);
+            if (state.currentEntry->mergeMode == EntryMergeMode::Inherit) {
+                EntryPatchOp op;
+                op.op = state.pendingPatchOp;
+                op.kind = EntryPatchOp::TargetKind::Line;
+                op.target = state.pendingPatchTarget;
+                op.groupId = state.patchGroupId;
+                op.line = parsedLine;
+                op.rawLine = line;
+                op.pendingId = std::move(state.pendingOptionId);
+                op.pendingAction = std::move(state.pendingOptionAction);
+                op.pendingDialog = std::move(state.pendingOptionDialog);
+                op.pendingControlType = state.pendingOptionControlType;
+                op.pendingChoices = std::move(state.pendingOptionChoices);
+                state.pendingOptionId.clear();
+                state.pendingOptionAction.clear();
+                state.pendingOptionDialog.clear();
+                state.pendingOptionControlType.reset();
+                state.pendingOptionChoices.clear();
+                state.currentEntry->patchOps.push_back(std::move(op));
+                if (state.pendingPatchOp == PatchOperation::Replace) {
+                    state.pendingPatchOp = PatchOperation::Append;
+                    state.pendingPatchTarget.clear();
+                }
+            }
+            state.currentEntry->lines.push_back(std::move(parsedLine));
         }
     }
 }
@@ -285,33 +1013,122 @@ void TextParser::parseDirective(const std::string& directive, ParseState& state)
     std::string name, value;
     
     if (eqPos != std::string::npos) {
-        name = trim(directive.substr(0, eqPos));
+        name = toLowerAscii(trim(directive.substr(0, eqPos)));
         value = trim(directive.substr(eqPos + 1));
     } else {
-        name = trim(directive);
+        name = toLowerAscii(trim(directive));
     }
     
     // Handle known directives
     if (name == "width") {
-        state.currentEntry->ui.width = std::stoi(value);
+        try {
+            state.currentEntry->ui.width = std::stoi(value);
+        } catch (...) {
+        }
     } else if (name == "x") {
-        state.currentEntry->ui.x = std::stoi(value);
+        try {
+            state.currentEntry->ui.x = std::stoi(value);
+        } catch (...) {
+        }
     } else if (name == "y") {
-        state.currentEntry->ui.y = std::stoi(value);
+        try {
+            state.currentEntry->ui.y = std::stoi(value);
+        } catch (...) {
+        }
     } else if (name == "default") {
         // Can be a number or text
-        try {
-            state.currentEntry->ui.defaultOption = std::stoi(value);
-        } catch (...) {
-            state.currentEntry->ui.defaultText = value;
+        if (!value.empty()) {
+            try {
+                size_t pos = 0;
+                int opt = std::stoi(value, &pos);
+                if (pos == value.size()) {
+                    state.currentEntry->ui.defaultOption = opt;
+                    state.currentEntry->ui.defaultText.reset();
+                } else {
+                    state.currentEntry->ui.defaultText = value;
+                    state.currentEntry->ui.defaultOption.reset();
+                }
+            } catch (...) {
+                state.currentEntry->ui.defaultText = value;
+                state.currentEntry->ui.defaultOption.reset();
+            }
         }
     } else if (name == "smallfont") {
-        state.currentEntry->ui.smallFont = true;
+        if (auto parsed = parseBoolValue(value)) {
+            state.currentEntry->ui.smallFont = *parsed;
+            state.currentEntry->ui.smallFontOverride = *parsed;
+        }
     } else if (name == "checkbox") {
-        state.currentEntry->ui.checkbox = true;
+        if (auto parsed = parseBoolValue(value)) {
+            state.currentEntry->ui.checkbox = *parsed;
+            state.currentEntry->ui.checkboxOverride = *parsed;
+        }
+    } else if (name == "advisor") {
+        if (!value.empty()) {
+            state.currentEntry->ui.advisor = value;
+        }
+    } else if (name == "portrait") {
+        if (!value.empty()) {
+            state.currentEntry->ui.portrait = value;
+        }
     } else if (name == "options") {
         state.currentEntry->ui.hasOptions = true;
         state.inOptions = true;
+    } else if (name == "lines") {
+        state.inOptions = false;
+        state.sawEmptyLine = false;
+        state.currentEntry->hasExplicitLines = true;
+    } else if (name == "override") {
+        state.currentEntry->mergeMode = EntryMergeMode::Override;
+    } else if (name == "inherit") {
+        state.currentEntry->mergeMode = EntryMergeMode::Inherit;
+    } else if (name == "id") {
+        state.pendingOptionId = value;
+    } else if (name == "action") {
+        state.pendingOptionAction = value;
+    } else if (name == "dialog") {
+        state.pendingOptionDialog = value;
+    } else if (name == "type") {
+        if (auto parsed = parseOptionControlType(value)) {
+            state.pendingOptionControlType = *parsed;
+        }
+    } else if (name == "choices") {
+        state.pendingOptionChoices = parsePipeChoices(value);
+    } else if (name == "append") {
+        state.pendingPatchOp = PatchOperation::Append;
+        state.pendingPatchTarget.clear();
+        ++state.patchGroupId;
+    } else if (name == "insert") {
+        state.pendingPatchOp = PatchOperation::InsertAt;
+        state.pendingPatchTarget = value;
+        ++state.patchGroupId;
+    } else if (name == "before") {
+        state.pendingPatchOp = PatchOperation::InsertBefore;
+        state.pendingPatchTarget = value;
+        ++state.patchGroupId;
+    } else if (name == "after") {
+        state.pendingPatchOp = PatchOperation::InsertAfter;
+        state.pendingPatchTarget = value;
+        ++state.patchGroupId;
+    } else if (name == "replace") {
+        state.pendingPatchOp = PatchOperation::Replace;
+        state.pendingPatchTarget = value;
+        ++state.patchGroupId;
+    } else if (name == "remove") {
+        EntryPatchOp op;
+        op.op = PatchOperation::Remove;
+        if (state.inOptions || state.sawEmptyLine) {
+            op.kind = EntryPatchOp::TargetKind::Option;
+        } else if (state.currentEntry->hasExplicitLines) {
+            op.kind = EntryPatchOp::TargetKind::Line;
+        } else {
+            op.kind = EntryPatchOp::TargetKind::Auto;
+        }
+        op.target = value;
+        op.groupId = ++state.patchGroupId;
+        state.pendingPatchOp = PatchOperation::Append;
+        state.pendingPatchTarget.clear();
+        state.currentEntry->patchOps.push_back(std::move(op));
     }
 }
 

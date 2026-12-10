@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colonize/SaveGame.h"
+#include "screens/WoodcutScreen.h"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -78,6 +79,7 @@ struct AITurnReport {
     int raidsExecuted = 0;
     std::vector<AIMoveEvent> visibleMoves;
     std::vector<AIDiplomacyPrompt> prompts;
+    std::vector<WoodcutEvent> woodcutEvents;
 };
 
 /**

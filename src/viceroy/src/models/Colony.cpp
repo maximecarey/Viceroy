@@ -2706,14 +2706,13 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
     return false;
   }
 
-  const uint8_t colX = col.x;
-  const uint8_t colY = col.y;
+  const uint16_t colX = col.x;
+  const uint16_t colY = col.y;
   const uint8_t colNation = col.nation;
 
   // Spawn colonist unit
   Colonize::UnitData unit{};
-  unit.x = colX;
-  unit.y = colY;
+  unit.setMapPosition(colX, colY);
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
   unit.owner = colNation;
   unit.moves = 0;

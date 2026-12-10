@@ -145,6 +145,11 @@ public:
      * Clear all cached assets.
      */
     void clearCache();
+
+    /**
+     * Apply nearest or linear scaling filter across cached asset textures.
+     */
+    void setTextureScaleMode(bool linear);
     
     /**
      * Get the full path for an asset filename.

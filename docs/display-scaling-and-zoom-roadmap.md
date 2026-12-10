@@ -1,7 +1,7 @@
 # Post-1.0 Roadmap: Display Scaling, Smooth Map Zoom & Sub-Screen Windowing
 
 **Target Milestone:** Post-1.0 Release  
-**Status:** Design Specification (Deferred Past 1.0 Gameplay Parity)
+**Status:** Milestones A, B, C & D Implemented (`DisplayMetrics`, `ui_scale` / `window_resolution` / `fullscreen` options, ultra-wide responsive overworld & aspect-corrected fixed screens, Continuous Smooth Mouse-Wheel Zoom `smooth_zoom`, and Floating Windowed Sub-Screens `windowed_subscreens`)
 
 This specification defines the planned display scaling, camera zoom, and sub-screen windowing architecture for Viceroy's post-1.0 release. It decouples **UI scaling** from **world-map zooming**, removes scattered `320x200` scaling assumptions, supports arbitrary window aspect ratios without stretching, adds continuous smooth mouse-wheel zooming while preserving classic `View` menu presets, and introduces configurable fullscreen vs. floating-window presentation for in-game sub-screens.
 
@@ -30,19 +30,20 @@ Scaling factors are currently computed independently in multiple subsystems by d
 
 ---
 
-## 2. Architecture Goal 1: Centralized Display Scaling & Independent UI Multiplier
+## 2. Architecture Goal 1: Centralized Display Scaling & Independent UI Multiplier `[IMPLEMENTED - Story 13.1]`
 
 ### 2.1 Authoritative `DisplayMetrics` / Scaling Context
-Introduce a single centralized display/scaling authority owned by `ScreenManager` ([Screen.h](../src/viceroy/include/Screen.h)) and queried consistently by `Screen`, `DialogRenderer`, `GameMenu`, `SidePanelWidget`, `MiniMapWidget`, `MapViewportWidget`, and all sub-screens:
-- Track physical renderer output size (`outputW x outputH`), HiDPI window-to-output ratio if applicable so mouse events (`SDL_GetWindowSize` vs `SDL_GetRendererOutputSize`) stay aligned, and configured **UI pixel multiplier (`uiScale`)**.
-- Eliminate ad-hoc `/ 320.0f` and `/ 200.0f` divisions across screens, widgets, and renderers.
+Implemented a centralized display/scaling authority (`DisplayMetrics`) owned by `ScreenManager` ([Screen.h](../src/viceroy/include/Screen.h)) and queried consistently by `Screen`, `DialogRenderer`, `GameMenu`, `SidePanelWidget`, `MiniMapWidget`, `MapViewportWidget`, `MapCameraController`, and all sub-screens:
+- Tracks physical renderer output size (`outputWidth x outputHeight`), SDL window size (`windowWidth x windowHeight`) so HiDPI window-to-output mouse mapping stays aligned, uniform `uiScale`, and centered aspect-locked `fixedViewport` (`fitScale`) for fixed `320x200` screens (`Screen::isResponsiveFullWindow() == false`).
+- `ScreenManager::render` and `ScreenManager::handleEvent` apply `SDL_RenderSetViewport(fixedViewport)` and translate mouse coordinates automatically for fixed `320x200` screens (framing them cleanly with `PaletteIndex::Black` pillarbox/letterbox bars), while responsive screens (`GameScreen`, `WoodcutScreen`) span the full physical window.
 
-### 2.2 Independent UI Scale (`uiScale`)
-- Decouple **UI scale** (`uiScale`, e.g. user-selectable `1x`, `2x`, `3x`, `4x`, or "Auto / Fit") from both physical window aspect ratio and map camera zoom.
-- Maintain uniform aspect-preserving UI scaling (`scaleX == scaleY == uiScale`) rather than non-uniform stretching:
-  - Top `GameMenu` spans the full width `[0, outputW)`, keeping left-aligned menu sections spaced by `uiScale` and anchoring `COLONIZOPEDIA` to the right edge aligned with `SidePanelWidget`.
-  - `SidePanelWidget` keeps a fixed `80`-virtual-pixel width scaled by `uiScale`, anchored flush to the right edge and spanning full height below the top menu bar.
-  - `MapViewportWidget` dynamically claims the remaining overworld client region: `[0, sidePanel.screenX) x [menuBarBottom, outputH)` instead of a hardcoded `240x193` virtual rectangle.
+### 2.2 Independent UI Scale (`uiScale`), Fullscreen & Ultra-Wide Overworld Layout
+- **UI scale** (`uiScale`: `Auto`, `1x`, `2x`, `3x`, `4x`), **Window Resolution** (16:10, 16:9, and 21:9/32:9 ultra-wide presets + live window dimensions), **Fullscreen** (`SDL_WINDOW_FULLSCREEN_DESKTOP`), **Pixel Aspect** (`Square 1:1` vs. `CRT 4:3` `1.2×` vertical scaling), **Scaling Filter** (`Nearest` vs. `Linear`), and **VSync** are exposed via `Viceroy Options -> Display & Scaling` (`@VICEROY_DISPLAY` in [extensions/GAME.TXT.EXT](../extensions/GAME.TXT.EXT)), persisted in `ClientConfig`, honored on startup, and applied live via `ScreenManager::applyDisplayConfig()`.
+- Overworld rendering maintains uniform square scaling (`scaleX == scaleY == uiScale`) rather than non-uniform stretching:
+  - Top `GameMenu` spans `[0, outputW)`, keeping left-aligned menu sections spaced by `uiScale` and anchoring `PEDIA` right above `SidePanelWidget`.
+  - `SidePanelWidget` keeps an `80`-virtual-pixel width scaled by `uiScale`, anchored flush right and spanning full height below the menu bar.
+  - `MapViewportWidget` and `MapCameraController` dynamically fill `[0, sidePanel.screenX) x [menuBarBottom, outputH)` using square tile pixels (`nativeTileSize * uiScale`), naturally revealing extra map columns on ultra-wide displays (`MiniMapWidget` dynamically reflects `visibleTilesW x visibleTilesH`).
+  - `DialogRenderer` renders centered dialogs (including mixed checkbox/dropdown rows and wood-tiled dropdown popups) at uniform `uiScale`.
 
 ---
 
@@ -99,9 +100,9 @@ Add a persistent display option letting players choose between two presentation 
 
 ## 5. Recommended Post-1.0 Implementation Sequence
 
-1. **Milestone A — Centralized `DisplayMetrics` & Coordinate Conversion:** Introduce `DisplayMetrics` on `ScreenManager` / `Screen` with explicit `outputSize`, `uiScale`, viewport origin `(originX, originY)`, and unified window-to-output mouse mapping; migrate `DialogRenderer` and existing screens to query `Screen` rather than dividing by `320.0f` / `200.0f`.
-2. **Milestone B — Responsive Overworld Shell (`GameMenu` + `SidePanelWidget` + `MapViewportWidget`):** Anchor `GameMenu` `COLONIZOPEDIA` to the right edge and let `MapViewportWidget` fill `[0, sidePanel.screenX) x [menuBarBottom, screenH)` with aspect-corrected square tiles.
-3. **Milestone C — Aspect-Corrected Continuous Camera Zoom:** Upgrade `MapCameraController` and `MapViewportWidget` to continuous `tileScreenPixels` with cursor-anchored smooth mouse-wheel zooming, aspect-corrected DOS max zoom-in, `View` menu preset snapping, and dynamic `MiniMapWidget` viewport calculation.
-4. **Milestone D — Windowed Sub-Screen Presentation:** Add `uiScale`-driven `Fullscreen` vs. `Windowed` toggle, `ScreenManager` under-layer compositing, and floating window framing using `VICEROY.PAL` palette colors.
+1. **Milestone A — Centralized `DisplayMetrics` & Coordinate Conversion `[COMPLETED]`:** Introduced `DisplayMetrics` on `ScreenManager` / `Screen` with explicit `outputWidth/Height`, `uiScale`, `fitScale`, centered `fixedViewport` for `320x200` screens, unified mouse mapping, and uniform scaling in `DialogRenderer`.
+2. **Milestone B — Responsive Overworld Shell & Display Options `[COMPLETED]`:** Anchored `GameMenu` `PEDIA` to the right edge, connected `MapViewportWidget` / `MapCameraController` / `MiniMapWidget` to square-tile ultra-wide bounds `[0, sidePanel.screenX) x [menuBarBottom, screenH)`, and exposed `UI Scale`, `Window Resolution`, and `Fullscreen` live controls in `@VICEROYOPTIONS`.
+3. **Milestone C — Aspect-Corrected Continuous Camera Zoom `[COMPLETED]`:** Added float-zoom camera math (`MapCameraController::changeZoomLevelFloat`, `getNativeTileSizeFloat`, etc.) and exponential frame-rate-independent interpolation in `MapViewportWidget` (`updateZoom`, cursor-anchored mouse wheel stepping when `smooth_zoom` is enabled), preserving `View` menu preset snapping and discrete `zoomLevel` sync.
+4. **Milestone D — Windowed Sub-Screen Presentation `[COMPLETED]`:** Wired `Windowed Adviser/Colony Screens` (`windowed_subscreens`) across all 17 in-game sub-screen headers (`supportsWindowedSubScreen()`), `ScreenManager::isScreenWindowed` / `getViewportForScreen`, under-layer rendering, and `VICEROY.PAL` beveled frames/drop shadows sized to `320 * uiScale x 200 * uiScale` below the menu bar.
 
 *(Note: New UI options and menu entries introduced by these milestones—such as `GAME.TXT` / `MENU.TXT` extensions and local configuration vs. per-save persistence—will build upon the non-destructive `*.EXT` overlay and configuration split outlined in [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md).)*

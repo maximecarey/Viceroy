@@ -1,0 +1,103 @@
+;
+;       Viceroy Built-in Dialog Extensions
+;       Non-destructive overlay for GAME.TXT (never modifies assets/GAME.TXT)
+;
+
+@VICEROYOPTIONS
+@width=230
+Set Viceroy Options
+@options
+~Display & Scaling... @id=menu_display @dialog=VICEROY_DISPLAY
+~Controls & Camera... @id=menu_controls @dialog=VICEROY_CONTROLS
+~Audio & SoundFont... @id=menu_audio @dialog=VICEROY_AUDIO
+~Gameplay & Caps... @id=menu_gameplay @dialog=VICEROY_GAMEPLAY
+~Paths & Assets... @id=menu_paths @dialog=VICEROY_PATHS
+
+@VICEROY_DISPLAY
+@width=260
+@checkbox
+Display & Scaling Options
+@options
+UI ~Scale @id=ui_scale @type=dropdown @choices=Auto|1x|2x|3x|4x
+Window ~Resolution @id=window_resolution @type=dropdown
+~Fullscreen @id=fullscreen
+@choices=Square (1:1)|CRT (4:3)
+Pixel ~Aspect @id=pixel_aspect @type=dropdown
+Scaling F~ilter @id=scaling_filter @type=dropdown @choices=Nearest|Linear
+~VSync @id=vsync
+~Windowed Adviser/Colony Screens @id=windowed_subscreens
+
+@VICEROY_CONTROLS
+@width=260
+@checkbox
+Controls & Camera Options
+@options
+@choices=Always|Fullscreen Only|Off
+~Edge Scrolling @id=edge_scroll @type=dropdown
+@choices=3 tiles/s|6 tiles/s|12 tiles/s
+Edge Scroll ~Speed @id=edge_scroll_speed @type=dropdown
+Unit ~Animation Speed @id=animation_speed @type=dropdown @choices=Classic|Fast|Instant
+Smooth Mouse-Wheel ~Zoom @id=smooth_zoom
+Skip ~Opening Cinematic @id=skip_intro
+
+@VICEROY_AUDIO
+@width=280
+@checkbox
+Audio & SoundFont Options
+@options
+~Master Volume @id=master_volume @type=dropdown @choices=0%|25%|50%|75%|100%
+M~usic Volume @id=music_volume @type=dropdown @choices=0%|25%|50%|75%|100%
+~SFX Volume @id=sfx_volume @type=dropdown @choices=0%|25%|50%|75%|100%
+Use ~Custom SoundFont @id=use_custom_soundfont
+Sound~Font Path: @id=soundfont @type=input
+
+@VICEROY_GAMEPLAY
+@width=260
+@checkbox
+Gameplay & Engine Caps
+@options
+Enforce Classic ~Limits (300/100) @id=enforce_classic_limits
+Allow Naval ~River Navigation @id=allow_river_navigation
+
+@VICEROY_PATHS
+@width=280
+Paths & Assets
+(Assets directory changes apply on next launch.)
+@options
+Assets ~Directory: @id=assets_path @type=input
+Viceroy ~Saves Dir: @id=saves_path @type=input
+
+@VICEROY_SAVE_LABELS
+New Viceroy Save...
+[VSV]
+[AUTO]
+
+@VICEROY_NEWSAVE
+@width=240
+@advisor=none
+Save Viceroy Game
+Enter a name for this save file:
+@options
+Name: @id=save_name @type=input
+~Save @id=confirm_save
+~Cancel @id=cancel_save
+
+@VICEROY_DELETESAVE
+@width=230
+@advisor=none
+Delete Save Game?
+Permanently delete %STRING0 (%STRING1)?
+@options
+~Cancel @id=cancel_delete
+~Delete @id=confirm_delete
+
+@VICEROY_OVERWRITESAVE
+@width=230
+@advisor=none
+Overwrite Save Game?
+A save file named %STRING0 already exists. Overwrite it?
+@options
+~Cancel @id=cancel_overwrite
+~Overwrite @id=confirm_overwrite
+
+@END

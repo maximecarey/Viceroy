@@ -1484,6 +1484,13 @@ TEST(test_fortified_defense_bonus_and_nation_dark_colors) {
         } else if (nation == 3) { // Netherlands -> Dark Orange/Brown
             assert(colorFortified.r == 168 && colorFortified.g == 72 && colorFortified.b == 0);
         }
+
+        // Verify Sentry (order 1) also uses the nation dark tone (MS-DOS VICEROY.EXE 0x03d96)
+        unit.order = Viceroy::UnitActionSystem::kOrderSentry;
+        assert(Viceroy::EntityRenderer::getUnitOrderShortcut(unit.order, &gameData) == 'S');
+        SDL_Color colorSentry = Viceroy::EntityRenderer::getUnitOrderTextColor(unit, nullptr, &gameData);
+        assert(colorSentry.r == expectedDark.r && colorSentry.g == expectedDark.g && colorSentry.b == expectedDark.b);
+        assert(!(colorSentry.r == 0 && colorSentry.g == 0 && colorSentry.b == 0));
     }
 
     // Verify turn advancement transitions unit from Order 5 to Order 6 and updates bonus and badge color

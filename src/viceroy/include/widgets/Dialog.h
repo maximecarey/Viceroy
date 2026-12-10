@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <optional>
@@ -16,17 +17,50 @@ namespace Viceroy {
  * Represents a dialog option that can be selected.
  */
 struct DialogOption {
+    std::string id;         // Symbolic identifier from @id=
+    std::string action;     // Symbolic action from @action=
+    std::string dialog;     // Target dialog name from @dialog=
     std::string text;       // Display text (may include hotkey markers)
     std::string rightText;  // Optional right-aligned text (e.g. yields, help)
     std::optional<SDL_Color> rightTextColor;
     std::string inputText;  // Current input text (for input field options)
     char hotkey = '\0';     // Hotkey character (from ~ marker)
+    Colonize::OptionControlType controlType = Colonize::OptionControlType::Default;
+    std::vector<std::string> choices;
+    int selectedChoiceIndex = 0;
     bool checked = false;   // For checkbox dialogs
     bool enabled = true;    // Whether this option can be selected
     bool isInputField = false; // True if this option is an input field (all underscores)
     std::optional<Colonize::UnitData> unitIcon;
     bool isActiveUnit = false;
     int unitIndex = -1;
+
+    bool isDropdown() const {
+        return controlType == Colonize::OptionControlType::Dropdown;
+    }
+
+    bool isInputControl() const {
+        return controlType == Colonize::OptionControlType::Input || isInputField;
+    }
+
+    bool isCheckboxControl(bool dialogDefaultCheckbox) const {
+        if (controlType == Colonize::OptionControlType::Dropdown ||
+            controlType == Colonize::OptionControlType::Input) {
+            return false;
+        }
+        if (controlType == Colonize::OptionControlType::Checkbox) {
+            return true;
+        }
+        return dialogDefaultCheckbox && !isInputField && !unitIcon.has_value();
+    }
+
+    std::string getSelectedChoice() const {
+        if (selectedChoiceIndex >= 0 &&
+            selectedChoiceIndex < static_cast<int>(choices.size())) {
+            return choices[selectedChoiceIndex];
+        }
+        return "";
+    }
 };
 
 /**
@@ -54,6 +88,7 @@ enum class AdvisorType {
     Colony = 5       // MSS5.SS (Colony / Domestic Advisor)
 };
 
+AdvisorType parseAdvisorType(std::string_view name);
 AdvisorType getAdvisorTypeForDialog(const std::string& dialogName);
 std::string getAdvisorAsset(AdvisorType type);
 std::string getAdvisorAssetForDialog(const std::string& dialogName);
@@ -63,9 +98,15 @@ std::string getAdvisorAssetForDialog(const std::string& dialogName);
  */
 struct DialogSpec {
     struct Option {
+        std::string id;
+        std::string action;
+        std::string dialog;
         std::string text;
         std::string inputText;
         std::optional<char> hotkey;
+        Colonize::OptionControlType controlType = Colonize::OptionControlType::Default;
+        std::vector<std::string> choices;
+        int selectedChoiceIndex = 0;
         bool checked = false;
         bool enabled = true;
         bool isInputField = false;
@@ -133,6 +174,19 @@ public:
     std::vector<DialogOption>& getOptions() { return _options; }
     void setOptions(const std::vector<DialogOption>& options);
     void setOptions(std::vector<DialogOption>&& options);
+
+    // Symbolic option lookup (@id=...)
+    int findOptionIndexById(std::string_view id) const;
+    DialogOption* findOptionById(std::string_view id);
+    const DialogOption* findOptionById(std::string_view id) const;
+    std::string_view getOptionId(int index) const;
+    bool isOptionCheckedById(std::string_view id, bool defaultValue = false) const;
+    bool setOptionCheckedById(std::string_view id, bool checked);
+    int getOptionChoiceIndexById(std::string_view id, int defaultValue = -1) const;
+    std::string getOptionChoiceValueById(std::string_view id, std::string_view defaultValue = "") const;
+    bool setOptionChoiceIndexById(std::string_view id, int choiceIndex);
+    bool setOptionChoiceValueById(std::string_view id, std::string_view choiceValue);
+    bool setOptionChoicesById(std::string_view id, std::vector<std::string> choices, int selectedIndex = 0);
     
     // UI Properties
     std::optional<int> getWidth() const { return _width; }
@@ -175,7 +229,28 @@ public:
     
     // Toggle checkbox state at current selection
     void toggleCurrentCheckbox();
+
+    // Dropdown controls
+    bool hasDropdownOptions() const;
+    bool hasTypedInputOptions() const;
+    bool hasFocusedTextInput() const;
+    bool isDropdownOpen() const { return _openDropdownIndex >= 0; }
+    int getOpenDropdownIndex() const { return _openDropdownIndex; }
+    int getDropdownHighlightIndex() const { return _dropdownHighlightIndex; }
+    void openDropdown(int optionIndex);
+    void closeDropdown();
+    void setDropdownHighlightIndex(int choiceIndex);
+    void selectNextDropdownChoice();
+    void selectPreviousDropdownChoice();
+    bool commitDropdownChoice(int choiceIndex);
+    bool cycleDropdownChoice(int optionIndex, int delta);
     
+    // Vertical scrolling for long option lists (e.g. Save/Load lists)
+    int getScrollOffset() const { return _scrollOffset; }
+    int getLastVisibleOptionCount() const { return _lastVisibleOptionCount; }
+    int resolveVisibleWindow(int visibleCount) const;
+    void scrollOptions(int delta);
+    void pageSelect(int direction);
     // Check if a hotkey matches an option and select it
     bool handleHotkey(char key);
 
@@ -200,8 +275,11 @@ public:
     void appendInputChar(char c);
     void backspaceInput();
     
-    // Check if dialog has input field (looks for underscores in options)
+    // Check if dialog has input field (looks for underscores in options or @type=input)
     bool hasInputField() const { return _hasInputField; }
+    std::string getOptionInputTextById(std::string_view id,
+                                       std::string_view defaultValue = "") const;
+    bool setOptionInputTextById(std::string_view id, const std::string& value);
     
     // Format text with placeholder values
     void setPlaceholder(const std::string& placeholder, const std::string& value);
@@ -234,6 +312,11 @@ private:
     
     // Runtime state
     int _selectedIndex = 0;
+    int _openDropdownIndex = -1;
+    int _dropdownHighlightIndex = -1;
+    mutable int _scrollOffset = 0;
+    mutable int _lastVisibleOptionCount = 0;
+    mutable bool _ensureSelectionVisiblePending = true;
     std::string _inputText;
     bool _hasInputField = false;
     
@@ -261,11 +344,21 @@ public:
     void loadFromTextFile(const Colonize::TextFile& textFile);
     
     /**
-     * Load dialogs from a file path.
+     * Load dialogs from a file path (merging companion .EXT if present).
      * @param path Path to the text file.
      * @return True if loaded successfully.
      */
     bool loadFromFile(const std::string& path);
+
+    /**
+     * Merge an already-parsed overlay TextFile into existing dialogs.
+     */
+    void mergeFromTextFile(const Colonize::TextFile& overlay);
+
+    /**
+     * Parse an overlay file from disk and merge it into existing dialogs.
+     */
+    bool mergeFromFile(const std::string& path);
     
     /**
      * Create a dialog instance by name.

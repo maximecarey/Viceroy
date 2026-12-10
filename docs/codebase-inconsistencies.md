@@ -134,7 +134,7 @@ Impact:
 
 **Status: Fully specified in `docs/gameplay-mechanics-epics-stories.md`.**
 
-The roadmap from visual presentation to complete, interactive Colonization gameplay has been specified across 14 Epics (12 Core Version 1.0 Epics completed + 2 Post-1.0 Epics planned) covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, AI, advisers, trade routes, procedural mapgen, and playthrough parity.
+The roadmap from visual presentation to complete, interactive Colonization gameplay has been specified across 15 Epics (12 Core Version 1.0 Epics + 2 Post-1.0 Epics completed, and Epic 15 in progress) covering unit movement, economics, European commerce, Congress, diplomacy, combat, revolution, AI, advisers, trade routes, procedural mapgen, playthrough parity, display/windowing, extension/save architecture, and large-world/setup enhancements.
 
 ### 11. Decentralized pixel multipliers (`320x200` scale calculations)
 

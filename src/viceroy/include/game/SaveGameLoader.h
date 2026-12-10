@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,16 @@ class GameState;
 class LabelManager;
 class Screen;
 
+enum class SaveFileFormat {
+    ClassicSav,
+    ViceroyVsv
+};
+
+enum class SaveSlotKind {
+    Slot,
+    CreateNewVsv
+};
+
 struct SaveSlotSummary {
     std::string filePath;
     std::string leaderName;
@@ -23,6 +34,9 @@ struct SaveSlotSummary {
     int difficultyIndex = -1;
     int year = 0;
     bool autumn = false;
+    SaveFileFormat format = SaveFileFormat::ClassicSav;
+
+    bool isVsv() const { return format == SaveFileFormat::ViceroyVsv; }
 };
 
 struct SaveSlotInfo {
@@ -36,7 +50,13 @@ struct SaveSlotInfo {
     int year = 0;
     bool autumn = false;
     bool occupied = false;
+    bool isAutosave = false;
+    SaveSlotKind kind = SaveSlotKind::Slot;
+    SaveFileFormat format = SaveFileFormat::ClassicSav;
     std::string optionText;
+
+    bool isVsv() const { return format == SaveFileFormat::ViceroyVsv; }
+    bool isCreateNewVsv() const { return kind == SaveSlotKind::CreateNewVsv; }
 };
 
 enum class LoadSaveGameStatus {
@@ -73,14 +93,26 @@ std::string formatSaveSlotDescription(
 std::vector<SaveSlotInfo> enumerateSaveSlots(
     const std::string& assetsPath,
     const Colonize::GameData* gameData,
-    const LabelManager* labelManager
+    const LabelManager* labelManager,
+    const std::string& vsvSavesPath = ""
 );
 
 std::vector<SaveSlotInfo> enumerateAllSaveSlots(
     const std::string& assetsPath,
     const Colonize::GameData* gameData,
-    const LabelManager* labelManager
+    const LabelManager* labelManager,
+    bool includeNewVsvAction = false,
+    const std::string& vsvSavesPath = ""
 );
+
+std::string sanitizeVsvSaveStem(const std::string& rawName);
+std::string buildDefaultVsvSaveStem(const GameState& gameState);
+std::string buildVsvAutosaveFilename(const GameState& gameState, int maxRotatingSlots);
+std::optional<std::string> findExistingVsvSavePath(
+    const std::string& vsvSavesDir,
+    const std::string& sanitizedStem
+);
+bool deleteVsvSaveFile(const std::string& filePath);
 
 std::unique_ptr<Dialog> createLoadGameDialog(
     DialogManager& dialogManager,
@@ -89,7 +121,23 @@ std::unique_ptr<Dialog> createLoadGameDialog(
 
 std::unique_ptr<Dialog> createSaveGameDialog(
     DialogManager& dialogManager,
-    const std::vector<SaveSlotInfo>& saveSlots
+    const std::vector<SaveSlotInfo>& saveSlots,
+    bool requiresNativeSaveFormat = false
+);
+
+std::unique_ptr<Dialog> createNewVsvSaveDialog(
+    DialogManager& dialogManager,
+    const std::string& defaultName
+);
+
+std::unique_ptr<Dialog> createDeleteSaveDialog(
+    DialogManager& dialogManager,
+    const SaveSlotInfo& slot
+);
+
+std::unique_ptr<Dialog> createOverwriteSaveDialog(
+    DialogManager& dialogManager,
+    const std::string& filename
 );
 
 LoadSaveGameResult loadSaveGameFromFile(const std::string& filePath);

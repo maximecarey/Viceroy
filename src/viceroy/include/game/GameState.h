@@ -2,9 +2,11 @@
 
 #include "colonize/SaveGame.h"
 #include "colonize/Map.h"
+#include <array>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
-#include <array>
 #include <vector>
 
 namespace Colonize {
@@ -242,15 +244,15 @@ public:
         if (n >= 0 && n < Colonize::NUM_NATIONS) _nations[n].crosses = crosses;
     }
 
-    uint8_t getLastSeaLaneX(Colonize::Nation nation) const {
+    uint16_t getLastSeaLaneX(Colonize::Nation nation) const {
         const int n = static_cast<int>(nation);
         return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].lastSeaLaneX : 0;
     }
-    uint8_t getLastSeaLaneY(Colonize::Nation nation) const {
+    uint16_t getLastSeaLaneY(Colonize::Nation nation) const {
         const int n = static_cast<int>(nation);
         return (n >= 0 && n < Colonize::NUM_NATIONS) ? _nations[n].lastSeaLaneY : 0;
     }
-    void setLastSeaLane(Colonize::Nation nation, uint8_t x, uint8_t y) {
+    void setLastSeaLane(Colonize::Nation nation, uint16_t x, uint16_t y) {
         const int n = static_cast<int>(nation);
         if (n >= 0 && n < Colonize::NUM_NATIONS) {
             _nations[n].lastSeaLaneX = x;
@@ -542,7 +544,7 @@ public:
     uint16_t getActiveUnitMapX() const { return _stuff.x; }
     uint16_t getActiveUnitMapY() const { return _stuff.y; }
     void setActiveUnitMapPosition(uint16_t x, uint16_t y) {
-        if (x >= 228 && x <= 247) {
+        if (_map.width <= Colonize::MAX_MAP_WIDTH && x >= 228 && x <= 247) {
             _stuff.x = x;
             _stuff.y = y;
         } else {
@@ -649,7 +651,20 @@ public:
     // Configurable Engine Limits (Story 2.1 & Story 12.2)
     // ========================================================================
     bool isEnforceClassicLimitsEnabled() const { return _enforceClassicLimits; }
-    void setEnforceClassicLimitsEnabled(bool enabled) { _enforceClassicLimits = enabled; }
+    void setEnforceClassicLimitsEnabled(bool enabled) {
+        _enforceClassicLimits = enabled;
+        if (enabled) {
+            _maxUnits = static_cast<uint32_t>(Colonize::MAX_UNITS);
+            _maxColonies = static_cast<uint32_t>(Colonize::MAX_COLONIES);
+        } else {
+            if (_maxUnits <= static_cast<uint32_t>(Colonize::MAX_UNITS)) {
+                _maxUnits = static_cast<uint32_t>(Colonize::MAX_VSV_UNITS);
+            }
+            if (_maxColonies <= static_cast<uint32_t>(Colonize::MAX_COLONIES)) {
+                _maxColonies = static_cast<uint32_t>(Colonize::MAX_VSV_COLONIES);
+            }
+        }
+    }
 
     uint32_t getMaxColonies() const { return _maxColonies; }
     void setMaxColonies(uint32_t limit) { _maxColonies = limit; }
@@ -657,16 +672,50 @@ public:
     uint32_t getMaxUnits() const { return _maxUnits; }
     void setMaxUnits(uint32_t limit) { _maxUnits = limit; }
 
-    bool canCreateUnit(int count = 1) const {
-        if (!_enforceClassicLimits) {
-            return true;
+    uint32_t getEffectiveMaxUnits() const {
+        if (_enforceClassicLimits) {
+            return std::min<uint32_t>(
+                std::max<uint32_t>(_maxUnits, 1u),
+                static_cast<uint32_t>(Colonize::MAX_UNITS));
         }
-        return _units.size() + static_cast<size_t>(std::max(0, count)) <= _maxUnits;
+        return std::clamp<uint32_t>(
+            _maxUnits, 1u, static_cast<uint32_t>(Colonize::MAX_VSV_UNITS));
+    }
+
+    uint32_t getEffectiveMaxColonies() const {
+        if (_enforceClassicLimits) {
+            return std::min<uint32_t>(
+                std::max<uint32_t>(_maxColonies, 1u),
+                static_cast<uint32_t>(Colonize::MAX_COLONIES));
+        }
+        return std::clamp<uint32_t>(
+            _maxColonies, 1u, static_cast<uint32_t>(Colonize::MAX_VSV_COLONIES));
+    }
+
+    // Classic MS-DOS .SAV compatibility & native .VSV routing
+    bool getClassicSavIncompatibleFlag() const { return _classicSavIncompatible; }
+    void setClassicSavIncompatible(bool incompatible) { _classicSavIncompatible = incompatible; }
+    bool isClassicSavIncompatible() const;
+    bool isClassicSavCompatible() const { return !isClassicSavIncompatible(); }
+    bool requiresNativeSaveFormat() const { return isClassicSavIncompatible(); }
+
+    bool canCreateUnit(int count = 1) const {
+        const size_t nextCount = _units.size() + static_cast<size_t>(std::max(0, count));
+        return nextCount <= getEffectiveMaxUnits();
     }
 
     bool canCreateColony() const {
-        return !_enforceClassicLimits || (_colonies.size() < _maxColonies);
+        return _colonies.size() < getEffectiveMaxColonies();
     }
+
+    // Extensible per-campaign options persisted via "VCRYEXT\0" .SAV trailer
+    bool getCustomBoolOption(const std::string& key, bool defaultValue = false) const;
+    void setCustomBoolOption(const std::string& key, bool value);
+    int32_t getCustomIntOption(const std::string& key, int32_t defaultValue = 0) const;
+    void setCustomIntOption(const std::string& key, int32_t value);
+    const std::map<std::string, bool>& getCustomBoolOptions() const { return _customBoolOptions; }
+    const std::map<std::string, int32_t>& getCustomIntOptions() const { return _customIntOptions; }
+    bool hasNonDefaultExtensions() const;
 
 private:
     /**
@@ -705,6 +754,7 @@ private:
     const Colonize::GameData* _gameData = nullptr;
 
     bool _enforceClassicLimits = true;
+    bool _classicSavIncompatible = false;
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;
@@ -716,6 +766,8 @@ private:
     bool _tailConnectivityDirty = false;
     // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
     bool _allowRiverNavigation = false;
+    std::map<std::string, bool> _customBoolOptions;
+    std::map<std::string, int32_t> _customIntOptions;
 };
 
 } // namespace Viceroy

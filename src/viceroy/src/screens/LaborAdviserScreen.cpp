@@ -143,7 +143,7 @@ void LaborAdviserScreen::gatherLaborData() {
             ColonistLocation loc;
             loc.unitIndex = static_cast<int>(uIdx);
 
-            if (u.x >= 228) {
+            if (u.isInEuropeOrTransit()) {
                 _europeCounts[prof]++;
                 loc.type = ColonistLocation::Type::InEurope;
                 loc.displayName = getLabel("MISC", 53, "Off Mapboard (Europe)");

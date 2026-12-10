@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string>
-#include <vector>
-#include <array>
+#include <map>
 #include <optional>
+#include <string>
+#include <type_traits>
+#include <vector>
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "Colonize::SaveGame requires a little-endian target for packed binary serialization."
@@ -25,6 +27,8 @@ constexpr int MIN_MAP_WIDTH = 4;
 constexpr int MIN_MAP_HEIGHT = 4;
 constexpr int MAX_MAP_WIDTH = 227;
 constexpr int MAX_MAP_HEIGHT = 255;
+constexpr int MAX_VSV_MAP_WIDTH = 4096;
+constexpr int MAX_VSV_MAP_HEIGHT = 4096;
 constexpr int MAP_WIDTH = 58;
 constexpr int MAP_HEIGHT = 72;
 constexpr int MAP_VISIBLE_WIDTH = 56;
@@ -34,12 +38,28 @@ constexpr int MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
 // Maximum counts
 constexpr int MAX_UNITS = 300;
 constexpr int MAX_COLONIES = 100;
+constexpr int MAX_EXTENDED_SAV_UNITS = 4096;
+constexpr int MAX_EXTENDED_SAV_COLONIES = 127; // Fits int8_t homeSettlementIdx in .SAV
+constexpr int MAX_VSV_UNITS = 16384;          // Fits int16_t TransportChain indices in .VSV
+constexpr int MAX_VSV_COLONIES = 4096;        // Native .VSV colony cap (TRADE_ROUTE_DEST_EUROPE is 0xFFFF)
 constexpr int MAX_TRIBES = 100;
+constexpr int MAX_VSV_TRIBES = 1024;
 constexpr int MAX_TRADE_ROUTES = 12;
-constexpr uint16_t TRADE_ROUTE_DEST_EUROPE = 999; // 0x03E7
+constexpr uint16_t TRADE_ROUTE_DEST_EUROPE = 0xFFFF;     // Runtime & .VSV sentinel for Europe stop
+constexpr uint16_t DOS_TRADE_ROUTE_DEST_EUROPE = 999;    // 0x03E7 in classic MS-DOS .SAV
+constexpr size_t kDosColonyDataSize = 202;
+constexpr size_t kDosUnitDataSize = 28;
+constexpr size_t kDosNationDataSize = 316;
+constexpr size_t kDosTribeDataSize = 18;
+constexpr size_t kDosIndianRelationsDataSize = 78;
 constexpr uint16_t CUSTOM_HOUSE_DEFAULT_MASK = 0x1ED6; // Sugar, Tobacco, Cotton, Furs, Ore, Silver, Rum, Cigars, Cloth, Coats
 constexpr uint8_t kSaveEofMarker = 0x1A;
 constexpr uint16_t kSaveVersionDos = 73; // 0x0049 in VICEROY.EXE DS:[0x080a]
+constexpr char kSaveExtensionMagic[8] = {'V', 'C', 'R', 'Y', 'E', 'X', 'T', '\0'};
+constexpr uint16_t kSaveExtensionVersion = 1;
+constexpr char kVsvMagic[8] = {'V', 'C', 'R', 'Y', 'V', 'S', 'V', '\0'};
+constexpr uint16_t kVsvVersion = 1;
+constexpr uint16_t kVsvFlagClassicSavIncompatible = 0x0001;
 constexpr uint8_t kPlayerFlagLostCity = 0x40;
 constexpr uint8_t kPlayerFlagLandfall = 0x80;
 constexpr uint8_t kColonyAiFlagEarlyGrowth = 0x80;
@@ -529,10 +549,11 @@ struct SchoolSlotData {
 static_assert(sizeof(SchoolSlotData) == 4, "SchoolSlotData must be 4 bytes");
 
 /**
- * Colony data (202 bytes).
+ * Colony data (widened 16-bit map coordinates for runtime & .VSV;
+ * classic MS-DOS 202-byte packed layout lives in SaveGame.cpp).
  */
 struct ColonyData {
-    uint8_t x, y;
+    uint16_t x, y;
     char name[24];
     uint8_t nation;
     uint8_t layoutIndex;              // Visual settlement layout variant (bits 0..1 also cache enemy ship threat within 5 tiles)
@@ -582,13 +603,7 @@ struct ColonyData {
         }
     }
 };
-static_assert(sizeof(ColonyData) == 202, "ColonyData must be 202 bytes");
-static_assert(offsetof(ColonyData, population) == 31, "ColonyData::population must be at offset 31");
-static_assert(offsetof(ColonyData, colonistSkillProgress) == 96, "ColonyData::colonistSkillProgress must be at offset 96");
-static_assert(offsetof(ColonyData, hammers) == 146, "ColonyData::hammers must be at offset 146");
-static_assert(offsetof(ColonyData, stock) == 154, "ColonyData::stock must be at offset 154");
-static_assert(offsetof(ColonyData, seenPopulation) == 186, "ColonyData::seenPopulation must be at offset 186");
-static_assert(offsetof(ColonyData, rebelDividend) == 194, "ColonyData::rebelDividend must be at offset 194");
+static_assert(std::is_trivially_copyable_v<ColonyData>, "ColonyData must be trivially copyable");
 
 /**
  * Transport chain for units in ships/wagons.
@@ -614,20 +629,22 @@ enum class EuropeTransitState : uint8_t {
 };
 
 /**
- * Unit data (28 bytes).
+ * Unit data (widened 16-bit coordinates, 16-bit homeSettlementIdx, and explicit
+ * europeTransitEncoded for runtime & .VSV; MS-DOS 28-byte wire struct lives in SaveGame.cpp).
  */
 struct UnitData {
-    uint8_t x, y;
+    uint16_t x, y;
     uint8_t type;                     // UnitType enum
     uint8_t owner : 4;                // Nation or Indian nation
     uint8_t royalFlags : 4;           // Non-zero (0xF): Royal Expeditionary Force / Tory allegiance
     uint8_t statusFlags;              // Bit 7 (0x80): Damaged flag; Bits 4-6: Transit turns counter; Bits 0-3: flags
     uint8_t moves;                    // Accumulated moves
-    int8_t homeSettlementIdx;         // Home Colony (Euro) or Village (Native) index (-1 = none)
+    int16_t homeSettlementIdx;        // Home Colony (Euro) or Village (Native) index (-1 = none)
     char aiRole;                      // ASCII AI mission tag ('X'=unassigned, 'A', 'G', 'E', etc.)
     uint8_t order;                    // UnitOrder enum
-    uint8_t gotoX;                    // GoTo target X / High Seas departure X
-    uint8_t gotoY;                    // GoTo target Y / High Seas departure Y
+    uint16_t gotoX;                   // GoTo target X / High Seas departure X
+    uint16_t gotoY;                   // GoTo target Y / High Seas departure Y
+    uint8_t europeTransitEncoded;     // 0 = None (on map), 1..5 = static_cast<uint8_t>(EuropeTransitState) + 1
     uint8_t lastMoveDir;              // Last compass movement direction 0..7 (8 = none)
     uint8_t holdsOccupied;            // Number of cargo holds used (0-6)
     uint8_t cargoItem0 : 4;
@@ -650,20 +667,35 @@ struct UnitData {
         }
     }
 
-    bool isInEuropeOrTransit() const { return x >= 228 && x <= 247; }
+    bool isInEuropeOrTransit() const { return europeTransitEncoded >= 1 && europeTransitEncoded <= 5; }
 
     EuropeTransitState getEuropeTransitState() const {
-        if (x < 228) return EuropeTransitState::None;
-        int s = (x - 228) / 4;
-        if (s >= 0 && s <= 4) return static_cast<EuropeTransitState>(s);
+        if (europeTransitEncoded >= 1 && europeTransitEncoded <= 5) {
+            return static_cast<EuropeTransitState>(europeTransitEncoded - 1);
+        }
         return EuropeTransitState::None;
     }
 
     void setEuropeTransitState(EuropeTransitState state, uint8_t nation) {
-        if (state == EuropeTransitState::None) return;
-        uint8_t coord = static_cast<uint8_t>(228 + static_cast<uint8_t>(state) * 4 + (nation & 3));
+        if (state == EuropeTransitState::None) {
+            europeTransitEncoded = 0;
+            return;
+        }
+        const uint8_t s = static_cast<uint8_t>(state);
+        if (s > 4) {
+            europeTransitEncoded = 0;
+            return;
+        }
+        europeTransitEncoded = static_cast<uint8_t>(s + 1);
+        const uint16_t coord = static_cast<uint16_t>(228 + s * 4 + (nation & 3));
         x = coord;
         y = coord;
+    }
+
+    void setMapPosition(uint16_t mx, uint16_t my) {
+        x = mx;
+        y = my;
+        europeTransitEncoded = 0;
     }
 
     int getTransitTurns() const {
@@ -697,9 +729,9 @@ struct UnitData {
         }
     }
 
-    uint8_t getGotoX() const { return gotoX; }
-    uint8_t getGotoY() const { return gotoY; }
-    void setGotoTarget(uint8_t gx, uint8_t gy) {
+    uint16_t getGotoX() const { return gotoX; }
+    uint16_t getGotoY() const { return gotoY; }
+    void setGotoTarget(uint16_t gx, uint16_t gy) {
         gotoX = gx;
         gotoY = gy;
     }
@@ -787,7 +819,7 @@ struct UnitData {
         }
     }
 };
-static_assert(sizeof(UnitData) == 28, "UnitData must be 28 bytes");
+static_assert(std::is_trivially_copyable_v<UnitData>, "UnitData must be trivially copyable");
 
 /**
  * Trade statistics for one nation.
@@ -836,8 +868,8 @@ struct NationData {
     uint32_t gold;
     uint16_t crosses;
     int16_t crossesNeeded;            // Crosses required for next immigrant in Europe
-    uint8_t lastSeaLaneX;             // offset 50: last High Seas departure X (VICEROY.EXE [bx-0x7820])
-    uint8_t lastSeaLaneY;             // offset 51: last High Seas departure Y (VICEROY.EXE [bx-0x781f])
+    uint16_t lastSeaLaneX;            // Last High Seas departure X (widened for .VSV; uint8_t in DOS .SAV)
+    uint16_t lastSeaLaneY;            // Last High Seas departure Y (widened for .VSV; uint8_t in DOS .SAV)
     uint8_t euroRelation[4];          // offset 52..55: bilateral diplomatic flags vs powers 0..3 (0x20=met, 0x40=peace, 0x01=broken, 0x02=hostile, 0x10=kingWar, 0x80=piracy)
     uint8_t indianRelation[8];        // IndianRelation enum for each tribe
     uint8_t treatyCooldown[NUM_NATIONS]; // Bilateral diplomatic treaty cooldown turns vs powers 0..3
@@ -863,15 +895,7 @@ struct NationData {
         }
     }
 };
-static_assert(sizeof(NationData) == 316, "NationData must be 316 bytes");
-static_assert(offsetof(NationData, foundingFatherBitmap) == 7, "NationData::foundingFatherBitmap must be at offset 7");
-static_assert(offsetof(NationData, rebelPercent) == 25, "NationData::rebelPercent must be at offset 25");
-static_assert(offsetof(NationData, kingRefTaxPool) == 34, "NationData::kingRefTaxPool must be at offset 34");
-static_assert(offsetof(NationData, gold) == 42, "NationData::gold must be at offset 42");
-static_assert(offsetof(NationData, crossesNeeded) == 48, "NationData::crossesNeeded must be at offset 48");
-static_assert(offsetof(NationData, lastSeaLaneX) == 50, "NationData::lastSeaLaneX must be at offset 50");
-static_assert(offsetof(NationData, treatyCooldown) == 64, "NationData::treatyCooldown must be at offset 64");
-static_assert(offsetof(NationData, trade) == 76, "NationData::trade must be at offset 76");
+static_assert(std::is_trivially_copyable_v<NationData>, "NationData must be trivially copyable");
 
 /**
  * Tribe state flags.
@@ -888,7 +912,7 @@ struct TribeState {
  * Indian tribe/village data (18 bytes).
  */
 struct TribeData {
-    uint8_t x, y;
+    uint16_t x, y;
     uint8_t nation;                   // IndianNation enum
     TribeState state;
     uint8_t population;
@@ -916,8 +940,7 @@ struct TribeData {
         return false;
     }
 };
-static_assert(sizeof(TribeData) == 18, "TribeData must be 18 bytes");
-static_assert(offsetof(TribeData, alarm) == 10, "TribeData::alarm must be at offset 10");
+static_assert(std::is_trivially_copyable_v<TribeData>, "TribeData must be trivially copyable");
 
 /**
  * Meeting status with European nations.
@@ -942,8 +965,8 @@ constexpr uint8_t kIndianAiFlagExtinct = 0x80;
  * Indian relations data with one Indian nation (78 bytes).
  */
 struct IndianRelationsData {
-    uint8_t capitalX;                 // Tribal homeland/capital X placed at map gen
-    uint8_t capitalY;                 // Tribal homeland/capital Y placed at map gen
+    uint16_t capitalX;                // Tribal homeland/capital X placed at map gen
+    uint16_t capitalY;                // Tribal homeland/capital Y placed at map gen
     uint8_t level;                    // Civilization level
     uint8_t aiFlags;                  // 0x20=joined Tories, 0x40=war grudge vs human, 0x80=extinct notified
     uint8_t unk2Reserved0;
@@ -961,14 +984,7 @@ struct IndianRelationsData {
     uint8_t unk5Reserved[8];
     AggressionLevel aggr[4];          // Aggression toward each European nation
 };
-static_assert(sizeof(IndianRelationsData) == 78, "IndianRelationsData must be 78 bytes");
-static_assert(offsetof(IndianRelationsData, horsePool) == 10, "IndianRelationsData::horsePool must be at offset 10");
-static_assert(offsetof(IndianRelationsData, tribalGoldTreasury) == 12, "IndianRelationsData::tribalGoldTreasury must be at offset 12");
-static_assert(offsetof(IndianRelationsData, stock) == 14, "IndianRelationsData::stock must be at offset 14");
-static_assert(offsetof(IndianRelationsData, turnContactState) == 46, "IndianRelationsData::turnContactState must be at offset 46");
-static_assert(offsetof(IndianRelationsData, tensionAccumulator) == 54, "IndianRelationsData::tensionAccumulator must be at offset 54");
-static_assert(offsetof(IndianRelationsData, meeting) == 58, "IndianRelationsData::meeting must be at offset 58");
-static_assert(offsetof(IndianRelationsData, aggr) == 70, "IndianRelationsData::aggr must be at offset 70");
+static_assert(std::is_trivially_copyable_v<IndianRelationsData>, "IndianRelationsData must be trivially copyable");
 
 /**
  * Stuff section (727 bytes).
@@ -1184,6 +1200,39 @@ struct MapData {
 };
 
 // ============================================================================
+// Magic-Tagged Post-TradeRoute Extension Container (Story 14.2)
+// ============================================================================
+
+/**
+ * Per-campaign Viceroy extension settings stored in an optional magic-tagged
+ * trailer ("VCRYEXT\0") appended after TradeRouteData[12] in .SAV files.
+ *
+ * Vanilla MS-DOS .SAV files omit this trailer and load cleanly with defaults.
+ * When isDefault() is true, SaveGame::save() writes zero trailer bytes so
+ * vanilla .SAV files remain byte-for-byte identical.
+ */
+struct SaveExtensions {
+    bool hasExtensionBlock = false;
+    bool classicSavIncompatible = false;
+    bool enforceClassicLimits = true;
+    uint32_t maxUnits = static_cast<uint32_t>(MAX_UNITS);
+    uint32_t maxColonies = static_cast<uint32_t>(MAX_COLONIES);
+    bool allowRiverNavigation = false;
+    std::map<std::string, bool> customBoolOptions;
+    std::map<std::string, int32_t> customIntOptions;
+
+    bool isDefault() const {
+        return !classicSavIncompatible &&
+               enforceClassicLimits &&
+               maxUnits == static_cast<uint32_t>(MAX_UNITS) &&
+               maxColonies == static_cast<uint32_t>(MAX_COLONIES) &&
+               !allowRiverNavigation &&
+               customBoolOptions.empty() &&
+               customIntOptions.empty();
+    }
+};
+
+// ============================================================================
 // High-Level SaveGame Class
 // ============================================================================
 
@@ -1210,11 +1259,40 @@ public:
     bool loadFromStream(std::istream& file, std::streamoff fileSize);
     
     /**
-     * Save the savegame to a file.
-     * @param path Path to the .SAV file.
+     * Save the savegame to a file (.VSV if path ends with .vsv, else classic .SAV).
+     * @param path Path to the .SAV or .VSV file.
      * @return True if saving succeeded.
      */
     bool save(const std::string& path) const;
+
+    /**
+     * Save the savegame explicitly in classic MS-DOS .SAV format (with optional "VCRYEXT\0" trailer).
+     */
+    bool saveSav(const std::string& path) const;
+
+    /**
+     * Save the savegame in native Viceroy .VSV container format ("VCRYVSV\0").
+     */
+    bool saveVsv(const std::string& path) const;
+
+    /**
+     * Check whether this SaveGame was loaded from a native .VSV container.
+     */
+    bool isVsvFormat() const { return loadedFromVsv_; }
+
+    /**
+     * Case-insensitive check for whether a file path uses the .vsv extension.
+     */
+    static bool isVsvPath(const std::string& path);
+
+    /**
+     * Validate a .VSV stream's magic, version, and CRC32 and extract its summary header and players.
+     */
+    static bool parseVsvSummaryFromStream(
+        std::istream& file,
+        std::streamoff fileSize,
+        SaveGameHeader& outHeader,
+        std::array<PlayerData, NUM_NATIONS>& outPlayers);
     
     /**
      * Check if this is a valid savegame.
@@ -1270,6 +1348,13 @@ public:
     // Trade routes access
     const std::array<TradeRouteData, MAX_TRADE_ROUTES>& getTradeRoutes() const { return tradeRoutes_; }
     void setTradeRoutes(const std::array<TradeRouteData, MAX_TRADE_ROUTES>& tradeRoutes) { tradeRoutes_ = tradeRoutes; }
+
+    // Magic-tagged extension block access
+    const SaveExtensions& getExtensions() const { return extensions_; }
+    SaveExtensions& getExtensions() { return extensions_; }
+    void setExtensions(const SaveExtensions& extensions) { extensions_ = extensions; }
+    bool hasExtensionBlock() const { return extensions_.hasExtensionBlock; }
+    static bool parseExtensionsTrailer(const std::vector<uint8_t>& trailing, SaveExtensions& outExt);
     
     // Convenience methods
     int getYear() const { return header_.year; }
@@ -1307,6 +1392,9 @@ public:
     void setTile(int layer, int x, int y, MapTile tile);
     
 private:
+    bool loadSavFromStream(std::istream& file, std::streamoff fileSize, const char first8[8]);
+    bool loadVsvFromStream(std::istream& file, std::streamoff fileSize, const char first8[8]);
+
     SaveGameHeader header_{};
     std::array<PlayerData, NUM_NATIONS> players_{};
     OtherData other_{};
@@ -1319,6 +1407,8 @@ private:
     MapData map_{};
     TailData tail_{};
     std::array<TradeRouteData, MAX_TRADE_ROUTES> tradeRoutes_{};
+    SaveExtensions extensions_{};
+    bool loadedFromVsv_ = false;
 };
 
 } // namespace Colonize

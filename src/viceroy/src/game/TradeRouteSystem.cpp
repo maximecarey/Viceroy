@@ -903,7 +903,7 @@ bool TradeRouteSystem::isUnitAtDestination(
     }
     const auto* col = state.getColony(dest);
     if (!col) return false;
-    return unit.x == col->x && unit.y == col->y;
+    return !unit.isInEuropeOrTransit() && unit.x == col->x && unit.y == col->y;
 }
 
 TradeRouteMovePlan TradeRouteSystem::prepareUnitTradeRouteMove(
@@ -983,7 +983,7 @@ TradeRouteMovePlan TradeRouteSystem::prepareUnitTradeRouteMove(
             unit->order = UnitActionSystem::kOrderNone;
             return plan;
         }
-        unit->setGotoTarget(static_cast<uint8_t>(seaLane.x), static_cast<uint8_t>(seaLane.y));
+        unit->setGotoTarget(static_cast<uint16_t>(seaLane.x), static_cast<uint16_t>(seaLane.y));
         plan.path = MovementSystem::findPath(state, gameData, *unit, seaLane.x, seaLane.y);
         if (plan.path.empty()) {
             unit->order = UnitActionSystem::kOrderNone;
@@ -1007,7 +1007,7 @@ TradeRouteMovePlan TradeRouteSystem::prepareUnitTradeRouteMove(
         if (entryTile.x < 0) {
             entryTile = {state.getMapWidth() - 2, destCol->y};
         }
-        unit->setGotoTarget(static_cast<uint8_t>(entryTile.x), static_cast<uint8_t>(entryTile.y));
+        unit->setGotoTarget(static_cast<uint16_t>(entryTile.x), static_cast<uint16_t>(entryTile.y));
         MovementSystem::sendShipToAmerica(state, gameData, unitIndex, entryTile.x, entryTile.y);
         return plan;
     }

@@ -12,28 +12,71 @@ int MapCameraController::getNativeTileSize(int zoomLevel) const {
     return 16 >> std::clamp(zoomLevel, 0, 3);
 }
 
+float MapCameraController::getNativeTileSizeFloat(float zoomLevel) const {
+    const float clamped = std::clamp(zoomLevel, 0.0f, 3.0f);
+    return 16.0f / std::pow(2.0f, clamped);
+}
+
 float MapCameraController::getVisibleTilesW(int zoomLevel) const {
-    return static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize(zoomLevel));
+    return getVisibleTilesWFloat(static_cast<float>(std::clamp(zoomLevel, 0, 3)));
 }
 
 float MapCameraController::getVisibleTilesH(int zoomLevel) const {
-    return static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize(zoomLevel));
+    return getVisibleTilesHFloat(static_cast<float>(std::clamp(zoomLevel, 0, 3)));
+}
+
+float MapCameraController::getVisibleTilesWFloat(float zoomLevel) const {
+    const float tileScreenPx =
+        getNativeTileSizeFloat(zoomLevel) * std::max(_mapScaleX, 0.001f);
+    return static_cast<float>(_viewportWidthPx) / tileScreenPx;
+}
+
+float MapCameraController::getVisibleTilesHFloat(float zoomLevel) const {
+    const float tileScreenPx =
+        getNativeTileSizeFloat(zoomLevel) * std::max(_mapScaleY, 0.001f);
+    return static_cast<float>(_viewportHeightPx) / tileScreenPx;
+}
+
+void MapCameraController::setViewportMetrics(int screenWidth, int screenHeight, float scaleX, float scaleY) {
+    if (screenWidth <= 0 || screenHeight <= 0) {
+        return;
+    }
+    const float fitScale = std::max(0.5f, std::min(static_cast<float>(screenWidth) / 320.0f,
+                                                   static_cast<float>(screenHeight) / 200.0f));
+    const float safeScaleX = (scaleX > 0.0f) ? scaleX : fitScale;
+    const float safeScaleY = (scaleY > 0.0f) ? scaleY : safeScaleX;
+    const SDL_Rect vp = getViewportRect(screenWidth, screenHeight, safeScaleX, safeScaleY);
+    _viewportWidthPx = vp.w;
+    _viewportHeightPx = vp.h;
+    _mapScaleX = safeScaleX;
+    _mapScaleY = safeScaleY;
+}
+
+SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight, float scaleX, float scaleY) const {
+    const float fitScale = std::max(0.5f, std::min(static_cast<float>(screenWidth) / 320.0f,
+                                                   static_cast<float>(screenHeight) / 200.0f));
+    const float safeScaleX = (scaleX > 0.0f) ? scaleX : fitScale;
+    const float safeScaleY = (scaleY > 0.0f) ? scaleY : safeScaleX;
+    const int menuBarH = static_cast<int>(std::lround(static_cast<float>(kViewportY) * safeScaleY));
+    const int sidePanelW = static_cast<int>(std::lround(80.0f * safeScaleX));
+    const int vpW = std::max(1, screenWidth - sidePanelW);
+    const int vpH = std::max(1, screenHeight - menuBarH);
+    return SDL_Rect{0, menuBarH, vpW, vpH};
 }
 
 SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight) const {
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    return SDL_Rect{
-        static_cast<int>(std::lround(kViewportX * scaleX)),
-        static_cast<int>(std::lround(kViewportY * scaleY)),
-        static_cast<int>(std::lround(kViewportWidth * scaleX)),
-        static_cast<int>(std::lround(kViewportHeight * scaleY))
-    };
+    return getViewportRect(screenWidth, screenHeight,
+                           _mapScaleX > 0.0f ? _mapScaleX : 0.0f,
+                           _mapScaleY > 0.0f ? _mapScaleY : 0.0f);
 }
 
 void MapCameraController::clampScroll(int zoomLevel, int mapWidth, int mapHeight) {
-    const float visibleTilesX = static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize(zoomLevel));
-    const float visibleTilesY = static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize(zoomLevel));
+    clampScrollFloat(static_cast<float>(std::clamp(zoomLevel, 0, 3)), mapWidth, mapHeight);
+}
+
+void MapCameraController::clampScrollFloat(float zoomLevel, int mapWidth, int mapHeight) {
+    const float visibleTilesX = getVisibleTilesWFloat(zoomLevel);
+    const float visibleTilesY = getVisibleTilesHFloat(zoomLevel);
     const float maxScrollX = std::max(0.0f, static_cast<float>(mapWidth) - visibleTilesX);
     const float maxScrollY = std::max(0.0f, static_cast<float>(mapHeight) - visibleTilesY);
 
@@ -42,27 +85,49 @@ void MapCameraController::clampScroll(int zoomLevel, int mapWidth, int mapHeight
 }
 
 void MapCameraController::nudgeScroll(int nativePixelsX, int nativePixelsY, int zoomLevel, int mapWidth, int mapHeight) {
-    _scrollTileX += static_cast<float>(nativePixelsX) / static_cast<float>(getNativeTileSize(zoomLevel));
-    _scrollTileY += static_cast<float>(nativePixelsY) / static_cast<float>(getNativeTileSize(zoomLevel));
-    clampScroll(zoomLevel, mapWidth, mapHeight);
+    nudgeScrollFloat(nativePixelsX, nativePixelsY, static_cast<float>(std::clamp(zoomLevel, 0, 3)), mapWidth, mapHeight);
+}
+
+void MapCameraController::nudgeScrollFloat(int nativePixelsX, int nativePixelsY, float zoomLevel, int mapWidth, int mapHeight) {
+    const float tileSize = getNativeTileSizeFloat(zoomLevel);
+    _scrollTileX += static_cast<float>(nativePixelsX) / tileSize;
+    _scrollTileY += static_cast<float>(nativePixelsY) / tileSize;
+    clampScrollFloat(zoomLevel, mapWidth, mapHeight);
 }
 
 void MapCameraController::centerOnTile(int tileX, int tileY, int zoomLevel, int mapWidth, int mapHeight) {
-    const float halfVisibleTilesX = (static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize(zoomLevel))) * 0.5f;
-    const float halfVisibleTilesY = (static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize(zoomLevel))) * 0.5f;
+    centerOnTileFloat(tileX, tileY, static_cast<float>(std::clamp(zoomLevel, 0, 3)), mapWidth, mapHeight);
+}
+
+void MapCameraController::centerOnTileFloat(int tileX, int tileY, float zoomLevel, int mapWidth, int mapHeight) {
+    const float halfVisibleTilesX = getVisibleTilesWFloat(zoomLevel) * 0.5f;
+    const float halfVisibleTilesY = getVisibleTilesHFloat(zoomLevel) * 0.5f;
     _scrollTileX = static_cast<float>(tileX) - halfVisibleTilesX;
     _scrollTileY = static_cast<float>(tileY) - halfVisibleTilesY;
-    clampScroll(zoomLevel, mapWidth, mapHeight);
+    clampScrollFloat(zoomLevel, mapWidth, mapHeight);
 }
 
 void MapCameraController::centerOnSelectedTile(int zoomLevel, int mapWidth, int mapHeight) {
     centerOnTile(_selectedTileX, _selectedTileY, zoomLevel, mapWidth, mapHeight);
 }
 
+void MapCameraController::centerOnSelectedTileFloat(float zoomLevel, int mapWidth, int mapHeight) {
+    centerOnTileFloat(_selectedTileX, _selectedTileY, zoomLevel, mapWidth, mapHeight);
+}
+
 void MapCameraController::changeZoomLevel(int oldZoom, int newZoom, int anchorScreenX, int anchorScreenY,
                                           int screenWidth, int screenHeight, int mapWidth, int mapHeight) {
-    const int clampedZoomLevel = std::clamp(newZoom, 0, 3);
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
+    changeZoomLevelFloat(static_cast<float>(std::clamp(oldZoom, 0, 3)),
+                         static_cast<float>(std::clamp(newZoom, 0, 3)),
+                         anchorScreenX, anchorScreenY,
+                         screenWidth, screenHeight, mapWidth, mapHeight);
+}
+
+void MapCameraController::changeZoomLevelFloat(float oldZoom, float newZoom, int anchorScreenX, int anchorScreenY,
+                                               int screenWidth, int screenHeight, int mapWidth, int mapHeight) {
+    const float clampedZoomLevel = std::clamp(newZoom, 0.0f, 3.0f);
+    setViewportMetrics(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
 
     int anchorX = anchorScreenX;
     int anchorY = anchorScreenY;
@@ -72,35 +137,44 @@ void MapCameraController::changeZoomLevel(int oldZoom, int newZoom, int anchorSc
         anchorY = viewportRect.y + (viewportRect.h / 2);
     }
 
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    const float oldTileSize = static_cast<float>(getNativeTileSize(oldZoom));
-    const float nativeAnchorX = static_cast<float>(anchorX - viewportRect.x) / std::max(scaleX, 0.001f);
-    const float nativeAnchorY = static_cast<float>(anchorY - viewportRect.y) / std::max(scaleY, 0.001f);
+    const float scaleX = std::max(_mapScaleX, 0.001f);
+    const float scaleY = std::max(_mapScaleY, 0.001f);
+    const float oldTileSize = getNativeTileSizeFloat(oldZoom);
+    const float nativeAnchorX = static_cast<float>(anchorX - viewportRect.x) / scaleX;
+    const float nativeAnchorY = static_cast<float>(anchorY - viewportRect.y) / scaleY;
     const float anchorWorldTileX = _scrollTileX + (nativeAnchorX / oldTileSize);
     const float anchorWorldTileY = _scrollTileY + (nativeAnchorY / oldTileSize);
 
-    const float newTileSize = static_cast<float>(getNativeTileSize(clampedZoomLevel));
+    const float newTileSize = getNativeTileSizeFloat(clampedZoomLevel);
     _scrollTileX = anchorWorldTileX - (nativeAnchorX / newTileSize);
     _scrollTileY = anchorWorldTileY - (nativeAnchorY / newTileSize);
-    clampScroll(clampedZoomLevel, mapWidth, mapHeight);
+    clampScrollFloat(clampedZoomLevel, mapWidth, mapHeight);
 }
 
 bool MapCameraController::screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY,
                                                int zoomLevel, int screenWidth, int screenHeight,
                                                int mapWidth, int mapHeight) const {
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
+    return screenPointToMapTileFloat(screenX, screenY, tileX, tileY,
+                                     static_cast<float>(std::clamp(zoomLevel, 0, 3)),
+                                     screenWidth, screenHeight, mapWidth, mapHeight);
+}
+
+bool MapCameraController::screenPointToMapTileFloat(int screenX, int screenY, int& tileX, int& tileY,
+                                                    float zoomLevel, int screenWidth, int screenHeight,
+                                                    int mapWidth, int mapHeight) const {
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
     if (screenX < viewportRect.x || screenX >= viewportRect.x + viewportRect.w ||
         screenY < viewportRect.y || screenY >= viewportRect.y + viewportRect.h) {
         return false;
     }
 
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    const float localNativeX = static_cast<float>(screenX - viewportRect.x) / std::max(scaleX, 0.001f);
-    const float localNativeY = static_cast<float>(screenY - viewportRect.y) / std::max(scaleY, 0.001f);
-    const float tileXFloat = _scrollTileX + (localNativeX / static_cast<float>(getNativeTileSize(zoomLevel)));
-    const float tileYFloat = _scrollTileY + (localNativeY / static_cast<float>(getNativeTileSize(zoomLevel)));
+    const float scaleX = std::max(_mapScaleX, 0.001f);
+    const float scaleY = std::max(_mapScaleY, 0.001f);
+    const float tileSize = getNativeTileSizeFloat(zoomLevel);
+    const float localNativeX = static_cast<float>(screenX - viewportRect.x) / scaleX;
+    const float localNativeY = static_cast<float>(screenY - viewportRect.y) / scaleY;
+    const float tileXFloat = _scrollTileX + (localNativeX / tileSize);
+    const float tileYFloat = _scrollTileY + (localNativeY / tileSize);
 
     tileX = std::clamp(static_cast<int>(std::floor(tileXFloat)), 0, std::max(0, mapWidth - 1));
     tileY = std::clamp(static_cast<int>(std::floor(tileYFloat)), 0, std::max(0, mapHeight - 1));
@@ -108,10 +182,21 @@ bool MapCameraController::screenPointToMapTile(int screenX, int screenY, int& ti
 }
 
 void MapCameraController::updateAutoScroll(float deltaTime, int zoomLevel, int screenWidth, int screenHeight,
-                                           int mapWidth, int mapHeight) {
-    const int edgeThreshold = std::max(4, static_cast<int>(1.0f * (static_cast<float>(screenWidth) / 320.0f)));
-    const int nativeTileSize = getNativeTileSize(zoomLevel);
-    const float scrollPixelsPerSecond = 96.0f;
+                                           int mapWidth, int mapHeight, float scrollTilesPerSecond) {
+    updateAutoScrollFloat(deltaTime, static_cast<float>(std::clamp(zoomLevel, 0, 3)),
+                          screenWidth, screenHeight, mapWidth, mapHeight, scrollTilesPerSecond);
+}
+
+void MapCameraController::updateAutoScrollFloat(float deltaTime, float zoomLevel, int screenWidth, int screenHeight,
+                                                int mapWidth, int mapHeight, float scrollTilesPerSecond) {
+    if (!_mouseInsideWindow || screenWidth <= 0 || screenHeight <= 0 ||
+        _mouseScreenX < 0 || _mouseScreenX >= screenWidth ||
+        _mouseScreenY < 0 || _mouseScreenY >= screenHeight) {
+        return;
+    }
+
+    setViewportMetrics(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
+    const int edgeThreshold = std::max(4, static_cast<int>(std::lround(1.0f * std::max(_mapScaleX, 1.0f))));
     float deltaX = 0.0f;
     float deltaY = 0.0f;
 
@@ -128,10 +213,11 @@ void MapCameraController::updateAutoScroll(float deltaTime, int zoomLevel, int s
     }
 
     if (deltaX != 0.0f || deltaY != 0.0f) {
-        const float tileDelta = (scrollPixelsPerSecond * deltaTime) / static_cast<float>(nativeTileSize);
+        const float zoomFactor = 16.0f / getNativeTileSizeFloat(zoomLevel);
+        const float tileDelta = scrollTilesPerSecond * zoomFactor * deltaTime;
         _scrollTileX += deltaX * tileDelta;
         _scrollTileY += deltaY * tileDelta;
-        clampScroll(zoomLevel, mapWidth, mapHeight);
+        clampScrollFloat(zoomLevel, mapWidth, mapHeight);
     }
 }
 

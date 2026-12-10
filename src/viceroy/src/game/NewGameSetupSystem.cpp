@@ -184,8 +184,8 @@ std::array<SDL_Point, Colonize::NUM_NATIONS> NewGameSetupSystem::assignStartingS
 
         state.setLastSeaLane(
             static_cast<Colonize::Nation>(nation),
-            static_cast<uint8_t>(x),
-            static_cast<uint8_t>(y)
+            static_cast<uint16_t>(x),
+            static_cast<uint16_t>(y)
         );
         result[nation] = SDL_Point{x, y};
     }
@@ -214,8 +214,8 @@ int NewGameSetupSystem::initializeStartingExpeditions(
         }
 
         const bool isHuman = (state.getPlayerControl(n) == Colonize::PlayerControl::Human);
-        const uint8_t laneX = static_cast<uint8_t>(lanes[n].x);
-        const uint8_t laneY = static_cast<uint8_t>(lanes[n].y);
+        const uint16_t laneX = static_cast<uint16_t>(lanes[n].x);
+        const uint16_t laneY = static_cast<uint16_t>(lanes[n].y);
 
         // 1. Create nation's starting ship (Merchantman for Dutch, Caravel for others)
         Colonize::UnitData ship{};
@@ -230,7 +230,7 @@ int NewGameSetupSystem::initializeStartingExpeditions(
         ship.homeSettlementIdx = -1;
         ship.aiRole = 'X';
         ship.lastMoveDir = 8;
-        ship.setGotoTarget(laneX, laneY);
+        ship.setGotoTarget(static_cast<uint16_t>(laneX), static_cast<uint16_t>(laneY));
         ship.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, static_cast<uint8_t>(n));
         ship.setTransitTurns(1);
 
@@ -252,7 +252,7 @@ int NewGameSetupSystem::initializeStartingExpeditions(
         pioneer.homeSettlementIdx = -1;
         pioneer.aiRole = 'X';
         pioneer.lastMoveDir = 8;
-        pioneer.setGotoTarget(laneX, laneY);
+        pioneer.setGotoTarget(static_cast<uint16_t>(laneX), static_cast<uint16_t>(laneY));
         pioneer.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, static_cast<uint8_t>(n));
 
         const int pioneerIdx = state.addUnit(pioneer);
@@ -274,7 +274,7 @@ int NewGameSetupSystem::initializeStartingExpeditions(
         soldier.homeSettlementIdx = -1;
         soldier.aiRole = 'X';
         soldier.lastMoveDir = 8;
-        soldier.setGotoTarget(laneX, laneY);
+        soldier.setGotoTarget(static_cast<uint16_t>(laneX), static_cast<uint16_t>(laneY));
         soldier.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInAmerica, static_cast<uint8_t>(n));
 
         const int soldierIdx = state.addUnit(soldier);
@@ -288,16 +288,14 @@ int NewGameSetupSystem::initializeStartingExpeditions(
             const auto contained = MovementSystem::getContainedUnits(state, gameData, shipIdx);
 
             if (auto* shipPtr = state.getUnit(shipIdx)) {
-                shipPtr->x = static_cast<uint8_t>(arrival.x);
-                shipPtr->y = static_cast<uint8_t>(arrival.y);
+                shipPtr->setMapPosition(static_cast<uint16_t>(arrival.x), static_cast<uint16_t>(arrival.y));
                 shipPtr->moves = 0;
                 shipPtr->setTransitTurns(0);
             }
 
             for (int passengerIdx : contained) {
                 if (auto* passenger = state.getUnit(passengerIdx)) {
-                    passenger->x = static_cast<uint8_t>(arrival.x);
-                    passenger->y = static_cast<uint8_t>(arrival.y);
+                    passenger->setMapPosition(static_cast<uint16_t>(arrival.x), static_cast<uint16_t>(arrival.y));
                 }
             }
 

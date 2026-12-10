@@ -5,6 +5,8 @@
 #include "UnitActionSystem.h"
 #include "game/FogOfWarSystem.h"
 #include "game/MovementSystem.h"
+#include "game/OptionRegistry.h"
+#include "game/ClientConfig.h"
 #include "game/TradeRouteSystem.h"
 #include "game/UnitSelectionDialog.h"
 #include "game/ai/AITurnManager.h"
@@ -19,6 +21,7 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 
 namespace Viceroy {
@@ -34,6 +37,9 @@ constexpr char kPickMilitaryDialog[] = "PICKMILITARY";
 constexpr char kPickIndianDialog[] = "PICKINDIAN";
 constexpr char kSaveGameDialog[] = "SAVEGAME";
 constexpr char kLoadGameDialog[] = "LOADGAME";
+constexpr char kNewVsvSaveDialog[] = "VICEROY_NEWSAVE";
+constexpr char kOverwriteSaveDialog[] = "VICEROY_OVERWRITESAVE";
+constexpr char kDeleteSaveDialog[] = "VICEROY_DELETESAVE";
 constexpr char kDeclareDialog[] = "DECLARE";
 constexpr char kRetireDialog[] = "RETIRE";
 constexpr char kExitToDosDialog[] = "DOS";
@@ -79,6 +85,9 @@ void GameScreen::openSoundOptionsDialog() {
 void GameScreen::openPickMusicDialog() {
     openDialogByName(kPickMusicDialog);
     Dialog* dlg = _activeDialog ? _activeDialog.get() : _pendingDialog.get();
+    if (dlg) {
+        dlg->useSmallFont(false);
+    }
     if (dlg && getSoundManager()) {
         auto cur = getSoundManager()->getCurrentMusicId();
         for (size_t i = 0; i < Colonize::kGeneralMusicTracks.size(); ++i) {
@@ -185,8 +194,11 @@ void GameScreen::openSaveGameDialog() {
         return;
     }
 
-    _saveSlots = enumerateAllSaveSlots(getAssetsPath(), getGameData().get(), getLabelManager());
-    _activeDialog = createSaveGameDialog(*getDialogManager(), _saveSlots);
+    const bool requiresVsv = gameState().requiresNativeSaveFormat();
+    _saveSlots = enumerateAllSaveSlots(
+        getAssetsPath(), getGameData().get(), getLabelManager(),
+        /*includeNewVsvAction=*/true, getEffectiveVsvSavesPath());
+    _activeDialog = createSaveGameDialog(*getDialogManager(), _saveSlots, requiresVsv);
 }
 
 void GameScreen::openLoadGameDialog() {
@@ -194,8 +206,27 @@ void GameScreen::openLoadGameDialog() {
         return;
     }
 
-    _saveSlots = enumerateSaveSlots(getAssetsPath(), getGameData().get(), getLabelManager());
+    _saveSlots = enumerateSaveSlots(
+        getAssetsPath(), getGameData().get(), getLabelManager(),
+        getEffectiveVsvSavesPath());
     _activeDialog = createLoadGameDialog(*getDialogManager(), _saveSlots);
+}
+
+void GameScreen::openDeleteSaveDialog(const SaveSlotInfo& slot, bool returnToSaveDialog) {
+    if (!getDialogManager() || !slot.occupied || !slot.isVsv() || slot.isCreateNewVsv()) {
+        return;
+    }
+    _pendingDeleteSlot = slot;
+    _deleteReturnToSaveDialog = returnToSaveDialog;
+    _activeDialogOnDismiss = [this]() {
+        _pendingDeleteSlot = SaveSlotInfo{};
+        if (_deleteReturnToSaveDialog) {
+            openSaveGameDialog();
+        } else {
+            openLoadGameDialog();
+        }
+    };
+    _activeDialog = createDeleteSaveDialog(*getDialogManager(), slot);
 }
 
 
@@ -255,7 +286,7 @@ void GameScreen::openBuildColonyDialog() {
         return;
     }
     const auto* u = gameState().getUnit(active);
-    if (!u || u->type == 0xFF) {
+    if (!u || u->type == 0xFF || u->isInEuropeOrTransit()) {
         return;
     }
 
@@ -402,10 +433,6 @@ void GameScreen::finalizeFoundColony(int unitIndex, const std::string& name) {
         return;
     }
 
-    if (isFirstColony) {
-        gameState().getHeader().events.buildingAColony = 1;
-        pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::BuildingAColony));
-    }
     playSound(Colonize::SoundId::ColonyFounded);
 
     const auto& col = gameState().getColonies()[newColonyIndex];
@@ -414,7 +441,18 @@ void GameScreen::finalizeFoundColony(int unitIndex, const std::string& name) {
     _mapViewport.markMapDirty();
     updateMenuItemState();
 
-    openColonyScreen(newColonyIndex);
+    if (isFirstColony) {
+        gameState().getHeader().events.buildingAColony = 1;
+        pushScreen(std::make_unique<WoodcutScreen>(
+            WoodcutEvent::BuildingAColony,
+            "", "",
+            [this, newColonyIndex]() {
+                openColonyScreen(newColonyIndex);
+            }
+        ));
+    } else {
+        openColonyScreen(newColonyIndex);
+    }
 }
 
 void GameScreen::triggerNewWorldDiscovery() {
@@ -1114,7 +1152,7 @@ void GameScreen::handleLoadCargoAction() {
     if (!getGameData()) return;
     const int active = gameState().getActiveUnitIndex();
     const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
-    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
+    if (!u || u->isInEuropeOrTransit() || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
 
     int colIdx = -1;
     const auto& colonies = gameState().getColonies();
@@ -1145,7 +1183,7 @@ void GameScreen::handleUnloadCargoAction() {
     if (!getGameData()) return;
     const int active = gameState().getActiveUnitIndex();
     const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
-    if (!u || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
+    if (!u || u->isInEuropeOrTransit() || !TradeRouteSystem::canAssignUnitToTradeRoute(*getGameData(), *u)) return;
 
     int colIdx = -1;
     const auto& colonies = gameState().getColonies();
@@ -1202,9 +1240,12 @@ void GameScreen::openSureDisbandDialog() {
 
 bool GameScreen::isPersistentOptionsDialog(const Dialog& dialog) const {
     const std::string& dialogName = dialog.getName();
-    return dialogName == kGameOptionsDialog ||
-           dialogName == kColonyOptionsDialog ||
-           dialogName == kSoundOptionsDialog;
+    if (dialogName == kGameOptionsDialog ||
+        dialogName == kColonyOptionsDialog ||
+        dialogName == kSoundOptionsDialog) {
+        return true;
+    }
+    return getOptionRegistry() && getOptionRegistry()->hasRegisteredOptions(dialog);
 }
 
 void GameScreen::openDialogByName(const std::string& dialogName) {
@@ -1214,7 +1255,6 @@ void GameScreen::openDialogByName(const std::string& dialogName) {
 
     _activeDialog = getDialogManager()->createDialog(dialogName);
     if (_activeDialog) {
-        _activeDialog->useSmallFont(false);
         loadPersistentDialogState(*_activeDialog);
     }
 }
@@ -1236,10 +1276,7 @@ void GameScreen::loadPersistentDialogState(Dialog& dialog) {
         setCheckedState(dialog, 5, state.isCombatAnalysisEnabled());
         setCheckedState(dialog, 6, state.isWaterColorCyclingEnabled());
         setCheckedState(dialog, 7, state.isTutorialHintsEnabled());
-        return;
-    }
-
-    if (dialogName == kColonyOptionsDialog) {
+    } else if (dialogName == kColonyOptionsDialog) {
         setCheckedState(dialog, 0, state.isColonyLabelsOnBuildingsEnabled());
         setCheckedState(dialog, 1, state.isColonyLabelsOnCargoAndTerrainEnabled());
         setCheckedState(dialog, 2, state.isReportWhenColonistsTrainedEnabled());
@@ -1250,17 +1287,38 @@ void GameScreen::loadPersistentDialogState(Dialog& dialog) {
         setCheckedState(dialog, 7, state.isReportNewCargosAvailableEnabled());
         setCheckedState(dialog, 8, state.isReportSonsOfLibertyMembershipEnabled());
         setCheckedState(dialog, 9, state.isReportRebelMajoritiesEnabled());
-        return;
-    }
-
-    if (dialogName == kSoundOptionsDialog) {
+    } else if (dialogName == kSoundOptionsDialog) {
         setCheckedState(dialog, 0, state.isBackgroundMusicEnabled());
         setCheckedState(dialog, 1, state.isEventMusicEnabled());
         setCheckedState(dialog, 2, state.isSoundEffectsEnabled());
     }
+
+    if (auto* registry = getOptionRegistry()) {
+        const auto* sm = getScreenManager();
+        OptionContext ctx{
+            &state,
+            getClientConfig(),
+            [this]() {
+                if (auto* mgr = getScreenManager()) {
+                    mgr->applyDisplayConfig();
+                }
+            },
+            sm ? sm->getDisplayMetrics().windowWidth : 0,
+            sm ? sm->getDisplayMetrics().windowHeight : 0,
+            [this]() {
+                if (auto* audio = getSoundManager(); audio && getClientConfig()) {
+                    audio->syncFromClientConfig(*getClientConfig());
+                }
+            },
+            getAssetsPath(),
+            getEffectiveVsvSavesPath(),
+            {}
+        };
+        registry->loadDialogStates(dialog, ctx);
+    }
 }
 
-void GameScreen::savePersistentDialogState(const Dialog& dialog) {
+void GameScreen::savePersistentDialogState(Dialog& dialog) {
     if (!isPersistentOptionsDialog(dialog)) {
         return;
     }
@@ -1285,10 +1343,7 @@ void GameScreen::savePersistentDialogState(const Dialog& dialog) {
         if (auto* assetManager = getAssetManager()) {
             assetManager->updateWaterColorCycle(0.0f, state.isWaterColorCyclingEnabled());
         }
-        return;
-    }
-
-    if (dialogName == kColonyOptionsDialog) {
+    } else if (dialogName == kColonyOptionsDialog) {
         state.setColonyLabelsOnBuildingsEnabled(checked(0));
         state.setColonyLabelsOnCargoAndTerrainEnabled(checked(1));
         state.setReportWhenColonistsTrainedEnabled(checked(2));
@@ -1299,15 +1354,46 @@ void GameScreen::savePersistentDialogState(const Dialog& dialog) {
         state.setReportNewCargosAvailableEnabled(checked(7));
         state.setReportSonsOfLibertyMembershipEnabled(checked(8));
         state.setReportRebelMajoritiesEnabled(checked(9));
-        return;
-    }
-
-    if (dialogName == kSoundOptionsDialog) {
+    } else if (dialogName == kSoundOptionsDialog) {
         state.setBackgroundMusicEnabled(checked(0));
         state.setEventMusicEnabled(checked(1));
         state.setSoundEffectsEnabled(checked(2));
         if (auto* sm = getSoundManager()) {
             sm->syncFromGameState(state);
+        }
+    }
+
+    if (auto* registry = getOptionRegistry()) {
+        const auto* sm = getScreenManager();
+        OptionContext ctx{
+            &state,
+            getClientConfig(),
+            [this]() {
+                if (auto* mgr = getScreenManager()) {
+                    mgr->applyDisplayConfig();
+                }
+            },
+            sm ? sm->getDisplayMetrics().windowWidth : 0,
+            sm ? sm->getDisplayMetrics().windowHeight : 0,
+            [this]() {
+                if (auto* audio = getSoundManager(); audio && getClientConfig()) {
+                    audio->syncFromClientConfig(*getClientConfig());
+                }
+            },
+            getAssetsPath(),
+            getEffectiveVsvSavesPath(),
+            [this](const std::string& path) {
+                if (auto* mgr = getScreenManager()) {
+                    mgr->setVsvSavesPath(path);
+                }
+                setVsvSavesPath(path);
+            }
+        };
+        bool globalConfigChanged = false;
+        registry->saveDialogStates(dialog, ctx, &globalConfigChanged);
+        registry->refreshDialogEnabledStates(dialog, ctx);
+        if (globalConfigChanged && getClientConfig()) {
+            getClientConfig()->save();
         }
     }
 }
@@ -1365,7 +1451,7 @@ void GameScreen::registerDialogCallbacks() {
         return;
     }
 
-    constexpr std::array<DialogCallbackBinding, 20> dialogCallbackBindings{{
+    constexpr std::array<DialogCallbackBinding, 23> dialogCallbackBindings{{
         {kGameOptionsDialog, &GameScreen::onGameOptionsDialogActivated},
         {kColonyOptionsDialog, &GameScreen::onColonyReportOptionsDialogActivated},
         {kSoundOptionsDialog, &GameScreen::onSoundOptionsDialogActivated},
@@ -1375,6 +1461,9 @@ void GameScreen::registerDialogCallbacks() {
         {kPickIndianDialog, &GameScreen::onPickIndianDialogActivated},
         {kSaveGameDialog, &GameScreen::onSaveGameDialogActivated},
         {kLoadGameDialog, &GameScreen::onLoadGameDialogActivated},
+        {kNewVsvSaveDialog, &GameScreen::onNewVsvSaveDialogActivated},
+        {kOverwriteSaveDialog, &GameScreen::onOverwriteSaveDialogActivated},
+        {kDeleteSaveDialog, &GameScreen::onDeleteSaveDialogActivated},
         {kDeclareDialog, &GameScreen::onDeclareDialogActivated},
         {kRetireDialog, &GameScreen::onRetireDialogActivated},
         {kExitToDosDialog, &GameScreen::onExitToDosDialogActivated},
@@ -1400,7 +1489,7 @@ void GameScreen::unregisterDialogCallbacks() {
         return;
     }
 
-    constexpr std::array<const char*, 20> dialogNames{{
+    constexpr std::array<const char*, 23> dialogNames{{
         kGameOptionsDialog,
         kColonyOptionsDialog,
         kSoundOptionsDialog,
@@ -1410,6 +1499,9 @@ void GameScreen::unregisterDialogCallbacks() {
         kPickIndianDialog,
         kSaveGameDialog,
         kLoadGameDialog,
+        kNewVsvSaveDialog,
+        kOverwriteSaveDialog,
+        kDeleteSaveDialog,
         kDeclareDialog,
         kRetireDialog,
         kExitToDosDialog,
@@ -1525,6 +1617,21 @@ void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {
     }
 
     const auto& slot = _saveSlots[optionIndex];
+    if (slot.isCreateNewVsv()) {
+        if (getDialogManager()) {
+            _activeDialogOnDismiss = [this]() {
+                openSaveGameDialog();
+            };
+            _pendingDialog = createNewVsvSaveDialog(
+                *getDialogManager(), buildDefaultVsvSaveStem(gameState()));
+        } else {
+            closeActiveDialog();
+        }
+        return;
+    }
+    if (gameState().requiresNativeSaveFormat() && !slot.isVsv()) {
+        return;
+    }
     auto saveResult = saveGameToFile(gameState(), slot.filePath, getGameData().get(), getLabelManager());
 
     if (getDialogManager()) {
@@ -1536,6 +1643,145 @@ void GameScreen::onSaveGameDialogActivated(Dialog& dialog, int optionIndex) {
             saveResult.description
         );
     } else {
+        closeActiveDialog();
+    }
+}
+
+void GameScreen::onNewVsvSaveDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+    _activeDialogOnDismiss = nullptr;
+
+    const std::string_view optionId = dialog.getOptionId(optionIndex);
+    if (optionId == "cancel_save" || optionIndex < 0) {
+        if (getDialogManager()) {
+            const bool requiresVsv = gameState().requiresNativeSaveFormat();
+            _saveSlots = enumerateAllSaveSlots(
+                getAssetsPath(), getGameData().get(), getLabelManager(),
+                /*includeNewVsvAction=*/true, getEffectiveVsvSavesPath());
+            _pendingDialog = createSaveGameDialog(*getDialogManager(), _saveSlots, requiresVsv);
+            if (!_pendingDialog) {
+                closeActiveDialog();
+            }
+        } else {
+            closeActiveDialog();
+        }
+        return;
+    }
+
+    std::string stem = sanitizeVsvSaveStem(dialog.getOptionInputTextById("save_name"));
+    if (stem.empty()) {
+        stem = buildDefaultVsvSaveStem(gameState());
+    }
+    const std::string savesDir = getEffectiveVsvSavesPath();
+    if (auto existingPath = findExistingVsvSavePath(savesDir, stem);
+        existingPath.has_value() && getDialogManager()) {
+        _pendingOverwriteSavePath = *existingPath;
+        _pendingOverwriteSaveStem = stem;
+        _activeDialogOnDismiss = [this, stem]() {
+            _pendingOverwriteSavePath.clear();
+            _pendingOverwriteSaveStem.clear();
+            if (getDialogManager()) {
+                _activeDialogOnDismiss = [this]() {
+                    openSaveGameDialog();
+                };
+                _activeDialog = createNewVsvSaveDialog(*getDialogManager(), stem);
+            }
+        };
+        _pendingDialog = createOverwriteSaveDialog(
+            *getDialogManager(),
+            std::filesystem::path(*existingPath).filename().string());
+        if (!_pendingDialog) {
+            _pendingOverwriteSavePath.clear();
+            _pendingOverwriteSaveStem.clear();
+            _activeDialogOnDismiss = nullptr;
+            closeActiveDialog();
+        }
+        return;
+    }
+
+    const std::filesystem::path savePath =
+        std::filesystem::path(savesDir) / (stem + ".VSV");
+    auto saveResult = saveGameToFile(
+        gameState(), savePath.string(), getGameData().get(), getLabelManager());
+
+    if (getDialogManager()) {
+        _pendingDialog = createSaveConfirmationDialog(
+            *getDialogManager(),
+            saveResult.status,
+            saveResult.filename,
+            saveResult.description
+        );
+    } else {
+        closeActiveDialog();
+    }
+}
+
+void GameScreen::onOverwriteSaveDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+    _activeDialogOnDismiss = nullptr;
+
+    const std::string targetPath = std::move(_pendingOverwriteSavePath);
+    const std::string stem = std::move(_pendingOverwriteSaveStem);
+    _pendingOverwriteSavePath.clear();
+    _pendingOverwriteSaveStem.clear();
+
+    if (dialog.getOptionId(optionIndex) == "confirm_overwrite" && !targetPath.empty()) {
+        auto saveResult = saveGameToFile(
+            gameState(), targetPath, getGameData().get(), getLabelManager());
+        if (getDialogManager()) {
+            _pendingDialog = createSaveConfirmationDialog(
+                *getDialogManager(),
+                saveResult.status,
+                saveResult.filename,
+                saveResult.description
+            );
+        } else {
+            closeActiveDialog();
+        }
+        return;
+    }
+
+    if (getDialogManager()) {
+        _activeDialogOnDismiss = [this]() {
+            openSaveGameDialog();
+        };
+        _pendingDialog = createNewVsvSaveDialog(*getDialogManager(), stem);
+        if (!_pendingDialog) {
+            _activeDialogOnDismiss = nullptr;
+            closeActiveDialog();
+        }
+    } else {
+        closeActiveDialog();
+    }
+}
+
+void GameScreen::onDeleteSaveDialogActivated(Dialog& dialog, int optionIndex) {
+    logDialogActivation(dialog.getName().c_str(), optionIndex);
+    _activeDialogOnDismiss = nullptr;
+
+    if (dialog.getOptionId(optionIndex) == "confirm_delete") {
+        deleteVsvSaveFile(_pendingDeleteSlot.filePath);
+    }
+    _pendingDeleteSlot = SaveSlotInfo{};
+
+    if (!getDialogManager()) {
+        closeActiveDialog();
+        return;
+    }
+
+    if (_deleteReturnToSaveDialog) {
+        const bool requiresVsv = gameState().requiresNativeSaveFormat();
+        _saveSlots = enumerateAllSaveSlots(
+            getAssetsPath(), getGameData().get(), getLabelManager(),
+            /*includeNewVsvAction=*/true, getEffectiveVsvSavesPath());
+        _pendingDialog = createSaveGameDialog(*getDialogManager(), _saveSlots, requiresVsv);
+    } else {
+        _saveSlots = enumerateSaveSlots(
+            getAssetsPath(), getGameData().get(), getLabelManager(),
+            getEffectiveVsvSavesPath());
+        _pendingDialog = createLoadGameDialog(*getDialogManager(), _saveSlots);
+    }
+    if (!_pendingDialog) {
         closeActiveDialog();
     }
 }
@@ -1620,7 +1866,7 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
         std::vector<int> vetIndices;
         for (size_t uIdx = 0; uIdx < state.getUnits().size(); ++uIdx) {
             auto& u = state.getUnits()[uIdx];
-            if (u.owner != nationIdx) continue;
+            if (u.type == 0xFF || u.isInEuropeOrTransit() || u.owner != nationIdx) continue;
             if (u.x == col.x && u.y == col.y) {
                 const auto uType = static_cast<Colonize::UnitType>(u.type);
                 if (uType == Colonize::UnitType::Dragoon || uType == Colonize::UnitType::Soldier ||
@@ -3006,19 +3252,24 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
     const SDL_Color greenColor = Screen::getColor(PaletteIndex::TextGreen);
     const SDL_Color goldColor = Screen::getColor(PaletteIndex::GoldEmphasis);
 
+    const int dialogWidth = 214;
     const float sX = getScaleX();
     const float sY = getScaleY();
+    int screenWidthPx = 320;
+    int screenHeightPx = 200;
+    getScreenSize(renderer, screenWidthPx, screenHeightPx);
+    const int virtualScreenW = std::max(dialogWidth, static_cast<int>(std::lround(static_cast<float>(screenWidthPx) / std::max(sX, 0.001f))));
+    const int virtualScreenH = std::max(100, static_cast<int>(std::lround(static_cast<float>(screenHeightPx) / std::max(sY, 0.001f))));
 
-    // 1. Calculate Dialog Geometry (matching native 320x200 ground truth)
-    const int dialogWidth = 214;
+    // 1. Calculate Dialog Geometry (matching native 320x200 ground truth, centered in active viewport)
     const int numAtkMods = static_cast<int>(odds.attackModifiers.size());
     const int numDefMods = static_cast<int>(odds.defenseModifiers.size());
     const int maxMods = std::max(1, std::max(numAtkMods, numDefMods));
 
     // Top: 22px (header + title), Unit row: 18px, Modifiers: maxMods * 16px, Bottom: 10px
     const int dialogHeight = 22 + 18 + (maxMods * 16) + 10;
-    const int dialogX = (320 - dialogWidth) / 2;
-    const int dialogY = (200 - dialogHeight) / 2;
+    const int dialogX = (virtualScreenW - dialogWidth) / 2;
+    const int dialogY = (virtualScreenH - dialogHeight) / 2;
 
     const int screenX = static_cast<int>(std::lround(dialogX * sX));
     const int screenY = static_cast<int>(std::lround(dialogY * sY));
@@ -3029,7 +3280,7 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
     SDL_Rect screenRect{screenX, screenY, screenW, screenH};
     WindowFrameRenderer::drawDropShadow(renderer, screenRect, static_cast<int>(std::lround(3 * sX)), static_cast<int>(std::lround(3 * sY)));
 
-    fillTiledRect(screenRect, "WOODTILE.SS", 0);
+    fillTiledRect({dialogX, dialogY, dialogWidth, dialogHeight}, "WOODTILE.SS", 0);
 
     // Beveled frame
     FrameColors frameColors;
@@ -3047,7 +3298,7 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
             title = entry->name;
         }
     }
-    drawTextVirtual(renderer, title, 160, dialogY + 8, greenColor, FontType::Normal, TextAlign::Center);
+    drawTextVirtual(renderer, title, virtualScreenW / 2, dialogY + 8, greenColor, FontType::Normal, TextAlign::Center);
 
     // 4. Left Column: Attacker
     const int leftIconX = dialogX + 6;

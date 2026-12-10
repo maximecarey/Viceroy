@@ -16,6 +16,7 @@
 
 namespace Viceroy {
 
+class ClientConfig;
 class GameState;
 
 // Alias for convenience
@@ -181,6 +182,7 @@ public:
     bool isSoundEffectsEnabled() const { return !_sfxMuted; }
 
     void syncFromGameState(const GameState& state);
+    void syncFromClientConfig(const ClientConfig& config);
 
     void playEventMusic(Colonize::MusicId id);
     void playManualTrack(Colonize::MusicId id);
@@ -194,6 +196,7 @@ public:
      */
     bool setSoundFont(const std::string& path);
     const std::string& getSoundFont() const { return _soundFontPath; }
+    const std::string& getDefaultSoundFont() const { return _defaultSoundFontPath; }
 
     /**
      * Access underlying Coldig instance.
@@ -208,6 +211,7 @@ public:
 private:
     void applyVolumes();
 
+    std::string _defaultSoundFontPath;
     std::string _soundFontPath;
     Colonize::Coldig _coldig;
     Colonize::Gsound _gsound;

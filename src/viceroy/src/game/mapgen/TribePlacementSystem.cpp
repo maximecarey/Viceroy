@@ -103,8 +103,8 @@ void createVillage(
     const int techLevel = static_cast<int>(state.getIndianRelations()[clampedTribe].level);
 
     Colonize::TribeData v{};
-    v.x = static_cast<uint8_t>(x);
-    v.y = static_cast<uint8_t>(y);
+    v.x = static_cast<uint16_t>(x);
+    v.y = static_cast<uint16_t>(y);
     v.nation = tribeOwner;
     v.state.capital = isCapital ? 1 : 0;
     v.population = static_cast<uint8_t>(3 + 2 * techLevel);
@@ -118,8 +118,8 @@ void createVillage(
     ++result.villagesPlaced;
     if (isCapital) {
         ++result.capitalsPlaced;
-        state.getIndianRelations()[clampedTribe].capitalX = static_cast<uint8_t>(x);
-        state.getIndianRelations()[clampedTribe].capitalY = static_cast<uint8_t>(y);
+        state.getIndianRelations()[clampedTribe].capitalX = static_cast<uint16_t>(x);
+        state.getIndianRelations()[clampedTribe].capitalY = static_cast<uint16_t>(y);
     }
 
     auto l1 = state.getTile(1, x, y);
@@ -462,14 +462,14 @@ void spawnStartingBraves(
         }
 
         Colonize::UnitData brave{};
-        brave.x = static_cast<uint8_t>(bx);
-        brave.y = static_cast<uint8_t>(by);
+        brave.x = static_cast<uint16_t>(bx);
+        brave.y = static_cast<uint16_t>(by);
         brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
         brave.owner = village.nation;
         brave.order = UnitActionSystem::kOrderNone;
         brave.moves = 0;
         brave.profession = 0;
-        brave.homeSettlementIdx = static_cast<int8_t>(vi);
+        brave.homeSettlementIdx = static_cast<int16_t>(vi);
         brave.aiRole = 'X';
         brave.lastMoveDir = 8;
         brave.transportChain.prevUnitIdx = -1;

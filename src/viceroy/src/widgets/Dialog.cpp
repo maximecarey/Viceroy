@@ -173,7 +173,6 @@ AdvisorType getAdvisorTypeForDialog(const std::string &dialogName) {
         {"TUTORIAL3", AdvisorType::Exploration},
         {"TUTORIAL9", AdvisorType::Exploration},
         {"TUTORIAL10", AdvisorType::Exploration},
-        {"TUTORIAL13", AdvisorType::Exploration},
         {"TUTNOLUMBER", AdvisorType::Exploration},
         {"TUTNOSPACES", AdvisorType::Exploration},
 
@@ -311,6 +310,44 @@ AdvisorType getAdvisorTypeForDialog(const std::string &dialogName) {
   return AdvisorType::None;
 }
 
+namespace {
+
+std::string toLowerAscii(std::string_view input) {
+  std::string out(input);
+  for (char &ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+} // namespace
+
+AdvisorType parseAdvisorType(std::string_view name) {
+  const std::string lower = toLowerAscii(name);
+  if (lower == "naval" || lower == "0") {
+    return AdvisorType::Naval;
+  }
+  if (lower == "military" || lower == "1") {
+    return AdvisorType::Military;
+  }
+  if (lower == "economic" || lower == "trade" || lower == "2") {
+    return AdvisorType::Economic;
+  }
+  if (lower == "exploration" || lower == "3") {
+    return AdvisorType::Exploration;
+  }
+  if (lower == "religious" || lower == "4") {
+    return AdvisorType::Religious;
+  }
+  if (lower == "colony" || lower == "domestic" || lower == "5") {
+    return AdvisorType::Colony;
+  }
+  if (lower == "none" || lower == "-1") {
+    return AdvisorType::None;
+  }
+  return AdvisorType::None;
+}
+
 std::string getAdvisorAsset(AdvisorType type) {
     switch (type) {
         case AdvisorType::Naval:       return "MSS0.SS";
@@ -347,8 +384,18 @@ void Dialog::parseFromEntry(const Colonize::TextEntry &entry) {
   _smallFont = entry.ui.smallFont;
   _isCheckbox = entry.ui.checkbox;
 
-  // Automatic advisor portrait lookup from authentic game table
-  _portraitAsset = getAdvisorAssetForDialog(_name);
+  // Portrait resolution: explicit @portrait > @advisor > classic table
+  if (entry.ui.portrait.has_value()) {
+    if (toLowerAscii(*entry.ui.portrait) == "none") {
+      _portraitAsset.clear();
+    } else {
+      _portraitAsset = *entry.ui.portrait;
+    }
+  } else if (entry.ui.advisor.has_value()) {
+    _portraitAsset = getAdvisorAsset(parseAdvisorType(*entry.ui.advisor));
+  } else {
+    _portraitAsset = getAdvisorAssetForDialog(_name);
+  }
 
   // Copy content lines
   _lines = entry.lines;
@@ -356,10 +403,17 @@ void Dialog::parseFromEntry(const Colonize::TextEntry &entry) {
   // Parse options
   for (const auto &optText : entry.options) {
     DialogOption opt;
+    opt.id = optText.id;
+    opt.action = optText.action;
+    opt.dialog = optText.dialog;
+    opt.controlType = optText.controlType;
+    opt.choices = optText.choices;
+    opt.selectedChoiceIndex = 0;
     opt.text = extractHotkeyText(optText.text.getFormattedText(), opt.hotkey);
 
-    // Check if this is an input field (contains underscores or ends with :)
-    if (optText.rawText.find("______") != std::string::npos ||
+    // Check if this is an input field (@type=input, underscores, or ends with :)
+    if (opt.controlType == Colonize::OptionControlType::Input ||
+        optText.rawText.find("______") != std::string::npos ||
         optText.rawText == "Name:" ||
         (!optText.rawText.empty() && optText.rawText.back() == ':')) {
       _hasInputField = true;
@@ -441,14 +495,23 @@ void Dialog::parseFromSpec(const DialogSpec &spec) {
   _options.reserve(spec.options.size());
   for (const auto &optSpec : spec.options) {
     DialogOption opt;
+    opt.id = optSpec.id;
+    opt.action = optSpec.action;
+    opt.dialog = optSpec.dialog;
     char parsedHotkey = '\0';
     opt.text = extractHotkeyText(optSpec.text, parsedHotkey);
     opt.rightText = optSpec.rightText;
     opt.rightTextColor = optSpec.rightTextColor;
     opt.inputText = optSpec.inputText;
+    opt.controlType = optSpec.controlType;
+    opt.choices = optSpec.choices;
+    opt.selectedChoiceIndex = opt.choices.empty()
+        ? 0
+        : std::clamp(optSpec.selectedChoiceIndex, 0, static_cast<int>(opt.choices.size()) - 1);
     opt.checked = optSpec.checked;
     opt.enabled = optSpec.enabled;
-    opt.isInputField = optSpec.isInputField || optSpec.text == "Name:" ||
+    opt.isInputField = (optSpec.controlType == Colonize::OptionControlType::Input) ||
+                       optSpec.isInputField || optSpec.text == "Name:" ||
                        (!optSpec.text.empty() && optSpec.text.back() == ':');
     if (opt.isInputField) {
       _hasInputField = true;
@@ -536,12 +599,17 @@ void Dialog::setSelectedIndex(int index) {
   if (_options.empty() || index < 0 ||
       index >= static_cast<int>(_options.size())) {
     _selectedIndex = -1;
+    closeDropdown();
     return;
   }
   if (!_options[index].enabled) {
     return;
   }
+  if (_openDropdownIndex >= 0 && _openDropdownIndex != index) {
+    closeDropdown();
+  }
   _selectedIndex = index;
+  _ensureSelectionVisiblePending = true;
 }
 
 void Dialog::selectNext() {
@@ -578,21 +646,382 @@ void Dialog::selectPrevious() {
 
 void Dialog::setOptions(const std::vector<DialogOption> &options) {
   _options = options;
-  _selectedIndex = _options.empty() ? -1 : 0;
+  _scrollOffset = 0;
+  _ensureSelectionVisiblePending = true;
+  _selectedIndex = -1;
+  for (size_t i = 0; i < _options.size(); ++i) {
+    if (_options[i].enabled) {
+      _selectedIndex = static_cast<int>(i);
+      break;
+    }
+  }
+  closeDropdown();
 }
 
 void Dialog::setOptions(std::vector<DialogOption> &&options) {
   _options = std::move(options);
-  _selectedIndex = _options.empty() ? -1 : 0;
+  _scrollOffset = 0;
+  _ensureSelectionVisiblePending = true;
+  _selectedIndex = -1;
+  for (size_t i = 0; i < _options.size(); ++i) {
+    if (_options[i].enabled) {
+      _selectedIndex = static_cast<int>(i);
+      break;
+    }
+  }
+  closeDropdown();
+}
+
+int Dialog::resolveVisibleWindow(int visibleCount) const {
+  const int total = static_cast<int>(_options.size());
+  if (total <= 0) {
+    _scrollOffset = 0;
+    _lastVisibleOptionCount = 0;
+    _ensureSelectionVisiblePending = false;
+    return 0;
+  }
+  if (visibleCount <= 0 || visibleCount >= total) {
+    _scrollOffset = 0;
+    _lastVisibleOptionCount = total;
+    _ensureSelectionVisiblePending = false;
+    return 0;
+  }
+
+  const int maxScroll = total - visibleCount;
+  _scrollOffset = std::clamp(_scrollOffset, 0, maxScroll);
+  if (_ensureSelectionVisiblePending && _selectedIndex >= 0) {
+    if (_selectedIndex < _scrollOffset) {
+      _scrollOffset = _selectedIndex;
+    } else if (_selectedIndex >= _scrollOffset + visibleCount) {
+      _scrollOffset = _selectedIndex - visibleCount + 1;
+    }
+    _scrollOffset = std::clamp(_scrollOffset, 0, maxScroll);
+    _ensureSelectionVisiblePending = false;
+  }
+  _lastVisibleOptionCount = visibleCount;
+  return _scrollOffset;
+}
+
+void Dialog::scrollOptions(int delta) {
+  const int total = static_cast<int>(_options.size());
+  const int visible = (_lastVisibleOptionCount > 0) ? _lastVisibleOptionCount : total;
+  const int maxScroll = std::max(0, total - visible);
+  _scrollOffset = std::clamp(_scrollOffset + delta, 0, maxScroll);
+  _ensureSelectionVisiblePending = false;
+}
+
+void Dialog::pageSelect(int direction) {
+  if (_options.empty() || direction == 0) {
+    return;
+  }
+  const int total = static_cast<int>(_options.size());
+  const int step = std::max(1, (_lastVisibleOptionCount > 1) ? (_lastVisibleOptionCount - 1) : 5);
+  const int cur = (_selectedIndex >= 0) ? _selectedIndex : ((direction > 0) ? 0 : total - 1);
+  const int target = std::clamp(cur + ((direction > 0) ? step : -step), 0, total - 1);
+
+  if (direction > 0) {
+    for (int i = target; i < total; ++i) {
+      if (_options[i].enabled) {
+        setSelectedIndex(i);
+        return;
+      }
+    }
+    for (int i = target - 1; i > cur; --i) {
+      if (_options[i].enabled) {
+        setSelectedIndex(i);
+        return;
+      }
+    }
+  } else {
+    for (int i = target; i >= 0; --i) {
+      if (_options[i].enabled) {
+        setSelectedIndex(i);
+        return;
+      }
+    }
+    for (int i = target + 1; i < cur; ++i) {
+      if (_options[i].enabled) {
+        setSelectedIndex(i);
+        return;
+      }
+    }
+  }
+}
+
+int Dialog::findOptionIndexById(std::string_view id) const {
+  if (id.empty()) {
+    return -1;
+  }
+  for (size_t i = 0; i < _options.size(); ++i) {
+    if (_options[i].id == id) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+DialogOption *Dialog::findOptionById(std::string_view id) {
+  const int idx = findOptionIndexById(id);
+  return (idx >= 0) ? &_options[idx] : nullptr;
+}
+
+const DialogOption *Dialog::findOptionById(std::string_view id) const {
+  const int idx = findOptionIndexById(id);
+  return (idx >= 0) ? &_options[idx] : nullptr;
+}
+
+std::string_view Dialog::getOptionId(int index) const {
+  if (index < 0 || index >= static_cast<int>(_options.size())) {
+    return {};
+  }
+  return _options[index].id;
+}
+
+bool Dialog::isOptionCheckedById(std::string_view id, bool defaultValue) const {
+  if (const auto *opt = findOptionById(id)) {
+    return opt->checked;
+  }
+  return defaultValue;
+}
+
+bool Dialog::setOptionCheckedById(std::string_view id, bool checked) {
+  if (auto *opt = findOptionById(id)) {
+    opt->checked = checked;
+    return true;
+  }
+  return false;
+}
+
+int Dialog::getOptionChoiceIndexById(std::string_view id, int defaultValue) const {
+  if (const auto *opt = findOptionById(id)) {
+    return opt->selectedChoiceIndex;
+  }
+  return defaultValue;
+}
+
+std::string Dialog::getOptionChoiceValueById(std::string_view id,
+                                             std::string_view defaultValue) const {
+  if (const auto *opt = findOptionById(id)) {
+    if (opt->selectedChoiceIndex >= 0 &&
+        opt->selectedChoiceIndex < static_cast<int>(opt->choices.size())) {
+      return opt->choices[opt->selectedChoiceIndex];
+    }
+  }
+  return std::string(defaultValue);
+}
+
+bool Dialog::setOptionChoiceIndexById(std::string_view id, int choiceIndex) {
+  auto *opt = findOptionById(id);
+  if (!opt || opt->choices.empty()) {
+    return false;
+  }
+  opt->selectedChoiceIndex = std::clamp(
+      choiceIndex, 0, static_cast<int>(opt->choices.size()) - 1);
+  return true;
+}
+
+bool Dialog::setOptionChoiceValueById(std::string_view id,
+                                      std::string_view choiceValue) {
+  auto *opt = findOptionById(id);
+  if (!opt || opt->choices.empty()) {
+    return false;
+  }
+  for (size_t i = 0; i < opt->choices.size(); ++i) {
+    if (opt->choices[i] == choiceValue) {
+      opt->selectedChoiceIndex = static_cast<int>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Dialog::setOptionChoicesById(std::string_view id,
+                                  std::vector<std::string> choices,
+                                  int selectedIndex) {
+  auto *opt = findOptionById(id);
+  if (!opt) {
+    return false;
+  }
+  opt->choices = std::move(choices);
+  opt->selectedChoiceIndex = opt->choices.empty()
+      ? 0
+      : std::clamp(selectedIndex, 0, static_cast<int>(opt->choices.size()) - 1);
+  if (_openDropdownIndex >= 0 &&
+      _openDropdownIndex < static_cast<int>(_options.size()) &&
+      &_options[_openDropdownIndex] == opt) {
+    if (opt->choices.empty()) {
+      closeDropdown();
+    } else {
+      _dropdownHighlightIndex = opt->selectedChoiceIndex;
+    }
+  }
+  return true;
 }
 
 void Dialog::toggleCurrentCheckbox() {
-  if (!_isCheckbox || _options.empty())
+  if (_options.empty())
     return;
   if (_selectedIndex >= 0 &&
-      _selectedIndex < static_cast<int>(_options.size())) {
+      _selectedIndex < static_cast<int>(_options.size()) &&
+      _options[_selectedIndex].isCheckboxControl(_isCheckbox)) {
     _options[_selectedIndex].checked = !_options[_selectedIndex].checked;
   }
+}
+
+bool Dialog::hasDropdownOptions() const {
+  for (const auto &opt : _options) {
+    if (opt.isDropdown()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Dialog::hasTypedInputOptions() const {
+  for (const auto &opt : _options) {
+    if (opt.controlType == Colonize::OptionControlType::Input) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Dialog::hasFocusedTextInput() const {
+  if (_selectedIndex >= 0 &&
+      _selectedIndex < static_cast<int>(_options.size())) {
+    const auto &sel = _options[_selectedIndex];
+    if (sel.enabled && sel.isInputControl()) {
+      return true;
+    }
+    if (hasTypedInputOptions()) {
+      return false;
+    }
+  }
+  return _hasInputField && !hasTypedInputOptions();
+}
+
+std::string Dialog::getOptionInputTextById(std::string_view id,
+                                           std::string_view defaultValue) const {
+  if (const auto *opt = findOptionById(id)) {
+    return opt->inputText;
+  }
+  return std::string(defaultValue);
+}
+
+bool Dialog::setOptionInputTextById(std::string_view id,
+                                    const std::string &value) {
+  if (auto *opt = findOptionById(id)) {
+    opt->inputText = value;
+    opt->isInputField = true;
+    _hasInputField = true;
+    return true;
+  }
+  return false;
+}
+
+void Dialog::openDropdown(int optionIndex) {
+  if (optionIndex < 0 || optionIndex >= static_cast<int>(_options.size())) {
+    return;
+  }
+  const auto &opt = _options[optionIndex];
+  if (!opt.enabled || !opt.isDropdown() || opt.choices.empty()) {
+    return;
+  }
+  _selectedIndex = optionIndex;
+  _openDropdownIndex = optionIndex;
+  _dropdownHighlightIndex = std::clamp(
+      opt.selectedChoiceIndex, 0, static_cast<int>(opt.choices.size()) - 1);
+}
+
+void Dialog::closeDropdown() {
+  _openDropdownIndex = -1;
+  _dropdownHighlightIndex = -1;
+}
+
+void Dialog::setDropdownHighlightIndex(int choiceIndex) {
+  if (!isDropdownOpen() || _openDropdownIndex >= static_cast<int>(_options.size())) {
+    return;
+  }
+  const auto &choices = _options[_openDropdownIndex].choices;
+  if (choiceIndex < 0 || choiceIndex >= static_cast<int>(choices.size())) {
+    return;
+  }
+  _dropdownHighlightIndex = choiceIndex;
+}
+
+void Dialog::selectNextDropdownChoice() {
+  if (!isDropdownOpen() || _openDropdownIndex >= static_cast<int>(_options.size())) {
+    return;
+  }
+  const auto &choices = _options[_openDropdownIndex].choices;
+  if (choices.empty()) {
+    return;
+  }
+  const int count = static_cast<int>(choices.size());
+  _dropdownHighlightIndex = (_dropdownHighlightIndex < 0)
+      ? 0
+      : (_dropdownHighlightIndex + 1) % count;
+}
+
+void Dialog::selectPreviousDropdownChoice() {
+  if (!isDropdownOpen() || _openDropdownIndex >= static_cast<int>(_options.size())) {
+    return;
+  }
+  const auto &choices = _options[_openDropdownIndex].choices;
+  if (choices.empty()) {
+    return;
+  }
+  const int count = static_cast<int>(choices.size());
+  _dropdownHighlightIndex = (_dropdownHighlightIndex <= 0)
+      ? (count - 1)
+      : (_dropdownHighlightIndex - 1);
+}
+
+bool Dialog::commitDropdownChoice(int choiceIndex) {
+  if (!isDropdownOpen() || _openDropdownIndex >= static_cast<int>(_options.size())) {
+    return false;
+  }
+  const int optIndex = _openDropdownIndex;
+  auto &opt = _options[optIndex];
+  if (!opt.enabled || !opt.isDropdown() || opt.choices.empty()) {
+    closeDropdown();
+    return false;
+  }
+  if (choiceIndex < 0 || choiceIndex >= static_cast<int>(opt.choices.size())) {
+    return false;
+  }
+  opt.selectedChoiceIndex = choiceIndex;
+  closeDropdown();
+  _keepOpen = false;
+  if (auto callback = _optionActivatedCallback) {
+    callback(*this, optIndex);
+  }
+  return true;
+}
+
+bool Dialog::cycleDropdownChoice(int optionIndex, int delta) {
+  if (optionIndex < 0 || optionIndex >= static_cast<int>(_options.size()) || delta == 0) {
+    return false;
+  }
+  auto &opt = _options[optionIndex];
+  if (!opt.enabled || !opt.isDropdown() || opt.choices.empty()) {
+    return false;
+  }
+  const int count = static_cast<int>(opt.choices.size());
+  const int cur = std::clamp(opt.selectedChoiceIndex, 0, count - 1);
+  const int next = std::clamp(cur + delta, 0, count - 1);
+  if (next == cur) {
+    return false;
+  }
+  opt.selectedChoiceIndex = next;
+  if (_openDropdownIndex == optionIndex) {
+    _dropdownHighlightIndex = next;
+  }
+  _keepOpen = false;
+  if (auto callback = _optionActivatedCallback) {
+    callback(*this, optionIndex);
+  }
+  return true;
 }
 
 bool Dialog::handleHotkey(char key) {
@@ -601,10 +1030,7 @@ bool Dialog::handleHotkey(char key) {
 
   for (size_t i = 0; i < _options.size(); ++i) {
     if (_options[i].enabled && _options[i].hotkey == lowerKey) {
-      _selectedIndex = static_cast<int>(i);
-      if (_isCheckbox) {
-        toggleCurrentCheckbox();
-      }
+      setSelectedIndex(static_cast<int>(i));
       return true;
     }
   }
@@ -622,9 +1048,18 @@ bool Dialog::activateOption(int index) {
     return false;
   }
 
+  if (_options[index].isDropdown()) {
+    if (isDropdownOpen() && _openDropdownIndex == index) {
+      closeDropdown();
+    } else {
+      openDropdown(index);
+    }
+    return true;
+  }
+
   setSelectedIndex(index);
 
-  if (_isCheckbox) {
+  if (_options[index].isCheckboxControl(_isCheckbox)) {
     toggleCurrentCheckbox();
   }
 
@@ -658,12 +1093,32 @@ DialogResult Dialog::getResult() const {
 }
 
 void Dialog::appendInputChar(char c) {
-  if (_hasInputField && std::isprint(static_cast<unsigned char>(c))) {
+  if (!std::isprint(static_cast<unsigned char>(c))) {
+    return;
+  }
+  if (_selectedIndex >= 0 &&
+      _selectedIndex < static_cast<int>(_options.size()) &&
+      _options[_selectedIndex].controlType == Colonize::OptionControlType::Input) {
+    if (_options[_selectedIndex].enabled) {
+      _options[_selectedIndex].inputText += c;
+    }
+    return;
+  }
+  if (_hasInputField) {
     _inputText += c;
   }
 }
 
 void Dialog::backspaceInput() {
+  if (_selectedIndex >= 0 &&
+      _selectedIndex < static_cast<int>(_options.size()) &&
+      _options[_selectedIndex].controlType == Colonize::OptionControlType::Input) {
+    if (_options[_selectedIndex].enabled &&
+        !_options[_selectedIndex].inputText.empty()) {
+      _options[_selectedIndex].inputText.pop_back();
+    }
+    return;
+  }
   if (_hasInputField && !_inputText.empty()) {
     _inputText.pop_back();
   }
@@ -783,8 +1238,22 @@ void DialogManager::loadFromTextFile(const Colonize::TextFile &textFile) {
 
 bool DialogManager::loadFromFile(const std::string &path) {
   Colonize::TextParser parser;
-  _textFile = parser.parseFile(path);
+  _textFile = parser.parseFileWithCompanionExt(path);
   return !_textFile.getEntries().empty();
+}
+
+void DialogManager::mergeFromTextFile(const Colonize::TextFile &overlay) {
+  _textFile.mergeFrom(overlay);
+}
+
+bool DialogManager::mergeFromFile(const std::string &path) {
+  Colonize::TextParser parser;
+  Colonize::TextFile overlay = parser.parseFile(path);
+  if (overlay.getEntries().empty()) {
+    return false;
+  }
+  _textFile.mergeFrom(overlay);
+  return true;
 }
 
 std::unique_ptr<Dialog>

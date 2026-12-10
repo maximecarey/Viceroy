@@ -224,7 +224,8 @@ SDL_Color EntityRenderer::getUnitOrderTextColor(const Colonize::UnitData& unit,
                                                const Colonize::Palette* palette,
                                                const Colonize::GameData* gameData,
                                                int humanNation) {
-    if (unit.order == 6 /* UnitActionSystem::kOrderFortified */) {
+    if (unit.order == 1 /* UnitActionSystem::kOrderSentry */ ||
+        unit.order == 6 /* UnitActionSystem::kOrderFortified */) {
         return getUnitNationDarkColor(unit, palette, gameData, humanNation);
     }
     return getPaletteColor(palette, PaletteIndex::Black, SDL_Color{0, 0, 0, 255});

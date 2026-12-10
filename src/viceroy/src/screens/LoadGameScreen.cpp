@@ -19,7 +19,8 @@ void LoadGameScreen::onResume() {
 }
 
 void LoadGameScreen::refreshSaveSlots() {
-    _saveSlots = enumerateSaveSlots(getAssetsPath(), getGameData().get(), getLabelManager());
+    _saveSlots = enumerateSaveSlots(
+        getAssetsPath(), getGameData().get(), getLabelManager(), getEffectiveVsvSavesPath());
 }
 
 void LoadGameScreen::createLoadDialog() {
@@ -34,6 +35,33 @@ void LoadGameScreen::createLoadDialog() {
         });
     }
     _pendingSelection = -1;
+}
+
+void LoadGameScreen::promptDeleteSelectedVsv() {
+    if (!_dialog || !getDialogManager()) {
+        return;
+    }
+    const int sel = _dialog->getSelectedIndex();
+    if (sel < 0 || sel >= static_cast<int>(_saveSlots.size())) {
+        return;
+    }
+    const auto& slot = _saveSlots[sel];
+    if (!slot.occupied || !slot.isVsv() || slot.isCreateNewVsv()) {
+        return;
+    }
+    _pendingDeleteSlot = slot;
+    _deleteConfirmDialog = createDeleteSaveDialog(*getDialogManager(), slot);
+    if (_deleteConfirmDialog) {
+        _deleteConfirmDialog->setOptionActivatedCallback([this](Dialog& dlg, int option) {
+            if (dlg.getOptionId(option) == "confirm_delete") {
+                deleteVsvSaveFile(_pendingDeleteSlot.filePath);
+            }
+            _pendingDeleteSlot = SaveSlotInfo{};
+            _deleteConfirmDialog.reset();
+            refreshSaveSlots();
+            createLoadDialog();
+        });
+    }
 }
 
 
@@ -70,7 +98,22 @@ ScreenResult LoadGameScreen::loadSelectedSlot(int option) {
 
 
 ScreenResult LoadGameScreen::handleEvent(const SDL_Event& event) {
+    if (_deleteConfirmDialog) {
+        auto onDismiss = [this]() {
+            _pendingDeleteSlot = SaveSlotInfo{};
+            _deleteConfirmDialog.reset();
+        };
+        handleModalDialog(event, *_deleteConfirmDialog, onDismiss, {});
+        return ScreenResult::Continue;
+    }
+
     if (!_dialog) {
+        return ScreenResult::Continue;
+    }
+
+    if (event.type == SDL_KEYDOWN &&
+        (event.key.keysym.sym == SDLK_DELETE || event.key.keysym.sym == SDLK_BACKSPACE)) {
+        promptDeleteSelectedVsv();
         return ScreenResult::Continue;
     }
 
@@ -92,7 +135,11 @@ ScreenResult LoadGameScreen::update(float /*deltaTime*/) {
 
 void LoadGameScreen::render(SDL_Renderer* renderer) {
     Screen::render(renderer);
-    renderModalDialog(renderer, _dialog.get(), false);
+    if (_deleteConfirmDialog) {
+        renderModalDialog(renderer, _deleteConfirmDialog.get(), true);
+    } else {
+        renderModalDialog(renderer, _dialog.get(), false);
+    }
 }
 
 } // namespace Viceroy

@@ -1,0 +1,11 @@
+;
+;       Viceroy Built-in Menu Extensions
+;       Non-destructive overlay for MENU.TXT (never modifies assets/MENU.TXT)
+;
+
+@GAME
+@INHERIT
+@after=Sound Options
+  ~Viceroy Options @id=viceroy_options @dialog=VICEROYOPTIONS
+
+@END

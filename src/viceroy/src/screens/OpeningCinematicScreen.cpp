@@ -288,17 +288,18 @@ void OpeningCinematicScreen::render(SDL_Renderer* renderer) {
     if (!_assetManager) return;
     
     int screenW = 0, screenH = 0;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    getScreenSize(renderer, screenW, screenH);
     
     // 1. Calculate aspect-correct 320x200 viewport within window
     SDL_Rect viewRect = _compositor.calculateViewport(screenW, screenH);
     float scaleX = static_cast<float>(viewRect.w) / 320.0f;
     float scaleY = static_cast<float>(viewRect.h) / 200.0f;
     
-    // Clear letterbox borders to black
+    // Clear letterbox borders to black inside active viewport
     const SDL_Color black = getColor(PaletteIndex::Black);
     SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
-    SDL_RenderClear(renderer);
+    SDL_Rect clearRect{0, 0, screenW, screenH};
+    SDL_RenderFillRect(renderer, &clearRect);
     
     // 2. Render scrolling panoramic ocean/sky landscape (OPENING.PIK, 960x132)
     int cameraX = std::max(0, 640 - _currentTimelineFrame);

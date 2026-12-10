@@ -38,6 +38,7 @@ public:
     void onEnter() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
+    bool supportsWindowedSubScreen() const override { return true; }
 
     const std::vector<TribeInfo>& getTribes() const { return _tribes; }
 

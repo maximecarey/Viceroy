@@ -26,7 +26,7 @@ All development on Viceroy must adhere to three core principles:
 | [codebase-inconsistencies.md](codebase-inconsistencies.md) | Architecture | Catalog of known design seams, runtime asset expectations, and technical debt notes. |
 | [ai-engines-specification.md](ai-engines-specification.md) | AI & Diplomacy | Complete inventory of MS-DOS `VICEROY.EXE` European, Native, REF & Diplomacy algorithms, dialogs, and modular `Viceroy::AI` architecture. |
 | [game-formulas.md](game-formulas.md) | Engine Rules | Exact mathematical formulas and algorithms: colony growth, manufacturing, combat, immigration, taxation, and AI logic. |
-| [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas, 14 Epics (12 Core v1.0 Completed + 2 Post-1.0), User Stories, and phased schedule. |
+| [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) | Roadmap | Comprehensive inventory of gameplay areas, 15 Epics (Epics 1–14 Completed; Epic 15 Post-1.0 In Progress), User Stories, and phased schedule. |
 | [game-state.md](game-state.md) | Game Engine | Runtime `GameState` architecture, mirroring binary save files (`SaveGame.h`) for runtime state manipulation. |
 | [game-data-reference.md](game-data-reference.md) | Game Data | Reference for nations, leaders, terrain yields, resources, professions, units, buildings, and Founding Fathers from `GAME.TXT` / `NAMES.TXT`. |
 | [gsound-driver-architecture.md](gsound-driver-architecture.md) | Audio | Ken Lagace's `GSOUND.COL` MIDI driver internals, MZ header layout, sequence bytecode opcodes, and SMF Type 1 conversion. |
@@ -42,14 +42,14 @@ All development on Viceroy must adhere to three core principles:
 ## Documentation by Topic
 
 ### 1. Development & Architecture
-- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, and running the 15 CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`, `trade_route_tests`, `ai_tests`, `new_game_setup_tests`, `map_generator_tests`, `epic12_tests`).
+- **[Development Guide](dev-guide.md)**: Prerequisites, compiler versions, dependency installation (macOS, Linux, Windows), CMake targets, sanitizer builds, `--ext=<dir>` extension loading, and running the 16 CTest suites (`colonize_tests`, `movement_tests`, `turn_tests`, `colony_founding_tests`, `congress_tests`, `labor_adviser_tests`, `native_tests`, `combat_tests`, `revolution_tests`, `reports_tests`, `trade_route_tests`, `ai_tests`, `new_game_setup_tests`, `map_generator_tests`, `epic12_tests`, `extension_tests`).
 - **[Architecture Overview](architecture-overview.md)**: Complete reference for CMake targets (`colonize`, `sdlutil`, `viceroy_lib`, `viceroy`, `viewer`, `tools`, `tests`), directory responsibilities, domain systems, runtime control flows, and core invariants.
 - **[Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0)](display-scaling-and-zoom-roadmap.md)**: Post-1.0 technical roadmap for unifying pixel multipliers, independent UI scale, continuous mouse-wheel zooming, and floating windowed in-game sub-screens.
 - **[Non-Destructive Asset & Savegame Extension Framework (Post-1.0)](asset-and-save-extension-roadmap.md)**: Post-1.0 design specification for companion `*.EXT` overlays (`@OVERRIDE` / `@INHERIT`), global config vs. savegame separation, magic-tagged `.SAV` extension blocks, `> 10` save slots, and a native format for maps larger than `227×255`.
 - **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
-- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (Epics 1–12 v1.0 completed; Epics 13–14 Post-1.0), user stories with acceptance criteria, and phased implementation schedule.
+- **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (Epics 1–14 Completed; Epic 15 Post-1.0 In Progress), user stories with acceptance criteria, and phased implementation schedule.
 - **[Game Formulas & Engine Rules Reference](game-formulas.md)**: The definitive rulebook for game mechanics, covering turn calendar progression, food consumption/starvation, Sons of Liberty thresholds, combat loss hierarchies, and AI scoring.
 - **[AI Engines & Diplomacy Specification](ai-engines-specification.md)**: Exhaustive MS-DOS `VICEROY.EXE` AI algorithm inventory (`OVL03`–`OVL16`), interactive audience/raid/war dialogs, and the swappable `Viceroy::AI` architecture.
 - **[Game State Architecture](game-state.md)**: Complete mapping of runtime game entities (colonies, units, players, tiles) to binary `.SAV` structures.

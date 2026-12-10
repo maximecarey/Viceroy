@@ -75,6 +75,9 @@ add_library(viceroy_lib STATIC
     src/game/SaveGameLoader.cpp
     src/game/SaveSlotEnumerator.cpp
     src/game/GameState.cpp
+    src/game/GameAction.cpp
+    src/game/ClientConfig.cpp
+    src/game/OptionRegistry.cpp
     src/screens/NewGameScreen.cpp
     src/screens/GameScreen.cpp
     src/screens/GameScreenDialogs.cpp
@@ -170,7 +173,7 @@ add_executable(viceroy
     src/main.cpp
 )
 
-add_dependencies(viceroy viceroy_version)
+add_dependencies(viceroy viceroy_version copy_extensions)
 
 target_link_libraries(viceroy PRIVATE
     viceroy_lib

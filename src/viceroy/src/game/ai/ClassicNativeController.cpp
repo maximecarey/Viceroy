@@ -5,6 +5,7 @@
 #include "../GameState.h"
 #include "../MovementSystem.h"
 #include "../NativeSystem.h"
+#include "../TurnSystem.h"
 #include "../UnitActionSystem.h"
 #include <algorithm>
 #include <limits>
@@ -137,7 +138,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
         spawned.x = v.x;
         spawned.y = v.y;
         spawned.owner = static_cast<uint8_t>(4 + tribeId);
-        spawned.homeSettlementIdx = static_cast<int8_t>(std::clamp(vi, 0, 127));
+        spawned.homeSettlementIdx = static_cast<int16_t>(std::clamp(vi, 0, Colonize::MAX_VSV_TRIBES - 1));
         spawned.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
         spawned.profession =
             static_cast<uint8_t>(Colonize::Profession::FreeColonist);
@@ -652,6 +653,11 @@ void ClassicNativeController::executeTribalBraves(
                                               static_cast<int>(i), toX, toY);
       if (mres.status == MoveResultStatus::Success) {
         ++ctx.report.unitsMoved;
+        if (auto wc = TurnSystem::checkNativeContactFromBraveMove(
+                ctx.state, ctx.gameData, toX, toY, tribeOwnerByte);
+            wc.has_value()) {
+          ctx.report.woodcutEvents.push_back(*wc);
+        }
         const auto *postU = ctx.state.getUnit(static_cast<int>(i));
         const Colonize::UnitData snap =
             (postU && postU->type != 0xFF) ? *postU : preSnap;

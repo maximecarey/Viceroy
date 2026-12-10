@@ -46,6 +46,126 @@ std::string trimComment(const std::string& str) {
     return str;
 }
 
+std::string toUpperAscii(std::string_view input) {
+    std::string out(input);
+    for (char& ch : out) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+std::string toLowerAscii(std::string_view input) {
+    std::string out(input);
+    for (char& ch : out) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+std::string canonicalOrNormalizedPath(const std::filesystem::path& p) {
+    std::error_code ec;
+    auto can = std::filesystem::weakly_canonical(p, ec);
+    if (!ec) {
+        return can.string();
+    }
+    return p.lexically_normal().string();
+}
+
+void appendUniqueOverlayPath(std::vector<std::string>& out,
+                             std::vector<std::string>& seenKeys,
+                             const std::string& candidate) {
+    if (candidate.empty()) {
+        return;
+    }
+    const std::string key = canonicalOrNormalizedPath(std::filesystem::path(candidate));
+    if (std::find(seenKeys.begin(), seenKeys.end(), key) != seenKeys.end()) {
+        return;
+    }
+    seenKeys.push_back(key);
+    out.push_back(candidate);
+}
+
+std::vector<std::string> resolveOverlayPaths(const std::string& basePath,
+                                             const std::vector<std::string>& explicitOverlays,
+                                             bool loadCompanionExt) {
+    std::vector<std::string> resolved;
+    std::vector<std::string> seenKeys;
+    if (loadCompanionExt) {
+        appendUniqueOverlayPath(resolved, seenKeys, TextParser::companionExtPath(basePath));
+    }
+    for (const auto& p : explicitOverlays) {
+        appendUniqueOverlayPath(resolved, seenKeys, p);
+    }
+    return resolved;
+}
+
+std::vector<std::string> collectOverlayPaths(const std::filesystem::path& baseFile,
+                                             const std::string& filename,
+                                             const ExtensionLoadOptions& options) {
+    std::vector<std::string> resolved;
+    std::vector<std::string> seenKeys;
+    const std::string extFilename = filename + ".EXT";
+
+    for (const auto& dir : options.builtinOverlayDirs) {
+        if (!dir.empty()) {
+            appendUniqueOverlayPath(resolved, seenKeys, (std::filesystem::path(dir) / extFilename).string());
+        }
+    }
+    if (options.loadCompanionExt) {
+        appendUniqueOverlayPath(resolved, seenKeys, TextParser::companionExtPath(baseFile.string()));
+    }
+    for (const auto& dir : options.userOverlayDirs) {
+        if (!dir.empty()) {
+            appendUniqueOverlayPath(resolved, seenKeys, (std::filesystem::path(dir) / extFilename).string());
+        }
+    }
+    return resolved;
+}
+
+std::optional<Nation> parseColonyNationTag(const std::string& upperTag) {
+    if (upperTag == "ENGLISH") return Nation::English;
+    if (upperTag == "FRENCH") return Nation::French;
+    if (upperTag == "SPANISH") return Nation::Spanish;
+    if (upperTag == "DUTCH") return Nation::Dutch;
+    return std::nullopt;
+}
+
+std::string stripColonyYear(const std::string& line) {
+    std::string trimmed = TextParser::trim(line);
+    size_t comma = trimmed.find(',');
+    if (comma != std::string::npos) {
+        trimmed = TextParser::trim(trimmed.substr(0, comma));
+    }
+    return trimmed;
+}
+
+std::optional<size_t> findColonyNameTarget(const std::vector<std::string>& names,
+                                           const std::string& target) {
+    bool digits = !target.empty();
+    for (char ch : target) {
+        if (!std::isdigit(static_cast<unsigned char>(ch))) {
+            digits = false;
+            break;
+        }
+    }
+    if (digits) {
+        try {
+            const size_t idx = std::stoul(target);
+            if (idx < names.size()) {
+                return idx;
+            }
+        } catch (...) {
+        }
+    }
+    const std::string targetLower = toLowerAscii(TextParser::trim(target));
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (toLowerAscii(names[i]) == targetLower) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
 } // anonymous namespace
 
 // ============================================================================
@@ -53,29 +173,43 @@ std::string trimComment(const std::string& str) {
 // ============================================================================
 
 bool GameData::load(const std::string& assetsPath) {
+    return load(assetsPath, ExtensionLoadOptions{});
+}
+
+bool GameData::load(const std::string& assetsPath, const ExtensionLoadOptions& options) {
     namespace fs = std::filesystem;
     
     fs::path base(assetsPath);
     
     bool success = true;
+
+    auto loadFileWithLayers = [&](const std::string& filename, auto loader) {
+        const fs::path baseFile = base / filename;
+        const auto overlays = collectOverlayPaths(baseFile, filename, options);
+        return (this->*loader)(baseFile.string(), overlays, false);
+    };
     
     // Load NAMES.TXT first (contains most game data)
-    success &= loadNames((base / "NAMES.TXT").string());
+    success &= loadFileWithLayers("NAMES.TXT", &GameData::loadNames);
     
     // Load text files
-    success &= loadGameText((base / "GAME.TXT").string());
-    success &= loadLabels((base / "LABELS.TXT").string());
-    success &= loadMenu((base / "MENU.TXT").string());
-    success &= loadPedia((base / "PEDIA.TXT").string());
-    success &= loadColonyText((base / "COLONY.TXT").string());
-    success &= loadTribeDispersal((base / "TRIBE.TXT").string());
+    success &= loadFileWithLayers("GAME.TXT", &GameData::loadGameText);
+    success &= loadFileWithLayers("LABELS.TXT", &GameData::loadLabels);
+    success &= loadFileWithLayers("MENU.TXT", &GameData::loadMenu);
+    success &= loadFileWithLayers("PEDIA.TXT", &GameData::loadPedia);
+    success &= loadFileWithLayers("COLONY.TXT", &GameData::loadColonyText);
+    success &= loadFileWithLayers("TRIBE.TXT", &GameData::loadTribeDispersal);
+    success &= loadFileWithLayers("WOODCUT.TXT", &GameData::loadWoodcutText);
     
     return success;
 }
 
-bool GameData::loadNames(const std::string& path) {
+bool GameData::loadNames(const std::string& path,
+                         const std::vector<std::string>& overlayPaths,
+                         bool loadCompanionExt) {
     TextParser parser;
-    TextFile file = parser.parseFile(path);
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    TextFile file = parser.parseFileWithOverlays(path, overlays);
     
     if (file.getEntries().empty()) {
         return false;
@@ -288,15 +422,21 @@ const DifficultyLevel* GameData::getDifficultyLevel(int index) const {
     return &difficultyLevels_[index];
 }
 
-bool GameData::loadGameText(const std::string& path) {
+bool GameData::loadGameText(const std::string& path,
+                            const std::vector<std::string>& overlayPaths,
+                            bool loadCompanionExt) {
     TextParser parser;
-    gameText_ = parser.parseFile(path);
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    gameText_ = parser.parseFileWithOverlays(path, overlays);
     return !gameText_.getEntries().empty();
 }
 
-bool GameData::loadPedia(const std::string& path) {
+bool GameData::loadPedia(const std::string& path,
+                         const std::vector<std::string>& overlayPaths,
+                         bool loadCompanionExt) {
     TextParser parser;
-    pedia_ = parser.parseFile(path);
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    pedia_ = parser.parseFileWithOverlays(path, overlays);
     
     // Load founding father descriptions from PEDIA
     for (size_t i = 0; i < foundingFathers_.size(); ++i) {
@@ -332,15 +472,21 @@ bool GameData::loadPedia(const std::string& path) {
     return !pedia_.getEntries().empty();
 }
 
-bool GameData::loadLabels(const std::string& path) {
+bool GameData::loadLabels(const std::string& path,
+                          const std::vector<std::string>& overlayPaths,
+                          bool loadCompanionExt) {
     TextParser parser;
-    labels_ = parser.parseFile(path);
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    labels_ = parser.parseFileWithOverlays(path, overlays);
     return !labels_.getEntries().empty();
 }
 
-bool GameData::loadMenu(const std::string& path) {
+bool GameData::loadMenu(const std::string& path,
+                        const std::vector<std::string>& overlayPaths,
+                        bool loadCompanionExt) {
     TextParser parser;
-    menu_ = parser.parseFile(path);
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    menu_ = parser.parseFileWithOverlays(path, overlays);
     return !menu_.getEntries().empty();
 }
 
@@ -835,7 +981,9 @@ std::vector<std::string> GameData::getLabelSectionLines(const std::string& name)
     return lines;
 }
 
-bool GameData::loadColonyText(const std::string& path) {
+bool GameData::loadColonyText(const std::string& path,
+                              const std::vector<std::string>& overlayPaths,
+                              bool loadCompanionExt) {
     colonyNamesByNation_.clear();
     std::ifstream file(path);
     if (!file.is_open()) {
@@ -843,48 +991,213 @@ bool GameData::loadColonyText(const std::string& path) {
     }
 
     std::string line;
-    int currentNation = -1; // 0=English, 1=French, 2=Spanish, 3=Dutch
+    std::optional<Nation> currentNation;
 
     while (std::getline(file, line)) {
         std::string trimmed = TextParser::trim(line);
-
         if (trimmed.empty() || trimmed[0] == ';') {
             continue;
         }
-
-        if (trimmed == "@ENGLISH") {
-            currentNation = static_cast<int>(Nation::English);
-            continue;
-        } else if (trimmed == "@FRENCH") {
-            currentNation = static_cast<int>(Nation::French);
-            continue;
-        } else if (trimmed == "@SPANISH") {
-            currentNation = static_cast<int>(Nation::Spanish);
-            continue;
-        } else if (trimmed == "@DUTCH") {
-            currentNation = static_cast<int>(Nation::Dutch);
-            continue;
-        } else if (trimmed == "@STOP" || trimmed[0] == '@') {
-            currentNation = -1;
+        if (trimmed[0] == '@') {
+            const std::string tag = toUpperAscii(TextParser::trim(trimmed.substr(1)));
+            if (tag == "STOP" || tag == "END") {
+                currentNation.reset();
+                if (tag == "END") {
+                    break;
+                }
+            } else {
+                currentNation = parseColonyNationTag(tag);
+            }
             continue;
         }
 
-        if (currentNation >= 0 && currentNation < 4) {
-            // Strip year if present: "Jamestown,1607" -> "Jamestown"
-            size_t comma = trimmed.find(',');
-            if (comma != std::string::npos) {
-                trimmed = TextParser::trim(trimmed.substr(0, comma));
+        if (currentNation.has_value()) {
+            std::string name = stripColonyYear(trimmed);
+            if (!name.empty()) {
+                colonyNamesByNation_[*currentNation].push_back(std::move(name));
             }
-            if (!trimmed.empty()) {
-                colonyNamesByNation_[static_cast<Nation>(currentNation)].push_back(trimmed);
+        }
+    }
+
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    for (const auto& overlayPath : overlays) {
+        std::error_code ec;
+        if (overlayPath.empty() || !std::filesystem::exists(overlayPath, ec)) {
+            continue;
+        }
+        std::ifstream ov(overlayPath);
+        if (!ov.is_open()) {
+            continue;
+        }
+
+        std::optional<Nation> ovNation;
+        bool isInheritMode = false;
+        bool overrideCleared = false;
+        PatchOperation pendingOp = PatchOperation::Append;
+        std::string pendingTarget;
+        int groupId = 0;
+        int lastGroupId = -1;
+        size_t nextInsertIdx = 0;
+
+        while (std::getline(ov, line)) {
+            std::string trimmed = TextParser::trim(line);
+            if (trimmed.empty() || trimmed[0] == ';') {
+                continue;
+            }
+            if (trimmed[0] == '@') {
+                const std::string directive = TextParser::trim(trimmed.substr(1));
+                const std::string upper = toUpperAscii(directive);
+                if (upper == "END") {
+                    break;
+                }
+                if (upper == "STOP") {
+                    ovNation.reset();
+                    continue;
+                }
+                if (auto nation = parseColonyNationTag(upper)) {
+                    ovNation = nation;
+                    isInheritMode = false;
+                    overrideCleared = false;
+                    pendingOp = PatchOperation::Append;
+                    pendingTarget.clear();
+                    groupId = 0;
+                    lastGroupId = -1;
+                    continue;
+                }
+                if (!ovNation.has_value()) {
+                    continue;
+                }
+                if (upper == "OVERRIDE") {
+                    isInheritMode = false;
+                    if (!overrideCleared) {
+                        colonyNamesByNation_[*ovNation].clear();
+                        overrideCleared = true;
+                    }
+                    pendingOp = PatchOperation::Append;
+                    pendingTarget.clear();
+                    lastGroupId = -1;
+                    continue;
+                }
+                if (upper == "INHERIT" || upper == "APPEND") {
+                    isInheritMode = true;
+                    pendingOp = PatchOperation::Append;
+                    pendingTarget.clear();
+                    ++groupId;
+                    continue;
+                }
+
+                const size_t eqPos = directive.find('=');
+                if (eqPos != std::string::npos) {
+                    const std::string key = toLowerAscii(TextParser::trim(directive.substr(0, eqPos)));
+                    const std::string val = TextParser::trim(directive.substr(eqPos + 1));
+                    if (key == "insert") {
+                        isInheritMode = true;
+                        pendingOp = PatchOperation::InsertAt;
+                        pendingTarget = val;
+                        ++groupId;
+                    } else if (key == "before") {
+                        isInheritMode = true;
+                        pendingOp = PatchOperation::InsertBefore;
+                        pendingTarget = val;
+                        ++groupId;
+                    } else if (key == "after") {
+                        isInheritMode = true;
+                        pendingOp = PatchOperation::InsertAfter;
+                        pendingTarget = val;
+                        ++groupId;
+                    } else if (key == "replace") {
+                        isInheritMode = true;
+                        pendingOp = PatchOperation::Replace;
+                        pendingTarget = val;
+                        ++groupId;
+                    } else if (key == "remove") {
+                        isInheritMode = true;
+                        auto& names = colonyNamesByNation_[*ovNation];
+                        if (auto idx = findColonyNameTarget(names, val)) {
+                            names.erase(names.begin() + static_cast<std::ptrdiff_t>(*idx));
+                            if (*idx < nextInsertIdx) {
+                                --nextInsertIdx;
+                            }
+                        }
+                        pendingOp = PatchOperation::Append;
+                        pendingTarget.clear();
+                        ++groupId;
+                    }
+                }
+                continue;
+            }
+
+            if (!ovNation.has_value()) {
+                continue;
+            }
+            std::string name = stripColonyYear(trimmed);
+            if (name.empty()) {
+                continue;
+            }
+            if (!isInheritMode && !overrideCleared) {
+                colonyNamesByNation_[*ovNation].clear();
+                overrideCleared = true;
+            }
+            auto& names = colonyNamesByNation_[*ovNation];
+            if (pendingOp == PatchOperation::Replace) {
+                if (auto idx = findColonyNameTarget(names, pendingTarget)) {
+                    names[*idx] = std::move(name);
+                }
+                pendingOp = PatchOperation::Append;
+                pendingTarget.clear();
+                lastGroupId = -1;
+            } else if (pendingOp == PatchOperation::Append) {
+                names.push_back(std::move(name));
+                lastGroupId = -1;
+            } else {
+                size_t pos = names.size();
+                if (lastGroupId == groupId && groupId > 0) {
+                    pos = std::min(nextInsertIdx, names.size());
+                } else if (pendingOp == PatchOperation::InsertAt) {
+                    const bool digitsOnly = !pendingTarget.empty() &&
+                        std::all_of(pendingTarget.begin(), pendingTarget.end(),
+                                    [](unsigned char ch) { return std::isdigit(ch) != 0; });
+                    if (digitsOnly) {
+                        try {
+                            pos = std::min(static_cast<size_t>(std::stoul(pendingTarget)), names.size());
+                        } catch (...) {
+                            pos = names.size();
+                        }
+                    }
+                } else if (pendingOp == PatchOperation::InsertBefore) {
+                    if (auto idx = findColonyNameTarget(names, pendingTarget)) {
+                        pos = *idx;
+                    }
+                } else if (pendingOp == PatchOperation::InsertAfter) {
+                    if (auto idx = findColonyNameTarget(names, pendingTarget)) {
+                        pos = *idx + 1;
+                    }
+                }
+                names.insert(names.begin() + static_cast<std::ptrdiff_t>(pos), std::move(name));
+                lastGroupId = groupId;
+                nextInsertIdx = pos + 1;
             }
         }
     }
 
     TextParser parser;
-    colonyText_ = parser.parseFile(path);
+    colonyText_ = parser.parseFileWithOverlays(path, overlays);
 
     return !colonyNamesByNation_.empty();
+}
+
+bool GameData::loadWoodcutText(const std::string& path,
+                               const std::vector<std::string>& overlayPaths,
+                               bool loadCompanionExt) {
+    woodcutText_ = TextFile();
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        return true;
+    }
+    TextParser parser;
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    woodcutText_ = parser.parseFileWithOverlays(path, overlays);
+    return !woodcutText_.getEntries().empty();
 }
 
 std::vector<std::string> GameData::getColonyNames(Nation nation) const {
@@ -932,56 +1245,47 @@ std::string GameData::getSuggestedColonyName(const std::vector<std::string>& exi
     return base + " " + std::to_string(existingColonyNames.size() + 1);
 }
 
-bool GameData::loadTribeDispersal(const std::string& path) {
+bool GameData::loadTribeDispersal(const std::string& path,
+                                  const std::vector<std::string>& overlayPaths,
+                                  bool loadCompanionExt) {
     for (auto& vec : tribeDispersal_) {
         vec.clear();
     }
 
-    std::ifstream file(path);
-    if (!file.is_open()) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
         // Optional data file in synthetic asset-less test fixtures
         return true;
     }
 
-    auto toUpper = [](const std::string& s) {
-        std::string out = s;
-        for (char& ch : out) {
-            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-        }
-        return out;
-    };
+    TextParser parser;
+    const auto overlays = resolveOverlayPaths(path, overlayPaths, loadCompanionExt);
+    TextFile file = parser.parseFileWithOverlays(path, overlays);
 
-    std::string line;
-    int currentTribe = -1;
-
-    while (std::getline(file, line)) {
-        std::string trimmed = trimComment(TextParser::trim(line));
-        if (trimmed.empty()) {
+    for (const auto& entry : file.getEntries()) {
+        const std::string tag = toUpperAscii(entry.name);
+        if (tag == "STOP" || tag == "END") {
             continue;
         }
 
-        if (trimmed[0] == '@') {
-            const std::string tag = toUpper(trimmed.substr(1));
-            currentTribe = -1;
-            if (tag != "STOP") {
-                for (int t = 0; t < static_cast<int>(tribes_.size()) && t < NUM_INDIAN_NATIONS; ++t) {
-                    if (toUpper(tribes_[t].singularName) == tag ||
-                        toUpper(tribes_[t].pluralName) == tag) {
-                        currentTribe = t;
-                        break;
-                    }
-                }
+        int tribeIdx = -1;
+        for (int t = 0; t < static_cast<int>(tribes_.size()) && t < NUM_INDIAN_NATIONS; ++t) {
+            if (toUpperAscii(tribes_[t].singularName) == tag ||
+                toUpperAscii(tribes_[t].pluralName) == tag) {
+                tribeIdx = t;
+                break;
             }
+        }
+        if (tribeIdx < 0 || tribeIdx >= NUM_INDIAN_NATIONS) {
             continue;
         }
 
-        if (currentTribe >= 0 && currentTribe < NUM_INDIAN_NATIONS) {
-            const size_t comma = trimmed.find(',');
-            if (comma != std::string::npos) {
-                const int x = parseInt(TextParser::trim(trimmed.substr(0, comma)), -1);
-                const int y = parseInt(TextParser::trim(trimmed.substr(comma + 1)), -1);
+        for (const auto& row : entry.tableRows) {
+            if (row.size() >= 2) {
+                const int x = parseInt(TextParser::trim(row[0]), -1);
+                const int y = parseInt(TextParser::trim(trimComment(row[1])), -1);
                 if (x >= 0 && y >= 0) {
-                    tribeDispersal_[currentTribe].emplace_back(x, y);
+                    tribeDispersal_[tribeIdx].emplace_back(x, y);
                 }
             }
         }

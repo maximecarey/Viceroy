@@ -3,6 +3,7 @@
 #include "PaletteConstants.h"
 #include "colonize/TextParser.h"
 #include "colonize/MusicId.h"
+#include "rendering/EntityRenderer.h"
 #include "rendering/RenderUtils.h"
 #include <cstdio>
 #include <algorithm>
@@ -19,6 +20,22 @@ std::string WoodcutScreen::getWoodcutSpritePath(WoodcutEvent eventType) {
     return std::string(buf);
 }
 
+WoodcutScreen::PlaqueFontColors WoodcutScreen::resolvePlaqueFontColors(
+    const Colonize::Palette* plaquePalette,
+    const Colonize::Palette* fallbackPalette) {
+    PlaqueFontColors result;
+    if (plaquePalette != nullptr) {
+        result.textColor = EntityRenderer::getPaletteColor(plaquePalette, kPlaqueFontColor1Index);
+        result.highlightColor = EntityRenderer::getPaletteColor(plaquePalette, kPlaqueFontColor2Index);
+        result.shadowColor = EntityRenderer::getPaletteColor(plaquePalette, kPlaqueFontColor3Index);
+    } else {
+        result.textColor = EntityRenderer::getPaletteColor(fallbackPalette, PaletteIndex::BrownHighlight);
+        result.highlightColor = EntityRenderer::getPaletteColor(fallbackPalette, PaletteIndex::BrownBorder);
+        result.shadowColor = EntityRenderer::getPaletteColor(fallbackPalette, PaletteIndex::BrownSelection);
+    }
+    return result;
+}
+
 WoodcutScreen::WoodcutScreen(WoodcutEvent eventType, std::string customTitle, std::string customMessage, std::function<void()> onDismiss)
     : _eventType(eventType), _title(std::move(customTitle)), _message(std::move(customMessage)), _onDismiss(std::move(onDismiss)) {
 }
@@ -26,12 +43,19 @@ WoodcutScreen::WoodcutScreen(WoodcutEvent eventType, std::string customTitle, st
 void WoodcutScreen::onEnter() {
     _dismissed = false;
 
-    // Load dynamic title from WOODCUT.TXT if not provided
+    // Load dynamic title from WOODCUT.TXT (merged with overlays) if not provided
     if (_title.empty()) {
         try {
-            Colonize::TextParser parser;
-            auto textFile = parser.parseFile(getAssetsPath() + "/WOODCUT.TXT");
-            const auto* entry = textFile.getEntry("WOODCUT");
+            const Colonize::TextEntry* entry = nullptr;
+            Colonize::TextFile fallbackFile;
+            if (getGameData()) {
+                entry = getGameData()->getWoodcutText().getEntry("WOODCUT");
+            }
+            if (!entry) {
+                Colonize::TextParser parser;
+                fallbackFile = parser.parseFileWithCompanionExt(getAssetsPath() + "/WOODCUT.TXT");
+                entry = fallbackFile.getEntry("WOODCUT");
+            }
             const int id = static_cast<int>(_eventType);
             // In WOODCUT.TXT, lines[0] is "A NEW WORLD", lines[1..13] map 1:1 to WDCUT01.SS..WDCUT13.SS
             if (entry && id >= 1 && id < static_cast<int>(entry->lines.size())) {
@@ -76,6 +100,9 @@ void WoodcutScreen::onEnter() {
             case WoodcutEvent::EnteringIndianVillage:
             case WoodcutEvent::IndianRaid:
                 _soundManager->playEventMusic(Colonize::MusicId::Natives);
+                break;
+            case WoodcutEvent::BuildingAColony:
+                // ColonyFounded SFX plays instead of SuccessfulCampaign music (DOS 0x40bad + 0x547c)
                 break;
             default:
                 _soundManager->playEventMusic(Colonize::MusicId::SuccessfulCampaign);
@@ -256,16 +283,28 @@ void WoodcutScreen::render(SDL_Renderer* renderer) {
 
     // 4. Render title text engraved on brass plaque (FONT-NP.FF, FontType::NoPalette)
     if (!displayTitle.empty()) {
-        const int textX = originX + static_cast<int>(160 * scale);
+        const Colonize::Palette* plaquePalette = nullptr;
+        if (nameplatSheet && nameplatSheet->data && nameplatSheet->data->hasPalette()) {
+            plaquePalette = &nameplatSheet->data->getPalette();
+        } else if (sheet && sheet->data && sheet->data->hasPalette()) {
+            plaquePalette = &sheet->data->getPalette();
+        } else if (woodframSheet && woodframSheet->data && woodframSheet->data->hasPalette()) {
+            plaquePalette = &woodframSheet->data->getPalette();
+        }
+        const Colonize::Palette* fallbackPalette = _palette ? _palette.get()
+            : (_fontManager ? _fontManager->getPalette().get() : nullptr);
+        const PlaqueFontColors plaqueColors = resolvePlaqueFontColors(plaquePalette, fallbackPalette);
+
+        const int textX = originX + static_cast<int>((160 - textW / 2) * scale);
         const int textY = originY + static_cast<int>(165 * scale);
         Viceroy::drawText(renderer, _fontManager.get(), _textCache.get(), displayTitle,
                           textX, textY,
-                          getColor(PaletteIndex::BrownSelection),
+                          plaqueColors.textColor,
                           FontType::NoPalette,
-                          TextAlign::Center,
+                          TextAlign::Left,
                           scale, scale,
-                          getColor(PaletteIndex::BrownHighlight),
-                          getColor(PaletteIndex::BrownBorder));
+                          plaqueColors.highlightColor,
+                          plaqueColors.shadowColor);
     }
 
     // 5. Render custom narrative message if present (below the frame)

@@ -245,6 +245,11 @@ GameState::GameState() {
     _header.colonyReportOptions.reportNewCargosAvailable = 1;
     _header.colonyReportOptions.reportSonsOfLibertyMembership = 1;
     _header.colonyReportOptions.reportRebelMajorities = 1;
+
+    // Default sound options (matches DOS COLONY*.SAV tut2 bits 1..3)
+    _header.tut2.backgroundMusic = 1;
+    _header.tut2.eventMusic = 1;
+    _header.tut2.soundEffects = 1;
 }
 
 std::unique_ptr<GameState> GameState::createNewGame(
@@ -308,7 +313,22 @@ std::unique_ptr<GameState> GameState::loadFromSaveGame(const Colonize::SaveGame&
     }
     state->_dosStatsDirty = false;
     state->_tailConnectivityDirty = false;
-    
+
+    const auto& ext = save.getExtensions();
+    state->_enforceClassicLimits = ext.enforceClassicLimits;
+    state->_maxUnits = ext.maxUnits;
+    state->_maxColonies = ext.maxColonies;
+    state->_allowRiverNavigation = ext.allowRiverNavigation;
+    state->_customBoolOptions = ext.customBoolOptions;
+    state->_customIntOptions = ext.customIntOptions;
+    state->_classicSavIncompatible =
+        ext.classicSavIncompatible ||
+        state->_units.size() > static_cast<size_t>(Colonize::MAX_UNITS) ||
+        state->_colonies.size() > static_cast<size_t>(Colonize::MAX_COLONIES) ||
+        state->_tribes.size() > static_cast<size_t>(Colonize::MAX_TRIBES) ||
+        state->_map.width > Colonize::MAX_MAP_WIDTH ||
+        state->_map.height > Colonize::MAX_MAP_HEIGHT;
+
     return state;
 }
 
@@ -328,8 +348,107 @@ Colonize::SaveGame GameState::toSaveGame() const {
     save.setUnits(_units);
     save.setColonies(_colonies);
     save.setTribes(_tribes);
+
+    Colonize::SaveExtensions ext;
+    ext.classicSavIncompatible = _classicSavIncompatible;
+    ext.enforceClassicLimits = _enforceClassicLimits;
+    ext.maxUnits = _maxUnits;
+    ext.maxColonies = _maxColonies;
+    ext.allowRiverNavigation = _allowRiverNavigation;
+    ext.customBoolOptions = _customBoolOptions;
+    ext.customIntOptions = _customIntOptions;
+    ext.hasExtensionBlock = !ext.isDefault();
+    save.setExtensions(ext);
     
     return save;
+}
+
+bool GameState::isClassicSavIncompatible() const {
+    if (_classicSavIncompatible ||
+        _units.size() > static_cast<size_t>(Colonize::MAX_UNITS) ||
+        _colonies.size() > static_cast<size_t>(Colonize::MAX_COLONIES) ||
+        _tribes.size() > static_cast<size_t>(Colonize::MAX_TRIBES) ||
+        _map.width < Colonize::MIN_MAP_WIDTH ||
+        _map.height < Colonize::MIN_MAP_HEIGHT ||
+        _map.width > Colonize::MAX_MAP_WIDTH ||
+        _map.height > Colonize::MAX_MAP_HEIGHT ||
+        hasNonDefaultExtensions()) {
+        return true;
+    }
+
+    for (const auto& col : _colonies) {
+        if (col.x > Colonize::MAX_MAP_WIDTH || col.y > Colonize::MAX_MAP_HEIGHT) {
+            return true;
+        }
+    }
+    for (const auto& u : _units) {
+        if (u.gotoX > 255 || u.gotoY > 255 ||
+            u.homeSettlementIdx < -128 || u.homeSettlementIdx > 127) {
+            return true;
+        }
+        if (u.type == 0xFF) {
+            if (u.x > 255 || u.y > 255) {
+                return true;
+            }
+        } else if (!u.isInEuropeOrTransit() &&
+                   (u.x > Colonize::MAX_MAP_WIDTH || u.y > Colonize::MAX_MAP_HEIGHT)) {
+            return true;
+        }
+    }
+    for (const auto& t : _tribes) {
+        if (t.x > Colonize::MAX_MAP_WIDTH || t.y > Colonize::MAX_MAP_HEIGHT) {
+            return true;
+        }
+    }
+    for (const auto& n : _nations) {
+        if (n.lastSeaLaneX > Colonize::MAX_MAP_WIDTH || n.lastSeaLaneY > Colonize::MAX_MAP_HEIGHT) {
+            return true;
+        }
+    }
+    for (const auto& r : _indianRelations) {
+        if (r.capitalX > Colonize::MAX_MAP_WIDTH || r.capitalY > Colonize::MAX_MAP_HEIGHT) {
+            return true;
+        }
+    }
+    for (size_t r = 0; r < _header.tradeRouteCount && r < Colonize::MAX_TRADE_ROUTES; ++r) {
+        const auto& route = _tradeRoutes[r];
+        const size_t stops = std::min<size_t>(route.entries, 4);
+        for (size_t s = 0; s < stops; ++s) {
+            const uint16_t dest = route.entry[s].destination;
+            if (dest >= Colonize::DOS_TRADE_ROUTE_DEST_EUROPE &&
+                dest != Colonize::TRADE_ROUTE_DEST_EUROPE) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool GameState::getCustomBoolOption(const std::string& key, bool defaultValue) const {
+    auto it = _customBoolOptions.find(key);
+    return (it != _customBoolOptions.end()) ? it->second : defaultValue;
+}
+
+void GameState::setCustomBoolOption(const std::string& key, bool value) {
+    _customBoolOptions[key] = value;
+}
+
+int32_t GameState::getCustomIntOption(const std::string& key, int32_t defaultValue) const {
+    auto it = _customIntOptions.find(key);
+    return (it != _customIntOptions.end()) ? it->second : defaultValue;
+}
+
+void GameState::setCustomIntOption(const std::string& key, int32_t value) {
+    _customIntOptions[key] = value;
+}
+
+bool GameState::hasNonDefaultExtensions() const {
+    return !_enforceClassicLimits ||
+           _maxUnits != static_cast<uint32_t>(Colonize::MAX_UNITS) ||
+           _maxColonies != static_cast<uint32_t>(Colonize::MAX_COLONIES) ||
+           _allowRiverNavigation ||
+           !_customBoolOptions.empty() ||
+           !_customIntOptions.empty();
 }
 
 void GameState::advanceTurn() {
@@ -769,6 +888,9 @@ int GameState::addUnit(const Colonize::UnitData& unit) {
         return -1;
     }
     _units.push_back(unit);
+    if (_units.size() > static_cast<size_t>(Colonize::MAX_UNITS)) {
+        _classicSavIncompatible = true;
+    }
     _header.unitCount = static_cast<uint16_t>(_units.size());
     if (unit.type != 0xFF && !unit.isInEuropeOrTransit()) {
         updateUnitLayer1Bit(unit.x, unit.y);
@@ -886,6 +1008,9 @@ int GameState::addColony(const Colonize::ColonyData& colony) {
         return -1;
     }
     _colonies.push_back(colony);
+    if (_colonies.size() > static_cast<size_t>(Colonize::MAX_COLONIES)) {
+        _classicSavIncompatible = true;
+    }
     _header.colonyCount = static_cast<uint16_t>(_colonies.size());
     updateSettlementLayer1Bit(colony.x, colony.y);
     _dosStatsDirty = true;
@@ -995,6 +1120,11 @@ void GameState::initializeNewGameHeader(Colonize::Difficulty difficulty) {
     _header.colonyReportOptions.reportNewCargosAvailable = 1;
     _header.colonyReportOptions.reportSonsOfLibertyMembership = 1;
     _header.colonyReportOptions.reportRebelMajorities = 1;
+
+    // Default sound options (matches DOS COLONY*.SAV tut2 bits 1..3)
+    _header.tut2.backgroundMusic = 1;
+    _header.tut2.eventMusic = 1;
+    _header.tut2.soundEffects = 1;
 
     // Baseline Royal Expeditionary Force scaled by difficulty (VICEROY.EXE:0x74dd1..0x74e06)
     // DOS SaveGameHeader slot order: [0]=Regulars, [1]=Cavalry, [2]=Man-O-War, [3]=Artillery

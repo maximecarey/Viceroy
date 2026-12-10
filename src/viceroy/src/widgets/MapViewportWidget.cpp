@@ -21,6 +21,7 @@
 #include "rendering/TileRenderer.h"
 #include "rendering/SettlementRenderer.h"
 #include "rendering/RenderUtils.h"
+#include "game/ClientConfig.h"
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
@@ -81,43 +82,75 @@ void MapViewportWidget::clearTextureCaches() {
 }
 
 void MapViewportWidget::initialize() {
-    gameState().setZoomLevel(std::clamp(gameState().getZoomLevel(), 0, 3));
-
-    int targetTileX = gameState().getActiveUnitMapX();
-    int targetTileY = gameState().getActiveUnitMapY();
-    if (targetTileX >= 228 || (targetTileX <= 0 && targetTileY <= 0)) {
-        targetTileX = gameState().getViewportX();
-        targetTileY = gameState().getViewportY();
-    }
-    if (targetTileX >= 228 || (targetTileX <= 0 && targetTileY <= 0)) {
-        targetTileX = gameState().getMapWidth() / 2;
-        targetTileY = gameState().getMapHeight() / 2;
-    }
+    const int initialZoom = std::clamp(gameState().getZoomLevel(), 0, 3);
+    gameState().setZoomLevel(initialZoom);
+    _lastSyncedDiscreteZoom = initialZoom;
+    _currentZoom = static_cast<float>(initialZoom);
+    _targetZoom = _currentZoom;
 
     const int mapW = gameState().getMapWidth();
     const int mapH = gameState().getMapHeight();
+    int targetTileX = gameState().getActiveUnitMapX();
+    int targetTileY = gameState().getActiveUnitMapY();
+    if (targetTileX < 0 || targetTileX >= mapW || targetTileY < 0 || targetTileY >= mapH ||
+        (targetTileX == 0 && targetTileY == 0)) {
+        targetTileX = gameState().getViewportX();
+        targetTileY = gameState().getViewportY();
+    }
+    if (targetTileX < 0 || targetTileX >= mapW || targetTileY < 0 || targetTileY >= mapH ||
+        (targetTileX == 0 && targetTileY == 0)) {
+        targetTileX = mapW / 2;
+        targetTileY = mapH / 2;
+    }
+
     _camera.setSelectedTile(std::clamp(targetTileX, 0, std::max(0, mapW - 1)),
                             std::clamp(targetTileY, 0, std::max(0, mapH - 1)), mapW, mapH);
 
+    syncCameraViewportMetrics();
     centerOnTile(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 
     // Seed edge-scroll with a safe in-viewport position until first mouse motion event.
     int screenWidth = 320;
     int screenHeight = 200;
-    if (SDL_Window* window = getFocusedWindow()) {
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(screenWidth, screenHeight);
+    } else if (SDL_Window* window = getFocusedWindow()) {
         SDL_GetWindowSize(window, &screenWidth, &screenHeight);
     }
     const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
     _camera.setMouseScreenPos(viewportRect.x + (viewportRect.w / 2),
                               viewportRect.y + (viewportRect.h / 2));
+    _camera.setMouseInWindow(false);
 }
 
 void MapViewportWidget::handleMouseMotion(int screenX, int screenY) {
     _camera.setMouseScreenPos(screenX, screenY);
+    _camera.setMouseInWindow(true);
+}
+
+void MapViewportWidget::handleMouseLeave() {
+    _camera.setMouseInWindow(false);
 }
 
 void MapViewportWidget::handleMouseWheel(int wheelDelta) {
     if (wheelDelta == 0) {
+        return;
+    }
+    const auto* cfg = _screen.getClientConfig();
+    if (cfg && cfg->isSmoothMouseWheelZoomEnabled()) {
+        const float current = getEffectiveZoom();
+        if (_lastSyncedDiscreteZoom < 0) {
+            _currentZoom = current;
+            _targetZoom = current;
+            _lastSyncedDiscreteZoom = std::clamp(gameState().getZoomLevel(), 0, 3);
+        }
+        const float step = (wheelDelta > 0) ? -0.25f : 0.25f;
+        _targetZoom = std::clamp(_targetZoom + step, 0.0f, 3.0f);
+        _zoomAnchorX = _camera.getMouseScreenX();
+        _zoomAnchorY = _camera.getMouseScreenY();
+        const int rounded = std::clamp(static_cast<int>(std::lround(_targetZoom)), 0, 3);
+        _lastSyncedDiscreteZoom = rounded;
+        gameState().setZoomLevel(rounded);
         return;
     }
     changeZoomLevel(gameState().getZoomLevel() + (wheelDelta > 0 ? -1 : 1),
@@ -219,23 +252,106 @@ void MapViewportWidget::ensureMoveVisibleInViewport(int fromX, int fromY, int to
 }
 
 void MapViewportWidget::nudgeScroll(int nativePixelsX, int nativePixelsY) {
-    _camera.nudgeScroll(nativePixelsX, nativePixelsY, gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
+    syncCameraViewportMetrics();
+    _camera.nudgeScrollFloat(nativePixelsX, nativePixelsY, getEffectiveZoom(), gameState().getMapWidth(), gameState().getMapHeight());
+    syncViewportState();
+}
+
+void MapViewportWidget::updateZoom(float deltaTime) {
+    if (!_gameState) {
+        return;
+    }
+    const auto* cfg = _screen.getClientConfig();
+    const bool smoothEnabled = (cfg && cfg->isSmoothMouseWheelZoomEnabled());
+    if (!smoothEnabled) {
+        const float discreteZoom = static_cast<float>(std::clamp(gameState().getZoomLevel(), 0, 3));
+        const bool wasFractional = (std::abs(_currentZoom - discreteZoom) > 0.001f);
+        _currentZoom = discreteZoom;
+        _targetZoom = discreteZoom;
+        _lastSyncedDiscreteZoom = gameState().getZoomLevel();
+        if (wasFractional) {
+            clampScroll();
+            syncViewportState();
+        }
+        return;
+    }
+
+    (void)getEffectiveZoom();
+    if (std::abs(_targetZoom - _currentZoom) <= 0.0005f) {
+        return;
+    }
+
+    syncCameraViewportMetrics();
+    int screenWidth = 320;
+    int screenHeight = 200;
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(screenWidth, screenHeight);
+    } else if (SDL_Window* window = getFocusedWindow()) {
+        SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+    }
+
+    const float clampedDt = std::clamp(deltaTime, 0.0f, 0.1f);
+    const float alpha = 1.0f - std::exp(-16.0f * clampedDt);
+    float nextZoom = _currentZoom + (_targetZoom - _currentZoom) * alpha;
+    if (std::abs(_targetZoom - nextZoom) < 0.002f) {
+        nextZoom = _targetZoom;
+    }
+
+    _camera.changeZoomLevelFloat(_currentZoom, nextZoom, _zoomAnchorX, _zoomAnchorY,
+                                 screenWidth, screenHeight,
+                                 gameState().getMapWidth(), gameState().getMapHeight());
+    _currentZoom = nextZoom;
     syncViewportState();
 }
 
 void MapViewportWidget::updateAutoScroll(float deltaTime) {
-    SDL_Window* window = getFocusedWindow();
-    if (!window) {
+    if (const auto* cfg = _screen.getClientConfig()) {
+        if (cfg->getEdgeScrollMode() == EdgeScrollMode::Off) {
+            return;
+        }
+        if (cfg->getEdgeScrollMode() == EdgeScrollMode::FullscreenOnly) {
+            bool isFullscreenNow = cfg->isFullscreen();
+            SDL_Window* win = _screen.getScreenManager()
+                ? _screen.getScreenManager()->getWindow()
+                : getFocusedWindow();
+            if (win) {
+                const Uint32 flags = SDL_GetWindowFlags(win);
+                isFullscreenNow =
+                    (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+            }
+            if (!isFullscreenNow) {
+                return;
+            }
+        }
+    }
+    if (_screen.getScreenManager() == nullptr) {
+        SDL_Window* window = SDL_GetMouseFocus();
+        if (!window) {
+            _camera.setMouseInWindow(false);
+            return;
+        }
+    }
+    if (!_camera.isMouseInWindow()) {
         return;
     }
 
+    syncCameraViewportMetrics();
     int screenWidth = 320;
     int screenHeight = 200;
-    SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(screenWidth, screenHeight);
+    } else if (SDL_Window* window = getFocusedWindow()) {
+        SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+    }
+
+    const float scrollTilesPerSecond = _screen.getClientConfig()
+        ? _screen.getClientConfig()->getEdgeScrollTilesPerSecond()
+        : ClientConfig::edgeScrollSpeedToTilesPerSecond(EdgeScrollSpeed::Normal);
 
     const float oldX = _camera.getScrollTileX();
     const float oldY = _camera.getScrollTileY();
-    _camera.updateAutoScroll(deltaTime, gameState().getZoomLevel(), screenWidth, screenHeight, gameState().getMapWidth(), gameState().getMapHeight());
+    _camera.updateAutoScrollFloat(deltaTime, getEffectiveZoom(), screenWidth, screenHeight,
+                                  gameState().getMapWidth(), gameState().getMapHeight(), scrollTilesPerSecond);
     if (_camera.getScrollTileX() != oldX || _camera.getScrollTileY() != oldY) {
         syncViewportState();
     }
@@ -747,12 +863,12 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
         return;
     }
 
-    const int nativeTileSize = getNativeTileSize();
-    const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
+    const float nativeTileSize = getNativeTileSizeFloat();
+    const float zoomFactor = nativeTileSize / 16.0f;
     const float zScaleX = scaleX * zoomFactor;
     const float zScaleY = scaleY * zoomFactor;
-    const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
-    const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
+    const float visibleTilesW = getVisibleTilesW();
+    const float visibleTilesH = getVisibleTilesH();
 
     const float scrollX = _camera.getScrollTileX();
     const float scrollY = _camera.getScrollTileY();
@@ -931,9 +1047,9 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         }
     }
 
-    const int nativeTileSize = getNativeTileSize();
-    const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
-    const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
+    const float nativeTileSize = getNativeTileSizeFloat();
+    const float visibleTilesW = getVisibleTilesW();
+    const float visibleTilesH = getVisibleTilesH();
 
     const float scrollX = _camera.getScrollTileX();
     const float scrollY = _camera.getScrollTileY();
@@ -1031,7 +1147,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         return viewportRect.y + static_cast<int>(std::lround((tileCoord - scrollY) * nativeTileSize * scaleY));
     };
 
-    const float zoomFactor = static_cast<float>(nativeTileSize) / 16.0f;
+    const float zoomFactor = nativeTileSize / 16.0f;
     const int humanNation = gameState().getHumanPlayerIndex();
     const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
 
@@ -1070,7 +1186,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
         const SDL_Color nationColor = getUnitNationColor(unit);
 
         // Highly zoomed out: render simple nation-colored dot
-        if (nativeTileSize < 8) {
+        if (nativeTileSize < 7.5f) {
             SDL_Rect r{screenX0, screenY0, cellW, cellH};
             drawFilledRect(renderer, nationColor, r);
             continue;
@@ -1095,7 +1211,7 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
             const int cellW = screenX1 - screenX0;
             const int cellH = screenY1 - screenY0;
 
-            if (nativeTileSize < 8) {
+            if (nativeTileSize < 7.5f) {
                 const SDL_Color nationColor = getUnitNationColor(animUnit);
                 SDL_Rect r{screenX0, screenY0, cellW, cellH};
                 drawFilledRect(renderer, nationColor, r);
@@ -1146,16 +1262,31 @@ void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetMa
         return;
     }
 
+    syncCameraViewportMetrics(renderer);
     int screenWidth = 320;
     int screenHeight = 200;
-    SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(renderer, screenWidth, screenHeight);
+    } else {
+        SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
+    }
     const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight);
-    const float scaleX = static_cast<float>(screenWidth) / 320.0f;
-    const float scaleY = static_cast<float>(screenHeight) / 200.0f;
-    const int nativeTileSize = getNativeTileSize();
+    const float scaleX = _camera.getMapScaleX();
+    const float scaleY = _camera.getMapScaleY();
+    const float nativeTileSize = getNativeTileSizeFloat();
 
-    const float visibleTilesW = static_cast<float>(kViewportWidth) / static_cast<float>(nativeTileSize);
-    const float visibleTilesH = static_cast<float>(kViewportHeight) / static_cast<float>(nativeTileSize);
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+    if (const auto* cfg = _screen.getClientConfig()) {
+        const SDL_ScaleMode mode = (cfg->getScalingFilterMode() == ScalingFilterMode::Linear)
+            ? SDL_ScaleModeLinear
+            : SDL_ScaleModeNearest;
+        SDL_SetTextureScaleMode(_masterMapTexture, mode);
+    }
+#endif
+
+    _camera.clampScrollFloat(getEffectiveZoom(), gameState().getMapWidth(), gameState().getMapHeight());
+    const float visibleTilesW = getVisibleTilesW();
+    const float visibleTilesH = getVisibleTilesH();
 
     const float scrollX = _camera.getScrollTileX();
     const float scrollY = _camera.getScrollTileY();
@@ -1193,8 +1324,8 @@ void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetMa
     const SDL_Rect dstMapRect{
         viewportRect.x,
         viewportRect.y,
-        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.w) / 16.0f) * static_cast<float>(nativeTileSize) * scaleX))),
-        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.h) / 16.0f) * static_cast<float>(nativeTileSize) * scaleY)))
+        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.w) / 16.0f) * nativeTileSize * scaleX))),
+        std::max(1, static_cast<int>(std::lround((static_cast<float>(srcRect.h) / 16.0f) * nativeTileSize * scaleY)))
     };
     SDL_RenderCopy(renderer, _masterMapTexture, &srcRect, &dstMapRect);
 
@@ -1248,39 +1379,99 @@ void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetMa
 
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {
     const int clampedZoomLevel = std::clamp(newZoomLevel, 0, 3);
-    if (clampedZoomLevel == gameState().getZoomLevel()) {
+    const float prevZoom = getEffectiveZoom();
+    if (clampedZoomLevel == gameState().getZoomLevel() &&
+        std::abs(prevZoom - static_cast<float>(clampedZoomLevel)) < 0.001f) {
         return;
     }
 
+    syncCameraViewportMetrics();
     int screenWidth = 320;
     int screenHeight = 200;
-    if (SDL_Window* window = getFocusedWindow()) {
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(screenWidth, screenHeight);
+    } else if (SDL_Window* window = getFocusedWindow()) {
         SDL_GetWindowSize(window, &screenWidth, &screenHeight);
     }
 
-    _camera.changeZoomLevel(gameState().getZoomLevel(), clampedZoomLevel,
-                            anchorScreenX, anchorScreenY, screenWidth, screenHeight,
-                            gameState().getMapWidth(), gameState().getMapHeight());
+    _currentZoom = static_cast<float>(clampedZoomLevel);
+    _targetZoom = _currentZoom;
+    _lastSyncedDiscreteZoom = clampedZoomLevel;
+    _camera.changeZoomLevelFloat(prevZoom, _currentZoom,
+                                 anchorScreenX, anchorScreenY, screenWidth, screenHeight,
+                                 gameState().getMapWidth(), gameState().getMapHeight());
     gameState().setZoomLevel(clampedZoomLevel);
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnTile(int tileX, int tileY) {
-    _camera.centerOnTile(tileX, tileY, gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
+    syncCameraViewportMetrics();
+    _camera.centerOnTileFloat(tileX, tileY, getEffectiveZoom(), gameState().getMapWidth(), gameState().getMapHeight());
     syncViewportState();
 }
 
 void MapViewportWidget::centerOnSelectedTile() {
-    _camera.centerOnSelectedTile(gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
+    syncCameraViewportMetrics();
+    _camera.centerOnSelectedTileFloat(getEffectiveZoom(), gameState().getMapWidth(), gameState().getMapHeight());
     syncViewportState();
 }
 
+SDL_Rect MapViewportWidget::getViewportRect(int screenWidth, int screenHeight) const {
+    syncCameraViewportMetrics();
+    return _camera.getViewportRect(screenWidth, screenHeight);
+}
+
+void MapViewportWidget::syncCameraViewportMetrics(SDL_Renderer* renderer) const {
+    int screenW = 320;
+    int screenH = 200;
+    float uiScaleX = 0.0f;
+    float uiScaleY = 0.0f;
+    if (_screen.getScreenManager() != nullptr) {
+        _screen.getScreenSize(renderer, screenW, screenH);
+        uiScaleX = _screen.getScaleX();
+        uiScaleY = _screen.getScaleY();
+    } else if (renderer) {
+        SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    } else if (_screen.getRenderer()) {
+        _screen.getScreenSize(screenW, screenH);
+    } else if (SDL_Window* window = getFocusedWindow()) {
+        SDL_GetWindowSize(window, &screenW, &screenH);
+    }
+    const_cast<MapCameraController&>(_camera).setViewportMetrics(screenW, screenH, uiScaleX, uiScaleY);
+}
+
+float MapViewportWidget::getEffectiveZoom() const {
+    if (!_gameState) {
+        return _currentZoom;
+    }
+    const int discreteZoom = std::clamp(gameState().getZoomLevel(), 0, 3);
+    const auto* cfg = _screen.getClientConfig();
+    if (!cfg || !cfg->isSmoothMouseWheelZoomEnabled()) {
+        _lastSyncedDiscreteZoom = discreteZoom;
+        _currentZoom = static_cast<float>(discreteZoom);
+        _targetZoom = _currentZoom;
+        return _currentZoom;
+    }
+    if (_lastSyncedDiscreteZoom != discreteZoom) {
+        _lastSyncedDiscreteZoom = discreteZoom;
+        _currentZoom = static_cast<float>(discreteZoom);
+        _targetZoom = _currentZoom;
+    }
+    return _currentZoom;
+}
+
+float MapViewportWidget::getNativeTileSizeFloat() const {
+    return _camera.getNativeTileSizeFloat(getEffectiveZoom());
+}
+
 float MapViewportWidget::getVisibleTilesW() const {
-    return _camera.getVisibleTilesW(gameState().getZoomLevel());
+    syncCameraViewportMetrics();
+    return _camera.getVisibleTilesWFloat(getEffectiveZoom());
 }
 
 float MapViewportWidget::getVisibleTilesH() const {
-    return _camera.getVisibleTilesH(gameState().getZoomLevel());
+    syncCameraViewportMetrics();
+    return _camera.getVisibleTilesHFloat(getEffectiveZoom());
 }
 
 int MapViewportWidget::getNativeTileSize() const {
@@ -1288,12 +1479,13 @@ int MapViewportWidget::getNativeTileSize() const {
 }
 
 void MapViewportWidget::clampScroll() {
-    _camera.clampScroll(gameState().getZoomLevel(), gameState().getMapWidth(), gameState().getMapHeight());
+    syncCameraViewportMetrics();
+    _camera.clampScrollFloat(getEffectiveZoom(), gameState().getMapWidth(), gameState().getMapHeight());
 }
 
 void MapViewportWidget::syncViewportState() {
-    const float halfVisibleTilesX = (static_cast<float>(kViewportWidth) / static_cast<float>(getNativeTileSize())) * 0.5f;
-    const float halfVisibleTilesY = (static_cast<float>(kViewportHeight) / static_cast<float>(getNativeTileSize())) * 0.5f;
+    const float halfVisibleTilesX = getVisibleTilesW() * 0.5f;
+    const float halfVisibleTilesY = getVisibleTilesH() * 0.5f;
     const int maxX = std::max(0, static_cast<int>(gameState().getMapWidth()) - 1);
     const int maxY = std::max(0, static_cast<int>(gameState().getMapHeight()) - 1);
     const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, maxX);
@@ -1303,14 +1495,17 @@ void MapViewportWidget::syncViewportState() {
 }
 
 bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const {
+    syncCameraViewportMetrics();
     int windowWidth = 320;
     int windowHeight = 200;
-    if (SDL_Window* window = getFocusedWindow()) {
+    if (_screen.getScreenManager() != nullptr || _screen.getRenderer() != nullptr) {
+        _screen.getScreenSize(windowWidth, windowHeight);
+    } else if (SDL_Window* window = getFocusedWindow()) {
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
     }
-    return _camera.screenPointToMapTile(screenX, screenY, tileX, tileY,
-                                        gameState().getZoomLevel(), windowWidth, windowHeight,
-                                        gameState().getMapWidth(), gameState().getMapHeight());
+    return _camera.screenPointToMapTileFloat(screenX, screenY, tileX, tileY,
+                                             getEffectiveZoom(), windowWidth, windowHeight,
+                                             gameState().getMapWidth(), gameState().getMapHeight());
 }
 
 bool MapViewportWidget::ensureMapRenderAssetsLoaded(AssetManager& assetManager) {

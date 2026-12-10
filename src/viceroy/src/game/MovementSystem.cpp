@@ -177,8 +177,8 @@ void MovementSystem::sendShipToEurope(
     auto* unit = state.getUnit(unitIndex);
     if (!unit || !isNavalUnit(gameData, unit->type)) return;
 
-    const uint8_t depX = unit->x;
-    const uint8_t depY = unit->y;
+    const uint16_t depX = unit->x;
+    const uint16_t depY = unit->y;
     auto contained = getContainedUnits(state, gameData, unitIndex);
     int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, depX, depY);
     unit->setGotoTarget(depX, depY);
@@ -286,7 +286,7 @@ void MovementSystem::sendShipToAmerica(
     }
 
     int turns = calculateTransatlanticTransitTurns(state, gameData, *unit, destX, destY);
-    unit->setGotoTarget(static_cast<uint8_t>(destX), static_cast<uint8_t>(destY));
+    unit->setGotoTarget(static_cast<uint16_t>(destX), static_cast<uint16_t>(destY));
     unit->setTransitTurns(turns);
     unit->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
     unit->moves = static_cast<uint8_t>(getMaxSubPoints(gameData, unit->type));
@@ -294,7 +294,7 @@ void MovementSystem::sendShipToAmerica(
     for (int cargoIdx : contained) {
         if (auto* c = state.getUnit(cargoIdx)) {
             c->setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, unit->owner);
-            c->setGotoTarget(static_cast<uint8_t>(destX), static_cast<uint8_t>(destY));
+            c->setGotoTarget(static_cast<uint16_t>(destX), static_cast<uint16_t>(destY));
         }
     }
 }
@@ -488,7 +488,8 @@ bool MovementSystem::canBoardTransport(
 
     for (int i = 0; i < static_cast<int>(units.size()); ++i) {
         const auto& u = units[i];
-        if (u.type != 0xFF && u.x == toX && u.y == toY && u.owner == unit.owner) {
+        if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+            u.x == toX && u.y == toY && u.owner == unit.owner) {
             if (isNavalUnit(gameData, u.type)) {
                 // Cannot board the same ship the unit is already on
                 const auto cargo = getContainedUnits(state, gameData, i);
@@ -581,7 +582,9 @@ int MovementSystem::getCarrierUnitIndex(
     // 2. Fallback for unlinked sentry units sharing tile with a friendly ship
     for (int i = 0; i < count; ++i) {
         const auto& ship = state.getUnits()[i];
-        if (ship.type != 0xFF && ship.owner == u->owner && ship.x == u->x && ship.y == u->y && isNavalUnit(gameData, ship.type)) {
+        if (ship.type != 0xFF && ship.owner == u->owner &&
+            ship.europeTransitEncoded == u->europeTransitEncoded &&
+            ship.x == u->x && ship.y == u->y && isNavalUnit(gameData, ship.type)) {
             const auto contained = getContainedUnits(state, gameData, i);
             for (int cIdx : contained) {
                 if (cIdx == unitIndex) {
@@ -685,7 +688,9 @@ std::vector<int> MovementSystem::getContainedUnits(
     int shipsAtTile = 0;
     for (int i = 0; i < count; ++i) {
         const auto& u = state.getUnits()[i];
-        if (u.type != 0xFF && u.owner == carrier->owner && u.x == carrier->x && u.y == carrier->y) {
+        if (u.type != 0xFF && u.owner == carrier->owner &&
+            u.europeTransitEncoded == carrier->europeTransitEncoded &&
+            u.x == carrier->x && u.y == carrier->y) {
             if (isNavalUnit(gameData, u.type)) {
                 shipsAtTile++;
             }
@@ -697,7 +702,8 @@ std::vector<int> MovementSystem::getContainedUnits(
             if (i == carrierIndex || visited.count(i)) continue;
             const auto& u = state.getUnits()[i];
             if (u.type == 0xFF || u.owner != carrier->owner) continue;
-            if (u.x != carrier->x || u.y != carrier->y) continue;
+            if (u.europeTransitEncoded != carrier->europeTransitEncoded ||
+                u.x != carrier->x || u.y != carrier->y) continue;
             if (isNavalUnit(gameData, u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
 
             if (u.order == UnitActionSystem::kOrderSentry) {
@@ -791,6 +797,7 @@ bool MovementSystem::boardUnitOntoShip(
     const bool wasOnMap = !cargo->isInEuropeOrTransit();
     cargo->x = ship->x;
     cargo->y = ship->y;
+    cargo->europeTransitEncoded = ship->europeTransitEncoded;
     cargo->order = UnitActionSystem::kOrderSentry; // Put in sentry aboard transport
     if (ship->isInEuropeOrTransit()) {
         cargo->setGotoTarget(ship->getGotoX(), ship->getGotoY());
@@ -868,8 +875,7 @@ bool MovementSystem::disembarkUnitFromShip(
         const int oldX = static_cast<int>(cargo->x);
         const int oldY = static_cast<int>(cargo->y);
         const bool wasOnMap = !cargo->isInEuropeOrTransit();
-        cargo->x = static_cast<uint8_t>(toX);
-        cargo->y = static_cast<uint8_t>(toY);
+        cargo->setMapPosition(static_cast<uint16_t>(toX), static_cast<uint16_t>(toY));
         if (wasOnMap) {
             state.updateUnitLayer1Bit(oldX, oldY);
         }
@@ -1014,8 +1020,7 @@ MoveResult MovementSystem::executeMove(
             if (vIdxCheck >= 0) {
                 result.status = MoveResultStatus::EnteredIndianVillage;
                 result.villageIndex = vIdxCheck;
-                unit->x = static_cast<uint8_t>(result.fromX);
-                unit->y = static_cast<uint8_t>(result.fromY);
+                unit->setMapPosition(static_cast<uint16_t>(result.fromX), static_cast<uint16_t>(result.fromY));
                 state.updateUnitLayer1Bit(result.fromX, result.fromY);
                 state.updateUnitLayer1Bit(toX, toY);
                 FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
@@ -1065,8 +1070,7 @@ MoveResult MovementSystem::executeMove(
     const int fromX = static_cast<int>(unit->x);
     const int fromY = static_cast<int>(unit->y);
 
-    unit->x = static_cast<uint8_t>(toX);
-    unit->y = static_cast<uint8_t>(toY);
+    unit->setMapPosition(static_cast<uint16_t>(toX), static_cast<uint16_t>(toY));
 
     if (NativeSystem::isIndianOwner(unit->owner) && !isWaterTile(state, toX, toY)) {
         TribePlacementSystem::claimUnownedLandForTribe(state, toX, toY, unit->owner);
@@ -1077,8 +1081,7 @@ MoveResult MovementSystem::executeMove(
     for (int cargoIdx : contained) {
         auto* cargo = state.getUnit(cargoIdx);
         if (cargo && cargo->type != 0xFF) {
-            cargo->x = static_cast<uint8_t>(toX);
-            cargo->y = static_cast<uint8_t>(toY);
+            cargo->setMapPosition(static_cast<uint16_t>(toX), static_cast<uint16_t>(toY));
             // Ensure unlinked sentried cargo becomes formally linked to this carrier
             if (cargo->transportChain.prevUnitIdx < 0 && cargo->transportChain.nextUnitIdx < 0) {
                 int16_t oldFirst = unit->transportChain.nextUnitIdx;
@@ -1140,13 +1143,11 @@ MoveResult MovementSystem::executeMove(
         result.villageIndex = vIdx;
         // Units interacting with a native settlement (e.g. trading, chief audience, missionary work)
         // do NOT occupy the village tile; they remain stationed on the originating adjacent tile.
-        unit->x = static_cast<uint8_t>(result.fromX);
-        unit->y = static_cast<uint8_t>(result.fromY);
+        unit->setMapPosition(static_cast<uint16_t>(result.fromX), static_cast<uint16_t>(result.fromY));
         for (int cargoIdx : contained) {
             auto* cargo = state.getUnit(cargoIdx);
             if (cargo && cargo->type != 0xFF) {
-                cargo->x = static_cast<uint8_t>(result.fromX);
-                cargo->y = static_cast<uint8_t>(result.fromY);
+                cargo->setMapPosition(static_cast<uint16_t>(result.fromX), static_cast<uint16_t>(result.fromY));
             }
         }
         state.updateUnitLayer1Bit(result.fromX, result.fromY);

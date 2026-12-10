@@ -479,8 +479,8 @@ int CombatSystem::findStrongestDefender(
                     Colonize::UnitData minuteman{};
                     minuteman.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
                     minuteman.owner = col->nation;
-                    minuteman.x = static_cast<uint8_t>(toX);
-                    minuteman.y = static_cast<uint8_t>(toY);
+                    minuteman.x = static_cast<uint16_t>(toX);
+                    minuteman.y = static_cast<uint16_t>(toY);
                     minuteman.profession = 19; // Free Colonist base
                     minuteman.order = UnitActionSystem::kOrderFortified;
 
@@ -952,8 +952,7 @@ CombatResult CombatSystem::resolveCombat(
             if (nearestDrydockColIdx >= 0) {
                 const auto& col = state.getColonies()[nearestDrydockColIdx];
                 repairPort = col.name;
-                loser->x = static_cast<uint8_t>(col.x);
-                loser->y = static_cast<uint8_t>(col.y);
+                loser->setMapPosition(col.x, col.y);
                 loser->order = UnitActionSystem::kOrderSentry;
             } else {
                 if (loser->type != static_cast<uint8_t>(Colonize::UnitType::Privateer)) {
@@ -1170,7 +1169,8 @@ CombatResult CombatSystem::resolveCombat(
         const int colIdx = odds.defenderColonyIndex;
         bool defendersRemain = false;
         for (const auto& u : state.getUnits()) {
-            if (u.type != 0xFF && u.owner == odds.defenderOwner &&
+            if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+                u.owner == odds.defenderOwner &&
                 u.x == state.getColonies()[colIdx].x &&
                 u.y == state.getColonies()[colIdx].y) {
                 if (isMilitaryLandUnit(u.type) ||
@@ -1299,8 +1299,7 @@ CombatResult CombatSystem::resolveCombat(
 
                 const int oldAttX = static_cast<int>(attacker->x);
                 const int oldAttY = static_cast<int>(attacker->y);
-                attacker->x = static_cast<uint8_t>(state.getColonies()[colIdx].x);
-                attacker->y = static_cast<uint8_t>(state.getColonies()[colIdx].y);
+                attacker->setMapPosition(state.getColonies()[colIdx].x, state.getColonies()[colIdx].y);
                 state.updateUnitLayer1Bit(oldAttX, oldAttY);
                 state.updateUnitLayer1Bit(attacker->x, attacker->y);
 
@@ -1432,7 +1431,8 @@ bool CombatSystem::resolveColonyCapture(
     // belonging to the old owner transfer allegiance to the conqueror.
     for (size_t i = 0; i < state.getUnits().size(); ++i) {
         auto* u = state.getUnit(static_cast<int>(i));
-        if (u && u->type != 0xFF && u->owner == oldOwner && u->x == col.x && u->y == col.y &&
+        if (u && u->type != 0xFF && !u->isInEuropeOrTransit() &&
+            u->owner == oldOwner && u->x == col.x && u->y == col.y &&
             !MovementSystem::isNavalUnit(gameData, u->type)) {
             u->owner = conquerorNation;
         }
@@ -1492,6 +1492,7 @@ bool CombatSystem::checkCoastalFortBombardment(
             int garrisonArtilleryCount = 0;
             for (const auto& u : state.getUnits()) {
                 if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) &&
+                    !u.isInEuropeOrTransit() &&
                     u.owner == col->nation && u.x == col->x && u.y == col->y && !u.isDamaged()) {
                     garrisonArtilleryCount++;
                 }

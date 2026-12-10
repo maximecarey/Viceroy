@@ -208,12 +208,13 @@ void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "DeclarationSignatureScreen::render called with null renderer");
     setRenderer(renderer);
     int screenW = 0, screenH = 0;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    getScreenSize(renderer, screenW, screenH);
     
-    // 1. Clear background
+    // 1. Clear active viewport
     const SDL_Color black = getColor(PaletteIndex::Black);
     SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
-    SDL_RenderClear(renderer);
+    SDL_Rect clearRect{0, 0, screenW, screenH};
+    SDL_RenderFillRect(renderer, &clearRect);
     
     // 2. Compute 320x200 letterbox coordinates
     float scaleX = static_cast<float>(screenW) / 320.0f;

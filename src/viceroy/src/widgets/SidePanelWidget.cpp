@@ -407,6 +407,104 @@ std::string SidePanelWidget::getUnitDisplayName(const Colonize::UnitData& unit, 
     return typeName;
 }
 
+std::string SidePanelWidget::formatUnitListLabel(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels) {
+    const uint8_t type = unit.type;
+
+    if (type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+        std::string toolsName = "Tools";
+        if (gameData) {
+            if (const auto* cargo = gameData->getCargoByIndex(static_cast<int>(Colonize::CargoType::Tools));
+                cargo && !cargo->name.empty()) {
+                toolsName = cargo->name;
+            }
+        }
+        const int tools = static_cast<int>(unit.getPioneerTools());
+        const std::string toolsText = std::to_string(tools) + " " + toolsName;
+        if (unit.profession == static_cast<uint8_t>(Colonize::Profession::HardyPioneer)) {
+            const std::string expertStr = resolveSectionLabel(labels, gameData, "MISC", 4, "Expert");
+            return expertStr + " " + toolsText;
+        }
+        return toolsText;
+    }
+
+    const bool isColonistBased =
+        (type == static_cast<uint8_t>(Colonize::UnitType::Colonist) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::Soldier) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::Missionary) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::Dragoon) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::Scout) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry) ||
+         type == static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy));
+
+    if (isColonistBased) {
+        const uint8_t prof = (unit.profession == 28)
+            ? static_cast<uint8_t>(Colonize::Profession::FreeColonist)
+            : unit.profession;
+
+        static const char* kShortJobNames[] = {
+            "Farmer", "Sugar Planter", "Tobacco Planter", "Cotton Planter",
+            "Fur Trapper", "Lumberjack", "Ore Miner", "Silver Miner",
+            "Fisherman", "Distiller", "Tobacconist", "Weaver",
+            "Fur Trader", "Carpenter", "Blacksmith", "Gunsmith",
+            "Preacher", "Statesman", "Teacher", "Colonist",
+            "Pioneer", "Soldier", "Scout", "Dragoon",
+            "Missionary", "Ind. Servant", "Criminal", "Convert"
+        };
+        std::string shortJobName = (prof < 28) ? kShortJobNames[prof] : "Colonist";
+        if (gameData && prof < gameData->getProfessions().size() && !gameData->getProfessions()[prof].name.empty()) {
+            shortJobName = gameData->getProfessions()[prof].name;
+        }
+
+        const bool isSkilled =
+            (prof != static_cast<uint8_t>(Colonize::Profession::FreeColonist) &&
+             prof != static_cast<uint8_t>(Colonize::Profession::IndenturedServant) &&
+             prof != static_cast<uint8_t>(Colonize::Profession::PettyCriminal) &&
+             prof != static_cast<uint8_t>(Colonize::Profession::IndianConvert) &&
+             prof < 28);
+
+        if ((type == static_cast<uint8_t>(Colonize::UnitType::Soldier) ||
+             type == static_cast<uint8_t>(Colonize::UnitType::Dragoon)) &&
+            (prof == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+             prof == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon))) {
+            return resolveSectionLabel(labels, gameData, "MISC", 65, "Veteran");
+        }
+        if ((type == static_cast<uint8_t>(Colonize::UnitType::Scout) &&
+             prof == static_cast<uint8_t>(Colonize::Profession::SeasonedScout)) ||
+            (type == static_cast<uint8_t>(Colonize::UnitType::Missionary) &&
+             prof == static_cast<uint8_t>(Colonize::Profession::JesuitMissionary))) {
+            return resolveSectionLabel(labels, gameData, "MISC", 4, "Expert");
+        }
+
+        if (type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
+            return shortJobName;
+        }
+        return isSkilled ? shortJobName : "";
+    }
+
+    if (type == static_cast<uint8_t>(Colonize::UnitType::Treasure)) {
+        const std::string goldStr = resolveSectionLabel(labels, gameData, "MISC", 59, "Gold");
+        return goldStr + " " + std::to_string(static_cast<int>(unit.profession) * 100);
+    }
+
+    static const char* kFallbackUnitNames[] = {
+        "Colonists", "Soldiers", "Pioneers", "Missionaries", "Dragoons", "Scouts",
+        "Regulars", "Cont. Cav.", "Cavalry", "Cont. Army", "Treasure", "Artillery",
+        "Wagon Train", "Caravel", "Merchantman", "Galleon", "Privateer", "Frigate",
+        "Man-O-War", "Braves", "Armed Braves", "Mtd. Braves", "Mtd. Warrior"
+    };
+    std::string typeName = (type < 23) ? kFallbackUnitNames[type] : "Unit";
+    if (gameData && type < gameData->getUnits().size() && !gameData->getUnits()[type].name.empty()) {
+        typeName = gameData->getUnits()[type].name;
+    }
+
+    if (type == static_cast<uint8_t>(Colonize::UnitType::Artillery) && unit.isDamaged()) {
+        const std::string damagedStr = resolveSectionLabel(labels, gameData, "MISC", 201, "Damaged");
+        return damagedStr + " " + typeName;
+    }
+
+    return typeName;
+}
+
 std::string SidePanelWidget::getTerrainTypeName(int tileX, int tileY, const GameState& state, const Colonize::GameData* gameData) {
     if (tileY == 0 || tileY == state.getMapHeight() - 1) {
         if (gameData && !gameData->getOtherTerrain().empty()) {
@@ -1153,14 +1251,14 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
         curLocalY += 7;
     }
 
-    // 7. Carrier Cargo & Passengers ("With:")
-    std::unordered_set<int> carrierPassengerSet;
+    // 7. Carrier Commodity Cargo ("With:") & Passenger Tracking
+    std::vector<int> activeCarrierPassengers;
     bool drewCarrierWith = false;
     const int activeUnitIdx = _gameState ? _gameState->getActiveUnitIndex() : -1;
     const int carrierCap = Colony::getCarrierCargoCapacity(unit, gameData);
     if (carrierCap > 0 && _gameState && activeUnitIdx >= 0) {
-        auto contained = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, activeUnitIdx)
-                                  : MovementSystem::getContainedUnits(*_gameState, activeUnitIdx);
+        activeCarrierPassengers = gameData ? MovementSystem::getContainedUnits(*_gameState, *gameData, activeUnitIdx)
+                                           : MovementSystem::getContainedUnits(*_gameState, activeUnitIdx);
         const int activeHolds = unit.getActiveCommodityHoldCount();
         bool hasCargo = false;
         for (int s = 0; s < activeHolds; ++s) {
@@ -1169,25 +1267,13 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
                 break;
             }
         }
-        if (hasCargo || !contained.empty()) {
-            curLocalY += contained.empty() ? 5 : 8;
+        if (hasCargo) {
+            curLocalY += 3;
             const std::string withLabel = resolveSectionLabel(labelManager, gameData, "INFO", 2, "With:");
 
-            drawPanelText(renderer, tinyFont, withLabel, layout, kContentLeftPad, curLocalY, greenCol);
+            drawPanelText(renderer, tinyFont, withLabel, layout, kContentLeftPad, curLocalY + 2, greenCol);
             const int withW = tinyFont ? tinyFont->measureTextWidth(withLabel) : 20;
             int goodsLocalX = kContentLeftPad + withW + 2;
-
-            for (int pIdx : contained) {
-                carrierPassengerSet.insert(pIdx);
-                if (pIdx >= 0 && pIdx < static_cast<int>(_gameState->getUnits().size()) && icons) {
-                    const auto& pu = _gameState->getUnits()[pIdx];
-                    const int spriteIdx = EntityRenderer::getUnitSpriteIndex(pu);
-                    if (spriteIdx >= 0) {
-                        drawSpriteAtBaseline(renderer, *icons, static_cast<size_t>(spriteIdx),
-                                             layout, goodsLocalX, curLocalY + 10);
-                    }
-                }
-            }
 
             if (icons) {
                 for (int s = 0; s < activeHolds; ++s) {
@@ -1213,32 +1299,36 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
                               (_gameState->getTribeAt(unit.x, unit.y) != nullptr);
     if (onSettlement) {
         if (!drewCarrierWith) {
-            curLocalY += 4;
+            curLocalY += 3;
         }
         renderSettlementBlock(renderer, assetManager, tinyFont, fontManager, labelManager, gameData,
                               unit.x, unit.y, layout, curLocalY, true);
         curLocalY += 1;
     } else if (!drewCarrierWith) {
-        curLocalY += 4;
+        curLocalY += 3;
     }
 
-    // 9. Other units on the same tile
+    // 9. Carried passengers & other units on the same tile
     renderTileUnitList(renderer, assetManager, tinyFont, palette, labelManager, gameData,
-                       unit.x, unit.y, layout, curLocalY, activeUnitIdx, &carrierPassengerSet);
+                       unit.x, unit.y, layout, curLocalY, activeUnitIdx, nullptr,
+                       activeCarrierPassengers.empty() ? nullptr : &activeCarrierPassengers);
 }
 
 void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* assetManager,
                                          const Colonize::Font* tinyFont, const Colonize::Palette* palette,
                                          LabelManager* labelManager, const Colonize::GameData* gameData,
                                          int tileX, int tileY, const PanelLayout& layout, int& curLocalY,
-                                         int excludeUnitIdx, const std::unordered_set<int>* excludeSet) {
+                                         int excludeUnitIdx, const std::unordered_set<int>* excludeSet,
+                                         const std::vector<int>* prioritizeUnits) {
     if (!_gameState) return;
 
     auto icons = assetManager ? assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
     const SDL_Color goldCol = getPaletteColor(assetManager, nullptr, PaletteIndex::GoldEmphasis);
+    const SDL_Color greenCol = getPaletteColor(assetManager, nullptr, PaletteIndex::TextGreen);
     const auto& units = _gameState->getUnits();
     const int humanNation = _gameState->getHumanPlayerIndex();
-    const int maxLocalY = layout.virtualHeight - kUnitListBottomMargin;
+    const int fontH = tinyFont ? static_cast<int>(tinyFont->getMaxHeight()) : 6;
+    const int effectiveBottom = _awaitingEndOfTurn ? (layout.virtualHeight - 2 - fontH - 2) : layout.virtualHeight;
 
     std::vector<int> tileUnitIndices;
     for (int i = 0; i < static_cast<int>(units.size()); ++i) {
@@ -1249,17 +1339,37 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
             tileUnitIndices.push_back(i);
         }
     }
-    const auto sortedIndices = sortUnitsForTileSelection(*_gameState, gameData, tileUnitIndices);
+
+    std::vector<int> sortedIndices;
+    sortedIndices.reserve(tileUnitIndices.size());
+    if (prioritizeUnits && !prioritizeUnits->empty()) {
+        std::unordered_set<int> tileSet(tileUnitIndices.begin(), tileUnitIndices.end());
+        std::unordered_set<int> added;
+        for (int pIdx : *prioritizeUnits) {
+            if (tileSet.count(pIdx) > 0 && added.insert(pIdx).second) {
+                sortedIndices.push_back(pIdx);
+            }
+        }
+        std::vector<int> remainingIndices;
+        remainingIndices.reserve(tileUnitIndices.size());
+        for (int idx : tileUnitIndices) {
+            if (added.count(idx) == 0) {
+                remainingIndices.push_back(idx);
+            }
+        }
+        const auto sortedRemaining = sortUnitsForTileSelection(*_gameState, gameData, remainingIndices);
+        sortedIndices.insert(sortedIndices.end(), sortedRemaining.begin(), sortedRemaining.end());
+    } else {
+        sortedIndices = sortUnitsForTileSelection(*_gameState, gameData, tileUnitIndices);
+    }
 
     for (int idx : sortedIndices) {
-        if (curLocalY >= maxLocalY) {
-            break;
-        }
-        if (_awaitingEndOfTurn) {
-            const int fontH = tinyFont ? static_cast<int>(tinyFont->getMaxHeight()) : 6;
-            if (curLocalY + 16 > layout.virtualHeight - 2 - fontH - 2) {
-                break;
+        if (curLocalY + 16 > effectiveBottom) {
+            if (curLocalY + fontH <= effectiveBottom) {
+                const std::string moreStr = resolveSectionLabel(labelManager, gameData, "MISC", 105, "+ More +");
+                drawPanelText(renderer, tinyFont, moreStr, layout, kContentLeftPad, curLocalY, greenCol);
             }
+            break;
         }
         const auto& u = units[idx];
         if (u.type == 0xFF) {
@@ -1272,14 +1382,46 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
 
         const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
         if (isPlayerUnit) {
-            const std::string uName = getUnitDisplayName(u, gameData, labelManager);
+            const int unitCarrierCap = Colony::getCarrierCargoCapacity(u, gameData);
+            const int unitActiveHolds = u.getActiveCommodityHoldCount();
+            bool hasCommodityCargo = false;
+            if (unitCarrierCap > 0) {
+                for (int s = 0; s < unitActiveHolds; ++s) {
+                    if (u.cargoHold[s] > 0) {
+                        hasCommodityCargo = true;
+                        break;
+                    }
+                }
+            }
+
+            if (unitCarrierCap > 0 && hasCommodityCargo) {
+                if (icons) {
+                    int goodsLocalX = kUnitListTextOffsetX;
+                    for (int s = 0; s < unitActiveHolds; ++s) {
+                        if (u.cargoHold[s] > 0) {
+                            const uint8_t cType = u.getCargoItem(s);
+                            const uint8_t qty = u.cargoHold[s];
+                            const int cargoSpriteIdx = getCargoSpriteIndex(cType, qty);
+                            if (cargoSpriteIdx >= 0) {
+                                drawSpriteAtBaseline(renderer, *icons, static_cast<size_t>(cargoSpriteIdx),
+                                                     layout, goodsLocalX, curLocalY + 10);
+                            }
+                        }
+                    }
+                }
+            } else {
+                const std::string line1 = formatUnitListLabel(u, gameData, labelManager);
+                if (!line1.empty()) {
+                    drawPanelText(renderer, tinyFont, line1, layout, kUnitListTextOffsetX, curLocalY + 4, goldCol);
+                }
+            }
+
             std::string oName = formatUnitOrderString(u.order, gameData);
             if (u.order == UnitActionSystem::kOrderTradeRoute && _gameState &&
                 _gameState->getTradeRoute(u.getTradeRouteIndex()) != nullptr) {
                 oName += " (" + std::to_string(u.getTradeRouteIndex() + 1) + ")";
             }
-            drawPanelText(renderer, tinyFont, uName, layout, kUnitListTextOffsetX, curLocalY + 2, goldCol);
-            drawPanelText(renderer, tinyFont, oName, layout, kUnitListTextOffsetX, curLocalY + 8, goldCol);
+            drawPanelText(renderer, tinyFont, oName, layout, kUnitListTextOffsetX, curLocalY + 10, goldCol);
         } else {
             const std::string enemyStr = formatUnitNationAndType(u, gameData);
             drawPanelText(renderer, tinyFont, enemyStr, layout, kUnitListTextOffsetX, curLocalY + 5, goldCol);
@@ -1387,7 +1529,7 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
 
     int screenWidth = 320;
     int screenHeight = 200;
-    SDL_GetRendererOutputSize(renderer, &screenWidth, &screenHeight);
+    _screen.getScreenSize(renderer, screenWidth, screenHeight);
 
     const PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
 

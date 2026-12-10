@@ -1,5 +1,8 @@
 #pragma once
 
+#include <optional>
+#include <string_view>
+
 namespace Viceroy {
 
 enum class ActionId {
@@ -78,5 +81,15 @@ enum class ActionId {
     OpenCompletePediaScreen,
     EndTurn
 };
+
+/**
+ * Resolve a symbolic ActionId name (case-insensitive) from *.EXT @action= directives.
+ */
+std::optional<ActionId> actionIdFromName(std::string_view name);
+
+/**
+ * Return the canonical symbolic name for an ActionId.
+ */
+std::string_view actionIdName(ActionId id);
 
 } // namespace Viceroy

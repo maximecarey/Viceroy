@@ -57,7 +57,14 @@ constexpr int MAP_SIZE = 58 * 72;       // Classic 4176 tiles
 // Entity limits
 constexpr int MAX_UNITS = 300;
 constexpr int MAX_COLONIES = 100;
-constexpr int MAX_TRIBES = 100;         // Indian villages
+constexpr int MAX_EXTENDED_SAV_UNITS = 4096;
+constexpr int MAX_EXTENDED_SAV_COLONIES = 127; // Fits int8_t homeSettlementIdx in .SAV
+constexpr int MAX_VSV_UNITS = 16384;          // Fits int16_t TransportChain indices in .VSV
+constexpr int MAX_VSV_COLONIES = 4096;        // Native .VSV colony cap (TRADE_ROUTE_DEST_EUROPE is 0xFFFF)
+constexpr int MAX_TRIBES = 100;               // Classic MS-DOS Indian villages cap
+constexpr int MAX_VSV_TRIBES = 1024;          // Native .VSV Indian villages cap
+constexpr int MAX_VSV_MAP_WIDTH = 4096;
+constexpr int MAX_VSV_MAP_HEIGHT = 4096;
 constexpr int MAX_TRADE_ROUTES = 12;
 
 // Player counts
@@ -68,7 +75,7 @@ constexpr int NUM_CARGO_TYPES = 16;
 ```
 
 > [!NOTE]
-> `MAX_MAP_WIDTH = 227` and `MAX_MAP_HEIGHT = 255` are structural MS-DOS `.SAV` binary format limits (`uint8_t` coordinates across `UnitData`/`ColonyData`/`TribeData`, plus `UnitData::x` values `228..247` overloaded for `EuropeTransitState`). Unlocking larger maps (alongside `> 10` save slots) is tracked for Post-1.0 via a dedicated native Viceroy save format in [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md) and [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) (Stories 14.3–14.4).
+> `MAX_MAP_WIDTH = 227` and `MAX_MAP_HEIGHT = 255` are structural MS-DOS `.SAV` binary format limits (`uint8_t` coordinates across `UnitData`/`ColonyData`/`TribeData`, plus `UnitData::x` values `228..247` overloaded for `EuropeTransitState`). Unlocking larger maps (alongside `> 10` save slots) is tracked for Post-1.0 via a dedicated native Viceroy save format in [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md) and [gameplay-mechanics-epics-stories.md](gameplay-mechanics-epics-stories.md) (Stories 14.3 & 15.1).
 
 ---
 
@@ -152,7 +159,7 @@ Core game progression and settings.
 | `reportRebelMajorities` | Report rebel/Tory majority flips (`@REBELMAJORITY`, `@REBELUNANIMOUS`, `@TORYMAJORITY`, `@TORYMINORITY`) |
 
 > **Runtime Engine Extensions & Bitfield Helpers (`GameState`):**
-> - **Optional Classic Limits:** `GameState::_enforceClassicLimits` (hardcoded `true` for 1.0) controls whether `canCreateUnit()` (300) and `canCreateColony()` (100) caps apply; disabling it permits unlimited units and colonies.
+> - **Optional Classic Limits & `.SAV` Extensions (`"VCRYEXT\0"`):** `GameState::_enforceClassicLimits` (default `true`), `_maxUnits` (`300`), `_maxColonies` (`100`), `_allowRiverNavigation` (`false`), and extensible `_customBoolOptions`/`_customIntOptions` persist inside `.SAV` files via a CRC32-verified `"VCRYEXT\0"` trailer block appended after `TradeRouteData[12]` when non-default (vanilla `.SAV` files keep zero extra bytes and load with defaults; extended `.SAV` saves support up to `4096` units and `127` colonies). Exposed interactively via `GAME -> Viceroy Options` (`@VICEROYOPTIONS` + `OptionRegistry`).
 > - **Tutorial Hints:** `GameState::isTutorialShown(int id)` / `setTutorialShown(int id)` map `@TUTORIAL1..19` across `tut2.nr1..nr4`, `tut3.nr5..nr12`, `tut1.nr13..nr17`, `tut1.unk7` (18), and `tut1.nr19`.
 > - **REF Colony Occupation:** `UnitActionSystem::isRefOccupiedColony` identifies colonies controlled by `SaveGameHeader::kingRefNation` (`col.nation == kingRefNation`) during the War of Independence (`@LOSING1..3`). `ColonyData::statusFlags & 0x40` (`kColonyFlagCoastalPort`) marks coastal settlements founded on ocean access.
 
@@ -1016,11 +1023,14 @@ private:
     std::array<Colonize::TradeRouteData, 12> _tradeRoutes{};
     const Colonize::GameData* _gameData = nullptr;
     bool _enforceClassicLimits = true;
+    bool _classicSavIncompatible = false;
     uint32_t _maxColonies = 100;
     uint32_t _maxUnits = 300;
     bool _pendingNewWorldDiscovery = false;
 };
 ```
+
+- **Classic `.SAV` Compatibility Flag (`_classicSavIncompatible`):** `GameState::isClassicSavIncompatible()` / `GameState::requiresNativeSaveFormat()` returns `true` whenever `_classicSavIncompatible` is latched (`> 300` units added, `> 100` colonies founded, loaded from a non-compatible `.VSV` with `kVsvFlagClassicSavIncompatible`, or explicitly set), runtime counts/map dimensions exceed classic bounds, or `hasNonDefaultExtensions()` is true. Non-compatible states save exclusively to `.VSV` (`"VCRYVSV\0"`), never overwriting `.SAV` files (while pure classic campaigns saved in `.VSV` keep `kVsvFlagClassicSavIncompatible` clear on reload).
 
 ---
 
@@ -1076,7 +1086,7 @@ When `createNewGame()` is called:
   - `+0x26` `int16_t ratingPercent` (`-1` = empty)
   - `+0x28` `int16_t rankIndex` (`0..23` `@SCORE` index, `-1` = unranked at 0% / empty)
   - Entries sort descending by **`ratingPercent`** (ties keep existing entries ahead).
-- **Autosave Cadence (`VICEROY.EXE 0x05638`):** When `GameOptions::autosave` is enabled, `GameScreen::endTurn()` writes `COLONY08.SAV` on decade Springs (`year % 10 == 0 && !autumn && turn > 2`) and `COLONY09.SAV` on all other turns.
+- **Autosave Cadence (`VICEROY.EXE 0x05638`):** When `GameOptions::autosave` is enabled, `GameScreen::endTurn()` writes `COLONY08.SAV` (inside `assetsPath`) on decade Springs (`year % 10 == 0 && !autumn && turn > 2`) and `COLONY09.SAV` on all other turns — or, when `gameState().requiresNativeSaveFormat()` is true, `AUTOSAVE_DECADE.VSV` and rotating `AUTOSAVE_01..NN.VSV` (`ClientConfig::getVsvAutosaveSlots()`, default `5`) inside the user saves directory (`Screen::getEffectiveVsvSavesPath()`).
 
 ---
 

@@ -1,6 +1,7 @@
 #include "Screen.h"
 #include "AssetManager.h"
 #include "RenderedTextTexture.h"
+#include "game/ClientConfig.h"
 #include "game/GameState.h"
 #include "rendering/EntityRenderer.h"
 #include "colonize/GameData.h"
@@ -82,10 +83,14 @@ void Screen::clearBackground() {
 
 void Screen::renderBackground(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "Screen::renderBackground called with null renderer");
-    // Always clear to black first
+    int screenW = 320, screenH = 200;
+    getScreenSize(renderer, screenW, screenH);
+    const SDL_Rect fullViewport{0, 0, screenW, screenH};
+
+    // Always fill active viewport to black first
     const SDL_Color black = getColor(PaletteIndex::Black);
     SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
-    SDL_RenderClear(renderer);
+    SDL_RenderFillRect(renderer, &fullViewport);
     
     switch (_backgroundType) {
         case BackgroundType::Picture:
@@ -94,7 +99,7 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
                 _backgroundTexture = _assetManager->loadPicture(_backgroundFilename);
             }
             if (_backgroundTexture && _backgroundTexture->texture) {
-                SDL_RenderCopy(renderer, _backgroundTexture->texture, nullptr, nullptr);
+                SDL_RenderCopy(renderer, _backgroundTexture->texture, nullptr, &fullViewport);
             }
             break;
             
@@ -106,10 +111,7 @@ void Screen::renderBackground(SDL_Renderer* renderer) {
             if (_backgroundSpriteSheet) {
                 SDL_Texture* tile = _backgroundSpriteSheet->getSprite(_backgroundSpriteIndex);
                 if (tile) {
-                    int screenW = 320, screenH = 200;
-                    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
-                    SDL_Rect screenRect = {0, 0, screenW, screenH};
-                    Viceroy::fillTiledTexture(renderer, tile, screenRect, nullptr, getScaleX(), getScaleY());
+                    Viceroy::fillTiledTexture(renderer, tile, fullViewport, nullptr, getScaleX(), getScaleY());
                 }
             }
             break;
@@ -160,11 +162,34 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     if (&dialog != _lastModalDialog) {
         _lastModalDialog = &dialog;
         _modalMouseDownReceived = false;
+        _suppressNextTextInput = false;
     }
 
     if (!_dialogRenderer) {
+        if (event.type == SDL_MOUSEWHEEL) {
+            if (!dialog.isDropdownOpen() &&
+                dialog.getLastVisibleOptionCount() > 0 &&
+                dialog.getLastVisibleOptionCount() < static_cast<int>(dialog.getOptions().size())) {
+                dialog.scrollOptions(-event.wheel.y);
+            }
+            return true;
+        }
+        if (event.type == SDL_TEXTINPUT) {
+            if (_suppressNextTextInput) {
+                _suppressNextTextInput = false;
+                return true;
+            }
+            if (dialog.hasFocusedTextInput()) {
+                for (const char* c = event.text.text; *c; ++c) {
+                    dialog.appendInputChar(*c);
+                }
+                return true;
+            }
+            return false;
+        }
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
             _modalMouseDownReceived = true;
+            _suppressNextTextInput = false;
             return true;
         }
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
@@ -172,12 +197,60 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 return true;
             }
             _modalMouseDownReceived = false;
+            if (dialog.isDropdownOpen()) {
+                dialog.closeDropdown();
+                return true;
+            }
             if (dialog.getOptions().empty() && onDismiss) {
                 onDismiss();
             }
             return true;
         }
         if (event.type == SDL_KEYDOWN) {
+            if (!isModifierKey(event.key.keysym.sym)) {
+                _suppressNextTextInput = false;
+            }
+            if (dialog.hasFocusedTextInput()) {
+                if (event.key.keysym.sym == SDLK_BACKSPACE) {
+                    dialog.backspaceInput();
+                    return true;
+                }
+                if (event.key.keysym.sym == SDLK_v &&
+                    (event.key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) != 0) {
+                    if (char* clip = SDL_GetClipboardText()) {
+                        for (const char* c = clip; *c; ++c) {
+                            dialog.appendInputChar(*c);
+                        }
+                        SDL_free(clip);
+                    }
+                    return true;
+                }
+            }
+            if (dialog.isDropdownOpen()) {
+                switch (event.key.keysym.sym) {
+                    case SDLK_ESCAPE:
+                        dialog.closeDropdown();
+                        return true;
+                    case SDLK_UP:
+                        dialog.selectPreviousDropdownChoice();
+                        return true;
+                    case SDLK_DOWN:
+                        dialog.selectNextDropdownChoice();
+                        return true;
+                    case SDLK_RETURN:
+                    case SDLK_KP_ENTER:
+                    case SDLK_SPACE: {
+                        const int openIdx = dialog.getOpenDropdownIndex();
+                        const int hi = dialog.getDropdownHighlightIndex();
+                        if (dialog.commitDropdownChoice(hi) && onActivated) {
+                            onActivated(openIdx);
+                        }
+                        return true;
+                    }
+                    default:
+                        return true;
+                }
+            }
             if (event.key.keysym.sym == SDLK_ESCAPE) {
                 if (onDismiss) {
                     onDismiss();
@@ -190,9 +263,39 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 }
                 return true;
             }
+            if (event.key.keysym.sym == SDLK_UP) {
+                dialog.selectPrevious();
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_DOWN) {
+                dialog.selectNext();
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_PAGEUP) {
+                dialog.pageSelect(-1);
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_PAGEDOWN) {
+                dialog.pageSelect(1);
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_LEFT || event.key.keysym.sym == SDLK_RIGHT) {
+                const int sel = dialog.getSelectedIndex();
+                if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                    dialog.getOptions()[sel].isDropdown()) {
+                    const int delta = (event.key.keysym.sym == SDLK_LEFT) ? -1 : 1;
+                    if (dialog.cycleDropdownChoice(sel, delta) && onActivated) {
+                        onActivated(sel);
+                    }
+                    return true;
+                }
+            }
             if (event.key.keysym.sym == SDLK_RETURN ||
                 event.key.keysym.sym == SDLK_KP_ENTER ||
                 event.key.keysym.sym == SDLK_SPACE) {
+                if (dialog.hasFocusedTextInput() && event.key.keysym.sym == SDLK_SPACE) {
+                    return true;
+                }
                 if (dialog.hasInputField() && dialog.getOptions().empty()) {
                     dialog.activateOption(0);
                     if (onActivated) {
@@ -202,6 +305,11 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 }
                 if (!dialog.getOptions().empty()) {
                     int sel = dialog.getSelectedIndex();
+                    if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                        dialog.getOptions()[sel].isDropdown()) {
+                        dialog.openDropdown(sel);
+                        return true;
+                    }
                     if (dialog.activateSelectedOption()) {
                         if (onActivated) {
                             onActivated(sel);
@@ -214,31 +322,140 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 }
                 return true;
             }
+            if (!dialog.hasFocusedTextInput() &&
+                event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
+                char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
+                if (dialog.handleHotkey(key)) {
+                    const int sel = dialog.getSelectedIndex();
+                    if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                        dialog.getOptions()[sel].isDropdown()) {
+                        dialog.openDropdown(sel);
+                    } else if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                               dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                        _suppressNextTextInput = true;
+                        dialog.setSelectedIndex(sel);
+                    } else {
+                        dialog.activateSelectedOption();
+                        if (onActivated) {
+                            onActivated(sel);
+                        }
+                    }
+                    return true;
+                }
+            }
         }
         return false;
     }
 
-    if (dialog.hasInputField()) {
-        if (event.type == SDL_TEXTINPUT) {
+    if (dialog.isDropdownOpen()) {
+        if (event.type == SDL_MOUSEMOTION) {
+            if (auto choiceIdx = _dialogRenderer->getDropdownChoiceAtPoint(
+                    dialog, event.motion.x, event.motion.y)) {
+                dialog.setDropdownHighlightIndex(*choiceIdx);
+            }
+            return true;
+        }
+        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+            _modalMouseDownReceived = true;
+            if (auto choiceIdx = _dialogRenderer->getDropdownChoiceAtPoint(
+                    dialog, event.button.x, event.button.y)) {
+                dialog.setDropdownHighlightIndex(*choiceIdx);
+            }
+            return true;
+        }
+        if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+            if (!_modalMouseDownReceived) {
+                return true;
+            }
+            _modalMouseDownReceived = false;
+            if (auto choiceIdx = _dialogRenderer->getDropdownChoiceAtPoint(
+                    dialog, event.button.x, event.button.y)) {
+                const int openIdx = dialog.getOpenDropdownIndex();
+                if (dialog.commitDropdownChoice(*choiceIdx) && onActivated) {
+                    onActivated(openIdx);
+                }
+            } else {
+                dialog.closeDropdown();
+            }
+            return true;
+        }
+        if (event.type == SDL_KEYDOWN) {
+            switch (event.key.keysym.sym) {
+                case SDLK_ESCAPE:
+                    dialog.closeDropdown();
+                    return true;
+                case SDLK_UP:
+                    dialog.selectPreviousDropdownChoice();
+                    return true;
+                case SDLK_DOWN:
+                    dialog.selectNextDropdownChoice();
+                    return true;
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER:
+                case SDLK_SPACE: {
+                    const int openIdx = dialog.getOpenDropdownIndex();
+                    const int hi = dialog.getDropdownHighlightIndex();
+                    if (dialog.commitDropdownChoice(hi) && onActivated) {
+                        onActivated(openIdx);
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        }
+        return true;
+    }
+
+    if (event.type == SDL_MOUSEWHEEL) {
+        if (!dialog.isDropdownOpen() &&
+            dialog.getLastVisibleOptionCount() > 0 &&
+            dialog.getLastVisibleOptionCount() < static_cast<int>(dialog.getOptions().size())) {
+            dialog.scrollOptions(-event.wheel.y);
+        }
+        return true;
+    }
+
+    if (event.type == SDL_TEXTINPUT) {
+        if (_suppressNextTextInput) {
+            _suppressNextTextInput = false;
+            return true;
+        }
+        if (dialog.hasFocusedTextInput()) {
             for (const char* c = event.text.text; *c; ++c) {
                 dialog.appendInputChar(*c);
             }
             return true;
         }
-        if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_BACKSPACE) {
-            dialog.backspaceInput();
-            return true;
+    }
+
+    if (dialog.hasFocusedTextInput()) {
+        if (event.type == SDL_KEYDOWN) {
+            _suppressNextTextInput = false;
+            if (event.key.keysym.sym == SDLK_BACKSPACE) {
+                dialog.backspaceInput();
+                return true;
+            }
+            if (event.key.keysym.sym == SDLK_v &&
+                (event.key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) != 0) {
+                if (char* clip = SDL_GetClipboardText()) {
+                    for (const char* c = clip; *c; ++c) {
+                        dialog.appendInputChar(*c);
+                    }
+                    SDL_free(clip);
+                }
+                return true;
+            }
         }
     }
 
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         _modalMouseDownReceived = true;
+        _suppressNextTextInput = false;
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
         if (optionIndex.has_value() && *optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
             dialog.getOptions()[*optionIndex].enabled) {
             dialog.setSelectedIndex(*optionIndex);
-        } else {
-            dialog.setSelectedIndex(-1);
         }
         return true;
     }
@@ -261,9 +478,15 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
         if (optionIndex.has_value()) {
             if (*optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
                 dialog.getOptions()[*optionIndex].enabled) {
-                dialog.activateOption(*optionIndex);
-                if (onActivated) {
-                    onActivated(*optionIndex);
+                const auto& clickedOpt = dialog.getOptions()[*optionIndex];
+                if (clickedOpt.controlType == Colonize::OptionControlType::Input) {
+                    dialog.setSelectedIndex(*optionIndex);
+                } else {
+                    const bool wasDropdown = clickedOpt.isDropdown();
+                    dialog.activateOption(*optionIndex);
+                    if (!wasDropdown && onActivated) {
+                        onActivated(*optionIndex);
+                    }
                 }
             }
         } else if (!_dialogRenderer->isPointInDialog(dialog, event.button.x, event.button.y)) {
@@ -275,6 +498,9 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
     }
 
     if (event.type == SDL_KEYDOWN) {
+        if (!isModifierKey(event.key.keysym.sym)) {
+            _suppressNextTextInput = false;
+        }
         if (dialog.getOptions().empty() && !dialog.hasInputField()) {
             if (!isModifierKey(event.key.keysym.sym) && onDismiss) {
                 onDismiss();
@@ -290,11 +516,24 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
             case SDLK_SPACE: {
-                if (dialog.hasInputField() && event.key.keysym.sym == SDLK_SPACE) {
+                if (dialog.hasFocusedTextInput() && event.key.keysym.sym == SDLK_SPACE) {
+                    return true;
+                }
+                const int sel = dialog.getSelectedIndex();
+                if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                    dialog.getOptions()[sel].isDropdown()) {
+                    dialog.openDropdown(sel);
+                    return true;
+                }
+                if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                    dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                    dialog.activateSelectedOption();
+                    if (onActivated) {
+                        onActivated(sel);
+                    }
                     return true;
                 }
                 if (dialog.isCheckbox()) {
-                    const int sel = dialog.getSelectedIndex();
                     dialog.activateSelectedOption();
                     if (onActivated) {
                         onActivated(sel);
@@ -309,7 +548,6 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                     return true;
                 }
                 if (!dialog.getOptions().empty()) {
-                    int sel = dialog.getSelectedIndex();
                     if (dialog.activateSelectedOption()) {
                         if (onActivated) {
                             onActivated(sel);
@@ -328,15 +566,42 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             case SDLK_DOWN:
                 dialog.selectNext();
                 return true;
+            case SDLK_PAGEUP:
+                dialog.pageSelect(-1);
+                return true;
+            case SDLK_PAGEDOWN:
+                dialog.pageSelect(1);
+                return true;
+            case SDLK_LEFT:
+            case SDLK_RIGHT: {
+                const int sel = dialog.getSelectedIndex();
+                if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                    dialog.getOptions()[sel].isDropdown()) {
+                    const int delta = (event.key.keysym.sym == SDLK_LEFT) ? -1 : 1;
+                    if (dialog.cycleDropdownChoice(sel, delta) && onActivated) {
+                        onActivated(sel);
+                    }
+                }
+                return true;
+            }
             default:
-                if (!dialog.hasInputField() &&
+                if (!dialog.hasFocusedTextInput() &&
                     event.key.keysym.sym >= SDLK_a && event.key.keysym.sym <= SDLK_z) {
                     char key = static_cast<char>('a' + (event.key.keysym.sym - SDLK_a));
                     if (dialog.handleHotkey(key)) {
                         const int sel = dialog.getSelectedIndex();
-                        dialog.activateSelectedOption();
-                        if (onActivated) {
-                            onActivated(sel);
+                        if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                            dialog.getOptions()[sel].isDropdown()) {
+                            dialog.openDropdown(sel);
+                        } else if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
+                                   dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                            _suppressNextTextInput = true;
+                            dialog.setSelectedIndex(sel);
+                        } else {
+                            dialog.activateSelectedOption();
+                            if (onActivated) {
+                                onActivated(sel);
+                            }
                         }
                         return true;
                     }
@@ -357,6 +622,9 @@ void Screen::renderModalDialog(SDL_Renderer* /*renderer*/, const Dialog* dialog,
 
 
 float Screen::getScaleX() const {
+    if (_screenManager) {
+        return _screenManager->getScaleXForScreen(*this);
+    }
     if (_renderer) {
         int screenW = 320, screenH = 200;
         SDL_GetRendererOutputSize(_renderer, &screenW, &screenH);
@@ -366,6 +634,9 @@ float Screen::getScaleX() const {
 }
 
 float Screen::getScaleY() const {
+    if (_screenManager) {
+        return _screenManager->getScaleYForScreen(*this);
+    }
     if (_renderer) {
         int screenW = 320, screenH = 200;
         SDL_GetRendererOutputSize(_renderer, &screenW, &screenH);
@@ -644,6 +915,12 @@ int Screen::getLineHeight(FontType fontType) const {
 }
 
 void Screen::getScreenSize(int& outWidth, int& outHeight) const {
+    if (_screenManager) {
+        const SDL_Rect vp = _screenManager->getViewportForScreen(*this);
+        outWidth = vp.w;
+        outHeight = vp.h;
+        return;
+    }
     if (_renderer) {
         SDL_GetRendererOutputSize(_renderer, &outWidth, &outHeight);
     } else {
@@ -653,6 +930,12 @@ void Screen::getScreenSize(int& outWidth, int& outHeight) const {
 }
 
 void Screen::getScreenSize(SDL_Renderer* renderer, int& outWidth, int& outHeight) const {
+    if (_screenManager) {
+        const SDL_Rect vp = _screenManager->getViewportForScreen(*this);
+        outWidth = vp.w;
+        outHeight = vp.h;
+        return;
+    }
     if (renderer) {
         SDL_GetRendererOutputSize(renderer, &outWidth, &outHeight);
     } else {
@@ -666,6 +949,11 @@ void Screen::getScaleFactors(float& outScaleX, float& outScaleY) const {
 }
 
 void Screen::getScaleFactors(SDL_Renderer* renderer, float& outScaleX, float& outScaleY) const {
+    if (_screenManager) {
+        outScaleX = _screenManager->getScaleXForScreen(*this);
+        outScaleY = _screenManager->getScaleYForScreen(*this);
+        return;
+    }
     if (renderer) {
         int w = 320, h = 200;
         SDL_GetRendererOutputSize(renderer, &w, &h);
@@ -774,13 +1062,241 @@ Screen* ScreenManager::getCurrentScreen() {
     return _screens.empty() ? nullptr : _screens.back().get();
 }
 
+DisplayMetrics ScreenManager::computeDisplayMetrics(int outputW,
+                                                     int outputH,
+                                                     int windowW,
+                                                     int windowH,
+                                                     int configuredUiScale,
+                                                     bool crtAspect) {
+    DisplayMetrics m;
+    m.outputWidth = std::max(1, outputW);
+    m.outputHeight = std::max(1, outputH);
+    m.windowWidth = std::max(1, windowW);
+    m.windowHeight = std::max(1, windowH);
+
+    const float aspectY = crtAspect ? 1.2f : 1.0f;
+    const float sx = static_cast<float>(m.outputWidth) / 320.0f;
+    const float sy = static_cast<float>(m.outputHeight) / (200.0f * aspectY);
+    m.fitScale = std::max(0.5f, std::min(sx, sy));
+    m.fitScaleY = m.fitScale * aspectY;
+
+    const int fixedW = std::clamp(static_cast<int>(std::lround(320.0f * m.fitScale)), 1, m.outputWidth);
+    const int fixedH = std::clamp(static_cast<int>(std::lround(200.0f * m.fitScaleY)), 1, m.outputHeight);
+    m.fixedViewport = SDL_Rect{
+        (m.outputWidth - fixedW) / 2,
+        (m.outputHeight - fixedH) / 2,
+        fixedW,
+        fixedH
+    };
+
+    if (configuredUiScale > 0) {
+        m.uiScale = std::clamp(static_cast<float>(configuredUiScale),
+                               1.0f,
+                               std::max(1.0f, m.fitScale));
+    } else {
+        const bool isClassic16x10 = std::abs(sx - sy) < 0.02f;
+        if (m.fitScale < 2.0f || (isClassic16x10 && m.fitScale <= 4.0f)) {
+            m.uiScale = m.fitScale;
+        } else {
+            const float target = std::floor(static_cast<float>(m.outputHeight) / (320.0f * aspectY));
+            const float maxIntScale = std::max(2.0f, std::min(4.0f, std::floor(m.fitScale)));
+            m.uiScale = std::clamp(target, 2.0f, maxIntScale);
+        }
+    }
+    m.uiScaleY = m.uiScale * aspectY;
+
+    return m;
+}
+
+void ScreenManager::refreshDisplayMetrics() {
+    int outW = _displayMetrics.outputWidth;
+    int outH = _displayMetrics.outputHeight;
+    if (_renderer) {
+        SDL_GetRendererOutputSize(_renderer, &outW, &outH);
+    } else if (_window) {
+        SDL_GetWindowSize(_window, &outW, &outH);
+    }
+
+    int winW = outW;
+    int winH = outH;
+    if (_window) {
+        SDL_GetWindowSize(_window, &winW, &winH);
+    }
+
+    const int configuredScale = _clientConfig ? _clientConfig->getUiScale() : 0;
+    const bool crtAspect = _clientConfig &&
+        _clientConfig->getPixelAspectMode() == PixelAspectMode::Crt4x3;
+    const DisplayMetrics next =
+        computeDisplayMetrics(outW, outH, winW, winH, configuredScale, crtAspect);
+    const bool scaleChanged =
+        (next.outputWidth != _displayMetrics.outputWidth) ||
+        (next.outputHeight != _displayMetrics.outputHeight) ||
+        (std::abs(next.uiScale - _displayMetrics.uiScale) > 0.001f) ||
+        (std::abs(next.uiScaleY - _displayMetrics.uiScaleY) > 0.001f) ||
+        (std::abs(next.fitScale - _displayMetrics.fitScale) > 0.001f) ||
+        (std::abs(next.fitScaleY - _displayMetrics.fitScaleY) > 0.001f);
+
+    _displayMetrics = next;
+    if (scaleChanged && _textCache) {
+        _textCache->clear();
+    }
+}
+
+void ScreenManager::applyDisplayConfig() {
+    if (_window && _clientConfig) {
+        const Uint32 targetFlags = _clientConfig->isFullscreen() ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
+        const Uint32 curFlags = SDL_GetWindowFlags(_window);
+        const bool curFullscreen = (curFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0 ||
+                                   (curFlags & SDL_WINDOW_FULLSCREEN) != 0;
+        if (curFullscreen != _clientConfig->isFullscreen()) {
+            SDL_SetWindowFullscreen(_window, targetFlags);
+        }
+        if (!_clientConfig->isFullscreen()) {
+            int curW = 0;
+            int curH = 0;
+            SDL_GetWindowSize(_window, &curW, &curH);
+            const int targetW = _clientConfig->getWindowWidth();
+            const int targetH = _clientConfig->getWindowHeight();
+            if (curW != targetW || curH != targetH) {
+                SDL_SetWindowSize(_window, targetW, targetH);
+                SDL_SetWindowPosition(_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+            }
+        }
+    }
+
+    if (_clientConfig) {
+        const bool linearFilter =
+            _clientConfig->getScalingFilterMode() == ScalingFilterMode::Linear;
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, linearFilter ? "linear" : "nearest");
+        if (_assetManager) {
+            _assetManager->setTextureScaleMode(linearFilter);
+        }
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        if (_renderer) {
+            SDL_RenderSetVSync(_renderer, _clientConfig->isVSyncEnabled() ? 1 : 0);
+        }
+#endif
+    }
+
+    if (_displayConfigCallback && _clientConfig) {
+        _displayConfigCallback(*_clientConfig);
+    }
+
+    refreshDisplayMetrics();
+    if (_textCache) {
+        _textCache->clear();
+    }
+    if (_dialogRenderer && !_screens.empty()) {
+        const Screen& top = *_screens.back();
+        const SDL_Rect vp = getViewportForScreen(top);
+        _dialogRenderer->setViewportSize(
+            vp.w, vp.h, getScaleXForScreen(top), getScaleYForScreen(top));
+    }
+}
+
+bool ScreenManager::isScreenWindowed(const Screen& screen) const {
+    if (!_clientConfig || !_clientConfig->isWindowedSubScreensEnabled() ||
+        !screen.supportsWindowedSubScreen()) {
+        return false;
+    }
+    return _screens.size() >= 2 &&
+           _screens.front().get() != &screen &&
+           _screens.front()->isResponsiveFullWindow();
+}
+
+SDL_Rect ScreenManager::getViewportForScreen(const Screen& screen) const {
+    if (screen.isResponsiveFullWindow()) {
+        return SDL_Rect{0, 0, _displayMetrics.outputWidth, _displayMetrics.outputHeight};
+    }
+    if (isScreenWindowed(screen)) {
+        const float baseScaleX = std::max(0.5f, _displayMetrics.uiScale);
+        const float baseScaleY = std::max(0.5f, _displayMetrics.uiScaleY);
+        const int menuBarH = static_cast<int>(std::lround(7.0f * baseScaleY));
+        const int marginX = std::max(2, static_cast<int>(std::lround(2.0f * baseScaleX)));
+        const int marginY = std::max(2, static_cast<int>(std::lround(2.0f * baseScaleY)));
+        const int availW = std::max(1, _displayMetrics.outputWidth - marginX * 2);
+        const int availH = std::max(1, _displayMetrics.outputHeight - menuBarH - marginY * 2);
+
+        float scaleFactor = 1.0f;
+        const float desiredW = 320.0f * baseScaleX;
+        const float desiredH = 200.0f * baseScaleY;
+        if (desiredW > static_cast<float>(availW) || desiredH > static_cast<float>(availH)) {
+            scaleFactor = std::min(static_cast<float>(availW) / desiredW,
+                                   static_cast<float>(availH) / desiredH);
+        }
+
+        const int w = std::max(1, static_cast<int>(std::lround(desiredW * scaleFactor)));
+        const int h = std::max(1, static_cast<int>(std::lround(desiredH * scaleFactor)));
+        const int x = std::max(0, (_displayMetrics.outputWidth - w) / 2);
+        const int y = menuBarH + marginY + std::max(0, (availH - h) / 2);
+        return SDL_Rect{x, y, w, h};
+    }
+    return _displayMetrics.fixedViewport;
+}
+
+float ScreenManager::getScaleForScreen(const Screen& screen) const {
+    return getScaleXForScreen(screen);
+}
+
+float ScreenManager::getScaleXForScreen(const Screen& screen) const {
+    if (screen.isResponsiveFullWindow()) {
+        return _displayMetrics.uiScale;
+    }
+    if (isScreenWindowed(screen)) {
+        return static_cast<float>(getViewportForScreen(screen).w) / 320.0f;
+    }
+    return _displayMetrics.fitScale;
+}
+
+float ScreenManager::getScaleYForScreen(const Screen& screen) const {
+    if (screen.isResponsiveFullWindow()) {
+        return _displayMetrics.uiScaleY;
+    }
+    if (isScreenWindowed(screen)) {
+        return static_cast<float>(getViewportForScreen(screen).h) / 200.0f;
+    }
+    return _displayMetrics.fitScaleY;
+}
+
 ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
     if (_screens.empty()) {
         return ScreenResult::Exit;
     }
-    
+
+    refreshDisplayMetrics();
+    Screen* topScreen = _screens.back().get();
+    const SDL_Rect targetVp = getViewportForScreen(*topScreen);
+    if (_dialogRenderer) {
+        _dialogRenderer->setViewportSize(
+            targetVp.w, targetVp.h,
+            getScaleXForScreen(*topScreen),
+            getScaleYForScreen(*topScreen));
+    }
+
+    SDL_Event translated = event;
+    auto translatePoint = [&](int& x, int& y) {
+        if (_displayMetrics.windowWidth > 0 && _displayMetrics.windowHeight > 0 &&
+            (_displayMetrics.windowWidth != _displayMetrics.outputWidth ||
+             _displayMetrics.windowHeight != _displayMetrics.outputHeight)) {
+            const float sx = static_cast<float>(_displayMetrics.outputWidth) /
+                             static_cast<float>(_displayMetrics.windowWidth);
+            const float sy = static_cast<float>(_displayMetrics.outputHeight) /
+                             static_cast<float>(_displayMetrics.windowHeight);
+            x = static_cast<int>(std::lround(static_cast<float>(x) * sx));
+            y = static_cast<int>(std::lround(static_cast<float>(y) * sy));
+        }
+        x -= targetVp.x;
+        y -= targetVp.y;
+    };
+
+    if (translated.type == SDL_MOUSEBUTTONDOWN || translated.type == SDL_MOUSEBUTTONUP) {
+        translatePoint(translated.button.x, translated.button.y);
+    } else if (translated.type == SDL_MOUSEMOTION) {
+        translatePoint(translated.motion.x, translated.motion.y);
+    }
+
     const size_t prevCount = _pendingTransitions.size();
-    ScreenResult result = _screens.back()->handleEvent(event);
+    ScreenResult result = topScreen->handleEvent(translated);
     
     if (result == ScreenResult::PopScreen) {
         bool hasExplicitPopOrReplace = false;
@@ -849,22 +1365,72 @@ SDL_Color ScreenManager::getColor(uint8_t index) const {
 void ScreenManager::render(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "ScreenManager::render called with null renderer");
     _renderer = renderer;
+    refreshDisplayMetrics();
     if (_screens.empty()) {
         return;
     }
 
+    // Reset full window to black before drawing centered 320x200 or full-window screens
+    SDL_RenderSetViewport(renderer, nullptr);
+    const SDL_Color black = getColor(PaletteIndex::Black);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, black.a);
+    SDL_RenderClear(renderer);
+
     // Find the first screen to render:
-    // If the top screen is an overlay, walk backwards until we find a non-overlay base screen
+    // If the top screen is an overlay or floating windowed sub-screen, walk backwards
+    // until we find a full-window / fixed opaque base screen.
     size_t firstToRender = _screens.size() - 1;
-    while (firstToRender > 0 && _screens[firstToRender]->isOverlay()) {
+    while (firstToRender > 0 &&
+           (_screens[firstToRender]->isOverlay() ||
+            isScreenWindowed(*_screens[firstToRender]))) {
         firstToRender--;
     }
 
-    // Render from base screen up through overlays
+    // Render from base screen up through overlays/windowed screens, applying aspect-corrected viewport per screen
     for (size_t i = firstToRender; i < _screens.size(); ++i) {
-        _screens[i]->setRenderer(renderer);
-        _screens[i]->render(renderer);
+        Screen& s = *_screens[i];
+        const SDL_Rect vp = getViewportForScreen(s);
+        const bool windowed = isScreenWindowed(s);
+        if (windowed) {
+            SDL_RenderSetViewport(renderer, nullptr);
+            const int border = std::max(2, static_cast<int>(std::lround(2.0f * getScaleXForScreen(s))));
+            const int shadow = std::max(2, static_cast<int>(std::lround(3.0f * getScaleXForScreen(s))));
+            const SDL_Rect frameRect{
+                vp.x - border,
+                vp.y - border,
+                vp.w + border * 2,
+                vp.h + border * 2
+            };
+            const SDL_Color shadowCol = getColor(PaletteIndex::Black);
+            SDL_SetRenderDrawColor(renderer, shadowCol.r, shadowCol.g, shadowCol.b, 255);
+            const SDL_Rect dropRect{frameRect.x + shadow, frameRect.y + shadow, frameRect.w, frameRect.h};
+            SDL_RenderFillRect(renderer, &dropRect);
+
+            const SDL_Color woodOuter = getColor(PaletteIndex::BrownBorder);
+            SDL_SetRenderDrawColor(renderer, woodOuter.r, woodOuter.g, woodOuter.b, 255);
+            SDL_RenderFillRect(renderer, &frameRect);
+
+            const SDL_Color hiCol = getColor(PaletteIndex::BrownHighlight);
+            SDL_SetRenderDrawColor(renderer, hiCol.r, hiCol.g, hiCol.b, 255);
+            const SDL_Rect topEdge{frameRect.x, frameRect.y, frameRect.w, std::max(1, border / 2)};
+            const SDL_Rect leftEdge{frameRect.x, frameRect.y, std::max(1, border / 2), frameRect.h};
+            SDL_RenderFillRect(renderer, &topEdge);
+            SDL_RenderFillRect(renderer, &leftEdge);
+        }
+        if (s.isResponsiveFullWindow()) {
+            SDL_RenderSetViewport(renderer, nullptr);
+        } else {
+            SDL_RenderSetViewport(renderer, &vp);
+        }
+        if (_dialogRenderer) {
+            _dialogRenderer->setViewportSize(
+                vp.w, vp.h, getScaleXForScreen(s), getScaleYForScreen(s));
+        }
+        s.setRenderer(renderer);
+        s.render(renderer);
     }
+
+    SDL_RenderSetViewport(renderer, nullptr);
 }
 
 void Screen::playSound(Colonize::SoundId id, float volume) {
@@ -927,10 +1493,23 @@ void ScreenManager::configureScreen(Screen* screen) {
     screen->setTextCache(_textCache);
     screen->setAssetManager(_assetManager);
     screen->setSoundManager(_soundManager);
+    screen->setClientConfig(_clientConfig);
+    screen->setOptionRegistry(_optionRegistry);
     screen->setGameData(_gameData);
     screen->setFontManager(_fontManager);
     screen->setPalette(_palette);
     screen->setAssetsPath(_assetsPath);
+    screen->setVsvSavesPath(_vsvSavesPath);
+}
+
+std::string Screen::getEffectiveVsvSavesPath() const {
+    if (!_vsvSavesPath.empty()) {
+        return _vsvSavesPath;
+    }
+    if (_clientConfig) {
+        return _clientConfig->getEffectiveSavesDir();
+    }
+    return ClientConfig::defaultSavesDir();
 }
 
 } // namespace Viceroy

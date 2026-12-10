@@ -5,7 +5,7 @@ namespace Viceroy {
 
 bool LabelManager::loadFromFile(const std::string& path) {
     Colonize::TextParser parser;
-    Colonize::TextFile textFile = parser.parseFile(path);
+    Colonize::TextFile textFile = parser.parseFileWithCompanionExt(path);
     
     if (textFile.getEntries().empty()) {
         std::cerr << "LabelManager: Failed to load labels from " << path << std::endl;

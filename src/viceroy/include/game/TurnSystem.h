@@ -158,12 +158,25 @@ public:
     );
 
     /**
-     * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean).
+     * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean, Meeting Natives).
      */
     static std::optional<WoodcutEvent> checkMapExploreMilestones(
         GameState& state,
         int revealedTileX,
-        int revealedTileY
+        int revealedTileY,
+        bool isNavalUnit = false
+    );
+
+    /**
+     * Checks whether a native brave moving onto (braveX, braveY) establishes
+     * first land contact with any human ground unit or colony on land.
+     */
+    static std::optional<WoodcutEvent> checkNativeContactFromBraveMove(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int braveX,
+        int braveY,
+        uint8_t braveOwner
     );
 
     /**

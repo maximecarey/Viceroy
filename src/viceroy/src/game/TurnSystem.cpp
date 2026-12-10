@@ -13,6 +13,36 @@
 
 namespace Viceroy {
 
+namespace {
+
+std::optional<WoodcutEvent> recordNativeFirstContact(
+    GameState& state,
+    int humanNation,
+    uint8_t rawTribeNation
+) {
+    const uint8_t norm = NativeSystem::getNormalizedNation(rawTribeNation);
+    if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS) {
+        if (auto* rel = state.getIndianRelations(norm)) {
+            rel->meeting[humanNation].met |= 0x20;
+        }
+    }
+    if (norm == 0 && !state.getHeader().events.theIncaNation) {
+        state.getHeader().events.theIncaNation = 1;
+        return WoodcutEvent::TheIncaNation;
+    }
+    if (norm == 1 && !state.getHeader().events.theAztecEmpire) {
+        state.getHeader().events.theAztecEmpire = 1;
+        return WoodcutEvent::TheAztecEmpire;
+    }
+    if (norm >= 2 && !state.getHeader().events.meetingTheNatives) {
+        state.getHeader().events.meetingTheNatives = 1;
+        return WoodcutEvent::MeetingTheNatives;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 void TurnSystem::advanceCalendar(GameState& state) {
     auto& header = state.getHeader();
     header.turn++;
@@ -897,15 +927,13 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 }
                 const SDL_Point arrival = MovementSystem::findHighSeasArrivalTile(state, u.owner, prefX, prefY);
                 auto contained = MovementSystem::getContainedUnits(state, gameData, static_cast<int>(i));
-                u.x = static_cast<uint8_t>(arrival.x);
-                u.y = static_cast<uint8_t>(arrival.y);
+                u.setMapPosition(static_cast<uint16_t>(arrival.x), static_cast<uint16_t>(arrival.y));
                 u.moves = 0;
                 u.setTransitTurns(0);
 
                 for (int cargoIdx : contained) {
                     if (auto* c = state.getUnit(cargoIdx)) {
-                        c->x = static_cast<uint8_t>(arrival.x);
-                        c->y = static_cast<uint8_t>(arrival.y);
+                        c->setMapPosition(static_cast<uint16_t>(arrival.x), static_cast<uint16_t>(arrival.y));
                     }
                 }
                 state.updateUnitLayer1Bit(arrival.x, arrival.y);
@@ -1900,6 +1928,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
     if (aiManager != nullptr && !deferAITurn) {
         AI::CollectingAIEventSink collector;
         auto aiReport = aiManager->executeAITurn(state, gameData, &collector);
+        for (const auto wc : aiReport.woodcutEvents) {
+            result.woodcutEvents.push_back(wc);
+        }
         for (const auto& prompt : aiReport.prompts) {
             TurnAlert aiAlert;
             aiAlert.kind = TurnAlertKind::AIEvent;
@@ -1950,7 +1981,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
 std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
     GameState& state,
     int revealedTileX,
-    int revealedTileY
+    int revealedTileY,
+    bool isNavalUnit
 ) {
     const int humanNation = state.getHumanPlayerIndex();
     if (humanNation < 0) return std::nullopt;
@@ -1963,45 +1995,34 @@ std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
         }
     }
 
-    // 2. Meeting Natives milestone
-    if (!state.getHeader().events.meetingTheNatives) {
-        const auto& units = state.getUnits();
-        for (const auto& u : units) {
-            if (u.type != 0xFF && u.owner >= 4 && u.owner <= 11) {
-                if (std::abs(u.x - revealedTileX) <= 1 && std::abs(u.y - revealedTileY) <= 1) {
-                    state.getHeader().events.meetingTheNatives = 1;
-                    return WoodcutEvent::MeetingTheNatives;
-                }
-            }
-        }
-    }
+    const bool isGroundExploration =
+        !isNavalUnit && !MovementSystem::isWaterTile(state, revealedTileX, revealedTileY);
 
-    // 2.5. Advanced Empire Milestones (Incas / Aztecs)
-    if (!state.getHeader().events.theIncaNation ||
-        !state.getHeader().events.theAztecEmpire) {
-        auto checkEmpire = [&](uint8_t rawNation) -> std::optional<WoodcutEvent> {
-            const uint8_t norm = NativeSystem::getNormalizedNation(rawNation);
-            if (norm == 0 && !state.getHeader().events.theIncaNation) {
-                state.getHeader().events.theIncaNation = 1;
-                return WoodcutEvent::TheIncaNation;
-            }
-            if (norm == 1 && !state.getHeader().events.theAztecEmpire) {
-                state.getHeader().events.theAztecEmpire = 1;
-                return WoodcutEvent::TheAztecEmpire;
-            }
-            return std::nullopt;
-        };
+    if (isGroundExploration) {
+        // 2. Native first contact & Empire milestones (ground units on land only)
+        std::optional<WoodcutEvent> nativeEvent;
         for (const auto& tr : state.getTribes()) {
-            if (std::abs(tr.x - revealedTileX) <= 1 && std::abs(tr.y - revealedTileY) <= 1) {
-                if (auto ev = checkEmpire(tr.nation)) return ev;
+            if (!MovementSystem::isWaterTile(state, tr.x, tr.y) &&
+                std::abs(tr.x - revealedTileX) <= 1 && std::abs(tr.y - revealedTileY) <= 1) {
+                auto ev = recordNativeFirstContact(state, humanNation, tr.nation);
+                if (ev.has_value() && !nativeEvent.has_value()) {
+                    nativeEvent = ev;
+                }
             }
         }
         for (const auto& u : state.getUnits()) {
-            if (u.type != 0xFF && NativeSystem::isIndianOwner(u.owner)) {
-                if (std::abs(u.x - revealedTileX) <= 1 && std::abs(u.y - revealedTileY) <= 1) {
-                    if (auto ev = checkEmpire(u.owner)) return ev;
+            if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+                NativeSystem::isIndianOwner(u.owner) &&
+                !MovementSystem::isWaterTile(state, u.x, u.y) &&
+                std::abs(u.x - revealedTileX) <= 1 && std::abs(u.y - revealedTileY) <= 1) {
+                auto ev = recordNativeFirstContact(state, humanNation, u.owner);
+                if (ev.has_value() && !nativeEvent.has_value()) {
+                    nativeEvent = ev;
                 }
             }
+        }
+        if (nativeEvent.has_value()) {
+            return nativeEvent;
         }
     }
 
@@ -2019,6 +2040,56 @@ std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
     }
 
     return std::nullopt;
+}
+
+std::optional<WoodcutEvent> TurnSystem::checkNativeContactFromBraveMove(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    int braveX,
+    int braveY,
+    uint8_t braveOwner
+) {
+    const int humanNation = state.getHumanPlayerIndex();
+    if (humanNation < 0 ||
+        !NativeSystem::isIndianOwner(braveOwner) ||
+        MovementSystem::isWaterTile(state, braveX, braveY)) {
+        return std::nullopt;
+    }
+
+    bool adjacentToHumanOnLand = false;
+    for (const auto& u : state.getUnits()) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) {
+            continue;
+        }
+        if (u.owner != static_cast<uint8_t>(humanNation)) {
+            continue;
+        }
+        if (MovementSystem::isNavalUnit(gameData, u.type) ||
+            MovementSystem::isWaterTile(state, u.x, u.y)) {
+            continue;
+        }
+        if (std::abs(u.x - braveX) <= 1 && std::abs(u.y - braveY) <= 1) {
+            adjacentToHumanOnLand = true;
+            break;
+        }
+    }
+
+    if (!adjacentToHumanOnLand) {
+        for (const auto& col : state.getColonies()) {
+            if (col.nation == static_cast<uint8_t>(humanNation) &&
+                !MovementSystem::isWaterTile(state, col.x, col.y) &&
+                std::abs(col.x - braveX) <= 1 && std::abs(col.y - braveY) <= 1) {
+                adjacentToHumanOnLand = true;
+                break;
+            }
+        }
+    }
+
+    if (!adjacentToHumanOnLand) {
+        return std::nullopt;
+    }
+
+    return recordNativeFirstContact(state, humanNation, braveOwner);
 }
 
 bool TurnSystem::isPacificOceanTile(const GameState& state, int x, int y) {

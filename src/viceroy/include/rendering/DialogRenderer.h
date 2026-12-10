@@ -106,6 +106,16 @@ public:
      * This recalculates the scaling factors.
      */
     void setScreenSize(int width, int height);
+
+    /**
+     * Update viewport dimensions and optional uniform UI scale override (0 = Auto).
+     */
+    void setViewportSize(int width, int height, float uiScale = 0.0f);
+
+    /**
+     * Update viewport dimensions with explicit horizontal and vertical scale factors (e.g., CRT 4:3).
+     */
+    void setViewportSize(int width, int height, float scaleX, float scaleY);
     
     /**
      * Get the current scale factors.
@@ -126,7 +136,17 @@ public:
     std::optional<int> getOptionIndexAtPoint(const Dialog& dialog, int screenX, int screenY) const;
 
     /**
-     * Return whether the given screen coordinate lies within the dialog bounds.
+     * Return the dropdown popup choice index at the given screen coordinate, if a dropdown is open.
+     */
+    std::optional<int> getDropdownChoiceAtPoint(const Dialog& dialog, int screenX, int screenY) const;
+
+    /**
+     * Return whether the given screen coordinate lies inside the active dropdown popup menu.
+     */
+    bool isPointInOpenDropdown(const Dialog& dialog, int screenX, int screenY) const;
+
+    /**
+     * Return whether the given screen coordinate lies within the dialog bounds (including any open dropdown).
      */
     bool isPointInDialog(const Dialog& dialog, int screenX, int screenY) const;
     
@@ -166,6 +186,10 @@ public:
         bool hasPortrait = false;
         int sidebarIconX = 0;
         int sidebarOrigWidth = 0;
+        int firstVisibleOption = 0;
+        int visibleOptionCount = 0;
+        bool isOptionListScrollable = false;
+        int scrollIndicatorOrigHeight = 0;
     };
 
     DialogLayout calculateDialogLayout(const Dialog& dialog, const Colonize::Font& font) const;
@@ -199,7 +223,23 @@ private:
     
     // Option rendering
     void renderOption(const DialogOption& option, int x, int y, int width,
-                      bool selected, bool isCheckbox, const Colonize::Font& font);
+                      bool selected, bool isCheckbox, const Colonize::Font& font,
+                      bool isOpenDropdown = false);
+
+    struct DropdownPopupLayout {
+        SDL_Rect popupRect{};
+        std::vector<SDL_Rect> itemRects;
+    };
+
+    SDL_Rect calculateDropdownBoxRect(const DialogOption& option,
+                                      const SDL_Rect& optionRect,
+                                      const Colonize::Font& font) const;
+    DropdownPopupLayout calculateDropdownPopupLayout(const Dialog& dialog,
+                                                     const Colonize::Font& font,
+                                                     const DialogLayout& layout) const;
+    void renderDropdownPopup(const Dialog& dialog,
+                             const Colonize::Font& font,
+                             const DialogLayout& layout);
     
     struct SidebarMetrics {
         bool hasIcons = false;
@@ -243,6 +283,8 @@ private:
     int scaleY(int value) const { return static_cast<int>(value * _scaleY); }
     int scaleFont(int value) const { return static_cast<int>(value * std::min(_scaleX, _scaleY)); }
     
+    float _uiScaleOverride = 0.0f;
+    float _uiScaleYOverride = 0.0f;
     float _scaleX = 1.0f;
     float _scaleY = 1.0f;
     

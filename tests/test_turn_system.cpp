@@ -8,6 +8,7 @@
 #include "game/MovementSystem.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
+#include "game/ai/AITurnManager.h"
 #include "models/Colony.h"
 #include "rendering/DialogRenderer.h"
 #include "screens/ColonyScreen.h"
@@ -347,21 +348,81 @@ void test_woodcut_event_engine() {
   assert(*optWc == WoodcutEvent::PacificOcean);
   assert(state.getHeader().events.discoveryOfThePacificOcean == 1);
 
-  // Milestone: Meeting Natives
+  // Milestone: Meeting Natives (ground units on land only, never ships)
   assert(state.getHeader().events.meetingTheNatives == 0);
   Colonize::UnitData nativeUnit{};
   nativeUnit.type = 19; // Brave
-  nativeUnit.owner = 5; // Cherokee
+  nativeUnit.owner = 6; // Arawak (normalized 2 -> MeetingTheNatives)
   nativeUnit.x = 20;
   nativeUnit.y = 20;
   state.addUnit(nativeUnit);
 
-  auto optNativeWc = TurnSystem::checkMapExploreMilestones(state, 21, 20);
+  Colonize::UnitData aztecBrave{};
+  aztecBrave.type = 19; // Brave
+  aztecBrave.owner = 5; // Aztec (normalized 1 -> TheAztecEmpire)
+  aztecBrave.x = 20;
+  aztecBrave.y = 24;
+  state.addUnit(aztecBrave);
+
+  Colonize::TribeData regularVillage{};
+  regularVillage.nation = 6; // Arawak (normalized 2)
+  regularVillage.x = 25;
+  regularVillage.y = 20;
+  state.getTribes().push_back(regularVillage);
+
+  Colonize::TribeData incaVillage{};
+  incaVillage.nation = 4; // Inca (normalized 0)
+  incaVillage.x = 28;
+  incaVillage.y = 20;
+  state.getTribes().push_back(incaVillage);
+
+  // Set tile (21, 20), (26, 20), and (29, 20) as ocean adjacent to native brave & villages
+  state.setTile(0, 21, 20, waterTile);
+  state.setTile(0, 26, 20, waterTile);
+  state.setTile(0, 29, 20, waterTile);
+
+  // 1. Ship on water adjacent to native unit or village must NOT trigger native milestones
+  assert(!TurnSystem::checkMapExploreMilestones(state, 21, 20, true).has_value());
+  assert(!TurnSystem::checkMapExploreMilestones(state, 26, 20, true).has_value());
+  assert(!TurnSystem::checkMapExploreMilestones(state, 29, 20, true).has_value());
+  assert(state.getHeader().events.meetingTheNatives == 0);
+  assert(state.getHeader().events.theIncaNation == 0);
+  assert((state.getIndianRelations(2)->meeting[2].met & 0x20) == 0);
+
+  // Restore (21, 20), (26, 20), and (21, 24) to land tiles
+  Colonize::MapTile landTile{};
+  landTile.full = 0; // Tundra
+  state.setTile(0, 21, 20, landTile);
+  state.setTile(0, 26, 20, landTile);
+  state.setTile(0, 21, 24, landTile);
+
+  // 2. Naval unit even on a coastal land tile (docked in colony) must NOT trigger native meeting
+  assert(!TurnSystem::checkMapExploreMilestones(state, 21, 20, true).has_value());
+  assert(!TurnSystem::checkMapExploreMilestones(state, 26, 20, true).has_value());
+  assert(state.getHeader().events.meetingTheNatives == 0);
+
+  // 3. Ground unit on land adjacent to non-empire native village triggers MeetingTheNatives
+  auto optVillageWc = TurnSystem::checkMapExploreMilestones(state, 26, 20, false);
+  assert(optVillageWc.has_value());
+  assert(*optVillageWc == WoodcutEvent::MeetingTheNatives);
+  assert(state.getHeader().events.meetingTheNatives == 1);
+  assert((state.getIndianRelations(2)->meeting[2].met & 0x20) != 0);
+
+  // Also verify ground unit adjacent to Arawak brave triggers MeetingTheNatives when flag is reset
+  state.getHeader().events.meetingTheNatives = 0;
+  auto optNativeWc = TurnSystem::checkMapExploreMilestones(state, 21, 20, false);
   assert(optNativeWc.has_value());
   assert(*optNativeWc == WoodcutEvent::MeetingTheNatives);
   assert(state.getHeader().events.meetingTheNatives == 1);
 
-  // Milestone: Meeting Fellow Europeans
+  // Aztec brave on land triggers TheAztecEmpire (not MeetingTheNatives) and marks Aztec met flag
+  auto optAztecWc = TurnSystem::checkMapExploreMilestones(state, 21, 24, false);
+  assert(optAztecWc.has_value());
+  assert(*optAztecWc == WoodcutEvent::TheAztecEmpire);
+  assert(state.getHeader().events.theAztecEmpire == 1);
+  assert((state.getIndianRelations(1)->meeting[2].met & 0x20) != 0);
+
+  // Milestone: Meeting Fellow Europeans (ships CAN still trigger European first meeting)
   assert(state.getHeader().events.meetingFellowEuropeans == 0);
   Colonize::UnitData frenchUnit{};
   frenchUnit.type = 1;  // Soldier
@@ -370,7 +431,7 @@ void test_woodcut_event_engine() {
   frenchUnit.y = 30;
   state.addUnit(frenchUnit);
 
-  auto optEuroWc = TurnSystem::checkMapExploreMilestones(state, 29, 30);
+  auto optEuroWc = TurnSystem::checkMapExploreMilestones(state, 29, 30, true);
   assert(optEuroWc.has_value());
   assert(*optEuroWc == WoodcutEvent::MeetingFellowEuropeans);
   assert(state.getHeader().events.meetingFellowEuropeans == 1);
@@ -2282,6 +2343,9 @@ static void test_building_completed_colony_flow() {
   GameScreen *gameScreen = gsPtr.get();
   screenManager.setRootScreen(std::move(gsPtr));
   screenManager.applyPendingTransitions();
+  assert(soundManager.isBackgroundMusicEnabled());
+  assert(soundManager.isEventMusicEnabled());
+  assert(soundManager.isSoundEffectsEnabled());
 
   // 1. Completing Stockade opens @BUILT with Colony Advisor (MSS5.SS) & flash
   // flag
@@ -2563,6 +2627,9 @@ void test_spacebar_skip_and_end_of_turn_option() {
   GameScreen *gameScreen = gsPtr.get();
   screenManager.setRootScreen(std::move(gsPtr));
   screenManager.applyPendingTransitions();
+  assert(soundManager.isBackgroundMusicEnabled());
+  assert(soundManager.isEventMusicEnabled());
+  assert(soundManager.isSoundEffectsEnabled());
 
   auto sendKey = [&](SDL_Keycode sym) {
     SDL_Event ev{};
@@ -2845,6 +2912,346 @@ void test_starvation_vanishing_and_colony_born_profession() {
   std::cout << "[PASS] test_starvation_vanishing_and_colony_born_profession" << std::endl;
 }
 
+void test_native_contact_on_land_and_brave_move() {
+  std::cout << "Testing Native Contact via Disembark, Ground Move & Brave Move..."
+            << std::endl;
+  auto gameData = loadGameData();
+
+  auto makeLandState = [&]() {
+    auto state = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester",
+        40, 40, true);
+    setSingleHumanPlayer(*state, 0); // English
+    for (int y = 0; y < 40; ++y) {
+      for (int x = 0; x < 40; ++x) {
+        Colonize::MapTile t{};
+        t.full = 0x00; // Tundra land
+        state->setTile(0, x, y, t);
+        Colonize::MapTile cont{};
+        cont.full = 0xF1; // Unowned continent 1
+        state->setTile(2, x, y, cont);
+      }
+    }
+    return state;
+  };
+
+  // 1. Disembarking directly into a coastal village sets EnteredIndianVillage
+  // and reverts unit coords to water; checking the village tile (land) must still
+  // trigger MeetingTheNatives for the ground unit, whereas the ship itself must not.
+  {
+    auto state = makeLandState();
+    Colonize::MapTile waterTile{};
+    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    state->setTile(0, 10, 10, waterTile);
+
+    Colonize::TribeData arawakVillage{};
+    arawakVillage.nation = 6; // Arawak (normalized 2)
+    arawakVillage.population = 3;
+    arawakVillage.x = 11;
+    arawakVillage.y = 10;
+    state->getTribes().push_back(arawakVillage);
+    auto l1 = state->getTile(1, 11, 10);
+    l1.full |= 0x02;
+    state->setTile(1, 11, 10, l1);
+
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = 0;
+    ship.x = 10;
+    ship.y = 10;
+    ship.moves = 0;
+    const int shipIdx = state->addUnit(ship);
+
+    Colonize::UnitData colonist{};
+    colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colonist.owner = 0;
+    colonist.x = 10;
+    colonist.y = 10;
+    colonist.order = UnitActionSystem::kOrderSentry;
+    const int colIdx = state->addUnit(colonist);
+    assert(MovementSystem::boardUnitOntoShip(*state, gameData, colIdx, shipIdx));
+
+    // Ship at (10,10) must NOT trigger native milestone
+    assert(!TurnSystem::checkMapExploreMilestones(*state, 10, 10, true).has_value());
+    assert(state->getHeader().events.meetingTheNatives == 0);
+
+    // Clear sentry to allow disembark move onto village
+    state->getUnit(colIdx)->order = UnitActionSystem::kOrderNone;
+    auto mres = MovementSystem::executeMove(*state, gameData, colIdx, 11, 10);
+    assert(mres.status == MoveResultStatus::EnteredIndianVillage);
+    assert(mres.villageIndex == 0);
+    // Ground unit coords were reverted to water tile (10,10) by EnteredIndianVillage
+    assert(state->getUnit(colIdx)->x == 10 && state->getUnit(colIdx)->y == 10);
+    // Checking the entered village tile (11,10) triggers MeetingTheNatives!
+    const auto &v = state->getTribes()[mres.villageIndex];
+    auto wc = TurnSystem::checkMapExploreMilestones(*state, v.x, v.y, false);
+    assert(wc.has_value() && *wc == WoodcutEvent::MeetingTheNatives);
+    assert(state->getHeader().events.meetingTheNatives == 1);
+    assert((state->getIndianRelations(2)->meeting[0].met & 0x20) != 0);
+  }
+
+  // 2. checkNativeContactFromBraveMove:
+  // - Brave moving adjacent to human ship on water -> nullopt
+  // - Brave moving adjacent to human ground unit on land -> MeetingTheNatives
+  // - Inca brave moving adjacent to human colony -> TheIncaNation
+  {
+    auto state = makeLandState();
+    Colonize::MapTile waterTile{};
+    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    state->setTile(0, 10, 10, waterTile);
+
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = 0;
+    ship.x = 10;
+    ship.y = 10;
+    state->addUnit(ship);
+
+    assert(!TurnSystem::checkNativeContactFromBraveMove(*state, gameData, 11, 10, 6).has_value());
+    assert(state->getHeader().events.meetingTheNatives == 0);
+
+    Colonize::UnitData soldier{};
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 0;
+    soldier.x = 15;
+    soldier.y = 15;
+    state->addUnit(soldier);
+
+    auto wcBrave = TurnSystem::checkNativeContactFromBraveMove(*state, gameData, 16, 15, 6);
+    assert(wcBrave.has_value() && *wcBrave == WoodcutEvent::MeetingTheNatives);
+    assert(state->getHeader().events.meetingTheNatives == 1);
+    assert((state->getIndianRelations(2)->meeting[0].met & 0x20) != 0);
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Jamestown");
+    col.nation = 0;
+    col.x = 25;
+    col.y = 25;
+    state->addColony(col);
+
+    auto wcInca = TurnSystem::checkNativeContactFromBraveMove(*state, gameData, 24, 25, 4);
+    assert(wcInca.has_value() && *wcInca == WoodcutEvent::TheIncaNation);
+    assert(state->getHeader().events.theIncaNation == 1);
+    assert((state->getIndianRelations(0)->meeting[0].met & 0x20) != 0);
+  }
+
+  // 3. AITurnManager::executeNativeTribeTurn emits woodcutEvents when a brave walks
+  // adjacent to a human ground unit on land during the native turn.
+  {
+    auto state = makeLandState();
+    // Place Arawak (tribeId=2, owner=6) village at (20,20) and a brave at (17,20),
+    // and human soldier at (15,20), or brave 2 steps away so patrol/hostility moves within 1.
+    // Even simpler: brave at (20,20) with home village at (20,20) has high patrol radius,
+    // wait - put human colony + unit 2 tiles away from village at (22,20)? No, road bonus makes
+    // deterministic move toward (18,20) where soldier sits at (17,20)!
+    Colonize::TribeData village{};
+    village.nation = 6; // Arawak (tribeId 2)
+    village.population = 3;
+    village.x = 20;
+    village.y = 20;
+    state->getTribes().push_back(village);
+
+    // Block all neighbors of (20,20) except (19,20) with water so the brave
+    // deterministically steps onto (19,20), adjacent to the soldier at (18,20).
+    Colonize::MapTile water{};
+    water.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        if ((dx == 0 && dy == 0) || (dx == -1 && dy == 0)) {
+          continue;
+        }
+        state->setTile(0, 20 + dx, 20 + dy, water);
+      }
+    }
+    auto l1Road = state->getTile(1, 19, 20);
+    l1Road.full |= 0x08;
+    state->setTile(1, 19, 20, l1Road);
+
+    Colonize::UnitData brave{};
+    brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    brave.owner = 6; // Arawak
+    brave.x = 20;
+    brave.y = 20;
+    brave.homeSettlementIdx = 0;
+    state->addUnit(brave);
+
+    Colonize::UnitData soldier{};
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 0;
+    soldier.x = 18;
+    soldier.y = 20;
+    state->addUnit(soldier);
+
+    AI::AITurnManager aiMgr;
+    aiMgr.initializeDefaults(*state, gameData);
+    AI::CollectingAIEventSink collector;
+    auto rep = aiMgr.executeNativeTribeTurn(*state, gameData, 2, &collector);
+    assert(rep.unitsMoved >= 1);
+    assert(!rep.woodcutEvents.empty());
+    assert(rep.woodcutEvents.front() == WoodcutEvent::MeetingTheNatives);
+    assert(state->getHeader().events.meetingTheNatives == 1);
+  }
+
+  std::cout << "[PASS] test_native_contact_on_land_and_brave_move" << std::endl;
+}
+
+void test_building_colony_woodcut_before_colony_screen() {
+  std::cout << "Testing BuildingAColony woodcut displays BEFORE ColonyScreen..."
+            << std::endl;
+  std::string assetsDir = "assets/";
+  if (!std::filesystem::exists(assetsDir)) {
+    assetsDir = "../assets/";
+  }
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+
+  SDL_Surface *surface =
+      SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setDialogManager(&dialogManager);
+  screenManager.setDialogRenderer(&dialogRenderer);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setSoundManager(&soundManager);
+  screenManager.setGameData(gameData);
+  screenManager.setFontManager(fontManager);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
+
+  auto state = GameState::createNewGame(
+      Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester",
+      40, 40, true);
+  setSingleHumanPlayer(*state, 0);
+  state->setTutorialHintsEnabled(false); // Suppress tutorial popups
+  assert(state->isBackgroundMusicEnabled());
+  assert(state->isEventMusicEnabled());
+  assert(state->isSoundEffectsEnabled());
+  assert(state->getHeader().events.buildingAColony == 0);
+
+  Colonize::MapTile land{};
+  land.full = 0x02; // Plains
+  Colonize::MapTile water{};
+  water.full = Colonize::TerrainFeature::Sea | 0x01; // Ocean
+  for (int y = 0; y < 40; ++y) {
+    for (int x = 0; x < 40; ++x) {
+      state->setTile(0, x, y, land);
+      Colonize::MapTile l2{};
+      l2.full = 0xF1; // Unowned continent 1
+      state->setTile(2, x, y, l2);
+    }
+  }
+  state->setTile(0, 11, 10, water); // Coastal adjacent water for colony 1
+  state->setTile(0, 21, 10, water); // Coastal adjacent water for colony 2
+
+  Colonize::UnitData founder1{};
+  founder1.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  founder1.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+  founder1.owner = 0;
+  founder1.x = 10;
+  founder1.y = 10;
+  founder1.moves = 0;
+  const int f1Idx = state->addUnit(founder1);
+
+  Colonize::UnitData founder2{};
+  founder2.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  founder2.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+  founder2.owner = 0;
+  founder2.x = 20;
+  founder2.y = 10;
+  founder2.moves = 0;
+  const int f2Idx = state->addUnit(founder2);
+
+  state->setActiveUnitIndex(f1Idx);
+
+  auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+  GameScreen *gameScreen = gsPtr.get();
+  screenManager.setRootScreen(std::move(gsPtr));
+  screenManager.applyPendingTransitions();
+  assert(soundManager.isBackgroundMusicEnabled());
+  assert(soundManager.isEventMusicEnabled());
+  assert(soundManager.isSoundEffectsEnabled());
+
+  auto sendKey = [&](SDL_Keycode sym) {
+    SDL_Event ev{};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = sym;
+    screenManager.handleEvent(ev);
+  };
+
+  // 1. Press 'b' to open colony naming dialog, then Return to build first colony
+  sendKey(SDLK_b);
+  assert(gameScreen->hasActiveDialog());
+  sendKey(SDLK_RETURN);
+
+  // BuildingAColony woodcut must appear BEFORE ColonyScreen!
+  assert(gameScreen->getGameState()->getHeader().events.buildingAColony == 1);
+  assert(gameScreen->getGameState()->getColonies().size() == 1);
+  assert(dynamic_cast<WoodcutScreen *>(screenManager.getCurrentScreen()) !=
+         nullptr);
+  assert(dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen()) ==
+         nullptr);
+
+  // 2. Dismissing the woodcut opens ColonyScreen for the newly built colony
+  sendKey(SDLK_RETURN);
+  assert(dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen()) !=
+         nullptr);
+
+  // 3. Close ColonyScreen (ESC), select second colonist (shifted to index 0 after founder1 was consumed),
+  // build second colony: must open ColonyScreen directly without re-triggering WoodcutScreen
+  sendKey(SDLK_ESCAPE);
+  assert(screenManager.getCurrentScreen() == gameScreen);
+  int remainingFounderIdx = -1;
+  const auto &unitsAfterFirst = gameScreen->getGameState()->getUnits();
+  for (int i = 0; i < static_cast<int>(unitsAfterFirst.size()); ++i) {
+    if (unitsAfterFirst[i].type != 0xFF && unitsAfterFirst[i].x == 20 &&
+        unitsAfterFirst[i].y == 10) {
+      remainingFounderIdx = i;
+      break;
+    }
+  }
+  assert(remainingFounderIdx >= 0);
+  (void)f2Idx;
+  gameScreen->getGameState()->setActiveUnitIndex(remainingFounderIdx);
+  sendKey(SDLK_b);
+  assert(gameScreen->hasActiveDialog());
+  sendKey(SDLK_RETURN);
+  assert(gameScreen->getGameState()->getColonies().size() == 2);
+  assert(dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen()) !=
+         nullptr);
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_building_colony_woodcut_before_colony_screen"
+            << std::endl;
+}
+
 int main() {
   std::cout << "========================================" << std::endl;
   std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -2871,6 +3278,8 @@ int main() {
   test_spacebar_skip_and_end_of_turn_option();
   test_pioneer_multi_job_tools_consumption();
   test_starvation_vanishing_and_colony_born_profession();
+  test_native_contact_on_land_and_brave_move();
+  test_building_colony_woodcut_before_colony_screen();
 
   std::cout << "========================================" << std::endl;
   std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

@@ -27,8 +27,11 @@ private:
     void queueSelection(int option);
     ScreenResult consumePendingSelection();
     ScreenResult loadSelectedSlot(int option);
+    void promptDeleteSelectedVsv();
 
     std::unique_ptr<Dialog> _dialog;
+    std::unique_ptr<Dialog> _deleteConfirmDialog;
+    SaveSlotInfo _pendingDeleteSlot;
     std::vector<SaveSlotInfo> _saveSlots;
     int _pendingSelection = -1;
 };

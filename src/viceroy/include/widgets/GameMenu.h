@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "GameAction.h"
@@ -18,10 +19,13 @@ namespace Viceroy {
 class Screen;
 
 struct MenuItem {
+    std::string id;
     std::string label;
     Colonize::FormattedText formattedLabel;
     std::vector<char> hotkeys;
     ActionId action = ActionId::None;
+    std::string customAction;
+    std::string dialogName;
     bool enabled = true;
 };
 
@@ -36,6 +40,9 @@ struct MenuSection {
 struct MenuEventResult {
     bool consumed = false;
     std::optional<ActionId> action;
+    std::string customAction;
+    std::string dialogName;
+    std::string itemId;
 };
 
 class GameMenu {
@@ -44,6 +51,8 @@ public:
 
     void initialize(const Colonize::TextFile& menuText);
     Screen& getScreen() const { return _screen; }
+    const std::vector<MenuSection>& getSections() const { return _sections; }
+    bool setItemEnabled(std::string_view itemId, bool enabled);
 
     bool isOpen() const { return _openSectionIndex >= 0; }
     void close();
@@ -63,7 +72,7 @@ private:
     void openSection(int index);
     int findSectionAtPoint(int x, int y) const;
     int findItemAtPoint(int x, int y) const;
-    std::optional<ActionId> handleHotkey(char key);
+    MenuEventResult handleHotkey(char key);
     std::vector<SectionLayout> calculateLayouts() const;
     void drawMenuLabel(SDL_Renderer* renderer,
                        const Colonize::FormattedText& formatted,

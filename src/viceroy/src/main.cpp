@@ -1,5 +1,8 @@
+#include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <string>
+#include <vector>
 #include <SDL2/SDL.h>
 #include "Screen.h"
 #include "screens/MainMenuScreen.h"
@@ -11,6 +14,8 @@
 #include "TextCache.h"
 #include "AssetManager.h"
 #include "SoundManager.h"
+#include "game/ClientConfig.h"
+#include "game/OptionRegistry.h"
 #include "colonize/GameData.h"
 #include "Version.h"
 
@@ -22,30 +27,102 @@ constexpr int SCREEN_HEIGHT = 400;
 const std::string ASSETS_PATH = "assets/";
 
 int main(int argc, char** argv) {
-    // Parse arguments for assets path and window resolution
+    // Parse arguments for assets path, extension directories, config path, and window resolution
     std::string assetsPath = ASSETS_PATH;
+    std::string vsvSavesPathOverride;
+    std::string configPath;
+    std::vector<std::string> userExtDirs;
     int windowWidth = SCREEN_WIDTH;
     int windowHeight = SCREEN_HEIGHT;
+    bool cliResolutionOverride = false;
+    bool cliAssetsOverride = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--native" || arg == "--1x" || arg == "--320x200") {
             windowWidth = 320;
             windowHeight = 200;
+            cliResolutionOverride = true;
         } else if (arg == "--2x") {
             windowWidth = 640;
             windowHeight = 400;
+            cliResolutionOverride = true;
         } else if (arg == "--3x") {
             windowWidth = 960;
             windowHeight = 600;
+            cliResolutionOverride = true;
         } else if (arg.rfind("--assets=", 0) == 0) {
             assetsPath = arg.substr(9);
-            if (!assetsPath.empty() && assetsPath.back() != '/') assetsPath += '/';
+            if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') assetsPath += '/';
+            cliAssetsOverride = true;
+        } else if (arg.rfind("--saves=", 0) == 0) {
+            vsvSavesPathOverride = arg.substr(8);
+        } else if (arg.rfind("--ext=", 0) == 0) {
+            std::string extDir = arg.substr(6);
+            if (!extDir.empty()) {
+                userExtDirs.push_back(std::move(extDir));
+            }
+        } else if (arg.rfind("--config=", 0) == 0) {
+            configPath = arg.substr(9);
         } else if (arg[0] != '-') {
             assetsPath = arg;
-            if (!assetsPath.empty() && assetsPath.back() != '/') assetsPath += '/';
+            if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') assetsPath += '/';
+            cliAssetsOverride = true;
         }
     }
+
+    // Load global client config before window creation so resolution/fullscreen apply cleanly
+    Viceroy::ClientConfig clientConfig;
+    const std::string resolvedConfigPath =
+        configPath.empty() ? Viceroy::ClientConfig::defaultConfigPath() : configPath;
+    if (!clientConfig.load(resolvedConfigPath)) {
+        std::cerr << "Warning: Could not load client config from " << resolvedConfigPath << std::endl;
+    }
+    if (!cliAssetsOverride && !clientConfig.getAssetsPath().empty()) {
+        std::string configuredAssets = clientConfig.getAssetsPath();
+        if (configuredAssets.back() != '/' && configuredAssets.back() != '\\') {
+            configuredAssets += '/';
+        }
+        std::error_code ec;
+        if (std::filesystem::exists(configuredAssets, ec) &&
+            std::filesystem::is_directory(configuredAssets, ec)) {
+            assetsPath = std::move(configuredAssets);
+        } else {
+            std::cerr << "Warning: Configured assets_path does not exist (" << configuredAssets
+                      << "); falling back to " << assetsPath << std::endl;
+        }
+    }
+    if (!cliResolutionOverride) {
+        windowWidth = clientConfig.getWindowWidth();
+        windowHeight = clientConfig.getWindowHeight();
+    }
+
+    // Discover the primary built-in extensions/ directory (avoid double-merging build/extensions + ./extensions)
+    Colonize::ExtensionLoadOptions extOptions;
+    {
+        namespace fs = std::filesystem;
+        std::vector<fs::path> candidates = {fs::path("extensions")};
+        if (argc > 0 && argv && argv[0]) {
+            std::error_code ec;
+            fs::path exeDir = fs::weakly_canonical(fs::path(argv[0]), ec).parent_path();
+            if (!exeDir.empty()) {
+                candidates.push_back(exeDir / "extensions");
+                candidates.push_back(exeDir / ".." / "extensions");
+                candidates.push_back(exeDir / ".." / ".." / "extensions");
+                candidates.push_back(exeDir / ".." / "share" / "Viceroy" / "extensions");
+            }
+        }
+        for (const auto& candidate : candidates) {
+            std::error_code ec;
+            if (fs::exists(candidate, ec) && fs::is_directory(candidate, ec)) {
+                fs::path canonical = fs::weakly_canonical(candidate, ec);
+                std::string key = ec ? candidate.lexically_normal().string() : canonical.string();
+                extOptions.builtinOverlayDirs.push_back(std::move(key));
+                break;
+            }
+        }
+    }
+    extOptions.userOverlayDirs = std::move(userExtDirs);
 
     std::cout << "Viceroy " << Viceroy::VERSION_FULL << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
     std::cout << "Starting with resolution " << windowWidth << "x" << windowHeight << std::endl;
@@ -55,13 +132,22 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    const char* scaleHint =
+        (clientConfig.getScalingFilterMode() == Viceroy::ScalingFilterMode::Linear)
+            ? "linear"
+            : "nearest";
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleHint);
+
+    Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
+    if (!cliResolutionOverride && clientConfig.isFullscreen()) {
+        windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    }
 
     SDL_Window* window = SDL_CreateWindow(
         "Colonization - Viceroy", 
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 
         windowWidth, windowHeight, 
-        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
+        windowFlags
     );
     if (window == nullptr) {
         std::cerr << "Error during window creation: " << SDL_GetError() << std::endl;
@@ -69,7 +155,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    Uint32 rendererFlags = SDL_RENDERER_ACCELERATED;
+    if (clientConfig.isVSyncEnabled()) {
+        rendererFlags |= SDL_RENDERER_PRESENTVSYNC;
+    }
+    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, rendererFlags);
     if (renderer == nullptr) {
         // Fallback without VSYNC if driver fails
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
@@ -99,10 +189,10 @@ int main(int argc, char** argv) {
         return failStartup("Could not load default palette from " + assetsPath);
     }
 
-    // Load structured game data once and share it with all screens.
+    // Load structured game data once (merging *.EXT overlays) and share with all screens.
     // Dialogs and labels are now sourced from this parsed data.
     auto gameData = std::make_shared<Colonize::GameData>();
-    if (!gameData->load(assetsPath)) {
+    if (!gameData->load(assetsPath, extOptions)) {
         return failStartup("Could not load required game data from " + assetsPath);
     }
 
@@ -142,28 +232,43 @@ int main(int argc, char** argv) {
     if (!soundManager.initialize(assetsPath)) {
         std::cerr << "Warning: Could not initialize sound manager from " << assetsPath << std::endl;
     }
+    soundManager.syncFromClientConfig(clientConfig);
+
+    // Register declarative Viceroy options
+    Viceroy::OptionRegistry optionRegistry;
+    optionRegistry.registerBuiltinViceroyOptions();
 
     // Create screen manager and configure shared resources
     Viceroy::ScreenManager screenManager;
+    screenManager.setWindow(window);
     screenManager.setRenderer(renderer);
     screenManager.setDialogManager(&dialogManager);
     screenManager.setDialogRenderer(&dialogRenderer);
     screenManager.setLabelManager(&labelManager);
     screenManager.setAssetManager(&assetManager);
     screenManager.setSoundManager(&soundManager);
+    screenManager.setClientConfig(&clientConfig);
+    screenManager.setOptionRegistry(&optionRegistry);
     screenManager.setGameData(gameData);
     screenManager.setFontManager(fontManager);
     screenManager.setPalette(fontManager->getPalette());
     screenManager.setTextCache(textCache);
     screenManager.setAssetsPath(assetsPath);
+    if (!vsvSavesPathOverride.empty()) {
+        screenManager.setVsvSavesPath(vsvSavesPathOverride);
+    }
+    screenManager.refreshDisplayMetrics();
 
-    // Push MainMenuScreen as the root screen underneath, and OpeningCinematicScreen on top
+    // Push MainMenuScreen as the root screen underneath, and OpeningCinematicScreen on top unless skipped
     screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>());
-    screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
+    if (!clientConfig.isSkipOpeningCinematicEnabled()) {
+        screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
+    }
     screenManager.applyPendingTransitions();
 
     // Main loop
     bool running = true;
+    bool windowSizeDirty = false;
     Uint32 lastTime = SDL_GetTicks();
     
     constexpr Uint32 TARGET_FRAME_MS = 16; // ~60 FPS cap fallback
@@ -181,8 +286,29 @@ int main(int argc, char** argv) {
             }
             
             if (event.type == SDL_WINDOWEVENT && 
-                event.window.event == SDL_WINDOWEVENT_RESIZED) {
-                dialogRenderer.setScreenSize(event.window.data1, event.window.data2);
+                (event.window.event == SDL_WINDOWEVENT_RESIZED ||
+                 event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)) {
+                const Uint32 flags = SDL_GetWindowFlags(window);
+                const bool isFullscreenNow =
+                    (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+                if (event.window.event == SDL_WINDOWEVENT_RESIZED &&
+                    !isFullscreenNow &&
+                    event.window.data1 >= 320 && event.window.data2 >= 200 &&
+                    (event.window.data1 != clientConfig.getWindowWidth() ||
+                     event.window.data2 != clientConfig.getWindowHeight())) {
+                    clientConfig.setWindowSize(event.window.data1, event.window.data2);
+                    windowSizeDirty = true;
+                }
+                screenManager.refreshDisplayMetrics();
+                if (auto* cur = screenManager.getCurrentScreen()) {
+                    const SDL_Rect vp = screenManager.getViewportForScreen(*cur);
+                    dialogRenderer.setViewportSize(
+                        vp.w, vp.h,
+                        screenManager.getScaleXForScreen(*cur),
+                        screenManager.getScaleYForScreen(*cur));
+                } else {
+                    dialogRenderer.setScreenSize(event.window.data1, event.window.data2);
+                }
                 textCache->clear();
             }
             
@@ -210,6 +336,10 @@ int main(int argc, char** argv) {
         if (frameElapsed < TARGET_FRAME_MS) {
             SDL_Delay(TARGET_FRAME_MS - frameElapsed);
         }
+    }
+
+    if (windowSizeDirty) {
+        clientConfig.save();
     }
     }
 

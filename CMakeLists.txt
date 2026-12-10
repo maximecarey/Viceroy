@@ -46,6 +46,14 @@ add_custom_target(copy_assets
     COMMENT "Copying assets files"
 )
 
+# Copy built-in *.EXT overlays alongside the build output
+add_custom_target(copy_extensions ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/extensions
+        ${PROJECT_BINARY_DIR}/extensions
+    COMMENT "Copying built-in extensions files"
+)
+
 # Define output directories for all targets
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
@@ -83,8 +91,12 @@ set(CPACK_PROJECT_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${PROJECT_DESCRIPTION})
 set(CPACK_PACKAGE_VENDOR "Viceroy Contributors")
 
-# Optional: Add installation rules for assets
+# Optional: Add installation rules for assets and extensions
 install(DIRECTORY assets/
     DESTINATION share/${PROJECT_NAME}/assets
+    FILES_MATCHING PATTERN "*"
+)
+install(DIRECTORY extensions/
+    DESTINATION share/${PROJECT_NAME}/extensions
     FILES_MATCHING PATTERN "*"
 )

@@ -48,7 +48,8 @@ Viceroy/
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
 │       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack, Palette)
 ├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)
-├── tests/              # 15 CTest executables across 16 test source files (colonize_tests..epic12_tests)
+├── tests/              # 16 CTest executables across 17 test source files (colonize_tests..extension_tests)
+├── extensions/         # Built-in *.EXT companion text asset overlays (see extensions/README.md)
 ├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
@@ -133,7 +134,7 @@ cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || ec
 Compiled executables are placed in `build/bin/`:
 - `build/bin/viceroy` — Main game client
 - `build/bin/viewer` — Asset inspection and export tool
-- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests`, `build/bin/epic12_tests` — Automated unit test suites
+- `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests`, `build/bin/epic12_tests`, `build/bin/extension_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors`, `build/bin/colony_verifier` — Diagnostic tools
 
 ### CMake Build Options
@@ -191,11 +192,14 @@ Run any of the test suite binaries from the repository root:
 ./build/bin/new_game_setup_tests
 ./build/bin/map_generator_tests
 ./build/bin/epic12_tests
+./build/bin/extension_tests
 ```
+
+Run the game with optional user/scenario `*.EXT` overlay directories via `--ext=<dir>` (repeatable; see [extensions/README.md](../extensions/README.md)), custom user `.VSV` save directory via `--saves=<dir>` (or `VICEROY_SAVES_PATH` / `[paths] saves_path`), and optional global client config path via `--config=<path>` (defaults to platform user config directory `viceroy.cfg`).
 
 ### Running via CTest
 
-Alternatively, execute all 15 test suites via CMake's test driver:
+Alternatively, execute all 16 test suites via CMake's test driver:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -205,7 +209,12 @@ Save-game regression tests read MS-DOS reference fixtures from gitignored `tests
 
 ### Test Suite Coverage
 
-The test suite in `tests/` is split across fifteen test executables (16 `.cpp` files):
+The test suite in `tests/` is split across sixteen test executables (17 `.cpp` files):
+- **`extension_tests` (`test_extension_framework.cpp` / `extension_framework_test`)**: Non-Destructive Text Asset & Savegame Extension Framework (Stories 14.1–14.3):
+  - `@OVERRIDE`, `@INHERIT`, positional patching (`@append`, `@insert=`, `@before=`, `@after=`, `@replace=`, `@remove=`), `@checkbox` shorthand, CSV table row patching, and inline/preceding `@id=`/`@action=`/`@dialog=` metadata
+  - Multi-layer overlay precedence (`extensions/` $\to$ companion `*.EXT` $\to$ `--ext=<dir>`) across `GameData::load` (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`, `WOODCUT.TXT`)
+  - Symbolic `actionIdFromName`/`actionIdName`, `GameMenu` `baseOrdinal` stability + `@dialog=`/`@action=`/`@id=` + post-`@PEDIA` layout, `Dialog` `@advisor=`/`@portrait=`/`@id=` lookup, and unmodified vanilla `assets/` regression checks
+  - Shipped `extensions/MENU.TXT.EXT` & `extensions/GAME.TXT.EXT` (`GAME -> Viceroy Options` / `@VICEROYOPTIONS`, `@VICEROY_PATHS`, `@VICEROY_SAVE_LABELS`, `@VICEROY_NEWSAVE`, `@VICEROY_OVERWRITESAVE`, `@VICEROY_DELETESAVE`), `ClientConfig` round-trip (including `saves_path` and `autosave_slots`), `OptionRegistry` global vs. campaign sync, `"VCRYEXT\0"` `.SAV` trailer parity, and separated user-directory `.VSV` save enumeration, creation, overwrite confirmation, deletion, and rotating autosaves
 - **`epic12_tests` (`test_epic12.cpp` / `epic12_test`)**: End-to-End Playthrough Parity, Persistence, Settings & Polish (Epic 12):
   - Full-lifecycle simulation checks, Hall of Fame (`HALLFAME.DAT`) round-trips & validation, declaration/victory screens, settings persistence, and customizer parity
 - **`map_generator_tests` (`test_map_generator.cpp` / `map_generator_test`)**: Modular Procedural Map Generation (`game/mapgen/`):

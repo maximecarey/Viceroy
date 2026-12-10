@@ -185,7 +185,7 @@ void KingAudienceScreen::render(SDL_Renderer* renderer) {
     if (!_assetManager) return;
 
     int screenW = 0, screenH = 0;
-    SDL_GetRendererOutputSize(renderer, &screenW, &screenH);
+    getScreenSize(renderer, screenW, screenH);
 
     _compositor.render(renderer, *_assetManager, screenW, screenH);
 

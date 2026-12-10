@@ -1,5 +1,7 @@
 #include "AnimationCompositor.h"
 #include "AssetManager.h"
+#include "PaletteConstants.h"
+#include "rendering/EntityRenderer.h"
 #include <algorithm>
 
 namespace Viceroy {
@@ -159,9 +161,12 @@ void AnimationCompositor::render(SDL_Renderer* renderer, AssetManager& assetMana
     float scaleX = static_cast<float>(viewportRect.w) / static_cast<float>(kNativeWidth);
     float scaleY = static_cast<float>(viewportRect.h) / static_cast<float>(kNativeHeight);
     
-    // 1. Clear letterbox background to black
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderClear(renderer);
+    // 1. Fill only the active viewport with palette black (preserves underlying screen if windowed)
+    const SDL_Rect fullRect{0, 0, screenWidth, screenHeight};
+    const SDL_Color black = EntityRenderer::getPaletteColor(
+        assetManager.getDefaultPalette().get(), PaletteIndex::Black);
+    SDL_SetRenderDrawColor(renderer, black.r, black.g, black.b, 255);
+    SDL_RenderFillRect(renderer, &fullRect);
     
     // 2. Render background picture (.PIK) if assigned
     if (!_backgroundPikPath.empty()) {

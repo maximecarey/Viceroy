@@ -73,6 +73,7 @@ public:
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
+    bool isResponsiveFullWindow() const override { return true; }
     
     /**
      * Get the current game state.
@@ -100,6 +101,12 @@ public:
     bool isProcessingAITurn() const { return _aiPlayback.active; }
     void endTurn();
     void executeDragMove(int targetX, int targetY);
+
+    using CustomMenuActionHandler = std::function<void(const std::string& itemId)>;
+    void registerCustomMenuAction(const std::string& actionName, CustomMenuActionHandler handler);
+    void unregisterCustomMenuAction(const std::string& actionName);
+    const GameMenu& getMenu() const { return _menu; }
+    GameMenu& getMenu() { return _menu; }
 
 private:
     void openGameOptionsDialog();
@@ -129,8 +136,9 @@ private:
     void focusAdviserUnitOrEurope(int unitIdx);
     bool isPersistentOptionsDialog(const Dialog& dialog) const;
     void loadPersistentDialogState(Dialog& dialog);
-    void savePersistentDialogState(const Dialog& dialog);
+    void savePersistentDialogState(Dialog& dialog);
     void closeActiveDialog();
+    void getEffectiveMoveDurations(float& outTranslationSec, float& outPauseSec) const;
     void registerDialogCallbacks();
     void unregisterDialogCallbacks();
     void onGameOptionsDialogActivated(Dialog& dialog, int optionIndex);
@@ -142,6 +150,10 @@ private:
     void onPickIndianDialogActivated(Dialog& dialog, int optionIndex);
     void onSaveGameDialogActivated(Dialog& dialog, int optionIndex);
     void onLoadGameDialogActivated(Dialog& dialog, int optionIndex);
+    void onNewVsvSaveDialogActivated(Dialog& dialog, int optionIndex);
+    void onOverwriteSaveDialogActivated(Dialog& dialog, int optionIndex);
+    void onDeleteSaveDialogActivated(Dialog& dialog, int optionIndex);
+    void openDeleteSaveDialog(const SaveSlotInfo& slot, bool returnToSaveDialog);
     void onDeclareDialogActivated(Dialog& dialog, int optionIndex);
     void executeDeclarationOfIndependence(const std::string& leaderName);
     void onRetireDialogActivated(Dialog& dialog, int optionIndex);
@@ -168,6 +180,7 @@ private:
     void openCheatToolsMenu(ActionId id);
     void dispatch(const Action& action);
     void reduce(const Action& action);
+    void dispatchCustomMenuAction(const std::string& actionName, const std::string& itemId);
     void updateMenuItemState();
     void initCursors();
     void cleanupCursors();
@@ -210,6 +223,7 @@ private:
         int pendingTreasureColonyIndex = -1;
         bool pendingBombardment = false;
         CombatResult pendingBombardResult;
+        std::optional<WoodcutEvent> pendingWoodcut;
 
         bool isActive() const { return phase != Phase::None; }
 
@@ -303,6 +317,7 @@ private:
 
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
+    std::unordered_map<std::string, CustomMenuActionHandler> _customMenuActions;
     std::unique_ptr<Dialog> _activeDialog;
     std::function<void()> _activeDialogOnDismiss;
     std::unique_ptr<Dialog> _pendingDialog;
@@ -315,6 +330,10 @@ private:
     MapViewportWidget _mapViewport;
     SidePanelWidget _sidePanel;
     std::vector<SaveSlotInfo> _saveSlots;
+    SaveSlotInfo _pendingDeleteSlot;
+    bool _deleteReturnToSaveDialog = false;
+    std::string _pendingOverwriteSavePath;
+    std::string _pendingOverwriteSaveStem;
     std::unique_ptr<GameState> _pendingLoadedGameState;
 
     SDL_Cursor* _dragMoveCursor = nullptr;

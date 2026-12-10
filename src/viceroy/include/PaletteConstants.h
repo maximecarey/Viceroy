@@ -70,7 +70,7 @@ constexpr uint8_t NationFrance = 9;       // Blue
 constexpr uint8_t NationSpain = 14;       // Yellow
 constexpr uint8_t NationNetherlands = 13; // Orange
 
-// European Nation Dark Tone Palette Indices (Fortified Unit Order Glyphs)
+// European Nation Dark Tone Palette Indices (Sentry & Fortified Unit Order Glyphs)
 constexpr uint8_t NationFranceDark = 1;      // Dark Blue (VGA Index 1: RGB 0, 0, 168)
 constexpr uint8_t NationEnglandDark = 4;     // Dark Red (VGA Index 4: RGB 168, 0, 0)
 constexpr uint8_t NationNetherlandsDark = 5; // Dark Orange / Brown (VGA Index 5: RGB 168, 72, 0)

@@ -164,23 +164,61 @@ void GameMenu::initialize(const Colonize::TextFile& menuText) {
         section.label = section.formattedLabel.getPlainText();
         section.hotkeys = extractHotkeys(section.formattedLabel);
 
-        size_t optionOrdinal = 0;
+        size_t fallbackOrdinal = 0;
         for (const auto& option : entry.options) {
-            if (option.indentLevel != 1) {
+            if (option.indentLevel > 1) {
                 continue;
             }
 
             MenuItem item;
+            item.id = option.id;
             item.formattedLabel = sanitizeFormattedText(option.text);
             item.label = item.formattedLabel.getPlainText();
             item.hotkeys = extractHotkeys(item.formattedLabel);
-            item.action = actionForEntry(entry.name, optionOrdinal++);
-            item.enabled = item.action != ActionId::None;
+
+            const size_t effectiveOrdinal = option.baseOrdinal.value_or(fallbackOrdinal);
+            if (!option.baseOrdinal.has_value()) {
+                ++fallbackOrdinal;
+            }
+
+            if (!option.dialog.empty()) {
+                item.dialogName = option.dialog;
+                item.enabled = true;
+            }
+            if (!option.action.empty()) {
+                if (auto resolved = actionIdFromName(option.action)) {
+                    item.action = *resolved;
+                    item.enabled = (item.action != ActionId::None);
+                } else {
+                    item.customAction = option.action;
+                    item.enabled = true;
+                }
+            } else if (option.dialog.empty()) {
+                item.action = actionForEntry(entry.name, effectiveOrdinal);
+                item.enabled = item.action != ActionId::None;
+            }
+
             section.items.push_back(std::move(item));
         }
 
         _sections.push_back(std::move(section));
     }
+}
+
+bool GameMenu::setItemEnabled(std::string_view itemId, bool enabled) {
+    if (itemId.empty()) {
+        return false;
+    }
+    bool updated = false;
+    for (auto& section : _sections) {
+        for (auto& item : section.items) {
+            if (item.id == itemId) {
+                item.enabled = enabled;
+                updated = true;
+            }
+        }
+    }
+    return updated;
 }
 
 void GameMenu::close() {
@@ -194,13 +232,18 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts() const {
     std::vector<SectionLayout> layouts;
     layouts.reserve(_sections.size());
 
+    int screenW = 0;
+    int screenH = 0;
+    _screen.getScreenSize(nullptr, screenW, screenH);
     const float scaleX = _screen.getScaleX();
     const float scaleY = _screen.getScaleY();
 
     const int textY = static_cast<int>(kBarTextY * scaleY);
     const int leftIndent = static_cast<int>(kLeftIndent * scaleX);
     const int sectionGap = static_cast<int>(kSectionGap * scaleX);
-    const int pediaX = static_cast<int>(kPediaX * scaleX);
+    const int sidePanelW = static_cast<int>(std::lround(80.0f * scaleX));
+    const int sidePanelX = std::max(0, screenW - sidePanelW);
+    const int pediaOffsetInPanel = kPediaX - 240;
     const int lineHeight = static_cast<int>(_screen.getLineHeight(kMenuFont) * scaleY);
     const int barBottom = textY + lineHeight;
     const int lineThickness = std::max(1, static_cast<int>(std::lround(scaleY)));
@@ -218,7 +261,12 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts() const {
         const int labelWidth = static_cast<int>(_screen.measureText(section.label, kMenuFont) * scaleX);
 
         SectionLayout layout;
-        layout.labelX = (section.name == "PEDIA") ? pediaX : currentX;
+        if (section.name == "PEDIA") {
+            const int anchoredX = sidePanelX + static_cast<int>(std::lround(pediaOffsetInPanel * scaleX));
+            layout.labelX = std::min(std::max(currentX, anchoredX), std::max(currentX, screenW - labelWidth));
+        } else {
+            layout.labelX = currentX;
+        }
         layout.labelY = textY;
         layout.rect = {
             layout.labelX,
@@ -235,10 +283,16 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts() const {
 
             const int itemWidth = maxItemWidth + entryPadX * 2;
             const int dropdownInnerWidth = itemWidth + contentPadX * 2;
+            const int dropdownWidth = dropdownInnerWidth + 2;
+            int dropdownX = layout.labelX;
+            if (screenW > 0 && dropdownX + dropdownWidth > screenW) {
+                dropdownX = std::max(0, screenW - dropdownWidth);
+            }
+
             int itemY = dropdownY + 1 + contentPadY + outerPadY;
             for (size_t itemIndex = 0; itemIndex < section.items.size(); ++itemIndex) {
                 layout.itemRects.push_back(SDL_Rect{
-                    layout.labelX + 1 + contentPadX,
+                    dropdownX + 1 + contentPadX,
                     itemY,
                     itemWidth,
                     lineHeight + entryPadY * 2
@@ -247,14 +301,16 @@ std::vector<GameMenu::SectionLayout> GameMenu::calculateLayouts() const {
             }
 
             layout.dropdownRect = {
-                layout.labelX,
+                dropdownX,
                 dropdownY,
-                dropdownInnerWidth + 2,
+                dropdownWidth,
                 static_cast<int>(section.items.size()) * (lineHeight + entryPadY * 2) + 2 + contentPadY * 2 + outerPadY * 2
             };
         }
 
-        currentX = layout.labelX + labelWidth + sectionGap;
+        if (section.name != "PEDIA") {
+            currentX = layout.labelX + labelWidth + sectionGap;
+        }
         layouts.push_back(layout);
     }
 
@@ -405,7 +461,30 @@ int GameMenu::findItemAtPoint(int x, int y) const {
     return -1;
 }
 
-std::optional<ActionId> GameMenu::handleHotkey(char key) {
+namespace {
+
+void populateResultFromItem(MenuEventResult& result, const MenuItem& item) {
+    result.itemId = item.id;
+    if (!item.enabled) {
+        return;
+    }
+    if (item.action != ActionId::None) {
+        result.action = item.action;
+    }
+    result.customAction = item.customAction;
+    result.dialogName = item.dialogName;
+}
+
+bool itemHasTrigger(const MenuEventResult& result) {
+    return result.action.has_value() ||
+           !result.customAction.empty() ||
+           !result.dialogName.empty();
+}
+
+} // namespace
+
+MenuEventResult GameMenu::handleHotkey(char key) {
+    MenuEventResult result;
     const char lowerKey = static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
 
     if (_openSectionIndex >= 0) {
@@ -413,7 +492,9 @@ std::optional<ActionId> GameMenu::handleHotkey(char key) {
             const auto& item = _sections[_openSectionIndex].items[i];
             if (std::find(item.hotkeys.begin(), item.hotkeys.end(), lowerKey) != item.hotkeys.end()) {
                 _selectedItemIndex = static_cast<int>(i);
-                return item.enabled ? std::optional<ActionId>(item.action) : std::nullopt;
+                result.consumed = true;
+                populateResultFromItem(result, item);
+                return result;
             }
         }
     }
@@ -421,11 +502,12 @@ std::optional<ActionId> GameMenu::handleHotkey(char key) {
     for (size_t i = 0; i < _sections.size(); ++i) {
         if (std::find(_sections[i].hotkeys.begin(), _sections[i].hotkeys.end(), lowerKey) != _sections[i].hotkeys.end()) {
             openSection(static_cast<int>(i));
-            return std::nullopt;
+            result.consumed = true;
+            return result;
         }
     }
 
-    return std::nullopt;
+    return result;
 }
 
 MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
@@ -466,9 +548,7 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
         if (_openSectionIndex >= 0 && itemIndex >= 0 && itemIndex == _pressedItemIndex) {
             const auto& item = _sections[_openSectionIndex].items[itemIndex];
             result.consumed = true;
-            if (item.enabled) {
-                result.action = item.action;
-            }
+            populateResultFromItem(result, item);
             close();
             return result;
         }
@@ -507,10 +587,10 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
         if (!isOpen() && !hasAlt) {
             return result;
         }
-        auto action = handleHotkey(static_cast<char>(key));
-        result.consumed = action.has_value() || isOpen();
-        result.action = action;
-        if (action.has_value()) {
+        auto hotkeyResult = handleHotkey(static_cast<char>(key));
+        result = std::move(hotkeyResult);
+        result.consumed = result.consumed || isOpen();
+        if (itemHasTrigger(result)) {
             close();
         }
         return result;
@@ -546,7 +626,7 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
             if (_selectedItemIndex >= 0) {
                 const auto& item = _sections[_openSectionIndex].items[_selectedItemIndex];
                 if (item.enabled) {
-                    result.action = item.action;
+                    populateResultFromItem(result, item);
                     close();
                 }
             }

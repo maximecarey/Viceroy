@@ -1,4 +1,5 @@
 #include "SoundManager.h"
+#include "game/ClientConfig.h"
 #include "game/GameState.h"
 #include <iostream>
 #include <filesystem>
@@ -104,12 +105,17 @@ bool SoundManager::initialize(const std::string& assetsPath) {
     }
 
     // 5. Check for optional SoundFont override (VICEROY_SOUNDFONT env or assets/soundfont.sf2)
+    _defaultSoundFontPath.clear();
+    std::error_code ec;
     const char* envSf2 = std::getenv("VICEROY_SOUNDFONT");
-    if (envSf2 && std::filesystem::exists(envSf2)) {
+    if (envSf2 && std::filesystem::is_regular_file(envSf2, ec) && !ec) {
+        _defaultSoundFontPath = envSf2;
         setSoundFont(envSf2);
     } else {
+        ec.clear();
         std::string assetSf2 = assetsPath + "/soundfont.sf2";
-        if (std::filesystem::exists(assetSf2)) {
+        if (std::filesystem::is_regular_file(assetSf2, ec) && !ec) {
+            _defaultSoundFontPath = assetSf2;
             setSoundFont(assetSf2);
         }
     }
@@ -492,6 +498,19 @@ void SoundManager::syncFromGameState(const GameState& state) {
     setSoundEffectsEnabled(state.isSoundEffectsEnabled());
 }
 
+void SoundManager::syncFromClientConfig(const ClientConfig& config) {
+    setMasterVolume(static_cast<float>(config.getMasterVolumePercent()) / 100.0f);
+    setMusicVolume(static_cast<float>(config.getMusicVolumePercent()) / 100.0f);
+    setSfxVolume(static_cast<float>(config.getSfxVolumePercent()) / 100.0f);
+    const std::string targetPath =
+        (config.isUseCustomSoundFontEnabled() && !config.getSoundFontPath().empty())
+            ? config.getSoundFontPath()
+            : _defaultSoundFontPath;
+    if (targetPath != _soundFontPath) {
+        setSoundFont(targetPath);
+    }
+}
+
 void SoundManager::playEventMusic(Colonize::MusicId id) {
     if (!_eventMusicEnabled || id == Colonize::MusicId::None) {
         return;
@@ -548,13 +567,28 @@ void SoundManager::updateMusicScheduler(MusicContext context) {
 }
 
 bool SoundManager::setSoundFont(const std::string& path) {
-    if (path.empty() || !std::filesystem::exists(path)) {
+    if (path.empty()) {
+        _soundFontPath.clear();
+        Mix_SetSoundFonts("");
+        if (_musicPlaying && _currentMusicId != Colonize::MusicId::None) {
+            playMusic(_currentMusicId, _musicLoop);
+        }
+        return true;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        return false;
+    }
+    const int res = Mix_SetSoundFonts(path.c_str());
+    if (res == 0) {
         return false;
     }
     _soundFontPath = path;
-    int res = Mix_SetSoundFonts(path.c_str());
     std::cout << "[SoundManager] Configured custom SoundFont: " << path << std::endl;
-    return res != 0;
+    if (_musicPlaying && _currentMusicId != Colonize::MusicId::None) {
+        playMusic(_currentMusicId, _musicLoop);
+    }
+    return true;
 }
 
 } // namespace Viceroy

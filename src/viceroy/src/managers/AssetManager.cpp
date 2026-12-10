@@ -270,4 +270,27 @@ void AssetManager::refreshCycledMapSprites() {
     }
 }
 
+void AssetManager::setTextureScaleMode(bool linear) {
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+    const SDL_ScaleMode mode = linear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;
+    for (auto& [_, pic] : _pictures) {
+        if (pic && pic->texture) {
+            SDL_SetTextureScaleMode(pic->texture, mode);
+        }
+    }
+    for (auto& [_, sheet] : _spriteSheets) {
+        if (!sheet) {
+            continue;
+        }
+        for (auto& spr : sheet->sprites) {
+            if (spr.texture) {
+                SDL_SetTextureScaleMode(spr.texture, mode);
+            }
+        }
+    }
+#else
+    (void)linear;
+#endif
+}
+
 } // namespace Viceroy

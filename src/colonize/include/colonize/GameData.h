@@ -289,6 +289,20 @@ struct Scenario {
 // ============================================================================
 
 /**
+ * Options controlling layered *.EXT overlay discovery during GameData::load().
+ * Precedence (lowest -> highest):
+ *   1. Mandatory base *.TXT files in assetsPath
+ *   2. builtinOverlayDirs/<FILE>.EXT (in listed order)
+ *   3. <assetsPath>/<FILE>.EXT (when loadCompanionExt == true)
+ *   4. userOverlayDirs/<FILE>.EXT (in listed order)
+ */
+struct ExtensionLoadOptions {
+    std::vector<std::string> builtinOverlayDirs;
+    bool loadCompanionExt = true;
+    std::vector<std::string> userOverlayDirs;
+};
+
+/**
  * Manages all game data loaded from text files.
  * This class loads and provides access to all the structured game data
  * defined in NAMES.TXT, GAME.TXT, PEDIA.TXT, etc.
@@ -298,20 +312,41 @@ public:
     GameData() = default;
     
     /**
-     * Load all game data from the assets directory.
+     * Load all game data from the assets directory (with companion *.EXT overlays).
      * @param assetsPath Path to the assets directory.
      * @return True if loading succeeded.
      */
     bool load(const std::string& assetsPath);
+
+    /**
+     * Load all game data with explicit layered overlay directories.
+     */
+    bool load(const std::string& assetsPath, const ExtensionLoadOptions& options);
     
     /**
-     * Load specific data files.
+     * Load specific data files (automatically merging companion .EXT unless disabled).
      */
-    bool loadNames(const std::string& path);
-    bool loadGameText(const std::string& path);
-    bool loadPedia(const std::string& path);
-    bool loadLabels(const std::string& path);
-    bool loadMenu(const std::string& path);
+    bool loadNames(const std::string& path,
+                   const std::vector<std::string>& overlayPaths = {},
+                   bool loadCompanionExt = true);
+    bool loadGameText(const std::string& path,
+                      const std::vector<std::string>& overlayPaths = {},
+                      bool loadCompanionExt = true);
+    bool loadPedia(const std::string& path,
+                   const std::vector<std::string>& overlayPaths = {},
+                   bool loadCompanionExt = true);
+    bool loadLabels(const std::string& path,
+                    const std::vector<std::string>& overlayPaths = {},
+                    bool loadCompanionExt = true);
+    bool loadMenu(const std::string& path,
+                  const std::vector<std::string>& overlayPaths = {},
+                  bool loadCompanionExt = true);
+    bool loadColonyText(const std::string& path,
+                        const std::vector<std::string>& overlayPaths = {},
+                        bool loadCompanionExt = true);
+    bool loadWoodcutText(const std::string& path,
+                         const std::vector<std::string>& overlayPaths = {},
+                         bool loadCompanionExt = true);
     
     // Terrain data
     const std::vector<TerrainType>& getUnforestedTerrain() const { return unforestedTerrain_; }
@@ -360,7 +395,9 @@ public:
     const std::vector<TribeType>& getTribes() const { return tribes_; }
     const TribeType* getTribeByIndex(int index) const;
     const std::vector<CivLevel>& getCivLevels() const { return civLevels_; }
-    bool loadTribeDispersal(const std::string& path);
+    bool loadTribeDispersal(const std::string& path,
+                            const std::vector<std::string>& overlayPaths = {},
+                            bool loadCompanionExt = true);
     const std::vector<std::pair<int, int>>& getTribeDispersal(int tribeIndex) const;
     
     // Founding Father data
@@ -391,6 +428,7 @@ public:
     const TextFile& getMenu() const { return menu_; }
     const TextFile& getPedia() const { return pedia_; }
     const TextFile& getColonyText() const { return colonyText_; }
+    const TextFile& getWoodcutText() const { return woodcutText_; }
 
     const TextEntry* getGameEntry(const std::string& name) const;
     const TextEntry* getLabelEntry(const std::string& name) const;
@@ -464,9 +502,8 @@ private:
     TextFile menu_;
     TextFile pedia_;
     TextFile colonyText_;
+    TextFile woodcutText_;
     std::map<Nation, std::vector<std::string>> colonyNamesByNation_;
-
-    bool loadColonyText(const std::string& path);
     
     // Parsing helpers
     void parseTerrainEntry(const TextEntry& entry, std::vector<TerrainType>& terrains, bool forested);

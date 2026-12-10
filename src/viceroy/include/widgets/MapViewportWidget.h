@@ -46,11 +46,13 @@ public:
 
     void initialize();
     void handleMouseMotion(int screenX, int screenY);
+    void handleMouseLeave();
     void handleMouseWheel(int wheelDelta);
     void handleMouseClick(int screenX, int screenY);
     void handleRightClick(int screenX, int screenY);
     void nudgeScroll(int nativePixelsX, int nativePixelsY);
     void updateAutoScroll(float deltaTime);
+    void updateZoom(float deltaTime);
 
     void render(SDL_Renderer* renderer = nullptr);
     [[deprecated("Use render(SDL_Renderer*) instead")]]
@@ -73,14 +75,14 @@ public:
         const int mapH = _gameState ? static_cast<int>(_gameState->getMapHeight()) : Colonize::MAP_HEIGHT;
         _camera.setSelectedTile(tileX, tileY, mapW, mapH);
     }
-    SDL_Rect getViewportRect(int screenWidth, int screenHeight) const {
-        return _camera.getViewportRect(screenWidth, screenHeight);
-    }
+    SDL_Rect getViewportRect(int screenWidth, int screenHeight) const;
     float getScrollTileX() const { return _camera.getScrollTileX(); }
     float getScrollTileY() const { return _camera.getScrollTileY(); }
     float getVisibleTilesW() const;
     float getVisibleTilesH() const;
     int getNativeTileSize() const;
+    float getEffectiveZoom() const;
+    float getNativeTileSizeFloat() const;
     void clearTextureCaches();
 
     void resetSelectionBlink() { _camera.resetSelectionBlink(); }
@@ -141,6 +143,7 @@ private:
     const GameState& gameState() const;
     void clampScroll();
     void syncViewportState();
+    void syncCameraViewportMetrics(SDL_Renderer* renderer = nullptr) const;
     bool ensureMapRenderAssetsLoaded(AssetManager& assetManager);
     int getBaseTerrainType(uint8_t terrainByte, int tileY = -1) const;
     int getAssignedLandTileIndex(uint8_t terrainByte, int tileY = -1) const;
@@ -213,6 +216,12 @@ private:
     float _animatingUnitTileY = 0.0f;
     Colonize::UnitData _animatingUnitSnapshot{};
     bool _hasAnimatingSnapshot = false;
+
+    mutable float _currentZoom = 0.0f;
+    mutable float _targetZoom = 0.0f;
+    mutable int _lastSyncedDiscreteZoom = -1;
+    int _zoomAnchorX = -1;
+    int _zoomAnchorY = -1;
 };
 
 } // namespace Viceroy

@@ -589,7 +589,7 @@ void ClassicUnitTactics::assignUnitOrders(
             u.order = kOrderAI5;
             int tx = -1, ty = -1, score = 0;
             if (siteEvaluator_->findBestColonySite(ctx, nation, u.x, u.y, 10, personality, tx, ty, score)) {
-                u.setGotoTarget(static_cast<uint8_t>(tx), static_cast<uint8_t>(ty));
+                u.setGotoTarget(static_cast<uint16_t>(tx), static_cast<uint16_t>(ty));
             }
             continue;
         }
@@ -612,7 +612,7 @@ void ClassicUnitTactics::assignUnitOrders(
                     g.type == AIGoalType::AttackUnit) {
                     g.assignedUnitIdx = i;
                     u.order = g.desiredAIOrder;
-                    u.setGotoTarget(static_cast<uint8_t>(g.targetX), static_cast<uint8_t>(g.targetY));
+                    u.setGotoTarget(static_cast<uint16_t>(g.targetX), static_cast<uint16_t>(g.targetY));
                     assignedGoal = true;
                     break;
                 }
@@ -681,7 +681,7 @@ bool ClassicUnitTactics::stepSingleUnit(
         if (gx == 0 && gy == 0) {
             int score = 0;
             if (siteEvaluator_->findBestColonySite(ctx, nation, ux, uy, 12, personality, gx, gy, score)) {
-                u->setGotoTarget(static_cast<uint8_t>(gx), static_cast<uint8_t>(gy));
+                u->setGotoTarget(static_cast<uint16_t>(gx), static_cast<uint16_t>(gy));
             }
         }
         if (gx > 0 || gy > 0) {

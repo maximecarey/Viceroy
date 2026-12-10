@@ -57,6 +57,27 @@ struct Placeholder {
 };
 
 /**
+ * Merge strategy for an entry in an overlay (*.EXT) file.
+ */
+enum class EntryMergeMode {
+    Default,   // Normal base entry, or new/replace entry in overlay
+    Override,  // @OVERRIDE: replace matching base entry in place (or add if absent)
+    Inherit    // @INHERIT: preserve matching base entry and apply additions/patches
+};
+
+/**
+ * Ordered mutation operation recorded within an @INHERIT overlay entry.
+ */
+enum class PatchOperation {
+    Append,
+    InsertAt,
+    InsertBefore,
+    InsertAfter,
+    Replace,
+    Remove
+};
+
+/**
  * UI properties that can be set for a dialog/entry.
  */
 struct UIProperties {
@@ -68,14 +89,49 @@ struct UIProperties {
     bool smallFont = false;
     bool checkbox = false;
     bool hasOptions = false;
+
+    std::optional<std::string> advisor;    // @advisor=naval|military|economic|exploration|religious|colony|none
+    std::optional<std::string> portrait;   // @portrait=MSS5.SS | @portrait=none
+    std::optional<bool> smallFontOverride; // Explicit @smallfont or @smallfont=true|false
+    std::optional<bool> checkboxOverride;  // Explicit @checkbox or @checkbox=true|false
+};
+
+enum class OptionControlType {
+    Default,
+    Checkbox,
+    Dropdown,
+    Input
 };
 
 struct TextOption {
     FormattedText text;
     std::string rawText;
     int indentLevel = 0;
+    std::string id;                       // @id=...
+    std::string action;                   // @action=...
+    std::string dialog;                   // @dialog=...
+    OptionControlType controlType = OptionControlType::Default; // @type=default|checkbox|dropdown
+    std::vector<std::string> choices;     // @choices=A|B|C (for dropdown options)
+    std::optional<size_t> baseOrdinal;    // Preserves classic positional index across @INHERIT
 
     std::string getPlainText() const { return text.getPlainText(); }
+};
+
+struct EntryPatchOp {
+    enum class TargetKind { Auto, Line, Option, TableRow };
+    PatchOperation op = PatchOperation::Append;
+    TargetKind kind = TargetKind::Auto;
+    std::string target;            // 0-based index, @id, normalized plain text, or CSV col-0 key
+    int groupId = 0;               // Consecutive items under one @before/@after/@insert share groupId
+    std::optional<FormattedText> line;
+    std::optional<TextOption> option;
+    std::optional<std::vector<std::string>> tableRow;
+    std::string rawLine;           // Original line text (for checkbox shorthand promotion)
+    std::string pendingId;         // Preceding @id= if line is promoted to option
+    std::string pendingAction;     // Preceding @action=
+    std::string pendingDialog;     // Preceding @dialog=
+    std::optional<OptionControlType> pendingControlType;
+    std::vector<std::string> pendingChoices;
 };
 
 /**
@@ -92,6 +148,11 @@ struct TextEntry {
     // For table-style entries (CSV data)
     bool isTable = false;
     std::vector<std::vector<std::string>> tableRows;
+
+    // Extension overlay metadata
+    EntryMergeMode mergeMode = EntryMergeMode::Default;
+    std::vector<EntryPatchOp> patchOps;
+    bool hasExplicitLines = false;
     
     // Get all placeholders used in this entry
     std::vector<Placeholder> getPlaceholders() const;
@@ -120,8 +181,14 @@ public:
     // Check if an entry exists
     bool hasEntry(const std::string& name) const;
     
-    // Add an entry
+    // Add an entry (replaces in place if name already exists)
     void addEntry(TextEntry entry);
+
+    // Merge a single overlay entry (handling @OVERRIDE, @INHERIT, or new entries)
+    void mergeEntry(TextEntry overlayEntry);
+
+    // Merge all entries from a parsed overlay file into this TextFile
+    void mergeFrom(const TextFile& overlay);
     
     // Get entries by prefix (e.g., "FATHER" returns FATHER0, FATHER1, etc.)
     std::vector<const TextEntry*> getEntriesByPrefix(const std::string& prefix) const;
@@ -152,6 +219,23 @@ public:
      * @return The parsed TextFile structure, or empty on error.
      */
     TextFile parseFile(const std::string& path) const;
+
+    /**
+     * Return the companion .EXT overlay path for a base text file path (<basePath>.EXT).
+     */
+    static std::string companionExtPath(const std::string& basePath);
+
+    /**
+     * Parse a base text file and merge existing overlay files in order.
+     * Returns empty TextFile if basePath cannot be opened or is empty.
+     */
+    TextFile parseFileWithOverlays(const std::string& basePath,
+                                   const std::vector<std::string>& overlayPaths) const;
+
+    /**
+     * Parse a base text file and merge its companion <basePath>.EXT file if present.
+     */
+    TextFile parseFileWithCompanionExt(const std::string& basePath) const;
     
     /**
      * Parse a single line of formatted text.
@@ -192,9 +276,37 @@ private:
         bool sawEmptyLine = false;  // Track if we've seen an empty line after content
         bool inEmphasis = false;    // Carry {} emphasis across continuation lines
         bool terminated = false;
+
+        // Pending option metadata (preceding @id=, @action=, @dialog=, @type=, @choices=)
+        std::string pendingOptionId;
+        std::string pendingOptionAction;
+        std::string pendingOptionDialog;
+        std::optional<OptionControlType> pendingOptionControlType;
+        std::vector<std::string> pendingOptionChoices;
+        std::optional<TextEntry> activeEntry;
+
+        // Active @INHERIT patch cursor state
+        PatchOperation pendingPatchOp = PatchOperation::Append;
+        std::string pendingPatchTarget;
+        int patchGroupId = 0;
+
+        void resetEntryState() {
+            inOptions = false;
+            sawEmptyLine = false;
+            inEmphasis = false;
+            pendingOptionId.clear();
+            pendingOptionAction.clear();
+            pendingOptionDialog.clear();
+            pendingOptionControlType.reset();
+            pendingOptionChoices.clear();
+            pendingPatchOp = PatchOperation::Append;
+            pendingPatchTarget.clear();
+            patchGroupId = 0;
+        }
     };
     
     static FormattedText parseFormattedLine(const std::string& line, bool& inEmphasis);
+    void flushActiveEntry(ParseState& state, TextFile& file) const;
     void parseLine(const std::string& line, ParseState& state, TextFile& file) const;
     void parseDirective(const std::string& directive, ParseState& state) const;
 };

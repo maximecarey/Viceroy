@@ -42,7 +42,7 @@ class MapViewportWidget;
  * - Season & Year header
  * - Gold & Tax header
  * - Contextual Information:
- *     Case 1: Active Unit Selected (icon, moves, location, unit type, profession/veteran, orders, terrain type/features/resources, carrier With: cargo/passengers, settlement info if on settlement, and other units on tile)
+ *     Case 1: Active Unit Selected (icon, moves, location, unit type, profession/veteran, orders, terrain type/features/resources, carrier With: commodity cargo, settlement info if on settlement, and vertical unit list (carried passengers + other units on tile))
  *     Case 2: No Unit Selected & Cell Selected (location, territory owner, terrain type, features, resources, settlements, unit listing)
  */
 class SidePanelWidget {
@@ -63,8 +63,8 @@ public:
     static constexpr int kGoldOffsetY = 51;
     static constexpr int kContextStartOffsetY = 61;
     static constexpr int kHeaderMaxTextWidth = kVirtualWidth - 5;
-    static constexpr int kActiveUnitTextOffsetX = 19;
-    static constexpr int kUnitListTextOffsetX = 21;
+    static constexpr int kActiveUnitTextOffsetX = 20;
+    static constexpr int kUnitListTextOffsetX = 20;
     static constexpr int kSettlementTextOffsetX = 24;
     static constexpr int kUnitListBottomMargin = 6;
     static constexpr int kSettlementClickTopOffsetY = 63;
@@ -151,6 +151,7 @@ public:
     static std::string formatUnitOrderString(uint8_t order, const Colonize::GameData* gameData);
     static std::string formatColonistProfession(const Colonize::UnitData& unit, const Colonize::GameData* gameData);
     static std::string getUnitDisplayName(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels = nullptr);
+    static std::string formatUnitListLabel(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels = nullptr);
     static std::string getNativeHabitationType(uint8_t nation, bool isCapital, const Colonize::GameData* gameData);
     static std::string getEndOfTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData);
     static uint8_t getEndOfTurnBlinkColorIndex(bool blinkVisible);
@@ -184,7 +185,8 @@ private:
                             const Colonize::Palette* palette, LabelManager* labelManager,
                             const Colonize::GameData* gameData, int tileX, int tileY,
                             const PanelLayout& layout, int& curLocalY,
-                            int excludeUnitIdx = -1, const std::unordered_set<int>* excludeSet = nullptr);
+                            int excludeUnitIdx = -1, const std::unordered_set<int>* excludeSet = nullptr,
+                            const std::vector<int>* prioritizeUnits = nullptr);
 
     void renderUnitCompositeIcon(SDL_Renderer* renderer, const CachedSpriteSheet& icons, const Colonize::Font* tinyFont,
                                  const Colonize::UnitData& unit, const PanelLayout& layout, int localX, int localY,

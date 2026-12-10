@@ -25,6 +25,8 @@ class TextFile;
 namespace Viceroy {
 
 class GameState;      // Forward declaration
+class ClientConfig;   // Forward declaration
+class OptionRegistry; // Forward declaration
 class ScreenManager;  // Forward declaration
 class AssetManager;   // Forward declaration
 struct CachedTexture;       // Forward declaration
@@ -49,6 +51,22 @@ enum class ScreenResult {
     PushScreen,     // Push a new screen (set via ScreenManager)
     ReplaceScreen,  // Replace current screen (set via ScreenManager)
     SetRootScreen   // Replace entire screen stack with a new root screen
+};
+
+/**
+ * Centralized display & scaling metrics shared across ScreenManager, Screen,
+ * widgets, and DialogRenderer.
+ */
+struct DisplayMetrics {
+    int outputWidth = 320;
+    int outputHeight = 200;
+    int windowWidth = 320;
+    int windowHeight = 200;
+    float uiScale = 1.0f;   // Uniform UI horizontal scale (X)
+    float uiScaleY = 1.0f;  // UI vertical scale (= uiScale * 1.2f in CRT 4:3 mode)
+    float fitScale = 1.0f;  // Fixed 320x200 horizontal scale (X)
+    float fitScaleY = 1.0f; // Fixed 320x200 vertical scale (= fitScale * 1.2f in CRT 4:3 mode)
+    SDL_Rect fixedViewport{0, 0, 320, 200};
 };
 
 /**
@@ -110,6 +128,18 @@ public:
      * Whether this screen is an overlay rendered on top of the underlying screen.
      */
     virtual bool isOverlay() const { return false; }
+
+    /**
+     * Whether this screen adapts responsively to the full window at uiScale
+     * rather than rendering into an aspect-locked centered 320x200 viewport.
+     */
+    virtual bool isResponsiveFullWindow() const { return false; }
+
+    /**
+     * Whether this screen can be presented as a floating windowed sub-screen
+     * sized from uiScale above the underlying GameScreen when configured.
+     */
+    virtual bool supportsWindowedSubScreen() const { return false; }
     
     /**
      * Set a picture as the screen background.
@@ -195,6 +225,13 @@ public:
      */
     const std::string& getAssetsPath() const { return _assetsPath; }
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
+
+    /**
+     * User directory for native .VSV save files (kept separate from assets/).
+     */
+    const std::string& getVsvSavesPath() const { return _vsvSavesPath; }
+    void setVsvSavesPath(const std::string& path) { _vsvSavesPath = path; }
+    std::string getEffectiveVsvSavesPath() const;
     
     /**
      * Get the asset manager.
@@ -214,6 +251,15 @@ public:
      */
     SoundManager* getSoundManager() const { return _soundManager; }
     void setSoundManager(SoundManager* manager) { _soundManager = manager; }
+
+    /**
+     * Get / Set the global client configuration and declarative option registry.
+     */
+    ClientConfig* getClientConfig() const { return _clientConfig; }
+    void setClientConfig(ClientConfig* config) { _clientConfig = config; }
+
+    OptionRegistry* getOptionRegistry() const { return _optionRegistry; }
+    void setOptionRegistry(OptionRegistry* registry) { _optionRegistry = registry; }
 
     /**
      * Convenience methods for playing audio through SoundManager.
@@ -511,17 +557,23 @@ protected:
         const std::unordered_map<std::string, std::string>& placeholders = {});
     
     ScreenManager* _screenManager = nullptr;
+    SDL_Window* _window = nullptr;
     SDL_Renderer* _renderer = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
     SoundManager* _soundManager = nullptr;
+    ClientConfig* _clientConfig = nullptr;
+    OptionRegistry* _optionRegistry = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<Colonize::Palette> _palette;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
+    std::string _vsvSavesPath;
+    DisplayMetrics _displayMetrics{};
+    std::function<void(const ClientConfig&)> _displayConfigCallback;
     
     // Background rendering
     BackgroundType _backgroundType = BackgroundType::None;
@@ -533,6 +585,7 @@ protected:
     // Modal dialog state
     Dialog* _lastModalDialog = nullptr;
     bool _modalMouseDownReceived = false;
+    bool _suppressNextTextInput = false;
 };
 
 /**
@@ -550,7 +603,9 @@ public:
     /**
      * Set shared resources that all screens will use.
      */
-    void setRenderer(SDL_Renderer* renderer) { _renderer = renderer; }
+    void setWindow(SDL_Window* window) { _window = window; refreshDisplayMetrics(); }
+    SDL_Window* getWindow() const { return _window; }
+    void setRenderer(SDL_Renderer* renderer) { _renderer = renderer; refreshDisplayMetrics(); }
     SDL_Renderer* getRenderer() const { return _renderer; }
     void setDialogManager(DialogManager* manager) { _dialogManager = manager; }
     void setDialogRenderer(DialogRenderer* renderer) { _dialogRenderer = renderer; }
@@ -563,8 +618,33 @@ public:
     void setAssetManager(AssetManager* manager) { _assetManager = manager; }
     void setSoundManager(SoundManager* manager) { _soundManager = manager; }
     SoundManager* getSoundManager() const { return _soundManager; }
+    void setClientConfig(ClientConfig* config) { _clientConfig = config; refreshDisplayMetrics(); }
+    ClientConfig* getClientConfig() const { return _clientConfig; }
+    void setOptionRegistry(OptionRegistry* registry) { _optionRegistry = registry; }
+    OptionRegistry* getOptionRegistry() const { return _optionRegistry; }
     void setGameData(std::shared_ptr<Colonize::GameData> gameData) { _gameData = std::move(gameData); }
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
+    void setVsvSavesPath(const std::string& path) { _vsvSavesPath = path; }
+    const std::string& getVsvSavesPath() const { return _vsvSavesPath; }
+
+    // Centralized display metrics & live reconfiguration
+    static DisplayMetrics computeDisplayMetrics(int outputW,
+                                                int outputH,
+                                                int windowW,
+                                                int windowH,
+                                                int configuredUiScale,
+                                                bool crtAspect = false);
+    const DisplayMetrics& getDisplayMetrics() const { return _displayMetrics; }
+    void refreshDisplayMetrics();
+    void applyDisplayConfig();
+    void setDisplayConfigCallback(std::function<void(const ClientConfig&)> callback) {
+        _displayConfigCallback = std::move(callback);
+    }
+    bool isScreenWindowed(const Screen& screen) const;
+    SDL_Rect getViewportForScreen(const Screen& screen) const;
+    float getScaleForScreen(const Screen& screen) const;
+    float getScaleXForScreen(const Screen& screen) const;
+    float getScaleYForScreen(const Screen& screen) const;
     
     /**
      * Push a new screen onto the stack.
@@ -636,17 +716,23 @@ private:
     std::vector<std::unique_ptr<Screen>> _screens;
     std::vector<TransitionAction> _pendingTransitions;
 
+    SDL_Window* _window = nullptr;
     SDL_Renderer* _renderer = nullptr;
     DialogManager* _dialogManager = nullptr;
     DialogRenderer* _dialogRenderer = nullptr;
     LabelManager* _labelManager = nullptr;
     AssetManager* _assetManager = nullptr;
     SoundManager* _soundManager = nullptr;
+    ClientConfig* _clientConfig = nullptr;
+    OptionRegistry* _optionRegistry = nullptr;
     std::shared_ptr<Colonize::GameData> _gameData;
     std::shared_ptr<FontManager> _fontManager;
     std::shared_ptr<Colonize::Palette> _palette;
     std::shared_ptr<TextCache> _textCache;
     std::string _assetsPath;
+    std::string _vsvSavesPath;
+    DisplayMetrics _displayMetrics{};
+    std::function<void(const ClientConfig&)> _displayConfigCallback;
 };
 
 } // namespace Viceroy

@@ -146,7 +146,7 @@ void ColonyAdviserScreen::onEnter() {
     // Garrison units stationed at this colony
     for (size_t uIdx = 0; uIdx < _gameState.getUnits().size(); ++uIdx) {
       const auto &u = _gameState.getUnits()[uIdx];
-      if (u.type == 0xFF || u.owner != nationIdx)
+      if (u.type == 0xFF || u.isInEuropeOrTransit() || u.owner != nationIdx)
         continue;
       if (u.x == col.x && u.y == col.y) {
         auto ut = static_cast<Colonize::UnitType>(u.type);

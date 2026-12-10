@@ -1406,6 +1406,8 @@ TEST(test_advisor_dialog_association_table) {
     // 4. Test dialog without advisor
     assert(Viceroy::getAdvisorTypeForDialog("TRAIN") == Viceroy::AdvisorType::None);
     assert(Viceroy::getAdvisorAssetForDialog("TRAIN").empty());
+    assert(Viceroy::getAdvisorTypeForDialog("TUTORIAL13") == Viceroy::AdvisorType::None);
+    assert(Viceroy::getAdvisorAssetForDialog("TUTORIAL13").empty());
 
     // 5. Test automatic portrait assignment through DialogManager
     Colonize::TextParser parser;

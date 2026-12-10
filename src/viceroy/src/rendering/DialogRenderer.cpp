@@ -29,11 +29,8 @@ colorFromPaletteIndex(const std::shared_ptr<Colonize::Palette> &palette,
 
 DialogRenderer::DialogRenderer(SDL_Renderer *renderer, int screenWidth,
                                int screenHeight)
-    : _renderer(renderer), _screenWidth(screenWidth),
-      _screenHeight(screenHeight) {
-  // Calculate initial scale factors
-  _scaleX = static_cast<float>(screenWidth) / ORIGINAL_WIDTH;
-  _scaleY = static_cast<float>(screenHeight) / ORIGINAL_HEIGHT;
+    : _renderer(renderer) {
+  setViewportSize(screenWidth, screenHeight, 0.0f);
 }
 
 DialogRenderer::~DialogRenderer() {
@@ -94,15 +91,44 @@ void DialogRenderer::setAssetManager(AssetManager *assetManager) {
 }
 
 void DialogRenderer::setScreenSize(int width, int height) {
+  setViewportSize(width, height, _uiScaleOverride, _uiScaleYOverride);
+}
+
+void DialogRenderer::setViewportSize(int width, int height, float uiScale) {
+  setViewportSize(width, height, uiScale, uiScale);
+}
+
+void DialogRenderer::setViewportSize(int width, int height, float scaleX, float scaleY) {
   if (width <= 0 || height <= 0) {
     return;
   }
+  const float clampedOverrideX = (scaleX > 0.0f) ? scaleX : 0.0f;
+  const float clampedOverrideY = (scaleY > 0.0f) ? scaleY : clampedOverrideX;
+  const float fitScale = std::max(
+      0.5f, std::min(static_cast<float>(width) / ORIGINAL_WIDTH,
+                     static_cast<float>(height) / ORIGINAL_HEIGHT));
+  const float resolvedScaleX = (clampedOverrideX > 0.0f)
+      ? std::clamp(clampedOverrideX, 1.0f, std::max(1.0f, static_cast<float>(width) / ORIGINAL_WIDTH))
+      : fitScale;
+  const float resolvedScaleY = (clampedOverrideY > 0.0f)
+      ? std::clamp(clampedOverrideY, 1.0f, std::max(1.0f, static_cast<float>(height) / ORIGINAL_HEIGHT))
+      : resolvedScaleX;
+
+  if (width == _screenWidth && height == _screenHeight &&
+      std::abs(_uiScaleOverride - clampedOverrideX) < 0.001f &&
+      std::abs(_uiScaleYOverride - clampedOverrideY) < 0.001f &&
+      std::abs(_scaleX - resolvedScaleX) < 0.001f &&
+      std::abs(_scaleY - resolvedScaleY) < 0.001f) {
+    return;
+  }
+
   _screenWidth = width;
   _screenHeight = height;
-  // Recalculate scale factors
-  _scaleX = static_cast<float>(width) / ORIGINAL_WIDTH;
-  _scaleY = static_cast<float>(height) / ORIGINAL_HEIGHT;
-  // Clear character cache since font sizes may change
+  _uiScaleOverride = clampedOverrideX;
+  _uiScaleYOverride = clampedOverrideY;
+  _scaleX = resolvedScaleX;
+  _scaleY = resolvedScaleY;
+  // Clear character cache since font scale may change
   clearCharCache();
 }
 
@@ -110,9 +136,16 @@ void DialogRenderer::updateScreenDimensions() const {
   if (_renderer) {
     int w = _screenWidth;
     int h = _screenHeight;
-    SDL_GetRendererOutputSize(_renderer, &w, &h);
+    SDL_Rect vp{0, 0, 0, 0};
+    SDL_RenderGetViewport(_renderer, &vp);
+    if (vp.w > 0 && vp.h > 0) {
+      w = vp.w;
+      h = vp.h;
+    } else {
+      SDL_GetRendererOutputSize(_renderer, &w, &h);
+    }
     if (w > 0 && h > 0 && (w != _screenWidth || h != _screenHeight)) {
-      const_cast<DialogRenderer *>(this)->setScreenSize(w, h);
+      const_cast<DialogRenderer *>(this)->setViewportSize(w, h, _uiScaleOverride, _uiScaleYOverride);
     }
   }
 }
@@ -166,13 +199,32 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
 
   SidebarMetrics sidebar = calculateSidebarMetrics(dialog);
 
+  const auto renderableOptions = getRenderableOptions(dialog);
   layout.contentOrigWidth = dialog.getWidth().value_or(DEFAULT_WIDTH);
   int maxOptionWidth = 0;
-  for (const auto &option : getRenderableOptions(dialog)) {
-    if (!option.isInputField && !option.text.empty()) {
+  for (const auto &option : renderableOptions) {
+    if (!option.text.empty() &&
+        (!option.isInputField ||
+         option.controlType == Colonize::OptionControlType::Input)) {
       int optW = calculateTextWidth(option.text, font);
       if (option.unitIcon.has_value()) {
         optW += 20;
+      } else if (option.controlType == Colonize::OptionControlType::Input) {
+        optW += MENU_TEXT_INDENT + 10 + 96;
+      } else if (option.isDropdown()) {
+        int maxChoiceW = calculateTextWidth("---", font);
+        for (const auto &choice : option.choices) {
+          maxChoiceW = std::max(maxChoiceW, calculateTextWidth(choice, font));
+        }
+        const int dropdownNativeW = std::clamp(maxChoiceW + 16, 52, 115);
+        optW += MENU_TEXT_INDENT + 10 + dropdownNativeW;
+      } else if (option.isCheckboxControl(dialog.isCheckbox())) {
+        optW += CHECKBOX_INDENT + CHECKBOX_SIZE + CHECKBOX_MARGIN;
+      } else {
+        optW += MENU_TEXT_INDENT;
+      }
+      if (!option.rightText.empty()) {
+        optW += calculateTextWidth(option.rightText, font) + 8;
       }
       maxOptionWidth = std::max(maxOptionWidth, optW);
     }
@@ -188,6 +240,79 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
       layout.contentOrigWidth + 2 * TEXT_PADDING + sidebar.iconColShift;
   int origHeight = calculateDialogHeight(dialog, layout.contentOrigWidth);
 
+  const int totalOptions = static_cast<int>(renderableOptions.size());
+  layout.firstVisibleOption = 0;
+  layout.visibleOptionCount = totalOptions;
+  layout.isOptionListScrollable = false;
+  layout.scrollIndicatorOrigHeight = 0;
+
+  if (totalOptions > 0 && _fontManager && _fontManager->isReady()) {
+    const int fontHeight = font.getMaxHeight();
+    const int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
+    std::vector<int> optOrigHeights;
+    optOrigHeights.reserve(renderableOptions.size());
+    int allOptsOrigH = 0;
+    int maxSingleOptOrigH = fontHeight;
+    for (size_t i = 0; i < renderableOptions.size(); ++i) {
+      const auto &opt = renderableOptions[i];
+      int h = fontHeight;
+      if (opt.unitIcon.has_value()) {
+        h = std::max(h, 16);
+      }
+      if (opt.isInputField) {
+        h += (INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA) +
+             INPUT_FIELD_PADDING;
+      }
+      optOrigHeights.push_back(h);
+      allOptsOrigH += h;
+      if (i > 0) {
+        allOptsOrigH += optSpacing;
+      }
+      maxSingleOptOrigH = std::max(maxSingleOptOrigH, h);
+    }
+
+    const int maxOrigHeight = std::max(
+        80,
+        static_cast<int>(static_cast<float>(_screenHeight) /
+                         std::max(0.5f, _scaleY)) - 8);
+    if (origHeight > maxOrigHeight) {
+      constexpr int SCROLL_ARROW_ORIG_H = 6;
+      const int nonOptOrigH = std::max(0, origHeight - allOptsOrigH);
+      const int availOptsOrigH =
+          std::max(maxSingleOptOrigH,
+                   maxOrigHeight - nonOptOrigH - 2 * SCROLL_ARROW_ORIG_H);
+      const int maxVisibleByUniform = std::clamp(
+          (availOptsOrigH + optSpacing) / std::max(1, maxSingleOptOrigH + optSpacing),
+          1, totalOptions);
+      if (maxVisibleByUniform < totalOptions) {
+        layout.isOptionListScrollable = true;
+        layout.visibleOptionCount = maxVisibleByUniform;
+        layout.scrollIndicatorOrigHeight = SCROLL_ARROW_ORIG_H;
+        layout.firstVisibleOption = dialog.resolveVisibleWindow(maxVisibleByUniform);
+
+        int visOptsOrigH = 0;
+        const int endIdx = std::min(
+            totalOptions, layout.firstVisibleOption + layout.visibleOptionCount);
+        for (int idx = layout.firstVisibleOption; idx < endIdx; ++idx) {
+          visOptsOrigH += optOrigHeights[idx];
+          if (idx > layout.firstVisibleOption) {
+            visOptsOrigH += optSpacing;
+          }
+        }
+        origHeight = nonOptOrigH + 2 * SCROLL_ARROW_ORIG_H + visOptsOrigH;
+        if (sidebar.hasIcons) {
+          origHeight = std::max(origHeight, 2 * TEXT_PADDING + sidebar.iconColHeight);
+        }
+      } else {
+        dialog.resolveVisibleWindow(totalOptions);
+      }
+    } else {
+      dialog.resolveVisibleWindow(totalOptions);
+    }
+  } else {
+    dialog.resolveVisibleWindow(totalOptions);
+  }
+
   layout.dialogWidth = scaleX(origWidth);
   layout.dialogHeight = scaleY(origHeight);
 
@@ -199,6 +324,10 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
 
   if (dialog.getY().has_value()) {
     layout.dialogY = scaleY(dialog.getY().value());
+    if (layout.isOptionListScrollable &&
+        layout.dialogY + layout.dialogHeight > _screenHeight - scaleY(2)) {
+      layout.dialogY = std::max(scaleY(2), (_screenHeight - layout.dialogHeight) / 2);
+    }
   } else {
     layout.dialogY = (_screenHeight - layout.dialogHeight) / 2;
   }
@@ -243,10 +372,12 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
         dialogY = (ORIGINAL_HEIGHT - origHeight) / 2;
       }
 
-      layout.dialogX = scaleX(dialogX);
-      layout.dialogY = scaleY(dialogY);
-      layout.portraitX = scaleX(portraitX);
-      layout.portraitY = scaleY(portraitY);
+      const int offsetX = (_screenWidth - scaleX(ORIGINAL_WIDTH)) / 2;
+      const int offsetY = (_screenHeight - scaleY(ORIGINAL_HEIGHT)) / 2;
+      layout.dialogX = offsetX + scaleX(dialogX);
+      layout.dialogY = offsetY + scaleY(dialogY);
+      layout.portraitX = offsetX + scaleX(portraitX);
+      layout.portraitY = offsetY + scaleY(portraitY);
       layout.portraitWidth = scaleX(pw);
       layout.portraitHeight = scaleY(ph);
       layout.hasPortrait = true;
@@ -286,10 +417,12 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
       dialogX = std::clamp(
           dialogX, 2, std::max(2, ORIGINAL_WIDTH - 2 - origWidth));
 
-      layout.dialogX = scaleX(dialogX);
-      layout.dialogY = scaleY(dialogY);
-      layout.portraitX = scaleX(portraitX);
-      layout.portraitY = scaleY(portraitY);
+      const int offsetX = (_screenWidth - scaleX(ORIGINAL_WIDTH)) / 2;
+      const int offsetY = (_screenHeight - scaleY(ORIGINAL_HEIGHT)) / 2;
+      layout.dialogX = offsetX + scaleX(dialogX);
+      layout.dialogY = offsetY + scaleY(dialogY);
+      layout.portraitX = offsetX + scaleX(portraitX);
+      layout.portraitY = offsetY + scaleY(portraitY);
       layout.portraitWidth = scaleX(pw);
       layout.portraitHeight = scaleY(ph);
       layout.hasPortrait = true;
@@ -326,6 +459,10 @@ std::vector<DialogOption>
 DialogRenderer::getRenderableOptions(const Dialog &dialog) const {
   auto options = dialog.getOptions();
   for (auto &option : options) {
+    if (option.controlType == Colonize::OptionControlType::Input) {
+      option.isInputField = true;
+      continue;
+    }
     if (!option.text.empty() &&
         (option.text.find_first_not_of('_') == std::string::npos ||
          option.isInputField || option.text == "Name:" ||
@@ -371,7 +508,8 @@ DialogRenderer::calculateOptionRects(const Dialog &dialog,
   }
   contentY += textHeight;
 
-  if (!dialog.getOptions().empty()) {
+  const auto renderableOptions = getRenderableOptions(dialog);
+  if (!renderableOptions.empty()) {
     int textToMenuSpacing = compactInputLabelLayout
                                 ? COMPACT_INPUT_LABEL_SPACING
                                 : TEXT_TO_MENU_SPACING;
@@ -379,7 +517,19 @@ DialogRenderer::calculateOptionRects(const Dialog &dialog,
     contentY += scaleY(textToMenuSpacing);
   }
 
-  for (const auto &option : getRenderableOptions(dialog)) {
+  if (layout.isOptionListScrollable) {
+    contentY += scaleY(layout.scrollIndicatorOrigHeight);
+  }
+
+  const int firstVis = std::max(0, layout.firstVisibleOption);
+  const int endVis = std::min(static_cast<int>(renderableOptions.size()),
+                              firstVis + std::max(0, layout.visibleOptionCount));
+  for (int i = 0; i < static_cast<int>(renderableOptions.size()); ++i) {
+    if (i < firstVis || i >= endVis) {
+      optionRects.push_back(SDL_Rect{0, 0, 0, 0});
+      continue;
+    }
+    const auto &option = renderableOptions[i];
     int optionHeight = layout.scaledFontHeight;
     if (option.unitIcon.has_value()) {
       optionHeight = std::max(optionHeight, scaleY(16));
@@ -555,12 +705,40 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
     contentY += scaleY(textToMenuSpacing);
   }
 
-  // Render options (use menu padding - closer to border)
+  auto drawScrollTriangle = [&](int stripY, int stripH, bool pointUp, bool active) {
+    const SDL_Color col = active ? _colors.hotkey : _colors.textDisabled;
+    const int cx = layout.menuX + layout.menuWidth / 2;
+    const int triH = std::max(2, std::min(scaleY(4), stripH));
+    const int halfBase = std::max(2, scaleX(3));
+    const int triTopY = stripY + std::max(0, (stripH - triH) / 2);
+    for (int row = 0; row < triH; ++row) {
+      const int span = pointUp
+          ? (row * halfBase) / std::max(1, triH - 1)
+          : ((triH - 1 - row) * halfBase) / std::max(1, triH - 1);
+      drawFilledRect(_renderer, col, cx - span, triTopY + row, span * 2 + 1, 1);
+    }
+  };
+
   auto options = getRenderableOptions(dialog);
-  for (size_t i = 0; i < options.size(); ++i) {
-    bool isSelected = (static_cast<int>(i) == dialog.getSelectedIndex());
+  const int firstVis = std::max(0, layout.firstVisibleOption);
+  const int endVis = std::min(static_cast<int>(options.size()),
+                              firstVis + std::max(0, layout.visibleOptionCount));
+  const int scrollStripH = layout.isOptionListScrollable
+      ? scaleY(layout.scrollIndicatorOrigHeight)
+      : 0;
+  if (layout.isOptionListScrollable) {
+    if (firstVis > 0) {
+      drawScrollTriangle(contentY - scaleY(1), scrollStripH, true, true);
+    }
+    contentY += scrollStripH;
+  }
+
+  for (int i = firstVis; i < endVis; ++i) {
+    bool isSelected = (i == dialog.getSelectedIndex());
+    bool isOpenDropdown =
+        dialog.isDropdownOpen() && (i == dialog.getOpenDropdownIndex());
     renderOption(options[i], layout.menuX, contentY, layout.menuWidth,
-                 isSelected, dialog.isCheckbox(), font);
+                 isSelected, dialog.isCheckbox(), font, isOpenDropdown);
     int optionHeight = layout.scaledFontHeight;
     if (options[i].unitIcon.has_value()) {
       optionHeight = std::max(optionHeight, scaleY(16));
@@ -572,6 +750,122 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
     }
     contentY += optionHeight + layout.scaledOptionSpacing;
   }
+
+  if (layout.isOptionListScrollable && endVis < static_cast<int>(options.size())) {
+    const int bottomStripY = contentY - layout.scaledOptionSpacing + scaleY(1);
+    drawScrollTriangle(bottomStripY, scrollStripH, false, true);
+  }
+
+  // Render open dropdown popup on top of all dialog elements
+  if (dialog.isDropdownOpen()) {
+    renderDropdownPopup(dialog, font, layout);
+  }
+}
+
+SDL_Rect DialogRenderer::calculateDropdownBoxRect(
+    const DialogOption &option, const SDL_Rect &optionRect,
+    const Colonize::Font &font) const {
+  int maxChoiceNativeW = calculateTextWidth("---", font);
+  for (const auto &choice : option.choices) {
+    maxChoiceNativeW = std::max(maxChoiceNativeW, calculateTextWidth(choice, font));
+  }
+  const int arrowNativeW = 10;
+  const int boxPadNative = 6;
+  const int desiredNativeW = std::max(52, maxChoiceNativeW + arrowNativeW + boxPadNative);
+  const int maxAllowedW = std::max(scaleX(40), (optionRect.w * 56) / 100);
+  const int boxW = std::min(scaleX(desiredNativeW), maxAllowedW);
+  const int rightEdge = optionRect.x + optionRect.w - scaleX(2);
+  const int boxX = std::max(optionRect.x, rightEdge - boxW);
+  return SDL_Rect{boxX, optionRect.y, boxW, optionRect.h};
+}
+
+DialogRenderer::DropdownPopupLayout
+DialogRenderer::calculateDropdownPopupLayout(
+    const Dialog &dialog, const Colonize::Font &font,
+    const DialogLayout &layout) const {
+  DropdownPopupLayout popup;
+  if (!dialog.isDropdownOpen()) {
+    return popup;
+  }
+  const int openIdx = dialog.getOpenDropdownIndex();
+  const auto options = getRenderableOptions(dialog);
+  if (openIdx < 0 || openIdx >= static_cast<int>(options.size())) {
+    return popup;
+  }
+  const auto &opt = options[openIdx];
+  if (!opt.isDropdown() || opt.choices.empty()) {
+    return popup;
+  }
+
+  const auto optionRects = calculateOptionRects(dialog, font, layout);
+  if (openIdx >= static_cast<int>(optionRects.size())) {
+    return popup;
+  }
+  const SDL_Rect boxRect = calculateDropdownBoxRect(opt, optionRects[openIdx], font);
+
+  int maxChoiceScaledW = 0;
+  for (const auto &choice : opt.choices) {
+    maxChoiceScaledW = std::max(maxChoiceScaledW, scaleX(calculateTextWidth(choice, font)));
+  }
+
+  const int frameInsetX = std::max(3, scaleX(BORDER_SIZE + 1));
+  const int frameInsetY = std::max(3, scaleY(BORDER_SIZE + 1));
+  const int itemPadX = std::max(3, scaleX(3));
+  const int itemPadY = std::max(1, scaleY(1));
+  const int rowH = layout.scaledFontHeight + itemPadY * 2;
+  const int popupW = std::max(boxRect.w, maxChoiceScaledW + itemPadX * 2 + frameInsetX * 2);
+  const int totalH = static_cast<int>(opt.choices.size()) * rowH + frameInsetY * 2;
+
+  const int screenMargin = std::max(2, scaleY(2));
+  int popupX = boxRect.x + boxRect.w - popupW;
+  popupX = std::clamp(popupX, screenMargin, std::max(screenMargin, _screenWidth - screenMargin - popupW));
+
+  int popupY = boxRect.y + boxRect.h;
+  if (popupY + totalH > _screenHeight - screenMargin &&
+      boxRect.y - totalH >= screenMargin) {
+    popupY = boxRect.y - totalH;
+  }
+  popupY = std::clamp(popupY, screenMargin, std::max(screenMargin, _screenHeight - screenMargin - totalH));
+
+  popup.popupRect = SDL_Rect{popupX, popupY, popupW, totalH};
+  popup.itemRects.reserve(opt.choices.size());
+  const int innerW = std::max(1, popupW - frameInsetX * 2);
+  int curY = popupY + frameInsetY;
+  for (size_t i = 0; i < opt.choices.size(); ++i) {
+    popup.itemRects.push_back(SDL_Rect{popupX + frameInsetX, curY, innerW, rowH});
+    curY += rowH;
+  }
+  return popup;
+}
+
+std::optional<int>
+DialogRenderer::getDropdownChoiceAtPoint(const Dialog &dialog, int screenX,
+                                         int screenY) const {
+  if (!_fontManager || !_fontManager->isReady() || !dialog.isDropdownOpen()) {
+    return std::nullopt;
+  }
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+  DropdownPopupLayout popup = calculateDropdownPopupLayout(dialog, font, layout);
+  SDL_Point point{screenX, screenY};
+  for (size_t i = 0; i < popup.itemRects.size(); ++i) {
+    if (SDL_PointInRect(&point, &popup.itemRects[i])) {
+      return static_cast<int>(i);
+    }
+  }
+  return std::nullopt;
+}
+
+bool DialogRenderer::isPointInOpenDropdown(const Dialog &dialog, int screenX,
+                                           int screenY) const {
+  if (!_fontManager || !_fontManager->isReady() || !dialog.isDropdownOpen()) {
+    return false;
+  }
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+  DropdownPopupLayout popup = calculateDropdownPopupLayout(dialog, font, layout);
+  SDL_Point point{screenX, screenY};
+  return SDL_PointInRect(&point, &popup.popupRect) == SDL_TRUE;
 }
 
 std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog &dialog,
@@ -586,6 +880,9 @@ std::optional<int> DialogRenderer::getOptionIndexAtPoint(const Dialog &dialog,
   auto optionRects = calculateOptionRects(dialog, font, layout);
 
   for (size_t index = 0; index < optionRects.size(); ++index) {
+    if (optionRects[index].w <= 0 || optionRects[index].h <= 0) {
+      continue;
+    }
     SDL_Point point{screenX, screenY};
     if (SDL_PointInRect(&point, &optionRects[index])) {
       return static_cast<int>(index);
@@ -607,6 +904,9 @@ bool DialogRenderer::isPointInDialog(const Dialog &dialog, int screenX,
   SDL_Rect dialogRect{layout.dialogX, layout.dialogY, layout.dialogWidth,
                       layout.dialogHeight};
   if (SDL_PointInRect(&point, &dialogRect)) {
+    return true;
+  }
+  if (isPointInOpenDropdown(dialog, screenX, screenY)) {
     return true;
   }
   if (layout.hasPortrait) {
@@ -832,7 +1132,8 @@ DialogRenderer::getCharTextureInfo(char c, const Colonize::Font &font,
 
 void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
                                   int width, bool selected, bool isCheckbox,
-                                  const Colonize::Font &font) {
+                                  const Colonize::Font &font,
+                                  bool isOpenDropdown) {
   // Scale dimensions
   int scaledFontHeight = scaleY(font.getMaxHeight());
   int scaledOptionHeight = option.unitIcon.has_value()
@@ -845,8 +1146,8 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
   int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
   int scaledHighlightPad = scaleY(MENU_HIGHLIGHT_PAD);
 
-  // Handle input field options (text is all underscores or prompt label like
-  // "Name:")
+  // Handle input field options (typed @type=input, underscores, or prompt
+  // label like "Name:")
   if (option.isInputField) {
     int borderThickness = std::max(1, scaleY(INPUT_FIELD_BORDER));
     int innerPadX = std::max(1, scaleX(INPUT_FIELD_PADDING));
@@ -855,10 +1156,10 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
     int innerPadBottom = std::max(1, scaleY(INPUT_FIELD_PADDING));
 
     int promptLabelWidth = 0;
-    if (!option.text.empty() &&
-        option.text.find_first_not_of('_') != std::string::npos) {
-      renderText(option.text, x + scaledMenuTextIndent, y + innerPadTop, font,
-                 _colors.text);
+    const bool hasPromptLabel =
+        !option.text.empty() &&
+        option.text.find_first_not_of('_') != std::string::npos;
+    if (hasPromptLabel) {
       promptLabelWidth = scaleX(calculateTextWidth(option.text + " ", font));
     }
 
@@ -877,24 +1178,152 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
                    ? (x + scaledMenuTextIndent + promptLabelWidth)
                    : (x + (width - inputFieldWidth) / 2);
     int boxY = y;
-    int textX = boxX + innerPadX;
-    int textY = boxY + innerPadTop;
+
+    if (hasPromptLabel) {
+      if (selected && option.enabled &&
+          option.controlType == Colonize::OptionControlType::Input) {
+        const int labelHighlightW = std::max(0, boxX - scaleX(2) - x);
+        if (labelHighlightW > 0) {
+          drawFilledRect(_renderer, _colors.selected, x,
+                         y - scaledHighlightPad, labelHighlightW,
+                         inputFieldHeight + scaledHighlightPad);
+        }
+      }
+      const SDL_Color labelColor =
+          option.enabled ? (selected ? _colors.selectedText : _colors.text)
+                         : _colors.textDisabled;
+      renderText(option.text, x + scaledMenuTextIndent, y + innerPadTop, font,
+                 labelColor, TextAlign::Left,
+                 option.enabled ? &_colors.hotkey : nullptr);
+    }
+
+    const SDL_Color borderColor =
+        !option.enabled ? _colors.textDisabled
+                        : (selected ? _colors.hotkey : _colors.text);
+    const SDL_Color valueColor =
+        option.enabled ? _colors.text : _colors.textDisabled;
 
     // Draw 1px border around input field
-    drawStrokedRect(_renderer, _colors.text, borderThickness, boxX, boxY,
+    drawStrokedRect(_renderer, borderColor, borderThickness, boxX, boxY,
                     inputFieldWidth, inputFieldHeight);
+
+    const int interiorX = boxX + borderThickness + innerPadX;
+    const int interiorW =
+        std::max(1, inputFieldWidth - (borderThickness + innerPadX) * 2);
+    const SDL_Rect textClip{boxX + borderThickness, boxY + borderThickness,
+                            std::max(1, inputFieldWidth - borderThickness * 2),
+                            std::max(1, inputFieldHeight - borderThickness * 2)};
+    SDL_Rect prevClip{};
+    const bool hadClip = (SDL_RenderIsClipEnabled(_renderer) == SDL_TRUE);
+    if (hadClip) {
+      SDL_RenderGetClipRect(_renderer, &prevClip);
+    }
+    SDL_RenderSetClipRect(_renderer, &textClip);
+
+    const int inputW = scaleX(calculateTextWidth(option.inputText, font));
+    const int cursorW =
+        (selected && option.enabled) ? scaleX(calculateTextWidth("_", font)) : 0;
+    const int totalW = inputW + cursorW;
+    const int scrollShift = (totalW > interiorW) ? (totalW - interiorW) : 0;
+    int textX = interiorX - scrollShift;
+    int textY = boxY + innerPadTop;
 
     // Render input text inside the box
     if (!option.inputText.empty()) {
-      renderText(option.inputText, textX, textY, font, _colors.text);
+      renderText(option.inputText, textX, textY, font, valueColor);
     }
 
-    // Draw cursor when selected
+    // Draw cursor when selected and enabled
+    if (selected && option.enabled) {
+      int cursorX = textX + inputW;
+      renderText("_", cursorX, textY, font, valueColor);
+    }
+
+    SDL_RenderSetClipRect(_renderer, hadClip ? &prevClip : nullptr);
+    return;
+  }
+
+  // Dropdown selector row (mixed nicely alongside checkbox/regular rows)
+  if (option.isDropdown()) {
+    const SDL_Rect rowRect{x, y - scaledHighlightPad, width,
+                           scaledOptionHeight + scaledHighlightPad};
+    const SDL_Rect boxRect = calculateDropdownBoxRect(option, rowRect, font);
+
     if (selected) {
-      int cursorX = textX + scaleX(calculateTextWidth(option.inputText, font));
-      renderText("_", cursorX, textY, font, _colors.text);
+      const int labelHighlightW = std::max(0, boxRect.x - scaleX(2) - x);
+      if (labelHighlightW > 0) {
+        drawFilledRect(_renderer, _colors.selected, x, rowRect.y,
+                       labelHighlightW, rowRect.h);
+      }
     }
 
+    const SDL_Color labelColor =
+        option.enabled ? (selected ? _colors.selectedText : _colors.text)
+                       : _colors.textDisabled;
+    const int labelX = x + scaledMenuTextIndent;
+    const int labelY = y + (scaledOptionHeight - scaledFontHeight) / 2;
+    renderText(option.text, labelX, labelY, font, labelColor, TextAlign::Left,
+               option.enabled ? &_colors.hotkey : nullptr);
+
+    // Recessed beveled selector box strictly using VICEROY.PAL colors
+    drawFilledRect(_renderer, _colors.selected, boxRect.x, boxRect.y,
+                   boxRect.w, boxRect.h);
+    const int borderThick = std::max(1, scaleY(1));
+    const SDL_Color outerBorder =
+        (isOpenDropdown || selected) ? _colors.hotkey : _colors.border;
+    drawStrokedRect(_renderer, outerBorder, borderThick, boxRect.x, boxRect.y,
+                    boxRect.w, boxRect.h);
+    if (boxRect.w > borderThick * 4 && boxRect.h > borderThick * 4) {
+      drawFilledRect(_renderer, _colors.fontShadow, boxRect.x + borderThick,
+                     boxRect.y + borderThick, boxRect.w - borderThick * 2,
+                     borderThick);
+      drawFilledRect(_renderer, _colors.borderHighlight,
+                     boxRect.x + borderThick,
+                     boxRect.y + boxRect.h - borderThick * 2,
+                     boxRect.w - borderThick * 2, borderThick);
+    }
+
+    const int arrowAreaW = std::min(boxRect.w / 3, std::max(scaleX(9), boxRect.h));
+    const int dividerX = boxRect.x + boxRect.w - arrowAreaW;
+    drawFilledRect(_renderer, _colors.borderShadow, dividerX,
+                   boxRect.y + borderThick, borderThick,
+                   std::max(1, boxRect.h - borderThick * 2));
+
+    const std::string activeChoice = option.getSelectedChoice();
+    if (!activeChoice.empty()) {
+      const int textPadX = std::max(2, scaleX(3));
+      const SDL_Rect textClip{boxRect.x + textPadX, boxRect.y + 1,
+                              std::max(1, dividerX - boxRect.x - textPadX * 2),
+                              std::max(1, boxRect.h - 2)};
+      SDL_Rect prevClip{};
+      SDL_RenderGetClipRect(_renderer, &prevClip);
+      const bool hadClip = (prevClip.w > 0 && prevClip.h > 0);
+      SDL_RenderSetClipRect(_renderer, &textClip);
+      const SDL_Color valueColor =
+          option.enabled ? (selected ? _colors.selectedText : _colors.emphasis)
+                         : _colors.textDisabled;
+      const int choiceTextY =
+          boxRect.y + std::max(0, (boxRect.h - scaledFontHeight) / 2);
+      renderText(activeChoice, textClip.x, choiceTextY, font, valueColor,
+                 TextAlign::Left);
+      SDL_RenderSetClipRect(_renderer, hadClip ? &prevClip : nullptr);
+    }
+
+    // Crisp palette-colored indicator triangle centered inside arrow button
+    const SDL_Color arrowCol =
+        option.enabled ? (selected ? _colors.selectedText : _colors.hotkey)
+                       : _colors.textDisabled;
+    const int arrowCx = dividerX + arrowAreaW / 2;
+    const int triHalfBase = std::max(2, std::min(arrowAreaW / 3, boxRect.h / 4));
+    const int triHeight = std::max(2, triHalfBase + 1);
+    const int triTopY = boxRect.y + (boxRect.h - triHeight) / 2;
+    for (int row = 0; row < triHeight; ++row) {
+      const int span = isOpenDropdown
+          ? (row * triHalfBase) / std::max(1, triHeight - 1)
+          : ((triHeight - 1 - row) * triHalfBase) / std::max(1, triHeight - 1);
+      drawFilledRect(_renderer, arrowCol, arrowCx - span, triTopY + row,
+                     span * 2 + 1, 1);
+    }
     return;
   }
 
@@ -935,7 +1364,7 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
     }
 
     textX = iconScreenX + iconScreenW + scaleX(4);
-  } else if (isCheckbox) {
+  } else if (option.isCheckboxControl(isCheckbox)) {
     int checkboxX = x + scaledCheckboxIndent;
     int checkboxY = y + (scaledFontHeight - scaledCheckboxHeight) / 2;
 
@@ -1009,6 +1438,48 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
     int rightX = x + width - scaledMenuTextIndent;
     renderText(option.rightText, rightX, textY, font, rightCol,
                TextAlign::Right);
+  }
+}
+
+void DialogRenderer::renderDropdownPopup(const Dialog &dialog,
+                                         const Colonize::Font &font,
+                                         const DialogLayout &layout) {
+  const DropdownPopupLayout popup =
+      calculateDropdownPopupLayout(dialog, font, layout);
+  if (popup.itemRects.empty()) {
+    return;
+  }
+
+  const int openIdx = dialog.getOpenDropdownIndex();
+  const auto &options = dialog.getOptions();
+  if (openIdx < 0 || openIdx >= static_cast<int>(options.size())) {
+    return;
+  }
+  const auto &opt = options[openIdx];
+  const int highlightIdx = dialog.getDropdownHighlightIndex();
+  const int scaledFontHeight = layout.scaledFontHeight;
+  const int itemPadX = std::max(3, scaleX(3));
+
+  WindowFrameRenderer::drawDropShadow(_renderer, popup.popupRect,
+                                      std::max(1, scaleX(3)),
+                                      std::max(1, scaleY(3)));
+  renderDialogBox(popup.popupRect.x, popup.popupRect.y, popup.popupRect.w,
+                  popup.popupRect.h);
+
+  for (size_t i = 0; i < opt.choices.size() && i < popup.itemRects.size(); ++i) {
+    const SDL_Rect &itemRect = popup.itemRects[i];
+    const bool isHighlighted = (static_cast<int>(i) == highlightIdx);
+    const bool isCurrent = (static_cast<int>(i) == opt.selectedChoiceIndex);
+    if (isHighlighted) {
+      drawFilledRect(_renderer, _colors.selected, itemRect.x, itemRect.y,
+                     itemRect.w, itemRect.h);
+    }
+    const SDL_Color col = isHighlighted
+        ? _colors.selectedText
+        : (isCurrent ? _colors.emphasis : _colors.text);
+    const int textY = itemRect.y + std::max(0, (itemRect.h - scaledFontHeight) / 2);
+    renderText(opt.choices[i], itemRect.x + itemPadX, textY, font, col,
+               TextAlign::Left);
   }
 }
 
@@ -1235,10 +1706,12 @@ int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
   if (numOptions > 0) {
     int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
     for (const auto &option : dialog.getOptions()) {
-      bool isInputField = !option.text.empty() &&
-          (option.text.find_first_not_of('_') == std::string::npos ||
-           option.isInputField || option.text == "Name:" ||
-           option.text.back() == ':');
+      bool isInputField =
+          (option.controlType == Colonize::OptionControlType::Input) ||
+          (!option.text.empty() &&
+           (option.text.find_first_not_of('_') == std::string::npos ||
+            option.isInputField || option.text == "Name:" ||
+            option.text.back() == ':'));
       int optionHeight = fontHeight;
       if (option.unitIcon.has_value()) {
         optionHeight = std::max(optionHeight, 16);

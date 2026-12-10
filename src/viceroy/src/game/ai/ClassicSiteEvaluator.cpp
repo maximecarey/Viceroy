@@ -67,8 +67,8 @@ int ClassicSiteEvaluator::evaluateColonySite(
     // Build transient probe ColonyData to query exact Colony yield rules (prime resources,
     // forested/unforested terrain, roads, river bonuses) without duplicating game formulas.
     Colonize::ColonyData probe{};
-    probe.x = static_cast<uint8_t>(x);
-    probe.y = static_cast<uint8_t>(y);
+    probe.x = static_cast<uint16_t>(x);
+    probe.y = static_cast<uint16_t>(y);
     probe.nation = static_cast<uint8_t>(nation);
     probe.buildings.docks = 1; // Allow measuring coastal fish potential accurately
 

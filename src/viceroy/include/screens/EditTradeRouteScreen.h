@@ -27,6 +27,7 @@ public:
     void onEnter() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
+    bool supportsWindowedSubScreen() const override { return true; }
 
     // Layout geometry accessors (320x200 virtual coordinates)
     static SDL_Rect getRouteNameRect() { return {8, 14, 194, 13}; }

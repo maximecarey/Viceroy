@@ -123,8 +123,9 @@ void ExplorationSystem::applyBurialOutcome(
     } else if (rumor.burialType == BurialOutcomeType::IncredibleTreasure) {
         if (rumor.treasureUnitIndex < 0) {
             Colonize::UnitData treasure{};
-            treasure.x = static_cast<uint8_t>(rumor.tileX);
-            treasure.y = static_cast<uint8_t>(rumor.tileY);
+            treasure.setMapPosition(
+                static_cast<uint16_t>(rumor.tileX),
+                static_cast<uint16_t>(rumor.tileY));
             treasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
             treasure.owner = static_cast<uint8_t>(rumor.nation);
             treasure.moves = 0;
@@ -229,8 +230,8 @@ RumorResolution ExplorationSystem::resolveRumor(
 
             // Spawn a Treasure Train unit on the tile
             Colonize::UnitData treasure{};
-            treasure.x = static_cast<uint8_t>(x);
-            treasure.y = static_cast<uint8_t>(y);
+            treasure.x = static_cast<uint16_t>(x);
+            treasure.y = static_cast<uint16_t>(y);
             treasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
             treasure.owner = static_cast<uint8_t>(nation);
             treasure.moves = 0;
@@ -314,8 +315,8 @@ RumorResolution ExplorationSystem::resolveRumor(
             resolution.dialogName = "LOSTCITY9";
 
             Colonize::UnitData colonist{};
-            colonist.x = static_cast<uint8_t>(x);
-            colonist.y = static_cast<uint8_t>(y);
+            colonist.x = static_cast<uint16_t>(x);
+            colonist.y = static_cast<uint16_t>(y);
             colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
             colonist.owner = static_cast<uint8_t>(nation);
             colonist.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);

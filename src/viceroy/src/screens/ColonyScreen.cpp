@@ -1112,7 +1112,7 @@ std::vector<int> ColonyScreen::getColonyDockUnitIndices(
   const auto &units = _gameState->getUnits();
   for (size_t u = 0; u < units.size(); ++u) {
     const auto &unit = units[u];
-    if (unit.type == 0xFF)
+    if (unit.type == 0xFF || unit.isInEuropeOrTransit())
       continue;
     if (unit.x == colony.x && unit.y == colony.y &&
         unit.owner == colony.nation) {
@@ -1434,7 +1434,7 @@ std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(
   const auto &units = _gameState->getUnits();
   for (size_t u = 0; u < units.size(); ++u) {
     const auto &unit = units[u];
-    if (unit.type == 0xFF)
+    if (unit.type == 0xFF || unit.isInEuropeOrTransit())
       continue;
     if (unit.x == colony.x && unit.y == colony.y &&
         unit.owner == colony.nation) {

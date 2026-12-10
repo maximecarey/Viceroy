@@ -40,8 +40,22 @@ public:
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
     bool isOverlay() const override { return true; }
+    bool isResponsiveFullWindow() const override { return true; }
 
     static std::string getWoodcutSpritePath(WoodcutEvent eventType);
+
+    static constexpr uint8_t kPlaqueFontColor1Index = 0x5C; // Light brass anti-alias (FONT-NP value 1 / 0x0F)
+    static constexpr uint8_t kPlaqueFontColor2Index = 0x5E; // Medium engraved brown body (FONT-NP value 2 / 0x07)
+    static constexpr uint8_t kPlaqueFontColor3Index = 0x5D; // Deep dark engraved core (FONT-NP value 3 / 0x08)
+
+    struct PlaqueFontColors {
+        SDL_Color textColor{};
+        SDL_Color highlightColor{};
+        SDL_Color shadowColor{};
+    };
+
+    static PlaqueFontColors resolvePlaqueFontColors(const Colonize::Palette* plaquePalette,
+                                                    const Colonize::Palette* fallbackPalette);
 
 private:
     WoodcutEvent _eventType;

@@ -5976,6 +5976,486 @@ TEST(test_dos_save_map_flags_and_tile_chains) {
   }
 }
 
+TEST(test_side_panel_ship_passengers_and_unit_list_labels) {
+  const std::string assetsDir = getTestAssetsPath();
+  auto gameData = std::make_shared<Colonize::GameData>();
+  assert(gameData->load(assetsDir));
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  // 1. Unit list label formatting against GameData + LabelManager
+  {
+    Colonize::UnitData u{};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Veteran");
+
+    u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager).empty());
+
+    u.profession = static_cast<uint8_t>(Colonize::Profession::ExpertFarmer);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Farmer");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    u.setPioneerTools(100);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "100 Tools");
+
+    u.profession = static_cast<uint8_t>(Colonize::Profession::HardyPioneer);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Expert 100 Tools");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Colonist");
+
+    u.profession = static_cast<uint8_t>(Colonize::Profession::IndenturedServant);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Ind. Servant");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::SeasonedScout);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Expert");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Expert");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    u.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Veteran");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+    u.profession = 15;
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Gold 1500");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Caravel");
+
+    u = {};
+    u.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    u.statusFlags = 0;
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Artillery");
+    u.setDamaged(true);
+    assert(Viceroy::SidePanelWidget::formatUnitListLabel(u, gameData.get(), &labelManager) == "Damaged Artillery");
+  }
+
+  // 2. Software render SidePanelWidget at 2x scale (640x400) for active Caravel carrying passengers
+  auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
+  assert(res.gameState != nullptr);
+  auto &state = *res.gameState;
+
+  int oceanX = -1;
+  int oceanY = -1;
+  for (int y = 5; y < state.getMapHeight() - 5 && oceanX < 0; ++y) {
+    for (int x = 5; x < state.getMapWidth() - 5; ++x) {
+      const uint8_t l0 = state.getTile(0, x, y).full;
+      if ((l0 & Colonize::TerrainFeature::ForestMask) == Colonize::TerrainFeature::Sea &&
+          state.getColonyAt(x, y) == nullptr && state.getTribeAt(x, y) == nullptr) {
+        oceanX = x;
+        oceanY = y;
+        break;
+      }
+    }
+  }
+  assert(oceanX >= 0 && oceanY >= 0);
+
+  state.getUnits().clear();
+  for (int p = 0; p < Colonize::NUM_NATIONS; ++p) {
+    state.setPlayerControl(p, (p == 0) ? Colonize::PlayerControl::Human : Colonize::PlayerControl::AI);
+  }
+  state.setYear(1492);
+  state.setAutumn(false);
+  state.setGold(Colonize::Nation::English, 1000);
+  state.setTaxRate(Colonize::Nation::English, 0);
+  state.getHeader().viewMode = 0;
+
+  Colonize::UnitData caravel{};
+  caravel.x = static_cast<uint8_t>(oceanX);
+  caravel.y = static_cast<uint8_t>(oceanY);
+  caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+  caravel.owner = 0;
+  caravel.order = static_cast<uint8_t>(Colonize::UnitOrder::None);
+  caravel.moves = 0;
+  caravel.holdsOccupied = 0;
+  caravel.transportChain.prevUnitIdx = -1;
+  caravel.transportChain.nextUnitIdx = 1;
+
+  Colonize::UnitData soldier{};
+  soldier.x = static_cast<uint8_t>(oceanX);
+  soldier.y = static_cast<uint8_t>(oceanY);
+  soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  soldier.owner = 0;
+  soldier.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+  soldier.order = static_cast<uint8_t>(Colonize::UnitOrder::Sentry);
+  soldier.transportChain.prevUnitIdx = 0;
+  soldier.transportChain.nextUnitIdx = 2;
+
+  Colonize::UnitData pioneer{};
+  pioneer.x = static_cast<uint8_t>(oceanX);
+  pioneer.y = static_cast<uint8_t>(oceanY);
+  pioneer.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+  pioneer.owner = 0;
+  pioneer.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+  pioneer.cargoHold[5] = 100;
+  pioneer.order = static_cast<uint8_t>(Colonize::UnitOrder::Sentry);
+  pioneer.transportChain.prevUnitIdx = 1;
+  pioneer.transportChain.nextUnitIdx = -1;
+
+  state.getUnits().push_back(caravel);
+  state.getUnits().push_back(soldier);
+  state.getUnits().push_back(pioneer);
+  state.setActiveUnitIndex(0);
+
+  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  DummyTestScreen screen("SidePanelShipTest");
+  screen.setRenderer(renderer);
+  screen.setAssetManager(&assetManager);
+  screen.setFontManager(fontManager);
+  screen.setLabelManager(&labelManager);
+  screen.setGameData(gameData);
+
+  Viceroy::MapViewportWidget viewport(screen);
+  viewport.setAssetsPath(assetsDir);
+  viewport.bindGameState(state);
+  viewport.initialize();
+
+  Viceroy::SidePanelWidget sidePanel(screen, viewport);
+  sidePanel.bindGameState(state);
+
+  const auto greenRgb = fontManager->getPalette()->getColor(Viceroy::PaletteIndex::TextGreen);
+  const auto goldRgb = fontManager->getPalette()->getColor(Viceroy::PaletteIndex::GoldEmphasis);
+  const auto bgRgb = fontManager->getPalette()->getColor(Viceroy::PaletteIndex::BrownBorder);
+
+  auto countColorInLocalRect = [&](const Colonize::Color &target, int lx0, int lx1, int ly0, int ly1) {
+    SDL_LockSurface(surface);
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    int count = 0;
+    const int sx0 = (Viceroy::SidePanelWidget::kVirtualX + lx0) * 2;
+    const int sx1 = (Viceroy::SidePanelWidget::kVirtualX + lx1) * 2;
+    const int sy0 = (Viceroy::SidePanelWidget::kVirtualY + ly0) * 2;
+    const int sy1 = (Viceroy::SidePanelWidget::kVirtualY + ly1) * 2;
+    for (int y = sy0; y < sy1; ++y) {
+      for (int x = sx0; x < sx1; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r == target.r && c.g == target.g && c.b == target.b) {
+          ++count;
+        }
+      }
+    }
+    SDL_UnlockSurface(surface);
+    return count;
+  };
+
+  auto countNonBgInLocalRect = [&](int lx0, int lx1, int ly0, int ly1) {
+    SDL_LockSurface(surface);
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    int count = 0;
+    const int sx0 = (Viceroy::SidePanelWidget::kVirtualX + lx0) * 2;
+    const int sx1 = (Viceroy::SidePanelWidget::kVirtualX + lx1) * 2;
+    const int sy0 = (Viceroy::SidePanelWidget::kVirtualY + ly0) * 2;
+    const int sy1 = (Viceroy::SidePanelWidget::kVirtualY + ly1) * 2;
+    for (int y = sy0; y < sy1; ++y) {
+      for (int x = sx0; x < sx1; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r != bgRgb.r || c.g != bgRgb.g || c.b != bgRgb.b) {
+          ++count;
+        }
+      }
+    }
+    SDL_UnlockSurface(surface);
+    return count;
+  };
+
+  // Pass A: Caravel carrying Veteran Soldier (Sentry) + Pioneer (100 Tools, Sentry), NO commodity cargo
+  SDL_SetRenderDrawColor(renderer, bgRgb.r, bgRgb.g, bgRgb.b, 255);
+  SDL_RenderClear(renderer);
+  sidePanel.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  saveSurfaceToPng(surface, "scratch/ship_sidepanel_verify.png");
+
+  // No green "With:" label where "With:" used to be drawn (localY 103..110)
+  assert(countColorInLocalRect(greenRgb, 2, 19, 103, 110) == 0);
+  // Row 1 (Veteran Soldier): icon in localX 2..18, localY 103..119; gold text in localX 20..52, localY 103..119
+  assert(countNonBgInLocalRect(2, 18, 103, 119) > 20);
+  assert(countColorInLocalRect(goldRgb, 20, 52, 103, 119) > 20);
+  // Row 2 (100 Tools Pioneer): icon in localX 2..18, localY 121..137; gold text in localX 20..52, localY 121..137
+  assert(countNonBgInLocalRect(2, 18, 121, 137) > 20);
+  assert(countColorInLocalRect(goldRgb, 20, 52, 121, 137) > 20);
+
+  // Pass B: Caravel carrying 100 Sugar + Veteran Soldier (1 hold occupied)
+  state.getUnits().resize(2);
+  auto &shipWithCargo = state.getUnits()[0];
+  shipWithCargo.holdsOccupied = 1;
+  shipWithCargo.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Sugar));
+  shipWithCargo.cargoHold[0] = 100;
+  state.getUnits()[1].transportChain.nextUnitIdx = -1;
+
+  SDL_SetRenderDrawColor(renderer, bgRgb.r, bgRgb.g, bgRgb.b, 255);
+  SDL_RenderClear(renderer);
+  sidePanel.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  // "With:" row draws green text at localX 2..19, localY 103..112 and cargo icon at localX 20..34
+  assert(countColorInLocalRect(greenRgb, 2, 19, 103, 112) > 5);
+  assert(countNonBgInLocalRect(20, 35, 103, 115) > 10);
+  // Carried Veteran Soldier renders vertically below the "With:" row (localY >= 115)
+  assert(countNonBgInLocalRect(2, 18, 115, 132) > 20);
+  assert(countColorInLocalRect(goldRgb, 20, 52, 115, 132) > 20);
+
+  sidePanel.clearTextureCaches();
+  viewport.clearTextureCaches();
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+}
+
+TEST(test_woodcut_plaque_font_colors_and_render) {
+  const std::string assetsDir = getTestAssetsPath();
+  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  // 1. Verify plaque font palette mapping from NAMEPLAT.SS matches DOS setFontColors(-1, 0x5C, 0x5E, 0x5D)
+  auto nameplatSheet = assetManager.loadSpriteSheet("NAMEPLAT.SS");
+  assert(nameplatSheet != nullptr && nameplatSheet->data != nullptr && nameplatSheet->data->hasPalette());
+  const auto colors = Viceroy::WoodcutScreen::resolvePlaqueFontColors(&nameplatSheet->data->getPalette(), nullptr);
+  assert(colors.textColor.r == 117 && colors.textColor.g == 89 && colors.textColor.b == 36);
+  assert(colors.highlightColor.r == 97 && colors.highlightColor.g == 64 && colors.highlightColor.b == 28);
+  assert(colors.shadowColor.r == 44 && colors.shadowColor.g == 32 && colors.shadowColor.b == 12);
+
+  // 2. Render WoodcutScreen(DiscoveryOfNewWorld) at 640x400 (scale 2.0f) and verify plaque pixels
+  Viceroy::WoodcutScreen woodcutScreen(Viceroy::WoodcutEvent::DiscoveryOfNewWorld);
+  woodcutScreen.setRenderer(renderer);
+  woodcutScreen.setAssetManager(&assetManager);
+  woodcutScreen.setFontManager(fontManager);
+  woodcutScreen.setPalette(fontManager->getPalette());
+  woodcutScreen.setAssetsPath(assetsDir);
+  woodcutScreen.onEnter();
+
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  woodcutScreen.render(renderer);
+  SDL_RenderPresent(renderer);
+
+  saveSurfaceToPng(surface, "scratch/woodcut_plaque_verify.png");
+
+  auto countColorInVirtualRect = [&](uint8_t r, uint8_t g, uint8_t b, int vx0, int vx1, int vy0, int vy1) {
+    SDL_LockSurface(surface);
+    const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
+    const int pitch = surface->pitch / sizeof(uint32_t);
+    int count = 0;
+    for (int y = vy0 * 2; y < vy1 * 2; ++y) {
+      for (int x = vx0 * 2; x < vx1 * 2; ++x) {
+        SDL_Color c;
+        SDL_GetRGB(pixels[y * pitch + x], surface->format, &c.r, &c.g, &c.b);
+        if (c.r == r && c.g == g && c.b == b) {
+          ++count;
+        }
+      }
+    }
+    SDL_UnlockSurface(surface);
+    return count;
+  };
+
+  assert(countColorInVirtualRect(44, 32, 12, 60, 260, 165, 172) > 200);
+  assert(countColorInVirtualRect(97, 64, 28, 60, 260, 165, 172) > 200);
+  assert(countColorInVirtualRect(117, 89, 36, 60, 260, 165, 172) > 50);
+
+  const auto wrongHighlight = fontManager->getPalette()->getColor(Viceroy::PaletteIndex::BrownHighlight);
+  assert(countColorInVirtualRect(wrongHighlight.r, wrongHighlight.g, wrongHighlight.b, 60, 260, 165, 172) == 0);
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+}
+
+TEST(test_playtest_fixes_goto_port_and_edge_scroll) {
+  // 1. MapCameraController edge-scroll stops when mouse leaves window or is out of bounds
+  {
+    Viceroy::MapCameraController camera;
+    camera.centerOnTile(25, 30, 0, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    const float initialX = camera.getScrollTileX();
+    const float initialY = camera.getScrollTileY();
+    assert(initialX > 1.0f && initialY > 1.0f);
+
+    // Default state: mouse not in window -> no auto-scroll even at left edge
+    camera.setMouseScreenPos(0, 100);
+    camera.updateAutoScroll(0.25f, 0, 640, 400, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    assert(camera.getScrollTileX() == initialX);
+    assert(camera.getScrollTileY() == initialY);
+
+    // Mouse enters window at left edge -> scrolls left
+    camera.setMouseInWindow(true);
+    camera.updateAutoScroll(0.25f, 0, 640, 400, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    const float scrolledX = camera.getScrollTileX();
+    assert(scrolledX < initialX);
+
+    // Mouse leaves window -> stops scrolling immediately
+    camera.setMouseInWindow(false);
+    camera.updateAutoScroll(0.25f, 0, 640, 400, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    assert(camera.getScrollTileX() == scrolledX);
+
+    // Out-of-bounds coordinates do not scroll even if flag is true
+    camera.setMouseInWindow(true);
+    camera.setMouseScreenPos(-5, 100);
+    camera.updateAutoScroll(0.25f, 0, 640, 400, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    assert(camera.getScrollTileX() == scrolledX);
+    camera.setMouseScreenPos(645, 100);
+    camera.updateAutoScroll(0.25f, 0, 640, 400, Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT);
+    assert(camera.getScrollTileX() == scrolledX);
+  }
+
+  // 2. GameScreen SDL_WINDOWEVENT_LEAVE clears mouse-in-window, and 'G' opens SAILPORT / TRAVELPLACE
+  {
+    const std::string assetsDir = getTestAssetsPath();
+    auto gameData = std::make_shared<Colonize::GameData>();
+    assert(gameData->load(assetsDir));
+
+    Colonize::TextParser textParser;
+    auto gameText = textParser.parseFile(assetsDir + "GAME.TXT");
+
+    Viceroy::DialogManager dialogManager;
+    dialogManager.loadFromTextFile(gameText);
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromTextFile(gameData->getLabels());
+
+    auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY00.SAV"));
+    assert(res.status == Viceroy::LoadSaveGameStatus::Success && res.gameState != nullptr);
+
+    auto &gs = *res.gameState;
+    const int humanNation = gs.getHumanPlayerIndex();
+    assert(humanNation >= 0);
+
+    // Ensure a friendly ship and a friendly land unit exist for humanNation
+    int shipIdx = -1;
+    int landIdx = -1;
+    for (size_t i = 0; i < gs.getUnits().size(); ++i) {
+      const auto &u = gs.getUnits()[i];
+      if (u.type == 0xFF || u.owner != static_cast<uint8_t>(humanNation) || u.isInEuropeOrTransit()) {
+        continue;
+      }
+      if (Viceroy::MovementSystem::isNavalUnit(*gameData, u.type)) {
+        if (shipIdx < 0) shipIdx = static_cast<int>(i);
+      } else {
+        if (landIdx < 0) landIdx = static_cast<int>(i);
+      }
+    }
+    if (shipIdx < 0) {
+      Colonize::UnitData ship{};
+      ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+      ship.owner = static_cast<uint8_t>(humanNation);
+      ship.x = 50;
+      ship.y = 35;
+      shipIdx = gs.addUnit(ship);
+    }
+    assert(shipIdx >= 0 && landIdx >= 0);
+
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    assert(surface != nullptr);
+    SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    Viceroy::AssetManager assetManager;
+    assetManager.initialize(renderer, assetsDir);
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    assetManager.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+    Viceroy::GameScreen gameScreen(std::move(res.gameState));
+    gameScreen.setRenderer(renderer);
+    gameScreen.setDialogManager(&dialogManager);
+    gameScreen.setDialogRenderer(&dialogRenderer);
+    gameScreen.setLabelManager(&labelManager);
+    gameScreen.setAssetManager(&assetManager);
+    gameScreen.setGameData(gameData);
+    gameScreen.setFontManager(fontManager);
+    gameScreen.setPalette(fontManager->getPalette());
+    gameScreen.setAssetsPath(assetsDir);
+    gameScreen.onEnter();
+
+    SDL_Event esc{};
+    esc.type = SDL_KEYDOWN;
+    esc.key.keysym.sym = SDLK_ESCAPE;
+    if (gameScreen.hasActiveDialog()) {
+      gameScreen.handleEvent(esc);
+    }
+
+    // Motion enters window, SDL_WINDOWEVENT_LEAVE clears mouse-in-window flag
+    SDL_Event motion{};
+    motion.type = SDL_MOUSEMOTION;
+    motion.motion.x = 2;
+    motion.motion.y = 100;
+    gameScreen.handleEvent(motion);
+    assert(gameScreen.getSidePanel().getViewport().getCameraController().isMouseInWindow());
+
+    SDL_Event leave{};
+    leave.type = SDL_WINDOWEVENT;
+    leave.window.event = SDL_WINDOWEVENT_LEAVE;
+    gameScreen.handleEvent(leave);
+    assert(!gameScreen.getSidePanel().getViewport().getCameraController().isMouseInWindow());
+
+    // Pressing 'G' with an active ship opens SAILPORT dialog
+    gameScreen.getGameState()->getHeader().viewMode = 0;
+    gameScreen.getGameState()->setActiveUnitIndex(shipIdx);
+    SDL_Event keyG{};
+    keyG.type = SDL_KEYDOWN;
+    keyG.key.keysym.sym = SDLK_g;
+    keyG.key.keysym.mod = KMOD_NONE;
+    gameScreen.handleEvent(keyG);
+    assert(gameScreen.getActiveDialog() != nullptr);
+    assert(gameScreen.getActiveDialog()->getName() == "SAILPORT");
+
+    // Dismiss dialog via Escape, then press 'G' with an active land unit -> opens TRAVELPLACE
+    gameScreen.handleEvent(esc);
+    assert(gameScreen.getActiveDialog() == nullptr);
+
+    gameScreen.getGameState()->setActiveUnitIndex(landIdx);
+    gameScreen.handleEvent(keyG);
+    assert(gameScreen.getActiveDialog() != nullptr);
+    assert(gameScreen.getActiveDialog()->getName() == "TRAVELPLACE");
+
+    gameScreen.onExit();
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+  }
+}
+
 void run_save_game_loader_tests() {
   test_load_save_game_valid_file_runner r1;
   test_load_save_game_nonexistent_file_runner r2;
@@ -6037,4 +6517,7 @@ void run_save_game_loader_tests() {
   test_save_game_rejects_corrupt_header_bounds_runner r_bad_hdr;
   test_dos_save_map_flags_and_tile_chains_runner r_dos_flags;
   test_screen_manager_push_and_pop_ordering_runner r_push_pop;
+  test_side_panel_ship_passengers_and_unit_list_labels_runner r_ship_passengers;
+  test_woodcut_plaque_font_colors_and_render_runner r_woodcut_plaque;
+  test_playtest_fixes_goto_port_and_edge_scroll_runner r_playtest_fixes;
 }

@@ -608,8 +608,8 @@ int UnitActionSystem::executeFoundColony(
     // Initialize new colony data
     Colonize::ColonyData col{};
     col.nation = static_cast<uint8_t>(nation);
-    col.x = static_cast<uint8_t>(x);
-    col.y = static_cast<uint8_t>(y);
+    col.x = static_cast<uint16_t>(x);
+    col.y = static_cast<uint16_t>(y);
     std::strncpy(col.name, colonyName.c_str(), 23);
     col.name[23] = '\0';
     col.population = 1;

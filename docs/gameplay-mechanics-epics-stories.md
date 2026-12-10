@@ -97,13 +97,16 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - 12-route / 4-stop / 6-cargo CRUD (`TradeRouteSystem`, `EditTradeRouteScreen`), land/sea BFS reachability checks, autonomous Wagon Train and merchant ship execution, manual mapboard load/unload/dump (`L`/`U`/`O`), and Custom House automated European exports.
 - **1:1 DOS Playthrough Parity, Persistence, Settings & Polish (Epic 12 — `[COMPLETED]`):**
   - Save/load state parity across all 10 `COLONY00.SAV`–`COLONY09.SAV` slots, optional classic 300-unit / 100-colony limits, contextual `GSOUND.COL` `MusicScheduler` + `SoundManager` options sync, Royal Audience integration (`KingAudienceScreen`), retirement & 210-byte `HALLFAME.DAT` (`HallOfFame` / `HallOfFameScreen`, `RankScreen`), Silver mine depletion, Brewster immigration choice, overworld menu/cheat (`CUP`) completeness, tutorial hints (`@TUTORIAL1..19`), and `ColonyReportOptions` gating.
+- **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — `[COMPLETED]`):**
+  - Centralized `DisplayMetrics` and ultra-wide responsive overworld (`ui_scale`, `window_resolution`, `fullscreen`), zoom-modulated edge scroll + smooth mouse-wheel zooming (`smooth_zoom`), and floating palette-framed windowed sub-screens (`windowed_subscreens`).
+- **Non-Destructive Asset & Savegame Extension Framework (Epic 14 — `[COMPLETED]`):**
+  - Companion `*.EXT` asset overlays (`@OVERRIDE` / `@INHERIT`, Story 14.1), global `ClientConfig` + `"VCRYEXT\0"` `.SAV` extensions + `OptionRegistry` & `@VICEROYOPTIONS` (Story 14.2), and unlimited named `.VSV` user saves & rotating `.VSV` autosaves stored in the user saves folder (Story 14.3).
 
 ### 1.2 What Requires Implementation (Remaining Gameplay Roadmap)
 
-All 12 Core Version 1.0 Epics (**Epics 1–12**) are completed. Only Post-1.0 Epics 13–14 remain planned:
+All 12 Core Version 1.0 Epics (**Epics 1–12**) and Post-1.0 **Epics 13–14** are completed. Only Post-1.0 **Epic 15** remains:
 
-1. **Display Scaling, Smooth Zoom & Sub-Screen Windowing (Epic 13 — Post-1.0):** Centralized UI pixel scaling, smooth mouse-wheel zoom, and floating sub-screen windows.
-2. **Asset & Savegame Extensions (Epic 14 — Post-1.0):** Non-destructive `*.EXT` asset overlays, magic-tagged `.SAV` extensions, unlimited/paginated save slots (`> 10`), a native save format unlocking worlds larger than the classic `227×255` MS-DOS coordinate limit, and interactive world-size / generator selection UI in `CustomizeSubScreen`.
+1. **Large Worlds, Custom Terrain Generators & AI Personality Setup (Epic 15 — Post-1.0):** Completing large-world support beyond the classic `227×255` MS-DOS coordinate limit (`TailData` dynamic scaling & chunked GPU textures, Story 15.1) alongside interactive World Size, Terrain Generator, and AI Personality selectors in `CustomizeSubScreen` (Story 15.2).
 
 ---
 
@@ -1491,67 +1494,76 @@ flowchart TD
 
 #### Stories
 
-##### Story 13.1: Centralized Pixel Multiplier & Independent UI Scaling `[PLANNED - Post-1.0]`
+##### Story 13.1: Centralized Pixel Multiplier & Independent UI Scaling `[COMPLETED]`
 - **As a** Player,
 - **I want** a single centralized display scaling configuration that controls UI pixel multipliers independently from the world-map zoom and screen aspect ratio,
-- **So that** the HUD, menus, dialogs, and right-edge sidebar render cleanly without stretching across arbitrary window sizes.
+- **So that** the HUD, menus, dialogs, and right-edge sidebar render cleanly without stretching across arbitrary window sizes (including ultra-wide resolutions).
 - **Acceptance Criteria:**
-  - Single authoritative display scaling metrics owned by `ScreenManager` and exposed via `Screen`, replacing scattered `/ 320.0f` and `/ 200.0f` calculations in `Screen.cpp`, `DialogRenderer.cpp`, `MapViewportWidget.cpp`, `MapCameraController.cpp`, and overlay screens.
-  - Right-edge-anchored full-height `SidePanelWidget` (`PanelLayout` groundwork already completed) paired with right-anchored `GameMenu` (`COLONIZOPEDIA`) and dynamic `MapViewportWidget` client bounds.
+  - Single authoritative `DisplayMetrics` owned by `ScreenManager` and exposed via `Screen`, replacing scattered `/ 320.0f` and `/ 200.0f` calculations across `Screen.cpp`, `DialogRenderer.cpp`, `MapViewportWidget.cpp`, `MapCameraController.cpp`, and self-letterboxed screens, while framing fixed `320x200` screens cleanly with centered `SDL_RenderSetViewport` and mouse coordinate translation. `[DONE - ScreenManager & Screen]`
+  - Right-edge-anchored full-height `SidePanelWidget` paired with right-anchored `GameMenu` (`COLONIZOPEDIA`), square-tile dynamic `MapViewportWidget` / `MapCameraController` client bounds `[0, sidePanel.screenX) x [menuBarBottom, screenH)`, and live-applied `UI Scale`, `Window Resolution`, and `Fullscreen` controls in `@VICEROYOPTIONS`. `[DONE - GameMenu, SidePanelWidget, MapViewportWidget, OptionRegistry]`
 
-##### Story 13.2: Aspect-Corrected Max Zoom & Smooth Mouse-Wheel Map Zooming `[PLANNED - Post-1.0]`
+##### Story 13.2: Aspect-Corrected Max Zoom & Smooth Mouse-Wheel Map Zooming `[COMPLETED]`
 - **As a** Player,
 - **I want** smooth mouse-wheel zooming on the overworld map with classic DOS-equivalent blockiness at maximum zoom-in and aspect-corrected tiles across zoom-out levels,
 - **So that** I can inspect local terrain with crisp retro pixels or smoothly pan out for strategic oversight without losing classic `View` menu zoom presets.
 - **Acceptance Criteria:**
-  - Maximum zoom-in matches classic `320x200` DOS density uniformly aspect-corrected to the output resolution with nearest-neighbor pixel crispness and zero anisotropic stretching.
-  - Mouse wheel smoothly adjusts continuous floating-point zoom anchored to the world tile under the cursor, updating `MiniMapWidget`'s viewport box dynamically.
-  - Classic `View` menu zoom presets (`15 x 12`, `30 x 24`, `60 x 48`, `120 x 96`) and `Z` / `X` hotkeys snap to canonical tile densities and persist the nearest discrete `zoomLevel` (`0..3`) in `GameState`.
+  - Maximum zoom-in matches classic `320x200` DOS density uniformly aspect-corrected to the output resolution with nearest-neighbor pixel crispness and zero anisotropic stretching. `[DONE - MapCameraController & ScreenManager]`
+  - Mouse wheel smoothly adjusts continuous floating-point zoom anchored to the world tile under the cursor when `smooth_zoom` is enabled, updating `MiniMapWidget`'s viewport box dynamically. `[DONE - MapCameraController & MapViewportWidget]`
+  - Classic `View` menu zoom presets (`15 x 12`, `30 x 24`, `60 x 48`, `120 x 96`) and `Z` / `X` hotkeys snap to canonical tile densities and persist the nearest discrete `zoomLevel` (`0..3`) in `GameState`. `[DONE - MapViewportWidget & GameScreen]`
 
-##### Story 13.3: Fullscreen vs. Windowed (Floating Overlay) In-Game Sub-Screens `[PLANNED - Post-1.0]`
+##### Story 13.3: Fullscreen vs. Windowed (Floating Overlay) In-Game Sub-Screens `[COMPLETED]`
 - **As a** Player,
 - **I want** a setting to toggle between fullscreen and floating-window presentation for screens opened during active gameplay (Colony view, Europe screen, Adviser reports, Colonizopedia, Score screen),
 - **So that** I can inspect colonies and reports inside a UI-scaled floating window over the live map or fill the entire display.
 - **Acceptance Criteria:**
-  - Fullscreen mode scales the `320x200` sub-screen uniformly with aspect-correct framing.
-  - Windowed mode renders the sub-screen centered over the live `GameScreen` map at `320 * uiScale` $\times$ `200 * uiScale` (clamped to window bounds) framed with `VICEROY.PAL` palette borders and drop shadow.
-  - Shared `Screen` origin-offset transform ensures all sub-screens and child dialogs route rendering and mouse input accurately in both modes.
+  - Fullscreen mode scales the `320x200` sub-screen uniformly with aspect-correct framing. `[DONE - ScreenManager]`
+  - Windowed mode renders supported in-game sub-screens (`supportsWindowedSubScreen()`) centered over the live `GameScreen` map at `320 * uiScale` $\times$ `200 * uiScale` (clamped below the menu bar) framed with `VICEROY.PAL` palette borders (`BrownBorder`, `BrownHighlight`) and drop shadow (`Black`). `[DONE - ScreenManager & Screen]`
+  - Shared `Screen` viewport and mouse coordinate transform ensures all sub-screens and child dialogs route rendering and mouse input accurately in both modes. `[DONE - ScreenManager & DialogRenderer]`
 
 ---
 
-### Epic 14 (Post-1.0): Non-Destructive Asset & Savegame Extension Framework
+### Epic 14 (Post-1.0): Non-Destructive Asset & Savegame Extension Framework `[COMPLETED]`
 
-**Objective:** Allow Viceroy to override or extend original Colonization text assets without modifying original game files, persist extended campaign options safely using identifiable save containers, expand save management beyond the classic 10-slot limit, and introduce a versioned native save format for worlds larger than `227×255`. See [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md).
+**Objective:** Allow Viceroy to override or extend original Colonization text assets without modifying original game files, persist extended campaign options safely using identifiable save containers, and expand save management beyond the classic 10-slot limit with separated user `.VSV` saves. See [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md).
 
 #### Stories
 
-##### Story 14.1: Companion Text Asset Overlays (`*.EXT` with `@OVERRIDE` / `@INHERIT`) `[PLANNED - Post-1.0]`
+##### Story 14.1: Companion Text Asset Overlays (`*.EXT` with `@OVERRIDE` / `@INHERIT`) `[COMPLETED]`
 - **As a** Developer,
-- **I want** `TextParser` and `GameData` to load companion extension files (e.g., `GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`) using `@OVERRIDE` and `@INHERIT` directives,
-- **So that** Viceroy can add new UI options, menus, labels, and tables without altering original DOS asset files.
+- **I want** `TextParser` and `GameData` to load companion extension files (e.g., `GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`, `COLONY.TXT.EXT`, `TRIBE.TXT.EXT`, `WOODCUT.TXT.EXT`) using `@OVERRIDE` and `@INHERIT` directives,
+- **So that** Viceroy can add new UI options, menus, messageboxes, labels, and tables without altering original DOS asset files.
 - **Acceptance Criteria:**
-  - Base game assets remain unmodified on disk; `.EXT` companion files merge seamlessly after mandatory base loads.
-  - `@OVERRIDE` replaces a matching base `@ENTRY`; `@INHERIT` preserves and augments the base entry; unmatched entries register cleanly via `TextFile::addEntry`.
-  - Classic option indices remain stable alongside extended options cleanly bound to Viceroy handlers.
+  - Base game assets remain unmodified on disk; `.EXT` layers (`extensions/*.TXT.EXT` $\to$ `assets/*.TXT.EXT` $\to$ `--ext=<dir>/*.TXT.EXT`) merge seamlessly after mandatory base loads. `[DONE - TextParser & GameData::ExtensionLoadOptions]`
+  - `@OVERRIDE` replaces a matching base `@ENTRY` in place; `@INHERIT` preserves and augments the base entry (including positional `@append`/`@insert=`/`@before=`/`@after=`/`@replace=`/`@remove=` and CSV row patching); unmatched entries register cleanly via `TextFile::addEntry`. `[DONE - TextParser & TextFile::mergeFrom]`
+  - Classic positional option/menu indices remain stable (`TextOption::baseOrdinal`) alongside extended options cleanly bound via `@id=`, `@action=`, `@dialog=`, `@advisor=`, and `@portrait=` across `GameAction`, `GameMenu`, `Dialog`/`DialogManager`, and `GameScreen`. `[DONE - GameMenu, Dialog, GameAction, GameScreen & extension_tests]`
 
-##### Story 14.2: Magic-Tagged Savegame Extension Storage & Config Split `[PLANNED - Post-1.0]`
+##### Story 14.2: Magic-Tagged Savegame Extension Storage & Config Split `[COMPLETED]`
 - **As a** Developer,
 - **I want** a clear split between local UI/display preferences and magic-tagged per-campaign savegame extensions inside `.SAV` files,
 - **So that** extended gameplay flags persist reliably across saves without breaking vanilla `.SAV` compatibility.
 - **Acceptance Criteria:**
-  - Global UI/display preferences (`uiScale`, sub-screen fullscreen vs. windowed mode) persist in local configuration outside `.SAV`.
-  - Extended campaign options persist in `.SAV` using an explicitly identified magic-tagged block (using an appended post-`TradeRouteData` magic-tagged trailer chunk, as all 614 bytes of `TailData` are occupied by live MS-DOS DGROUP globals).
-  - Vanilla `.SAV` files lacking the extension magic tag load cleanly with default rules.
+  - Global machine preferences (`ui_scale`, `fullscreen`, `window_width`/`window_height`, `pixel_aspect`, `scaling_filter`, `vsync`, `edge_scroll`, `edge_scroll_speed`, `animation_speed`, `skip_intro`, `master_volume`, `music_volume`, `sfx_volume`, `use_custom_soundfont`, `soundfont`, `assets_path`, `smooth_zoom`, `windowed_subscreens`) persist in local configuration (`ClientConfig`, `viceroy.cfg` / `--config=<path>`) outside `.SAV` and apply cleanly at startup and live via `ScreenManager::applyDisplayConfig()` and `SoundManager::syncFromClientConfig()`. `[DONE - ClientConfig, ScreenManager & SoundManager]`
+  - Extended campaign options (`enforce_classic_limits`, `max_units`, `max_colonies`, `allow_river_navigation`, custom bool/int keys) persist in `.SAV` using a CRC32-verified `"VCRYEXT\0"` TLV trailer appended after `TradeRouteData[12]` only when non-default (`SaveExtensions`), preserving byte-identical vanilla `.SAV` output. `[DONE - SaveGame & GameState]`
+  - Built-in `extensions/MENU.TXT.EXT` and `extensions/GAME.TXT.EXT` (copied via CMake `copy_extensions`) add `Viceroy Options` to `GAME` and open a grouped `@VICEROYOPTIONS` hub (`@VICEROY_DISPLAY`, `@VICEROY_CONTROLS`, `@VICEROY_AUDIO`, `@VICEROY_GAMEPLAY`, `@VICEROY_PATHS`) mixing dropdown selectors (`@type=dropdown`, `@choices=`), checkboxes, and inline text-input fields (`@type=input`) bound declaratively via `OptionRegistry` (`@id=`). `[DONE - OptionRegistry, Dialog, DialogRenderer, GameScreen & extensions/]`
+  - Vanilla `.SAV` files lacking the extension magic tag load cleanly with default rules. `[DONE - SaveGame & extension_tests]`
 
-##### Story 14.3: Unlimited / Paginated Save Slots (Beyond Classic 10-Slot Limit) `[PLANNED - Post-1.0]`
+##### Story 14.3: Unlimited / Paginated Save Slots (Beyond Classic 10-Slot Limit) `[COMPLETED]`
 - **As a** Player,
-- **I want** to create, name, browse, and overwrite more than 10 campaign saves,
-- **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap across long sessions and multiple worlds.
+- **I want** to create, name, browse, delete, and overwrite more than 10 campaign saves in my user saves folder,
+- **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap while keeping the MS-DOS `assets/` directory untouched by Viceroy `.VSV` saves.
 - **Acceptance Criteria:**
-  - Upgrade the Load and Save dialogs (`GameScreenDialogs` / `SaveSlotEnumerator` / `*.EXT` UI definitions) to support scrollable or paginated save lists beyond the 10 `COLONY00.SAV`–`COLONY09.SAV` slots, custom save names / expanded numbering, and configurable or rotating autosaves beyond `COLONY08.SAV` (decade) and `COLONY09.SAV` (per-turn).
-  - Store additional user saves cleanly (e.g., expanded numbered/named files in the active save directory) while continuing to discover, display, and load classic `COLONY00.SAV`–`COLONY09.SAV` slots seamlessly, before migrating to the native larger-world save format in Story 14.4.
+  - Upgrade the Load and Save dialogs (`GameScreenDialogs`, `LoadGameScreen`, `SaveSlotEnumerator`, `SaveGameLoader`, and `extensions/GAME.TXT.EXT`) to support scrollable save lists beyond the 10 `COLONY00.SAV`–`COLONY09.SAV` slots, custom named `.VSV` creation (`New Viceroy Save...` -> `@VICEROY_NEWSAVE` with `sanitizeVsvSaveStem` / `buildDefaultVsvSaveStem`), overwrite confirmation (`@VICEROY_OVERWRITESAVE`), `.VSV` deletion via `Delete`/`Backspace` (`@VICEROY_DELETESAVE`, refusing `.SAV`), and rotating `.VSV` autosaves (`AUTOSAVE_01..NN.VSV` via `[saves] autosave_slots` default `5`, plus `AUTOSAVE_DECADE.VSV`). `[DONE]`
+  - Store all `.VSV` manual and autosave files exclusively in the platform user saves directory (`ClientConfig::defaultSavesDir()`, configurable via `[paths] saves_path` in `@VICEROY_PATHS`, `VICEROY_SAVES_PATH`, or `--saves=<dir>`), while continuing to discover, display, and overwrite classic `COLONY00.SAV`–`COLONY09.SAV` slots inside `assets/` when compatible. `[DONE]`
 
-##### Story 14.4: Native Viceroy Save Format & Large Maps Beyond `227×255` `[PLANNED - Post-1.0]`
+---
+
+### Epic 15 (Post-1.0): Large Worlds, Custom Terrain Generators & AI Personality Setup
+
+**Objective:** Unlock grand worlds larger than classic `227×255` maps (`TailData` dynamic scaling and chunked GPU map rendering on top of the `.VSV` native save format) and expose interactive New Game customization selectors for world dimensions, terrain generators, and AI personalities in `CustomizeSubScreen`. See [asset-and-save-extension-roadmap.md](asset-and-save-extension-roadmap.md).
+
+#### Stories
+
+##### Story 15.1: Native Viceroy Save Format & Large Maps Beyond `227×255` `[IN PROGRESS - Post-1.0]`
 - **As a** Player,
 - **I want** to generate, play, and save worlds larger than the classic `227×255` limit,
 - **So that** Viceroy can support grand continental campaigns that exceed the original MS-DOS binary representation.
@@ -1562,18 +1574,19 @@ flowchart TD
     - `TailData` coarse connectivity matrices (`seaCoarseConnectivity[15][18]`, `landCoarseConnectivity[15][18]`), `StuffData` `uint8_t` summary counters, and `int8_t` `homeSettlementIdx` assume classic DOS bounds.
     - Single-texture `MapViewportWidget` / `MapViewer` master textures (`mapW * 16 × mapH * 16`) exceed common GPU `max_texture_width`/`max_texture_height` (`4096 px`) once either dimension passes `256` tiles.
 - **Acceptance Criteria:**
-  - Define a versioned Viceroy native save format (with a distinct magic header/extension, e.g., `.VSV`) using `uint16_t` map dimensions and entity coordinates, an explicit `EuropeTransitState` field instead of `x >= 228` sentinels, dynamically sized coarse connectivity/continent tables, and widened entity indices/counts (`uint16_t` / `uint32_t`).
-  - Preserve full MS-DOS `.SAV` round-trip compatibility for classic `<= 227×255` campaigns while automatically saving/loading larger worlds (or extended entity caps) in the native format.
+  - Define a versioned Viceroy native save format (with a distinct magic header/extension, `.VSV`) using `uint16_t` map dimensions and entity coordinates, an explicit `EuropeTransitState` field instead of `x >= 228` sentinels, dynamically sized coarse connectivity/continent tables, and widened entity indices/counts (`uint16_t` / `uint32_t`).
+  - Preserve full MS-DOS `.SAV` round-trip compatibility for classic campaigns while automatically flagging non-compatible `GameState` instances (`isClassicSavIncompatible()` / `requiresNativeSaveFormat()`), routing manual and autosaves to `.VSV` (`"VCRYVSV\0"` with widened `uint16_t` coordinates, explicit `europeTransitEncoded`, `int16_t homeSettlementIdx`, `TRADE_ROUTE_DEST_EUROPE = 0xFFFF`, `MAX_VSV_UNITS = 16384`, `MAX_VSV_COLONIES = 4096`, `MAX_VSV_MAP_WIDTH/HEIGHT = 4096`), and listing `.VSV` saves underneath `.SAV` slots in scrollable Save/Load dialogs (`SaveSlotEnumerator`, `SaveGameLoader`, `LoadGameScreen`). `[IN PROGRESS - .VSV Container, Widened Coordinates & Save/Load UI Routing Done; Dynamic TailTables & Chunked Textures Remaining]`
   - Upgrade `MapViewportWidget` and `MapViewer` from a single monolithic master texture to chunked/tiled GPU texture caching so worlds larger than `256×256` render smoothly within hardware texture limits.
 
-##### Story 14.5: World Size Presets & Map Generator Selection UI (`CustomizeSubScreen`) `[PLANNED - Post-1.0]`
+##### Story 15.2: World Size, Terrain Generator & AI Personality Selectors (`CustomizeSubScreen`) `[PLANNED - Post-1.0]`
 - **As a** Player,
-- **I want** interactive controls in the New Game customization screen to select a world size preset/dimension and choose among registered map generators (plus generator-specific options),
-- **So that** I can leverage Viceroy's modular `MapGeneratorRegistry` and scalable `MapGenParams` directly from the UI rather than editing code or configs.
+- **I want** interactive controls in the New Game customization screen (`CustomizeSubScreen`) to select world size presets/dimensions, choose a terrain/map generator (with generator-specific options), and pick an AI personality profile,
+- **So that** I can tailor world geography, terrain generation algorithms, and AI opponent behavior directly from the UI without editing code or configs.
 - **Acceptance Criteria:**
-  - Extend `CustomizeSubScreen` (`NewGameScreen`) with UI controls for world dimensions (`MapGenParams::{width, height}`, from classic `58×72` up to `<= 227×255` or native `.VSV` dimensions) and registered generator selection (`MapGeneratorRegistry::listDescriptors()`, populating `MapGenParams::generatorId`).
-  - Render generator-specific parameters (`MapGenParams::extraParams`) dynamically using capability flags on `MapGeneratorDescriptor` (`supportsCustomSize`, `supportsCustomization`).
-  - Provide all user-facing menu/button labels and tooltips through `*.EXT` companion text asset entries (Story 14.1) without altering base DOS asset files or hardcoding strings.
+  - **World Size Selector:** Extend `CustomizeSubScreen` (`NewGameScreen`) with controls for world dimensions (`MapGenParams::{width, height}`, from classic `58×72` through `<= 227×255` and native `.VSV` large-world dimensions).
+  - **Terrain Generator Selector:** Allow choosing among registered terrain/map generators (`MapGeneratorRegistry::listDescriptors()`, populating `MapGenParams::generatorId`) and render generator-specific parameters (`MapGenParams::extraParams`) dynamically using `MapGeneratorDescriptor` capability flags (`supportsCustomSize`, `supportsCustomization`).
+  - **AI Personality Selector:** Allow selecting European and/or Native AI personality profiles registered in `AIPersonalityRegistry` (`listEuropeanIds()` / `listNativeIds()`, e.g., Classic vs. alternate personalities), wiring the selected profile(s) into `AITurnManager` at game setup and persisting them per campaign via `SaveExtensions` across `.SAV` / `.VSV` save/load.
+  - **Data-Driven UI Labels:** Provide all new labels, selector names, and tooltips through `*.EXT` companion text asset entries (Story 14.1) without altering base DOS asset files or hardcoding strings.
 
 ---
 
@@ -1590,8 +1603,9 @@ flowchart TD
 | **Phase 7: Revolution & Independence** | Epic 7 | Declaration of Independence, Animated Cursive Signature, Continental Army Muster, King's REF Scaling & Invasion, French Intervention, Victory/Defeat Scoring | **Completed** |
 | **Phase 8: AI Simulation** | Epic 8 | AI Turn Sequence, European Colony Site Heuristics, Construction Priorities, Diplomatic War Decisions, Native Tribal Raiding State Machine | **Completed** |
 | **Phase 9: Advisers, Trade Routes & 1:1 DOS Parity** | Epic 10, Epic 11, Epic 12 | 10 Interactive Adviser Screens (`F1`–`F10`), Colonizopedia (`PEDIA.TXT`), Automated Trade Routes, Custom House Auto-Sales, 1:1 DOS Playthrough Parity (Endgame/Hall of Fame, Royal Audience, Remaining Mechanics, Commands & Options, Woodcuts, Combat Animations, Save/Load & Audio Polish) | **Completed** |
-| **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized Display Scaling & Independent `uiScale`, Aspect-Corrected Smooth Mouse-Wheel Zooming, Fullscreen vs. Floating Windowed In-Game Sub-Screens | **Planned (Post-1.0)** |
-| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`), Global Config Split, Magic-Tagged `.SAV` Extensions, `> 10` Save Slots, Native Save Format for Large Maps (`> 227×255`), and `CustomizeSubScreen` World-Size / Generator UI | **Planned (Post-1.0)** |
+| **Post-1.0: Display, Zoom & Sub-Screen Windowing** | Epic 13 | Centralized `DisplayMetrics` & Ultra-Wide Responsive Overworld (`ui_scale`, `window_resolution`, `fullscreen`, Story 13.1), Aspect-Corrected Smooth Mouse-Wheel Zooming (`smooth_zoom`, Story 13.2), Fullscreen vs. Floating Windowed In-Game Sub-Screens (`windowed_subscreens`, Story 13.3) | **Completed** |
+| **Post-1.0: Asset & Savegame Extension Framework** | Epic 14 | Non-Destructive `*.EXT` Asset Overlays (`@OVERRIDE` / `@INHERIT`, Story 14.1 Done), Global `ClientConfig` + `"VCRYEXT\0"` `.SAV` Extensions + `OptionRegistry` & `@VICEROYOPTIONS` (Story 14.2 Done), and Unlimited Named `.VSV` User Saves & Rotating `.VSV` Autosaves (Story 14.3 Done) | **Completed** |
+| **Post-1.0: Large Worlds, Terrain Generators & AI Personalities** | Epic 15 | Large Maps (`> 227×255`) with Dynamic `TailData` Connectivity & Chunked GPU Textures (Story 15.1), and `CustomizeSubScreen` World-Size, Terrain Generator & AI Personality Selectors (Story 15.2) | **In Progress (15.1 In Progress)** |
 
 ---
 
