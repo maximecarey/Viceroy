@@ -50,20 +50,12 @@ In addition to full 1:1 gameplay parity with the 1994 MS-DOS release, Viceroy in
 
 Viceroy is an engine reimplementation and does **not** include copyrighted original game assets (graphics, sound files, text scripts, or data tables).
 
-To run the game, you need the original DOS game data files. Copy all files from your installed copy of *Sid Meier's Colonization* (e.g. from GOG.com or Steam) into the `assets/` directory at the project root:
+To run the game, you need a copy of the original MS-DOS version of *Sid Meier's Colonization* (for example, from GOG.com or Steam). Copy all of the original DOS game data files into the `assets/` directory at the project root (or point Viceroy to your installation folder via `--assets=<dir>` or **Game -> Viceroy Options -> Paths & Assets**):
 
 ```bash
 mkdir -p assets
 cp /path/to/original/colonization/* assets/
 ```
-
-Required asset files include:
-- `VICEROY.PAL` (Color palette)
-- `TERRAIN.SS`, `PHYS0.SS` (Map terrain and unit sprite sheets)
-- `GAME.TXT`, `LABELS.TXT`, `NAMES.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT` (Game text, dialogs, tables, and rules)
-- `COLDIG.BIN` (Digitized sound effects)
-- `GSOUND.COL` (Soundtrack sequences and audio driver data)
-- `OPENING.TXT`, `CLOSING.TXT`, `WOODCUT.TXT` (Cinematic scripts paired with `.SS` sprite sheets)
 
 ---
 
