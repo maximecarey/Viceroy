@@ -3,6 +3,7 @@
 #include "colonize/MadsPack.h"
 #include "colonize/SpriteIndex.h"
 #include "colonize/SpriteSheet.h"
+#include "game/ClientConfig.h"
 #include "game/FogOfWarSystem.h"
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
@@ -12,9 +13,15 @@
 #include "models/Colony.h"
 #include "rendering/DialogRenderer.h"
 #include "screens/ColonyScreen.h"
+#include "screens/ColonizopediaScreen.h"
 #include "screens/EuropeScreen.h"
 #include "screens/GameScreen.h"
+#include "screens/MainMenuScreen.h"
+#include "screens/OpeningCinematicScreen.h"
+#include "screens/ClosingCelebrationScreen.h"
+#include "screens/ScoreScreen.h"
 #include "screens/WoodcutScreen.h"
+#include "game/CongressSystem.h"
 #include "TestFixturePaths.h"
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -1045,11 +1052,21 @@ static void test_transatlantic_voyage_and_immigration() {
   assert(u->x == 240); // 228 + 4 * 3 + 0
 
   // Turn 2: Advance turn -> arrives in Europe harbor basin!
-  TurnSystem::advanceTurn(state, gameData);
+  auto res2 = TurnSystem::advanceTurn(state, gameData);
   u = state.getUnit(shipIdx);
   assert(u->getEuropeTransitState() == Colonize::EuropeTransitState::InPort);
   assert(u->getTransitTurns() == 0);
   assert(u->x == 236); // 228 + 4 * 2 + 0
+  {
+    bool hasArrivalAlert = false;
+    for (const auto &a : res2.alerts) {
+      if (a.kind == Viceroy::TurnAlertKind::ShipArrivedEurope &&
+          a.targetUnitIndex == shipIdx) {
+        hasArrivalAlert = true;
+      }
+    }
+    assert(hasArrivalAlert);
+  }
 
   // Reversing voyage test:
   // Dispatch ship to America
@@ -1086,22 +1103,46 @@ static void test_transatlantic_voyage_and_immigration() {
   assert(!u->isInEuropeOrTransit());
   assert(u->x == 54 && u->y == 25);
 
-  // 2. Immigration milestone test:
-  state.setCrosses(Colonize::Nation::English, 10);
-  assert(state.getRecruitCount(Colonize::Nation::English) == 0);
-  size_t unitsBefore = state.getUnits().size();
+  // 2. Immigration milestone test (authentic DOS crossesNeeded + base +2/turn + @UNREST):
+  {
+    auto immStatePtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                                Colonize::Nation::English, "Tester");
+    auto &immState = *immStatePtr;
+    int baseCrosses = 0;
+    const int needed = TurnSystem::calculateCrossesNeeded(
+        immState, Colonize::Nation::English, &baseCrosses);
+    assert(baseCrosses == 2);
+    assert(needed == 5); // 0 pop + 0 units -> (8 * 2) / 3 = 5
 
-  TurnSystem::advanceTurn(state, gameData);
-  assert(state.getCrosses(Colonize::Nation::English) == 0);
-  assert(state.getRecruitCount(Colonize::Nation::English) == 1);
-  assert(state.getUnits().size() == unitsBefore + 1);
+    immState.setCrosses(Colonize::Nation::English,
+                        static_cast<uint16_t>(needed - baseCrosses));
+    assert(immState.getRecruitCount(Colonize::Nation::English) == 0);
+    const size_t unitsBefore = immState.getUnits().size();
 
-  const auto &immigrant = state.getUnits().back();
-  assert(immigrant.owner == 0);
-  assert(immigrant.getEuropeTransitState() ==
-         Colonize::EuropeTransitState::Docks);
-  assert(immigrant.order == UnitActionSystem::kOrderSentry);
-  assert(immigrant.x == 236); // 228 + 4 * 2 + 0
+    auto immRes = TurnSystem::advanceTurn(immState, gameData);
+    assert(immState.getCrosses(Colonize::Nation::English) == 0);
+    assert(immState.getRecruitCount(Colonize::Nation::English) == 1);
+    assert(immState.getUnits().size() == unitsBefore + 1);
+
+    const auto &immigrant = immState.getUnits().back();
+    assert(immigrant.owner == 0);
+    assert(immigrant.getEuropeTransitState() ==
+           Colonize::EuropeTransitState::Docks);
+    assert(immigrant.order == UnitActionSystem::kOrderSentry);
+    assert(immigrant.x == 236); // 228 + 4 * 2 + 0
+
+    bool hasUnrestAlert = false;
+    for (const auto &a : immRes.alerts) {
+      if (a.kind == Viceroy::TurnAlertKind::NewImmigrant &&
+          a.dialogName == "UNREST") {
+        hasUnrestAlert = true;
+        assert(a.placeholderString0 == "London");
+        assert(!a.placeholderString1.empty());
+        assert(a.extraString0 == "England");
+      }
+    }
+    assert(hasUnrestAlert);
+  }
 
   std::cout << "[PASS] test_transatlantic_voyage_and_immigration" << std::endl;
 }
@@ -2041,7 +2082,9 @@ static void test_save07_europe_galleon_and_ore_miner() {
     assert(!UnitActionSystem::isUnitMovable(*state, 118));
 
     // Advance turn still keeps off-map dock colonist order=0 (does not force
-    // Sentry)
+    // Sentry). Clear crosses first so COLONY07.SAV (at 60/64) does not spawn a
+    // second dock colonist before testing empty-Galleon SAILAWAY sidebar.
+    state->setCrosses(Colonize::Nation::English, 0);
     TurnSystem::advanceTurn(*state, *gameData);
     assert(!UnitActionSystem::isUnitMovable(*state, 118));
     assert(state->getUnit(118)->order == 0);
@@ -2734,6 +2777,9 @@ void test_spacebar_skip_and_end_of_turn_option() {
   assert(gameScreen->getGameState()->getYear() == 1494);
   assert(gameScreen->isAwaitingEndOfTurn() == true);
 
+  // Keep unrelated immigration dialog from interrupting End-of-Turn UI assertions on 1495
+  gameScreen->getGameState()->setCrosses(Colonize::Nation::English, 0);
+
   SDL_Event clickInfoArea{};
   clickInfoArea.type = SDL_MOUSEBUTTONDOWN;
   clickInfoArea.button.button = SDL_BUTTON_LEFT;
@@ -2913,6 +2959,7 @@ void test_starvation_vanishing_and_colony_born_profession() {
 }
 
 void test_native_contact_on_land_and_brave_move() {
+  std::srand(12345);
   std::cout << "Testing Native Contact via Disembark, Ground Move & Brave Move..."
             << std::endl;
   auto gameData = loadGameData();
@@ -2981,7 +3028,9 @@ void test_native_contact_on_land_and_brave_move() {
     assert(mres.status == MoveResultStatus::EnteredIndianVillage);
     assert(mres.villageIndex == 0);
     // Ground unit coords were reverted to water tile (10,10) by EnteredIndianVillage
+    // and Pass-3 #17: remains aboard carrier ship!
     assert(state->getUnit(colIdx)->x == 10 && state->getUnit(colIdx)->y == 10);
+    assert(MovementSystem::getCarrierUnitIndex(*state, gameData, colIdx) == shipIdx);
     // Checking the entered village tile (11,10) triggers MeetingTheNatives!
     const auto &v = state->getTribes()[mres.villageIndex];
     auto wc = TurnSystem::checkMapExploreMilestones(*state, v.x, v.y, false);
@@ -3252,6 +3301,1672 @@ void test_building_colony_woodcut_before_colony_screen() {
             << std::endl;
 }
 
+void test_section1_dialog_and_placeholder_fixes() {
+  std::cout << "Testing Section 1 Dialog, Mouse & Placeholder Fixes..."
+            << std::endl;
+
+  auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+
+  SDL_Surface *surface = SDL_CreateRGBSurface(0, 1280, 720, 32, 0, 0, 0, 0);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  std::string assetsDir =
+      std::filesystem::exists("assets") ? "assets" : "../assets";
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  // 1. DialogRenderer explicit viewport size is preserved even when SDL viewport is full window
+  {
+    Viceroy::DialogRenderer dr(renderer, 1280, 720);
+    dr.setPalette(fontManager->getPalette());
+    dr.setFontManager(fontManager);
+    dr.setAssetManager(&assetManager);
+
+    SDL_RenderSetViewport(renderer, nullptr);
+    dr.setViewportSize(640, 400, 2.0f, 2.0f);
+
+    Viceroy::DialogSpec spec;
+    spec.name = "SELECTPROJECT";
+    spec.width = 194;
+    spec.smallFont = true;
+    spec.lines = {"Select An Item To Build"};
+    {
+      Viceroy::DialogSpec::Option opt0;
+      opt0.text = "(No Production)";
+      spec.options.push_back(opt0);
+      Viceroy::DialogSpec::Option opt1;
+      opt1.text = "DOCK";
+      spec.options.push_back(opt1);
+    }
+    Viceroy::Dialog dlg(spec);
+
+    const auto *font = fontManager->getSmallFont();
+    assert(font != nullptr);
+    const auto layout = dr.calculateDialogLayout(dlg, *font);
+    assert(layout.dialogX + layout.dialogWidth <= 640);
+    assert(layout.dialogY + layout.dialogHeight <= 400);
+
+    int hitX = layout.dialogX + layout.dialogWidth / 2;
+    int hitY = -1;
+    for (int y = layout.dialogY; y < layout.dialogY + layout.dialogHeight; ++y) {
+      auto hit = dr.getOptionIndexAtPoint(dlg, hitX, y);
+      if (hit.has_value() && *hit == 1) {
+        hitY = y;
+        break;
+      }
+    }
+    assert(hitY >= 0);
+    assert(dr.isPointInDialog(dlg, hitX, hitY));
+    auto hitOpt = dr.getOptionIndexAtPoint(dlg, hitX, hitY);
+    assert(hitOpt.has_value() && *hitOpt == 1);
+  }
+
+  auto findOptionPoint = [](Viceroy::DialogRenderer &dr,
+                            const Viceroy::Dialog &dlg,
+                            const Colonize::Font &font,
+                            int targetOpt) -> SDL_Point {
+    const auto layout = dr.calculateDialogLayout(dlg, font);
+    const int x = layout.dialogX + layout.dialogWidth / 2;
+    for (int y = layout.dialogY; y < layout.dialogY + layout.dialogHeight; ++y) {
+      auto hit = dr.getOptionIndexAtPoint(dlg, x, y);
+      if (hit.has_value() && *hit == targetOpt) {
+        return SDL_Point{x, y};
+      }
+    }
+    assert(false && "Failed to find option hit point in dialog");
+    return SDL_Point{0, 0};
+  };
+
+  // 2. Clicking options in sub-screen dialogs (ColonyScreen & EuropeScreen) activates instead of dismissing
+  {
+    Viceroy::DialogRenderer dialogRenderer(renderer, 1280, 720);
+    dialogRenderer.setPalette(fontManager->getPalette());
+    dialogRenderer.setFontManager(fontManager);
+    dialogRenderer.setAssetManager(&assetManager);
+
+    Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(renderer);
+    screenManager.setDialogManager(&dialogManager);
+    screenManager.setDialogRenderer(&dialogRenderer);
+    screenManager.setLabelManager(&labelManager);
+    screenManager.setAssetManager(&assetManager);
+    screenManager.setGameData(gameData);
+    screenManager.setFontManager(fontManager);
+    screenManager.setPalette(fontManager->getPalette());
+    screenManager.setAssetsPath(assetsDir);
+
+    auto state = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Cortes",
+        40, 40, true);
+    setSingleHumanPlayer(*state, 2);
+    state->setTutorialHintsEnabled(false);
+
+    Colonize::MapTile land{};
+    land.full = 0x02;
+    Colonize::MapTile water{};
+    water.full = Colonize::TerrainFeature::Sea | 0x01;
+    for (int y = 0; y < 40; ++y) {
+      for (int x = 0; x < 40; ++x) {
+        state->setTile(0, x, y, land);
+        Colonize::MapTile l2{};
+        l2.full = 0xF1;
+        state->setTile(2, x, y, l2);
+      }
+    }
+    state->setTile(0, 11, 10, water);
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Isabella");
+    col.nation = 2;
+    col.x = 10;
+    col.y = 10;
+    col.population = 1;
+    col.occupation[0] = 0;
+    col.profession[0] = 0;
+    std::memset(col.tiles, -1, sizeof(col.tiles));
+    col.tiles[0] = 0;
+    col.buildingInProduction = 255;
+    state->addColony(col);
+
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = 2;
+    ship.x = 238; // Europe Harbor for Spanish (236 + 2)
+    ship.y = 238;
+    const int shipIdx = state->addUnit(ship);
+
+    auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+    GameScreen *gameScreen = gsPtr.get();
+    screenManager.setRootScreen(std::move(gsPtr));
+    screenManager.applyPendingTransitions();
+
+    // 2a. ColonyScreen construction menu click selects building instead of dismissing
+    gameScreen->openColonyScreen(0, 2);
+    screenManager.applyPendingTransitions();
+    auto *colonyScreen =
+        dynamic_cast<ColonyScreen *>(screenManager.getCurrentScreen());
+    assert(colonyScreen != nullptr);
+    colonyScreen->openConstructionDialog(0);
+    assert(colonyScreen->getActiveDialog() != nullptr);
+
+    screenManager.render(renderer); // Ends with SDL_RenderSetViewport(renderer, nullptr)
+
+    const SDL_Rect colonyVp = screenManager.getViewportForScreen(*colonyScreen);
+    dialogRenderer.setViewportSize(
+        colonyVp.w, colonyVp.h, screenManager.getScaleXForScreen(*colonyScreen),
+        screenManager.getScaleYForScreen(*colonyScreen));
+    const auto *smallFont = fontManager->getSmallFont();
+    assert(smallFont != nullptr);
+    const SDL_Point cPt = findOptionPoint(
+        dialogRenderer, *colonyScreen->getActiveDialog(), *smallFont, 1);
+    const int cWinX = colonyVp.x + cPt.x;
+    const int cWinY = colonyVp.y + cPt.y;
+
+    SDL_Event md{};
+    md.type = SDL_MOUSEBUTTONDOWN;
+    md.button.button = SDL_BUTTON_LEFT;
+    md.button.x = cWinX;
+    md.button.y = cWinY;
+    screenManager.handleEvent(md);
+    SDL_Event mu{};
+    mu.type = SDL_MOUSEBUTTONUP;
+    mu.button.button = SDL_BUTTON_LEFT;
+    mu.button.x = cWinX;
+    mu.button.y = cWinY;
+    screenManager.handleEvent(mu);
+
+    assert(colonyScreen->getActiveDialog() == nullptr);
+    assert(gameScreen->getGameState()->getColonies()[0].buildingInProduction != 255);
+
+    screenManager.popScreen();
+    screenManager.applyPendingTransitions();
+
+    // 2b. EuropeScreen SAILAWAY dialog click acknowledges choice instead of dismissing
+    auto euroPtr = std::make_unique<EuropeScreen>(gameScreen->getGameState());
+    EuropeScreen *euroScreen = euroPtr.get();
+    screenManager.pushScreen(std::move(euroPtr));
+    screenManager.applyPendingTransitions();
+    euroScreen->openSailToAmericaDialog(shipIdx);
+    assert(euroScreen->getActiveDialog() != nullptr);
+    screenManager.render(renderer);
+
+    const SDL_Rect euroVp = screenManager.getViewportForScreen(*euroScreen);
+    dialogRenderer.setViewportSize(
+        euroVp.w, euroVp.h, screenManager.getScaleXForScreen(*euroScreen),
+        screenManager.getScaleYForScreen(*euroScreen));
+    const auto *normFont = fontManager->getNormalFont();
+    assert(normFont != nullptr);
+    const SDL_Point ePt = findOptionPoint(
+        dialogRenderer, *euroScreen->getActiveDialog(), *normFont, 0);
+    const int eWinX = euroVp.x + ePt.x;
+    const int eWinY = euroVp.y + ePt.y;
+
+    md.button.x = eWinX;
+    md.button.y = eWinY;
+    screenManager.handleEvent(md);
+    mu.button.x = eWinX;
+    mu.button.y = eWinY;
+    screenManager.handleEvent(mu);
+
+    assert(euroScreen->getActiveDialog() == nullptr);
+    assert(gameScreen->getGameState()->getUnit(shipIdx)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::BoundForAmerica);
+
+    screenManager.popScreen();
+    screenManager.applyPendingTransitions();
+  }
+
+  // 3. @REBELMAJORITY / @REBELUNANIMOUS placeholders + %% unescaping
+  {
+    auto state = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester",
+        40, 40, true);
+    setSingleHumanPlayer(*state, 0);
+    state->setTutorialHintsEnabled(false);
+    state->setAutosaveEnabled(false);
+    state->getHeader().events.buildingAColony = 1;
+
+    Colonize::MapTile land{};
+    land.full = 0x02; // Plains
+    state->setTile(0, 10, 10, land);
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Jamestown");
+    col.nation = 0;
+    col.x = 10;
+    col.y = 10;
+    col.population = 1;
+    col.buildings.townHall = 1;
+    col.occupation[0] = 17; // Statesman
+    col.profession[0] = 0;
+    col.stock[0] = 20;
+    col.rebelDivisor = 20;
+    col.rebelDividend = 9; // 45% SoL pre-turn -> crosses 50% on turn advance
+    std::memset(col.tiles, -1, sizeof(col.tiles));
+    state->addColony(col);
+
+    auto turnRes = TurnSystem::advanceTurn(*state, *gameData);
+    bool foundMajority = false;
+    for (const auto &a : turnRes.alerts) {
+      if (a.kind == TurnAlertKind::RebelMajority) {
+        foundMajority = true;
+        assert(a.dialogName == "REBELMAJORITY");
+        assert(a.placeholderNumber0 >= 50);
+        assert(!a.placeholderString1.empty());
+
+        auto dlg = dialogManager.createDialog(a.dialogName);
+        assert(dlg != nullptr);
+        dlg->setPlaceholder("%STRING0", a.placeholderString0);
+        dlg->setPlaceholder("%STRING1", a.placeholderString1);
+        dlg->setPlaceholder("%NUMBER0%%",
+                            std::to_string(a.placeholderNumber0) + "%");
+        dlg->setPlaceholder("%NUMBER0", std::to_string(a.placeholderNumber0));
+        std::string fullText;
+        for (const auto &l : dlg->getProcessedLines()) {
+          fullText += l.getPlainText() + " ";
+        }
+        assert(fullText.find("%NUMBER0") == std::string::npos);
+        assert(fullText.find("%STRING1") == std::string::npos);
+        assert(fullText.find("%%") == std::string::npos);
+        assert(fullText.find(a.placeholderString1) != std::string::npos);
+        assert(fullText.find(std::to_string(a.placeholderNumber0) + "%") !=
+               std::string::npos);
+      }
+    }
+    assert(foundMajority);
+
+    // Also verify literal %% unescaping when placeholders are empty (e.g. REBELUNANIMOUS)
+    auto unanDlg = dialogManager.createDialog("REBELUNANIMOUS");
+    assert(unanDlg != nullptr);
+    std::string unanText;
+    for (const auto &l : unanDlg->getProcessedLines()) {
+      unanText += l.getPlainText() + " ";
+    }
+    assert(unanText.find("100%") != std::string::npos);
+    assert(unanText.find("%%") == std::string::npos);
+  }
+
+  // 4. @WHICHFREEDOM right-click opens Colonizopedia & returns, and @FREEDOM is optionless
+  {
+    Viceroy::DialogRenderer dialogRenderer(renderer, 1280, 720);
+    dialogRenderer.setPalette(fontManager->getPalette());
+    dialogRenderer.setFontManager(fontManager);
+    dialogRenderer.setAssetManager(&assetManager);
+
+    Viceroy::ScreenManager screenManager;
+    screenManager.setRenderer(renderer);
+    screenManager.setDialogManager(&dialogManager);
+    screenManager.setDialogRenderer(&dialogRenderer);
+    screenManager.setLabelManager(&labelManager);
+    screenManager.setAssetManager(&assetManager);
+    screenManager.setGameData(gameData);
+    screenManager.setFontManager(fontManager);
+    screenManager.setPalette(fontManager->getPalette());
+    screenManager.setAssetsPath(assetsDir);
+
+    auto state = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester",
+        40, 40, true);
+    setSingleHumanPlayer(*state, 0);
+    state->setTutorialHintsEnabled(false);
+    state->setAutosaveEnabled(false);
+    state->getHeader().events.buildingAColony = 1;
+
+    Colonize::MapTile land{};
+    land.full = 0x02;
+    state->setTile(0, 10, 10, land);
+
+    // Trigger @WHICHFREEDOM via sufficient bells on a colony and endTurn()
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Plymouth");
+    col.nation = 0;
+    col.x = 10;
+    col.y = 10;
+    col.population = 1;
+    col.buildings.townHall = 1;
+    col.occupation[0] = 17;
+    col.stock[0] = 20;
+    std::memset(col.tiles, -1, sizeof(col.tiles));
+    state->addColony(col);
+    state->setLibertyBellsTotal(Colonize::Nation::English, 100);
+
+    auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+    GameScreen *gameScreen = gsPtr.get();
+    screenManager.setRootScreen(std::move(gsPtr));
+    screenManager.applyPendingTransitions();
+
+    auto advanceToDialog = [&](const std::string &targetName) {
+      for (int guard = 0; guard < 64; ++guard) {
+        if (gameScreen->isProcessingAITurn()) {
+          screenManager.update(0.1f);
+          continue;
+        }
+        if (screenManager.getCurrentScreen() == gameScreen &&
+            gameScreen->hasActiveDialog() &&
+            gameScreen->getActiveDialog()->getName() == targetName) {
+          return;
+        }
+        if (screenManager.getCurrentScreen() != gameScreen ||
+            gameScreen->hasActiveDialog()) {
+          SDL_Event dismissKey{};
+          dismissKey.type = SDL_KEYDOWN;
+          dismissKey.key.keysym.sym = SDLK_RETURN;
+          screenManager.handleEvent(dismissKey);
+          continue;
+        }
+        break;
+      }
+    };
+
+    gameScreen->endTurn();
+    advanceToDialog("WHICHFREEDOM");
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "WHICHFREEDOM");
+    auto candidates = CongressSystem::getEligibleCandidates(
+        *gameScreen->getGameState(), Colonize::Nation::English, *gameData);
+    assert(!candidates.empty());
+
+    screenManager.render(renderer);
+    const SDL_Rect gsVp = screenManager.getViewportForScreen(*gameScreen);
+    dialogRenderer.setViewportSize(
+        gsVp.w, gsVp.h, screenManager.getScaleXForScreen(*gameScreen),
+        screenManager.getScaleYForScreen(*gameScreen));
+    const auto *normFont = fontManager->getNormalFont();
+    assert(normFont != nullptr);
+    const SDL_Point wfPt = findOptionPoint(
+        dialogRenderer, *gameScreen->getActiveDialog(), *normFont, 0);
+
+    SDL_Event rc{};
+    rc.type = SDL_MOUSEBUTTONDOWN;
+    rc.button.button = SDL_BUTTON_RIGHT;
+    rc.button.x = gsVp.x + wfPt.x;
+    rc.button.y = gsVp.y + wfPt.y;
+    screenManager.handleEvent(rc);
+
+    auto *pedia =
+        dynamic_cast<ColonizopediaScreen *>(screenManager.getCurrentScreen());
+    assert(pedia != nullptr);
+    assert(pedia->getCurrentCategory() == ColonizopediaCategory::FoundingFathers);
+    assert(pedia->getCurrentTopicIndex() == static_cast<int>(candidates[0]));
+
+    // Exit Colonizopedia back to @WHICHFREEDOM
+    SDL_Event esc{};
+    esc.type = SDL_KEYDOWN;
+    esc.key.keysym.sym = SDLK_ESCAPE;
+    screenManager.handleEvent(esc); // Article -> topic list
+    screenManager.handleEvent(esc); // Topic list -> pop back to GameScreen
+    assert(screenManager.getCurrentScreen() == gameScreen);
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "WHICHFREEDOM");
+
+    // Nominate candidate 0, then trigger election -> @FREEDOM must be optionless
+    SDL_Event choose{};
+    choose.type = SDL_KEYDOWN;
+    choose.key.keysym.sym = SDLK_RETURN;
+    screenManager.handleEvent(choose);
+
+    const int needed =
+        CongressSystem::calculateBellsRequired(*gameScreen->getGameState(),
+                                               Colonize::Nation::English);
+    gameScreen->getGameState()->setLibertyBellsTotal(
+        Colonize::Nation::English, static_cast<uint32_t>(needed + 10));
+    gameScreen->endTurn();
+    advanceToDialog("FREEDOM");
+    assert(gameScreen->hasActiveDialog());
+    assert(gameScreen->getActiveDialog()->getName() == "FREEDOM");
+    assert(gameScreen->getActiveDialog()->getOptions().empty());
+    // Dismissing optionless @FREEDOM clears the dialog cleanly
+    screenManager.handleEvent(choose);
+    assert(!gameScreen->hasActiveDialog() ||
+           gameScreen->getActiveDialog()->getName() != "FREEDOM");
+  }
+
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_section1_dialog_and_placeholder_fixes" << std::endl;
+}
+
+void test_section2_audio_and_music_fixes() {
+  std::cout << "Testing Section 2 Audio & Music Fixes..." << std::endl;
+
+  auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+  std::string assetsDir =
+      std::filesystem::exists("assets") ? "assets" : "../assets";
+
+  // 1. SoundManager::disableMidiReverbInBuffer zeroes all CC 91 (Reverb) while preserving SMF structure
+  {
+    Colonize::Gsound gsound(assetsDir + "/GSOUND.COL");
+    assert(gsound.isLoaded());
+    for (Colonize::MusicId trackId :
+         {Colonize::MusicId::BirdSong, Colonize::MusicId::OpeningVoyage,
+          Colonize::MusicId::KingAudience, Colonize::MusicId::Tenochtitlan}) {
+      auto midi = gsound.createStandardMidi(trackId);
+      const size_t origSize = midi.size();
+      assert(origSize >= 14);
+
+      SoundManager::disableMidiReverbInBuffer(midi);
+      assert(midi.size() == origSize);
+
+      // Parse SMF tracks and verify every CC 91 has value 0 and notes remain
+      uint32_t hdrLen = (static_cast<uint32_t>(midi[4]) << 24) |
+                        (static_cast<uint32_t>(midi[5]) << 16) |
+                        (static_cast<uint32_t>(midi[6]) << 8) |
+                        static_cast<uint32_t>(midi[7]);
+      size_t pos = 8 + hdrLen;
+      int cc91Count = 0;
+      int noteOnCount = 0;
+      while (pos + 8 <= midi.size()) {
+        const bool isMTrk = (midi[pos] == 'M' && midi[pos + 1] == 'T' &&
+                             midi[pos + 2] == 'r' && midi[pos + 3] == 'k');
+        uint32_t len = (static_cast<uint32_t>(midi[pos + 4]) << 24) |
+                       (static_cast<uint32_t>(midi[pos + 5]) << 16) |
+                       (static_cast<uint32_t>(midi[pos + 6]) << 8) |
+                       static_cast<uint32_t>(midi[pos + 7]);
+        size_t p = pos + 8;
+        size_t end = std::min(midi.size(), p + static_cast<size_t>(len));
+        if (isMTrk) {
+          uint8_t running = 0;
+          while (p < end) {
+            while (p < end && (midi[p++] & 0x80) != 0) {}
+            if (p >= end) break;
+            uint8_t st = midi[p];
+            if (st & 0x80) {
+              ++p;
+              if (st < 0xF0) running = st;
+              else if (st < 0xF8) running = 0;
+            } else {
+              st = running;
+            }
+            if (st == 0xFF) {
+              ++p;
+              uint32_t mlen = 0;
+              while (p < end) {
+                uint8_t c = midi[p++];
+                mlen = (mlen << 7) | (c & 0x7F);
+                if ((c & 0x80) == 0) break;
+              }
+              p += mlen;
+            } else if (st == 0xF0 || st == 0xF7) {
+              uint32_t slen = 0;
+              while (p < end) {
+                uint8_t c = midi[p++];
+                slen = (slen << 7) | (c & 0x7F);
+                if ((c & 0x80) == 0) break;
+              }
+              p += slen;
+            } else if ((st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0) {
+              ++p;
+            } else if (st >= 0x80 && st <= 0xEF) {
+              if ((st & 0xF0) == 0xB0 && midi[p] == 91) {
+                assert(midi[p + 1] == 0);
+                ++cc91Count;
+              } else if ((st & 0xF0) == 0x90) {
+                ++noteOnCount;
+              }
+              p += 2;
+            } else {
+              break;
+            }
+          }
+        }
+        pos = end;
+      }
+      assert(cc91Count > 0);
+      assert(noteOnCount > 0);
+    }
+
+    // Pass-2 #12: HolyCityChime lacks native 0xC2 reverb; disableMidiReverbInBuffer must
+    // inject CC 91 = 0 on its active channel (extending the MTrk buffer by +4 bytes).
+    {
+      auto midi = gsound.createStandardMidi(Colonize::MusicId::HolyCityChime);
+      const size_t origSize = midi.size();
+      assert(origSize >= 14);
+      SoundManager::disableMidiReverbInBuffer(midi);
+      assert(midi.size() == origSize + 4);
+
+      uint32_t trkLen =
+          (static_cast<uint32_t>(midi[18]) << 24) |
+          (static_cast<uint32_t>(midi[19]) << 16) |
+          (static_cast<uint32_t>(midi[20]) << 8) |
+          static_cast<uint32_t>(midi[21]);
+      assert(22 + trkLen <= midi.size());
+      assert(midi[22] == 0x00 && (midi[23] & 0xF0) == 0xB0 &&
+             midi[24] == 91 && midi[25] == 0);
+    }
+  }
+
+  SDL_Surface *surface = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+  soundManager.setMasterVolume(0.0f); // Silent during automated test execution
+  const bool audioReady = soundManager.initialize(assetsDir);
+  soundManager.setMasterVolume(0.0f);
+
+  // Music echo (GM reverb) defaults to true and syncs from ClientConfig
+  assert(soundManager.isMusicEchoEnabled() == true);
+  {
+    Viceroy::ClientConfig echoCfg;
+    assert(echoCfg.isMusicEchoEnabled() == true);
+    echoCfg.setMusicEchoEnabled(false);
+    echoCfg.setMasterVolumePercent(0);
+    soundManager.syncFromClientConfig(echoCfg);
+    assert(soundManager.isMusicEchoEnabled() == false);
+    echoCfg.setMusicEchoEnabled(true);
+    soundManager.syncFromClientConfig(echoCfg);
+    assert(soundManager.isMusicEchoEnabled() == true);
+  }
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setRenderer(renderer);
+  screenManager.setDialogManager(&dialogManager);
+  screenManager.setDialogRenderer(&dialogRenderer);
+  screenManager.setLabelManager(&labelManager);
+  screenManager.setAssetManager(&assetManager);
+  screenManager.setSoundManager(&soundManager);
+  screenManager.setGameData(gameData);
+  screenManager.setFontManager(fontManager);
+  screenManager.setPalette(fontManager->getPalette());
+  screenManager.setAssetsPath(assetsDir);
+
+  if (audioReady) {
+    // 2. MainMenuScreen plays Tenochtitlan on enter & resumes it after OpeningCinematicScreen
+    screenManager.pushScreen(std::make_unique<MainMenuScreen>());
+    screenManager.applyPendingTransitions();
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Tenochtitlan);
+
+    screenManager.pushScreen(std::make_unique<OpeningCinematicScreen>());
+    screenManager.applyPendingTransitions();
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::OpeningVoyage);
+
+    screenManager.popScreen();
+    screenManager.applyPendingTransitions();
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Tenochtitlan);
+
+    // 3. Rapid track switches enforce single active song and clean stop
+    soundManager.playMusic(Colonize::MusicId::BirdSong, true);
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::BirdSong);
+    soundManager.playEventMusic(Colonize::MusicId::FountainOfYouth);
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::FountainOfYouth);
+    soundManager.playManualTrack(Colonize::MusicId::Cornwall);
+    assert(soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Cornwall);
+    soundManager.stopMusic();
+    assert(!soundManager.isMusicPlaying());
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::None);
+
+    // Pass-3 #5: Unmuting via setBackgroundMusicEnabled(true) resumes paused music
+    soundManager.playMusic(Colonize::MusicId::BirdSong, true);
+    soundManager.setMusicMuted(true);
+    assert(soundManager.isMusicPaused());
+    soundManager.setBackgroundMusicEnabled(true);
+    assert(!soundManager.isMusicPaused());
+    soundManager.stopMusic();
+  }
+
+  // 4. Moving a Dragoon does NOT play CavalryGallop SFX
+  {
+    auto state = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester",
+        40, 40, true);
+    setSingleHumanPlayer(*state, 0);
+    state->setTutorialHintsEnabled(false);
+    state->setAutosaveEnabled(false);
+
+    Colonize::MapTile land{};
+    land.full = 0x02;
+    for (int y = 0; y < 40; ++y) {
+      for (int x = 0; x < 40; ++x) {
+        state->setTile(0, x, y, land);
+        Colonize::MapTile l2{};
+        l2.full = 0xF1;
+        state->setTile(2, x, y, l2);
+      }
+    }
+
+    Colonize::UnitData dragoon{};
+    dragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    dragoon.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    dragoon.owner = 0;
+    dragoon.x = 10;
+    dragoon.y = 10;
+    dragoon.moves = 0;
+    const int dIdx = state->addUnit(dragoon);
+    state->setActiveUnitIndex(dIdx);
+
+    auto gsPtr = std::make_unique<GameScreen>(std::move(state));
+    GameScreen *gameScreen = gsPtr.get();
+    screenManager.setRootScreen(std::move(gsPtr));
+    screenManager.applyPendingTransitions();
+
+    soundManager.stopAllSounds();
+    SDL_Event moveRight{};
+    moveRight.type = SDL_KEYDOWN;
+    moveRight.key.keysym.sym = SDLK_RIGHT;
+    screenManager.handleEvent(moveRight);
+    assert(gameScreen->isUnitMoveAnimating());
+    if (audioReady) {
+      assert(!soundManager.isSoundPlaying(Colonize::SoundId::CavalryGallop));
+    }
+  }
+
+  soundManager.shutdown();
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_section2_audio_and_music_fixes" << std::endl;
+}
+
+static void test_section6_europe_voyage_and_ui_fixes() {
+  std::cout << "Testing Section 6 Europe Screen, Voyages & Immigration Fixes..."
+            << std::endl;
+
+  auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+  std::string assetsDir =
+      std::filesystem::exists("assets") ? "assets" : "../assets";
+
+  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
+      0, 320, 200, 32, SDL_PIXELFORMAT_ARGB8888);
+  assert(surface != nullptr);
+  SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(surface);
+  assert(renderer != nullptr);
+
+  auto fontManager = std::make_shared<Viceroy::FontManager>();
+  fontManager->setAssetsPath(assetsDir);
+  fontManager->loadDefaultPalette();
+  fontManager->loadStandardFonts();
+
+  Viceroy::AssetManager assetManager;
+  assetManager.initialize(renderer, assetsDir);
+  assetManager.setDefaultPalette(fontManager->getPalette());
+
+  Viceroy::LabelManager labelManager;
+  labelManager.loadFromTextFile(gameData->getLabels());
+
+  Viceroy::DialogManager dialogManager;
+  dialogManager.loadFromTextFile(gameData->getGameText());
+
+  Viceroy::DialogRenderer dialogRenderer(renderer, 320, 200);
+  dialogRenderer.setPalette(fontManager->getPalette());
+  dialogRenderer.setFontManager(fontManager);
+  dialogRenderer.setAssetManager(&assetManager);
+
+  Viceroy::SoundManager soundManager;
+  soundManager.setMasterVolume(0.0f);
+
+  // 1. Bugs #20 & #23: ExpectedSoonInEurope -> InPort emits CargoFromNewWorld on arrival with cargo,
+  //    adjusts ShipArrivedEurope.targetUnitIndex when Treasure is liquidated, skips Trade Route ships,
+  //    and opens EuropeScreen focused on the arriving ship.
+  {
+    auto statePtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                             Colonize::Nation::English, "Tester");
+    auto &state = *statePtr;
+    state.getUnits().clear();
+    state.setCrosses(Colonize::Nation::English, 0);
+
+    // Index 0: Treasure carried by Galleon (index 1) so Treasure removal shifts Galleon 1 -> 0
+    Colonize::UnitData treasure{};
+    treasure.owner = 0;
+    treasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+    treasure.profession = 10; // 1000 gold
+    treasure.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, 0);
+    treasure.transportChain.prevUnitIdx = 1;
+    treasure.transportChain.nextUnitIdx = -1;
+    const int tIdx = state.addUnit(treasure);
+    assert(tIdx == 0);
+
+    Colonize::UnitData galleon{};
+    galleon.owner = 0;
+    galleon.type = static_cast<uint8_t>(Colonize::UnitType::Galleon);
+    galleon.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, 0);
+    galleon.setTransitTurns(1);
+    galleon.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Silver));
+    galleon.cargoHold[0] = 100;
+    galleon.holdsOccupied = 1;
+    galleon.transportChain.prevUnitIdx = -1;
+    galleon.transportChain.nextUnitIdx = 0;
+    const int gIdx = state.addUnit(galleon);
+    assert(gIdx == 1);
+
+    // Automated Trade Route ship arriving in Europe must NOT emit ShipArrivedEurope
+    Colonize::UnitData trShip{};
+    trShip.owner = 0;
+    trShip.type = static_cast<uint8_t>(Colonize::UnitType::Merchantman);
+    trShip.order = UnitActionSystem::kOrderTradeRoute;
+    trShip.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, 0);
+    trShip.setTransitTurns(1);
+    state.addUnit(trShip);
+
+    assert(state.getHeader().events.cargoFromTheNewWorld == 0);
+    auto rep = TurnSystem::advanceTurn(state, *gameData);
+
+    assert(state.getHeader().events.cargoFromTheNewWorld == 1);
+    bool hasCargoWoodcut = false;
+    for (const auto wc : rep.woodcutEvents) {
+      if (wc == Viceroy::WoodcutEvent::CargoFromNewWorld) {
+        hasCargoWoodcut = true;
+      }
+    }
+    assert(hasCargoWoodcut);
+
+    int arrivalAlerts = 0;
+    int arrivedTargetIdx = -1;
+    bool hasLootCash = false;
+    for (const auto &a : rep.alerts) {
+      if (a.kind == Viceroy::TurnAlertKind::ShipArrivedEurope) {
+        ++arrivalAlerts;
+        arrivedTargetIdx = a.targetUnitIndex;
+      } else if (a.kind == Viceroy::TurnAlertKind::TreasureDelivered) {
+        hasLootCash = true;
+      }
+    }
+    assert(hasLootCash);
+    assert(arrivalAlerts == 1);
+    assert(arrivedTargetIdx == 0); // Galleon shifted from 1 -> 0 after Treasure removal
+
+    // Verify sellCommodity does NOT set cargoFromTheNewWorld when cleared
+    state.getHeader().events.cargoFromTheNewWorld = 0;
+    EuropeScreen sellCheck(&state);
+    sellCheck.setGameData(gameData);
+    sellCheck.setLabelManager(&labelManager);
+    sellCheck.selectShip(0);
+    assert(sellCheck.sellCommodity(0, 100));
+    assert(state.getHeader().events.cargoFromTheNewWorld == 0);
+  }
+
+  // 2. Bug #21: DOS crossesNeeded formula, +2 base/turn without colonies, dock crowding penalty
+  {
+    auto stateEngPtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                                Colonize::Nation::English, "Tester");
+    auto stateSpaPtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                                Colonize::Nation::Spanish, "Tester");
+    auto &stateEng = *stateEngPtr;
+    auto &stateSpa = *stateSpaPtr;
+
+    stateEng.getUnits().clear();
+    stateSpa.getUnits().clear();
+    stateEng.setCrosses(Colonize::Nation::English, 0);
+    stateSpa.setCrosses(Colonize::Nation::Spanish, 0);
+
+    int baseEng = 0;
+    int reqEng = TurnSystem::calculateCrossesNeeded(stateEng, Colonize::Nation::English, &baseEng);
+    int reqSpa = TurnSystem::calculateCrossesNeeded(stateSpa, Colonize::Nation::Spanish, nullptr);
+    assert(baseEng == 2);
+    assert(reqSpa == 8); // 0 pop + 0 units -> 8
+    assert(reqEng == 5); // (8 * 2) / 3 == 5
+
+    // Advance 3 turns with 0 colonies: +2/turn -> turn 1: 2, turn 2: 4, turn 3: 6 >= 5 -> immigrant!
+    TurnSystem::advanceTurn(stateEng, *gameData);
+    assert(stateEng.getCrosses(Colonize::Nation::English) == 2);
+    assert(stateEng.getRecruitCount(Colonize::Nation::English) == 0);
+
+    TurnSystem::advanceTurn(stateEng, *gameData);
+    assert(stateEng.getCrosses(Colonize::Nation::English) == 4);
+    assert(stateEng.getRecruitCount(Colonize::Nation::English) == 0);
+
+    auto res3 = TurnSystem::advanceTurn(stateEng, *gameData);
+    assert(stateEng.getRecruitCount(Colonize::Nation::English) == 1);
+    assert(stateEng.getCrosses(Colonize::Nation::English) == 0);
+
+    bool sawUnrest = false;
+    for (const auto &a : res3.alerts) {
+      if (a.kind == Viceroy::TurnAlertKind::NewImmigrant &&
+          a.dialogName == "UNREST") {
+        sawUnrest = true;
+        assert(a.extraString0 == "England");
+        assert(a.placeholderString0 == "London");
+        assert(!a.placeholderString1.empty());
+      }
+    }
+    assert(sawUnrest);
+
+    // Dock crowding penalty when waiting colonist remains on docks after recruitCount > 0
+    int baseCrowded = 0;
+    TurnSystem::calculateCrossesNeeded(stateEng, Colonize::Nation::English, &baseCrowded);
+    assert(baseCrowded == -2);
+  }
+
+  // 3. Bug #22: 'G' Go To Port lists Europe first & reaching high seas sails silently without @SAILHOME
+  {
+    auto statePtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                             Colonize::Nation::English, "Tester");
+    auto &state = *statePtr;
+    state.getUnits().clear();
+    state.getColonies().clear();
+
+    // Paint ocean & coastal colony + adjacent sea lane
+    Colonize::MapTile land{};
+    land.tile = static_cast<uint8_t>(Colonize::TerrainTile::Grassland);
+    Colonize::MapTile ocean{};
+    ocean.full = Colonize::TerrainFeature::Sea | 1;
+    Colonize::MapTile seaLane{};
+    seaLane.full = Colonize::TerrainFeature::Sea | 2;
+
+    for (int y = 0; y < state.getMapHeight(); ++y) {
+      for (int x = 0; x < state.getMapWidth(); ++x) {
+        state.setTile(0, x, y, (x < 10) ? land : ocean);
+        Colonize::MapTile l2{};
+        l2.full = 0xF1;
+        state.setTile(2, x, y, l2);
+      }
+    }
+    state.setTile(0, 12, 10, seaLane);
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Jamestown");
+    col.nation = 0;
+    col.x = 9;
+    col.y = 10;
+    col.population = 1;
+    state.getColonies().push_back(col);
+
+    Colonize::UnitData ship{};
+    ship.owner = 0;
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.x = 11;
+    ship.y = 10;
+    ship.moves = 0;
+    const int sIdx = state.addUnit(ship);
+    state.setActiveUnitIndex(sIdx);
+
+    Viceroy::ScreenManager sm;
+    sm.setRenderer(renderer);
+    sm.setDialogManager(&dialogManager);
+    sm.setDialogRenderer(&dialogRenderer);
+    sm.setLabelManager(&labelManager);
+    sm.setAssetManager(&assetManager);
+    sm.setSoundManager(&soundManager);
+    sm.setGameData(gameData);
+    sm.setFontManager(fontManager);
+    sm.setPalette(fontManager->getPalette());
+    sm.setAssetsPath(assetsDir);
+
+    auto gsPtr = std::make_unique<GameScreen>(std::move(statePtr));
+    GameScreen *gs = gsPtr.get();
+    GameState *liveState = gs->getGameState();
+    assert(liveState != nullptr);
+    sm.setRootScreen(std::move(gsPtr));
+    sm.applyPendingTransitions();
+
+    // Press 'G' to open @SAILPORT
+    SDL_Event keyG{};
+    keyG.type = SDL_KEYDOWN;
+    keyG.key.keysym.sym = SDLK_g;
+    sm.handleEvent(keyG);
+
+    const Dialog *portDlg = gs->getActiveDialog();
+    assert(portDlg != nullptr);
+    assert(portDlg->getOptions().size() >= 2);
+    // Option 0 must be Europe (London), NOT Jamestown
+    assert(portDlg->getOptions()[0].text.find("Jamestown") == std::string::npos);
+    assert(portDlg->getOptions()[1].text.find("Jamestown") != std::string::npos);
+
+    // Activating option 0 issues Go-To-Europe order onto the sea lane without @SAILHOME
+    const_cast<Dialog *>(portDlg)->activateOption(0);
+    assert(gs->getActiveDialog() == nullptr);
+    assert(liveState->getUnit(sIdx)->isGoToEurope() ||
+           liveState->getUnit(sIdx)->getEuropeTransitState() ==
+               Colonize::EuropeTransitState::BoundForEurope);
+
+    // Verify headless UnitActionSystem::advanceTurnUnits also sails Go-To-Europe ships directly
+    auto *u = liveState->getUnit(sIdx);
+    u->setMapPosition(11, 10);
+    u->moves = 0;
+    u->order = UnitActionSystem::kOrderGoTo;
+    u->setGotoTarget(12, 10);
+    u->setGoToEurope(true);
+    UnitActionSystem::advanceTurnUnits(*liveState, *gameData, true);
+    assert(liveState->getUnit(sIdx)->getEuropeTransitState() ==
+           Colonize::EuropeTransitState::BoundForEurope);
+    assert(!liveState->getUnit(sIdx)->isGoToEurope());
+    assert(liveState->getUnit(sIdx)->order == UnitActionSystem::kOrderNone);
+  }
+
+  // 4. Bugs #24, #25, #26: Harbor cargo icons (<100 grayed, ==100 normal, no text),
+  //    transit box cargo icons, and @CMESSAGE top-bar messages with >=3s timer
+  {
+    auto statePtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                             Colonize::Nation::English, "Tester");
+    auto &state = *statePtr;
+    state.getUnits().clear();
+    state.setGold(Colonize::Nation::English, 1000);
+    state.setTaxRate(Colonize::Nation::English, 10);
+
+    // Docked Caravel: Hold 0 = 50 Silver (<100), Hold 1 = 100 Silver (==100)
+    Colonize::UnitData dockedShip{};
+    dockedShip.owner = 0;
+    dockedShip.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    dockedShip.setEuropeTransitState(Colonize::EuropeTransitState::InPort, 0);
+    dockedShip.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Silver));
+    dockedShip.cargoHold[0] = 50;
+    dockedShip.setCargoItem(1, static_cast<uint8_t>(Colonize::CargoType::Silver));
+    dockedShip.cargoHold[1] = 100;
+    dockedShip.holdsOccupied = 2;
+    const int dIdx = state.addUnit(dockedShip);
+
+    // Ship in Expected Soon + ship in Bound For America (first pass: empty cargo)
+    Colonize::UnitData expShip{};
+    expShip.owner = 0;
+    expShip.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    expShip.setEuropeTransitState(Colonize::EuropeTransitState::ExpectedSoonInEurope, 0);
+    const int expIdx = state.addUnit(expShip);
+
+    Colonize::UnitData boundShip{};
+    boundShip.owner = 0;
+    boundShip.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    boundShip.setEuropeTransitState(Colonize::EuropeTransitState::BoundForAmerica, 0);
+    const int boundIdx = state.addUnit(boundShip);
+
+    EuropeScreen screen(&state);
+    screen.setRenderer(renderer);
+    screen.setDialogManager(&dialogManager);
+    screen.setDialogRenderer(&dialogRenderer);
+    screen.setLabelManager(&labelManager);
+    screen.setAssetManager(&assetManager);
+    screen.setSoundManager(&soundManager);
+    screen.setGameData(gameData);
+    screen.setFontManager(fontManager);
+    screen.setPalette(fontManager->getPalette());
+    screen.setAssetsPath(assetsDir);
+    screen.selectShip(dIdx);
+    screen.onEnter();
+
+    auto renderAndReadPixels = [&]() -> std::vector<uint32_t> {
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      screen.render(renderer);
+      SDL_RenderPresent(renderer);
+      std::vector<uint32_t> px(320 * 200, 0);
+      SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, px.data(),
+                           320 * sizeof(uint32_t));
+      return px;
+    };
+
+    const auto emptyTransitPixels = renderAndReadPixels();
+
+    // Check #24: Hold 0 (<100 grayed, no StockYellow digit text) vs Hold 1 (==100 normal)
+    const SDL_Rect h0 = EuropeScreen::getHoldRect(0);
+    const SDL_Rect h1 = EuropeScreen::getHoldRect(1);
+    const SDL_Color yellowCol = screen.getColor(Viceroy::PaletteIndex::StockYellow);
+    int yellowInHold0 = 0;
+    int holdPixelDiffs = 0;
+    for (int dy = 0; dy < h0.h; ++dy) {
+      for (int dx = 0; dx < h0.w; ++dx) {
+        const uint32_t p0 = emptyTransitPixels[(h0.y + dy) * 320 + (h0.x + dx)];
+        const uint32_t p1 = emptyTransitPixels[(h1.y + dy) * 320 + (h1.x + dx)];
+        if (p0 != p1) {
+          ++holdPixelDiffs;
+        }
+        const uint8_t r = static_cast<uint8_t>((p0 >> 16) & 0xFF);
+        const uint8_t g = static_cast<uint8_t>((p0 >> 8) & 0xFF);
+        const uint8_t b = static_cast<uint8_t>(p0 & 0xFF);
+        if (r == yellowCol.r && g == yellowCol.g && b == yellowCol.b) {
+          ++yellowInHold0;
+        }
+      }
+    }
+    assert(yellowInHold0 == 0);
+    assert(holdPixelDiffs > 0);
+
+    // Check #25: Add 100 Silver cargo to ExpectedSoon & BoundForAmerica ships -> pixels right of ship change
+    state.getUnit(expIdx)->setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Silver));
+    state.getUnit(expIdx)->cargoHold[0] = 100;
+    state.getUnit(expIdx)->holdsOccupied = 1;
+    state.getUnit(boundIdx)->setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Silver));
+    state.getUnit(boundIdx)->cargoHold[0] = 50;
+    state.getUnit(boundIdx)->holdsOccupied = 1;
+
+    const auto cargoTransitPixels = renderAndReadPixels();
+    int expCargoDiffs = 0;
+    int boundCargoDiffs = 0;
+    for (int y = 146; y < 162; ++y) {
+      for (int x = 16; x < 34; ++x) {
+        if (emptyTransitPixels[y * 320 + x] != cargoTransitPixels[y * 320 + x]) {
+          ++expCargoDiffs;
+        }
+      }
+      for (int x = 87; x < 105; ++x) {
+        if (emptyTransitPixels[y * 320 + x] != cargoTransitPixels[y * 320 + x]) {
+          ++boundCargoDiffs;
+        }
+      }
+    }
+    assert(expCargoDiffs > 0);
+    assert(boundCargoDiffs > 0);
+
+    // Check #26: @CMESSAGE top-bar messages for sell, buy, error & >=3s timer
+    // Sell 100 Silver from Hold 1 (remaining cargo in Hold 0)
+    assert(screen.sellCommodity(1, 100));
+    assert(screen.getTopBarMessage().find("100 Silver sold for ") != std::string::npos);
+    assert(screen.getTopBarMessage().find("10% Tax: ") != std::string::npos);
+    assert(screen.getTopBarMessage().find(". Net: ") != std::string::npos);
+    assert(screen.getTopBarMessageColor() == Viceroy::PaletteIndex::TopBarMessageGold);
+    assert(screen.getTopBarMessageTimer() >= 3.0f);
+
+    // Timer persists past 2.5s and clears after 1.5s more (total 4.0s > 3.5s)
+    screen.update(2.5f);
+    assert(!screen.getTopBarMessage().empty());
+    assert(screen.getTopBarMessageTimer() > 0.0f);
+    screen.update(1.5f);
+    assert(screen.getTopBarMessage().empty());
+    assert(screen.getTopBarMessageTimer() == 0.0f);
+
+    // Buy 50 Muskets into now-empty Hold 1
+    assert(screen.buyCommodity(static_cast<int>(Colonize::CargoType::Muskets), 50));
+    assert(screen.getTopBarMessage().find("50 Muskets bought for ") != std::string::npos);
+    assert(screen.getTopBarMessageColor() == Viceroy::PaletteIndex::TopBarMessageGold);
+    assert(screen.getTopBarMessageTimer() >= 3.0f);
+
+    // Caravel now has 2/2 holds filled -> next buy shows "No room for <Cargo>" in Red
+    assert(!screen.buyCommodity(static_cast<int>(Colonize::CargoType::Tools), 50));
+    assert(screen.getTopBarMessage().find("No room for ") != std::string::npos);
+    assert(screen.getTopBarMessageColor() == Viceroy::PaletteIndex::TopBarMessageRed);
+
+    // Free Hold 1 and test insufficient gold -> "<Cargo> (<cost>) too expensive!" in Red
+    assert(screen.sellCommodity(1, 50));
+    state.setGold(Colonize::Nation::English, 0);
+    assert(!screen.buyCommodity(static_cast<int>(Colonize::CargoType::Muskets), 1));
+    assert(screen.getTopBarMessage().find("too expensive!") != std::string::npos);
+    assert(screen.getTopBarMessageColor() == Viceroy::PaletteIndex::TopBarMessageRed);
+  }
+
+  soundManager.shutdown();
+  SDL_DestroyRenderer(renderer);
+  SDL_FreeSurface(surface);
+  std::cout << "[PASS] test_section6_europe_voyage_and_ui_fixes" << std::endl;
+}
+
+void test_section7_first_contact_and_dock_unit_types() {
+  std::cout << "Testing Section 7 (Bug 27 first contact & Bug 28 dock unit types)..."
+            << std::endl;
+
+  // Bug 27: Multi-tribe native first contact + aggr <= 20 clamping + brave move contact
+  {
+    GameState state;
+    state.setPlayerControl(0, Colonize::PlayerControl::Human);
+    for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+      state.setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+    }
+
+    Colonize::MapTile land{};
+    land.full = 4; // Grassland
+    for (int y = 12; y <= 25; ++y) {
+      for (int x = 12; x <= 25; ++x) {
+        state.setTile(0, x, y, land);
+      }
+    }
+
+    // Tribe 2 (Arawak) & Tribe 1 (Aztec) & Tribe 4 (Cherokee) with pre-inflated aggr = 80
+    state.getIndianRelations(2)->aggr[0].aggr = 80;
+    state.getIndianRelations(1)->aggr[0].aggr = 80;
+    state.getIndianRelations(4)->aggr[0].aggr = 80;
+
+    Colonize::UnitData arawakBrave{};
+    arawakBrave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    arawakBrave.owner = 4 + 2;
+    arawakBrave.x = 16;
+    arawakBrave.y = 15;
+    state.addUnit(arawakBrave);
+
+    Colonize::UnitData aztecBrave{};
+    aztecBrave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    aztecBrave.owner = 4 + 1;
+    aztecBrave.x = 21;
+    aztecBrave.y = 20;
+    state.addUnit(aztecBrave);
+
+    auto containsTribe = [](const std::vector<int> &v, int tid) {
+      return std::find(v.begin(), v.end(), tid) != v.end();
+    };
+
+    // First tribe (Arawak): MeetingTheNatives woodcut + Arawak newly met + aggr <= 20
+    auto c1 = TurnSystem::checkMapExploreMilestonesWithContacts(state, 15, 15, false);
+    assert(c1.woodcut.has_value());
+    assert(*c1.woodcut == WoodcutEvent::MeetingTheNatives);
+    assert(containsTribe(c1.newlyMetTribes, 2));
+    assert((state.getIndianRelations(2)->meeting[0].met & 0x20) != 0);
+    assert(state.getIndianRelations(2)->aggr[0].aggr <= 20);
+
+    // Re-checking already-met tribe must not re-queue first-contact diplomacy
+    auto c1Repeat = TurnSystem::checkMapExploreMilestonesWithContacts(state, 15, 15, false);
+    assert(c1Repeat.newlyMetTribes.empty());
+
+    // Second tribe (Aztec) discovered AFTER MeetingTheNatives still returns newlyMetTribes
+    auto c2 = TurnSystem::checkMapExploreMilestonesWithContacts(state, 20, 20, false);
+    assert(containsTribe(c2.newlyMetTribes, 1));
+    assert((state.getIndianRelations(1)->meeting[0].met & 0x20) != 0);
+    assert(state.getIndianRelations(1)->aggr[0].aggr <= 20);
+
+    // Brave moving next to human colony/unit establishes first contact with Cherokee (tribe 4)
+    Colonize::GameData gd;
+    assert(gd.load("assets"));
+    Colonize::UnitData humanSoldier{};
+    humanSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    humanSoldier.owner = 0;
+    humanSoldier.x = 12;
+    humanSoldier.y = 24;
+    state.addUnit(humanSoldier);
+
+    Colonize::UnitData cherokeeBrave{};
+    cherokeeBrave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    cherokeeBrave.owner = 4 + 4;
+    cherokeeBrave.x = 13;
+    cherokeeBrave.y = 24;
+    state.addUnit(cherokeeBrave);
+
+    auto c3 = TurnSystem::checkNativeContactFromBraveMoveDetailed(state, gd, 13, 24, 4 + 4);
+    assert(containsTribe(c3.newlyMetTribes, 4));
+    assert((state.getIndianRelations(4)->meeting[0].met & 0x20) != 0);
+    assert(state.getIndianRelations(4)->aggr[0].aggr <= 20);
+  }
+
+  // Bug 28: Europe dock unit types match professions (Missionary, Pioneer, Soldier, Scout, Dragoon)
+  {
+    Colonize::UnitData u{};
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::JesuitMissionary));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Missionary));
+    assert(u.profession ==
+           static_cast<uint8_t>(Colonize::Profession::JesuitMissionary));
+
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::HardyPioneer));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer));
+    assert(u.cargoHold[5] == 100);
+
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Soldier));
+
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::SeasonedScout));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Scout));
+
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::VeteranDragoon));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon));
+
+    UnitActionSystem::configureEuropeDockUnitType(
+        u, static_cast<uint8_t>(Colonize::Profession::MasterCarpenter));
+    assert(u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+  }
+
+  std::cout << "[PASS] test_section7_first_contact_and_dock_unit_types" << std::endl;
+}
+
+void test_code_review_regressions() {
+  std::cout << "Testing Code Review Regressions (Immigration, Bolivar SoL, MainMenu input)..."
+            << std::endl;
+  Colonize::GameData gd;
+  assert(gd.load("assets"));
+
+  // 1. Withdrawn nations & rebel human nation during Revolution do not spawn dock immigrants
+  {
+    GameState state;
+    state.setPlayerControl(0, Colonize::PlayerControl::Human);
+    state.setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state.setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state.setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    state.setRevolution(true);
+
+    for (int t = 0; t < 10; ++t) {
+      TurnSystem::advanceTurn(state, gd);
+    }
+    assert(state.getUnits().empty());
+    assert(state.getRecruitCount(Colonize::Nation::English) == 0);
+    assert(state.getRecruitCount(Colonize::Nation::French) == 0);
+  }
+
+  // 2. Simon Bolivar (+20% display bonus) must not inflate preSolPct decay & stall pop-2 bell growth
+  {
+    GameState state;
+    state.setPlayerControl(0, Colonize::PlayerControl::Human);
+    state.setFoundingFatherOwner(Colonize::FoundingFatherId::SimonBolivar, 0);
+
+    Colonize::ColonyData col{};
+    col.nation = 0;
+    col.x = 20;
+    col.y = 20;
+    col.population = 2;
+    col.buildings.townHall = 1;
+    col.rebelDividend = 0;
+    col.rebelDivisor = 200;
+    state.addColony(col);
+
+    auto &c = state.getColonies()[0];
+    Colony::applyTurnProduction(c, state, &gd);
+    assert(c.rebelDividend > 0);
+  }
+
+  // 3. MainMenuScreen ignores stray SDL_MOUSEBUTTONUP without prior SDL_MOUSEBUTTONDOWN
+  {
+    const std::string assetsDir =
+        std::filesystem::exists("assets") ? "assets/" : "../assets/";
+    auto gameData = std::make_shared<Colonize::GameData>(gd);
+    SDL_Surface *surf = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
+    assert(surf != nullptr);
+    SDL_Renderer *rend = SDL_CreateSoftwareRenderer(surf);
+    assert(rend != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+
+    Viceroy::AssetManager assetMgr;
+    assetMgr.initialize(rend, assetsDir);
+    assetMgr.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::LabelManager labelManager;
+    labelManager.loadFromTextFile(gameData->getLabels());
+
+    Viceroy::DialogManager dialogMgr;
+    dialogMgr.loadFromTextFile(gameData->getGameText());
+
+    Viceroy::DialogRenderer dialogRenderer(rend, 640, 400);
+    dialogRenderer.setPalette(fontManager->getPalette());
+    dialogRenderer.setFontManager(fontManager);
+    dialogRenderer.setAssetManager(&assetMgr);
+    dialogRenderer.setViewportSize(640, 400, 2.0f);
+
+    Viceroy::ScreenManager sm;
+    sm.setRenderer(rend);
+    sm.setAssetManager(&assetMgr);
+    sm.setDialogManager(&dialogMgr);
+    sm.setDialogRenderer(&dialogRenderer);
+    sm.setLabelManager(&labelManager);
+    sm.setGameData(gameData);
+    sm.setFontManager(fontManager);
+    sm.setPalette(fontManager->getPalette());
+    sm.setAssetsPath(assetsDir);
+
+    auto menu = std::make_unique<MainMenuScreen>(true); // deferInitialMusic
+    sm.pushScreen(std::move(menu));
+    sm.applyPendingTransitions();
+    MainMenuScreen *rawMenu = dynamic_cast<MainMenuScreen *>(sm.getCurrentScreen());
+    assert(rawMenu != nullptr);
+
+    // Releasing mouse button without prior mousedown must NOT trigger navigation
+    SDL_Event upEv{};
+    upEv.type = SDL_MOUSEBUTTONUP;
+    upEv.button.button = SDL_BUTTON_LEFT;
+    upEv.button.x = 320;
+    upEv.button.y = 120;
+    assert(rawMenu->handleEvent(upEv) == ScreenResult::Continue);
+    sm.applyPendingTransitions();
+    assert(sm.getCurrentScreen() == rawMenu);
+
+    SDL_DestroyRenderer(rend);
+    SDL_FreeSurface(surf);
+  }
+
+  // Pass-2 #9: ClientConfig::load() must reset _musicEcho = true before parsing
+  {
+    ClientConfig cfg;
+    cfg.setMusicEchoEnabled(false);
+    assert(!cfg.isMusicEchoEnabled());
+    cfg.load("nonexistent_pass2_test_config.ini");
+    assert(cfg.isMusicEchoEnabled());
+  }
+
+  // Pass-2 #1: TurnSystem::advanceTurn must NOT rebase TaxHikeDemand.targetUnitIndex
+  // (which encodes chosenCargo 0..15) when lost-faith Indian converts vanish at units 0..19.
+  {
+    auto stPtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                          Colonize::Nation::English, "TaxGuard");
+    auto &st = *stPtr;
+    std::string assetsDir = "assets";
+    if (!std::filesystem::exists(assetsDir + "/NAMES.TXT")) {
+      assetsDir = "../assets";
+    }
+    Colonize::GameData gd;
+    gd.load(assetsDir);
+    st.setTaxRate(Colonize::Nation::English, 5);
+    st.setGold(Colonize::Nation::English, 15000);
+
+    while (st.getTurn() < 43) {
+      TurnSystem::advanceCalendar(st);
+    }
+
+    st.setGameData(&gd);
+    // Ensure 20 converts occupy unit indices 0..19 and all expire on turn 44
+    st.getUnits().clear();
+    for (int i = 0; i < 20; ++i) {
+      Colonize::UnitData conv{};
+      conv.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+      conv.profession = 27; // Indian Convert
+      conv.owner = static_cast<uint8_t>(Colonize::Nation::English);
+      conv.turnsWorked = 7;
+      conv.x = 20;
+      conv.y = 20;
+      st.addUnit(conv);
+    }
+
+    Colonize::ColonyData col{};
+    std::snprintf(col.name, sizeof(col.name), "Boston");
+    col.nation = 0;
+    col.x = 15;
+    col.y = 15;
+    col.population = 1;
+    col.stock[0] = 50;
+    st.addColony(col);
+
+    TurnExecutionResult res = TurnSystem::advanceTurn(st, gd);
+    assert(st.getTurn() == 44);
+    int remainingConverts = 0;
+    for (const auto &u : st.getUnits()) {
+      if (u.owner == static_cast<uint8_t>(Colonize::Nation::English) &&
+          u.profession == 27) {
+        ++remainingConverts;
+      }
+    }
+    assert(remainingConverts == 0);
+    bool foundLostFaith = false;
+    bool foundTax = false;
+    for (const auto &a : res.alerts) {
+      if (a.kind == TurnAlertKind::ConvertsLostFaith) {
+        foundLostFaith = true;
+      } else if (a.kind == TurnAlertKind::TaxHikeDemand) {
+        foundTax = true;
+        assert(a.targetUnitIndex >= 0 && a.targetUnitIndex < 16);
+      }
+    }
+    assert(foundLostFaith);
+    assert(foundTax);
+  }
+
+  // Pass-3 #13: calculateCrossesNeeded counts chained dock colonists (prevUnitIdx >= 0)
+  {
+    auto stPtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                          Colonize::Nation::English, "DockChain");
+    auto &st = *stPtr;
+    st.getUnits().clear();
+    st.getColonies().clear();
+    st.setRecruitCount(Colonize::Nation::English, 1);
+
+    Colonize::UnitData ship{};
+    ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    ship.owner = 0;
+    ship.setEuropeTransitState(Colonize::EuropeTransitState::Docks, 0);
+    ship.transportChain.nextUnitIdx = 1;
+    st.addUnit(ship);
+
+    Colonize::UnitData dockCol{};
+    dockCol.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    dockCol.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    dockCol.owner = 0;
+    dockCol.setEuropeTransitState(Colonize::EuropeTransitState::Docks, 0);
+    dockCol.transportChain.prevUnitIdx = 0;
+    st.addUnit(dockCol);
+
+    int baseChained = 0;
+    TurnSystem::calculateCrossesNeeded(st, Colonize::Nation::English, &baseChained);
+    assert(baseChained == -2);
+  }
+
+  // Pass-3 #6 & #20: ScreenManager::SetRoot / destructor do NOT run EuropeScreen _onClose
+  // (only Pop invokes onPopped), and EuropeScreen Move-to-front clears transportChain links.
+  {
+    std::string assetsDir = "assets";
+    if (!std::filesystem::exists(assetsDir + "/NAMES.TXT")) {
+      assetsDir = "../assets";
+    }
+    auto gameData = std::make_shared<Colonize::GameData>();
+    assert(gameData->load(assetsDir));
+    SDL_Surface *surf = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
+    assert(surf != nullptr);
+    SDL_Renderer *rend = SDL_CreateSoftwareRenderer(surf);
+    assert(rend != nullptr);
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath(assetsDir);
+    fontManager->loadDefaultPalette();
+    fontManager->loadStandardFonts();
+    Viceroy::AssetManager assetMgr;
+    assetMgr.initialize(rend, assetsDir);
+    assetMgr.setDefaultPalette(fontManager->getPalette());
+    Viceroy::LabelManager labelMgr;
+    labelMgr.loadFromTextFile(gameData->getLabels());
+    Viceroy::DialogManager dialogMgr;
+    dialogMgr.loadFromTextFile(gameData->getGameText());
+    Viceroy::DialogRenderer dialogRend(rend, 640, 400);
+    dialogRend.setPalette(fontManager->getPalette());
+    dialogRend.setFontManager(fontManager);
+    dialogRend.setAssetManager(&assetMgr);
+    dialogRend.setViewportSize(640, 400, 2.0f);
+
+    auto setupSm = [&](ScreenManager &sm) {
+      sm.setRenderer(rend);
+      sm.setAssetManager(&assetMgr);
+      sm.setDialogManager(&dialogMgr);
+      sm.setDialogRenderer(&dialogRend);
+      sm.setLabelManager(&labelMgr);
+      sm.setGameData(gameData);
+      sm.setFontManager(fontManager);
+      sm.setPalette(fontManager->getPalette());
+      sm.setAssetsPath(assetsDir);
+    };
+
+    // A) Pop invokes _onClose; SetRoot and ~ScreenManager do NOT
+    int popCloses = 0;
+    int setRootCloses = 0;
+    {
+      ScreenManager sm;
+      setupSm(sm);
+      auto st = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                         Colonize::Nation::English, "Tester");
+      sm.pushScreen(std::make_unique<MainMenuScreen>(true));
+      sm.pushScreen(std::make_unique<EuropeScreen>(st.get(), [&]() { ++popCloses; }));
+      sm.applyPendingTransitions();
+      sm.popScreen();
+      sm.applyPendingTransitions();
+      assert(popCloses == 1);
+
+      sm.pushScreen(std::make_unique<EuropeScreen>(st.get(), [&]() { ++setRootCloses; }));
+      sm.applyPendingTransitions();
+      sm.setRootScreen(std::make_unique<MainMenuScreen>(true));
+      sm.applyPendingTransitions();
+      assert(setRootCloses == 0);
+
+      sm.pushScreen(std::make_unique<EuropeScreen>(st.get(), [&]() { ++setRootCloses; }));
+      sm.applyPendingTransitions();
+    }
+    assert(setRootCloses == 0);
+
+    // B) EuropeScreen Move to front of dock breaks transportChain cleanly (no self-loop)
+    {
+      auto st = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                         Colonize::Nation::English, "DockSwap");
+      st->setGameData(gameData.get());
+      st->getUnits().clear();
+      for (int i = 0; i < 2; ++i) {
+        Colonize::UnitData dc{};
+        dc.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        dc.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        dc.owner = 0;
+        dc.setEuropeTransitState(Colonize::EuropeTransitState::Docks, 0);
+        if (i == 0) dc.transportChain.nextUnitIdx = 1;
+        if (i == 1) dc.transportChain.prevUnitIdx = 0;
+        st->addUnit(dc);
+      }
+      st->setActiveUnitIndex(1);
+
+      ScreenManager sm;
+      setupSm(sm);
+      auto euro = std::make_unique<EuropeScreen>(st.get());
+      EuropeScreen *rawEuro = euro.get();
+      sm.pushScreen(std::move(euro));
+      sm.applyPendingTransitions();
+      rawEuro->openArmColonistDialog(1);
+      auto *dlg = rawEuro->getActiveDialog();
+      assert(dlg != nullptr);
+      int moveFrontIdx = -1;
+      for (size_t oi = 0; oi < dlg->getOptions().size(); ++oi) {
+        if (dlg->getOptions()[oi].text.find("front") != std::string::npos) {
+          moveFrontIdx = static_cast<int>(oi);
+          break;
+        }
+      }
+      assert(moveFrontIdx >= 0);
+      dlg->activateOption(moveFrontIdx);
+      assert(st->getUnit(0)->transportChain.prevUnitIdx == -1);
+      assert(st->getUnit(0)->transportChain.nextUnitIdx == -1);
+      assert(st->getUnit(1)->transportChain.prevUnitIdx == -1);
+      assert(st->getUnit(1)->transportChain.nextUnitIdx == -1);
+      assert(st->getActiveUnitIndex() == 0);
+    }
+
+    // C) GameScreen optionless WINNING and LOSENOCOLONIES dismiss on Enter without soft-lock
+    {
+      ScreenManager sm;
+      setupSm(sm);
+      auto stWin = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                            Colonize::Nation::English, "Washington");
+      stWin->setGameData(gameData.get());
+      stWin->setAutosaveEnabled(false);
+      stWin->setTutorialHintsEnabled(false);
+      stWin->getUnits().clear();
+      stWin->getColonies().clear();
+      for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+        stWin->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+      }
+      stWin->setRevolution(true);
+      stWin->setIndependenceSigned(true);
+      stWin->getHeader().events.buildingAColony = 1;
+      for (int t = 0; t < 4; ++t) stWin->setExpeditionaryForce(t, 0);
+      Colonize::ColonyData boston{};
+      std::snprintf(boston.name, sizeof(boston.name), "Boston");
+      boston.nation = 0;
+      boston.x = 15;
+      boston.y = 15;
+      boston.population = 1;
+      boston.rebelDividend = 100;
+      boston.rebelDivisor = 100;
+      boston.stock[0] = 100;
+      stWin->addColony(boston);
+
+      auto gsWin = std::make_unique<GameScreen>(std::move(stWin));
+      GameScreen *rawGsWin = gsWin.get();
+      sm.pushScreen(std::move(gsWin));
+      sm.applyPendingTransitions();
+      rawGsWin->endTurn();
+      for (int i = 0; i < 10 && rawGsWin->isProcessingAITurn(); ++i) {
+        sm.update(0.1f);
+        sm.applyPendingTransitions();
+      }
+      for (int k = 0; k < 5 && rawGsWin->getActiveDialog() &&
+                      rawGsWin->getActiveDialog()->getName() != "WINNING";
+           ++k) {
+        SDL_Event nextEv{};
+        nextEv.type = SDL_KEYDOWN;
+        nextEv.key.keysym.sym = SDLK_RETURN;
+        sm.handleEvent(nextEv);
+        sm.applyPendingTransitions();
+      }
+      assert(rawGsWin->getActiveDialog() != nullptr);
+      assert(rawGsWin->getActiveDialog()->getName() == "WINNING");
+
+      SDL_Event enterEv{};
+      enterEv.type = SDL_KEYDOWN;
+      enterEv.key.keysym.sym = SDLK_RETURN;
+      sm.handleEvent(enterEv);
+      sm.applyPendingTransitions();
+      assert(rawGsWin->getActiveDialog() == nullptr);
+      assert(dynamic_cast<ClosingCelebrationScreen *>(sm.getCurrentScreen()) != nullptr);
+    }
+    {
+      ScreenManager sm;
+      setupSm(sm);
+      auto stLose = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                             Colonize::Nation::English, "LostCol");
+      stLose->setGameData(gameData.get());
+      stLose->setAutosaveEnabled(false);
+      stLose->setTutorialHintsEnabled(false);
+      stLose->getUnits().clear();
+      stLose->getColonies().clear();
+      for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+        stLose->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+      }
+      while (stLose->getYear() < 1600) {
+        TurnSystem::advanceCalendar(*stLose);
+      }
+
+      auto gsLose = std::make_unique<GameScreen>(std::move(stLose));
+      GameScreen *rawGsLose = gsLose.get();
+      sm.pushScreen(std::move(gsLose));
+      sm.applyPendingTransitions();
+      rawGsLose->endTurn();
+      for (int i = 0; i < 10 && rawGsLose->isProcessingAITurn(); ++i) {
+        sm.update(0.1f);
+        sm.applyPendingTransitions();
+      }
+      for (int k = 0; k < 5 && rawGsLose->getActiveDialog() &&
+                      rawGsLose->getActiveDialog()->getName() != "LOSENOCOLONIES";
+           ++k) {
+        SDL_Event nextEv{};
+        nextEv.type = SDL_KEYDOWN;
+        nextEv.key.keysym.sym = SDLK_RETURN;
+        sm.handleEvent(nextEv);
+        sm.applyPendingTransitions();
+      }
+      assert(rawGsLose->getActiveDialog() != nullptr);
+      assert(rawGsLose->getActiveDialog()->getName() == "LOSENOCOLONIES");
+
+      SDL_Event enterEv{};
+      enterEv.type = SDL_KEYDOWN;
+      enterEv.key.keysym.sym = SDLK_RETURN;
+      sm.handleEvent(enterEv);
+      sm.applyPendingTransitions();
+      assert(rawGsLose->getActiveDialog() == nullptr);
+      assert(dynamic_cast<ScoreScreen *>(sm.getCurrentScreen()) != nullptr);
+    }
+
+    SDL_DestroyRenderer(rend);
+    SDL_FreeSurface(surf);
+  }
+
+  std::cout << "[PASS] test_code_review_regressions" << std::endl;
+}
+
 int main() {
   std::cout << "========================================" << std::endl;
   std::cout << "Running Epic 9 Turn Lifecycle & Event Tests" << std::endl;
@@ -3280,6 +4995,11 @@ int main() {
   test_starvation_vanishing_and_colony_born_profession();
   test_native_contact_on_land_and_brave_move();
   test_building_colony_woodcut_before_colony_screen();
+  test_section1_dialog_and_placeholder_fixes();
+  test_section2_audio_and_music_fixes();
+  test_section6_europe_voyage_and_ui_fixes();
+  test_section7_first_contact_and_dock_unit_types();
+  test_code_review_regressions();
 
   std::cout << "========================================" << std::endl;
   std::cout << "All Epic 9 Turn Lifecycle Tests Passed!" << std::endl;

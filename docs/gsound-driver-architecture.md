@@ -121,11 +121,17 @@ Sequence bytecodes are stored as compact token streams starting from `0x0000` re
   - `pitch == 0`: Rest for `duration` ticks.
   - `pitch == 0 && duration == 0`: **End of Voice Stream** (voice becomes inactive).
 
-### 4.2 Polyphonic Chords (`0xEC` / `0xED`)
+### 4.2 Polyphonic Chords (`0xED`) & Dynamic Sequence Patching (`0xEA`–`0xEC`)
 
-- **Format**: `[0xED] [count] [pitch_1] ... [pitch_count] [duration]`
-  - Emits simultaneous Note-On events for all listed pitches.
+- **Polyphonic Chord (`0xED`)**: `[0xED] [count] [pitch_1] ... [pitch_count] [duration]`
+  - Emits simultaneous Note-On events for all listed pitches (applying active voice transposition).
   - Advances the timeline by `duration` ticks.
+- **Random Table Patch (`0xEC`)**: `[0xEC] [count] [byte_0] ... [byte_{count-1}] [dstOffset]`
+  - Selects one entry at random from the `count` candidate bytes and patches mutable DS sequence memory at `(ip + 2) + dstOffset + count + 1`, then advances `IP` by `count + 3`. (Not a chord.)
+- **Random Range Patch (`0xEB`)**: `[0xEB] [min] [max] [dstOffset]`
+  - Generates a random byte in `[min, max]` and patches mutable DS sequence memory at `(ip + 3) + dstOffset + 1`.
+- **Indexed Table Patch (`0xEA`)**: `[0xEA] [varIdx] [count] [byte_0] ... [byte_{count-1}] [dstOffset]`
+  - Indexes the byte table using shared VM variable `var[varIdx]` and writes the selected byte into `(ip + 3) + dstOffset + count + 1`.
 
 ### 4.3 MIDI Control & Expression Opcodes
 
@@ -139,7 +145,7 @@ Sequence bytecodes are stored as compact token streams starting from `0x0000` re
 | `0xC1` | `[chor]` | **Set Chorus Level** | Controller 93 (`0xB0 | ch, 93, chor`) |
 | `0xC2` | `[rev]` | **Set Reverb Level** | Controller 91 (`0xB0 | ch, 91, rev`) |
 | `0xEE` | `[semi]` | **Key Transpose** | Signed semitone transpose added to subsequent note pitches |
-| `0xBB` | `[range]` | **Pitch Bend Sensitivity** | RPN 0,0 Data Entry MSB (`CC 101=0, CC 100=0, CC 6=range` in DOS driver; parsed and skipped (`curPos += 2`) in `Gsound::decodeVoiceTrack`) |
+| `0xBB` | `[range]` | **Pitch Bend Sensitivity** | RPN 0,0 Data Entry MSB (`CC 101=0, CC 100=0, CC 6=range, CC 38=0`) |
 
 > [!IMPORTANT]
 > **Opcode `0xF1` is Channel Volume, NOT Tempo:**
@@ -149,11 +155,15 @@ Sequence bytecodes are stored as compact token streams starting from `0x0000` re
 
 | Opcode | Parameters | Description |
 |---|---|---|
-| `0xFA` | `[target:word16]` | **Call Subroutine**: Pushes return address (`IP + 3`) onto call stack and jumps to `target`. |
-| `0xF9` | *None* | **Return Subroutine**: Pops return address from call stack. |
-| `0xFF` | `[count:byte]` | **Outer Loop**: If `count == 0`, marks loop start (`loopStartIp[0] = IP + 2`). If `count > 0`, loops `count` times. **On final loop exit, updates `loopStartIp[0] = IP + 2`** to cleanly support sequential loops. |
-| `0xFE` | `[count:byte]` | **Inner Loop**: If `count == 0`, marks loop start for both inner (`loopStartIp[1]`) and outer (`loopStartIp[0]`). If `count > 0`, loops `count` times. On exit, updates both loop start pointers. |
-| `0xFB` | `[target:word16]` | **Unconditional Jump**: Forward jumps advance sequence. Backward jumps represent repeat loops (stopped in offline MIDI export to ensure finite output). |
+| `0xFA` | `[target:word16]` | **Call Subroutine**: Saves return address (`IP + 3`) in voice slot `[+0x22]` and jumps to `target`. |
+| `0xF9` | *None* | **Return Subroutine**: Jumps to saved return address and clears `[+0x22]`. |
+| `0xFF` | `[count:byte]` | **Outer Loop**: If `count == 0`, marks loop start (`loopStartIp[0] = IP + 2`). If `count > 0`, loops `count` times. On final loop exit, updates `loopStartIp[0] = IP + 2` to cleanly support sequential loops. |
+| `0xFE` | `[count:byte]` | **Inner Loop**: If `count == 0`, marks loop start for both inner (`loopStartIp[1]`) and outer (`loopStartIp[0]`). On every loop-back as well as on exit, updates **both** `loopStartIp[1]` and `loopStartIp[0] = loopStartIp[1]` (`CS:035a`–`0x0382`). |
+| `0xFB` | `[target:word16]` | **Unconditional Jump**: Jumps to `target` (used both for skipping ahead and for harmony voices jumping to a shared melody stream). Offline export halts a voice only when an `(ip, cnt0, cnt1, retAddr, loopStart0, loopStart1, transpose, vars[0..255])` VM state repeats. |
+| `0xFC` | `[target:word16]` | **Loop Restart Jump**: Jumps to `target` and resets `IP = loopStartIp[0] = loopStartIp[1] = target` (`CS:03bc`), guarded by the same VM loop-repeat check as `0xFB` during offline export. |
+| `0xC5`–`0xD4` | `[vA] [arg2] [target:word16]` | **Conditional Jump / Call**: Compares shared VM byte variables (`DS:0x5C[vA]`, `==`, `!=`, `<`, `>`) against an immediate byte (`0xD1`–`0xD4` jump, `0xC9`–`0xCC` call) or `var[arg2]` (`0xCD`–`0xD0` jump, `0xC5`–`0xC8` call). Used across voices to synchronize first/second endings (e.g. *Hornpipe*). |
+| `0xD5`–`0xE9` | *1 or 2 args* | **Shared VM Arithmetic & Assignment**: `0xE9` (`var[a]=imm`), `0xE8` (`var[a]=var[b]`), `0xE7` (patch sequence byte from `var[a]`), `0xE6`/`0xE5` (`var[a]++`/`--`), and `0xD5`–`0xE4` binary ops (`+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` with imm or `var[b]`). |
+| `0xC4` | `[stub:word16]` | **Driver Code Stub Call**: Invokes track-specific native 16-bit helper (`0x2E02` duration toggle in *Cornwall*, `0x2C66` pitch swap in *Joe Clark*). |
 | `0xFD` | *None* | **End of Track**: Explicit track termination. |
 
 ---
@@ -268,7 +278,7 @@ The `Colonize::Gsound` decoder reconstructs fully compliant Standard MIDI Files 
 
 ```mermaid
 flowchart TD
-    Raw[GSOUND.COL Bytecode Stream] --> Parse[Gsound::decodeVoiceTrack]
+    Raw[GSOUND.COL Bytecode Stream] --> Parse[Gsound::decodeTrack (Multi-Voice Tick VM)]
     Parse --> Events[Timed MIDI Events: NoteOn, NoteOff, CC, ProgramChange]
     Events --> Sort[Stable Sort: Delta Tick & Priority]
     Sort --> TrackChunk[MTrk Track Chunk + VLQ Deltas]
@@ -281,9 +291,10 @@ flowchart TD
    - `MThd` chunk with `format = 1`, `numTracks = voiceCount`, `division = 72`.
 2. **Track 0 Initialization**:
    - Emits Meta Event `0xFF 0x51 0x03 0x12 0x0C 0x00` (Set Tempo to 1,182,720 µs/qn).
-3. **Voice Decoding**:
-   - Explicit MIDI channel status bytes for Note-On, Note-Off, CC 7 (Volume), CC 10 (Pan), Pitch Bend, CC 91 (Reverb), CC 93 (Chorus), and Program Changes (`Gsound::decodeVoiceTrack`).
-   - Loop counters evaluated with loop start pointers reset upon final loop exit.
+3. **Tick-Stepped Multi-Voice Decoding**:
+   - All voices execute concurrently in lockstep tick-by-tick (`Gsound::decodeTrack`) with shared VM variables (`var[0..255]`) and mutable DS bytecode memory so cross-voice conditional jumps, random/indexed patches, and shared stream jumps stay synchronized.
+   - Emits explicit MIDI channel status bytes for Note-On, Note-Off, CC 7 (Volume), CC 10 (Pan), Pitch Bend, Pitch Bend Sensitivity (RPN 0,0), CC 91 (Reverb), CC 93 (Chorus), and Program Changes.
+   - Loop counters evaluate with `0xFE` resetting both `loopStartIp[0]` and `loopStartIp[1]` and `0xFF` resetting `loopStartIp[0]` upon exit.
 4. **Variable Length Quantity (VLQ)**:
    - Delta times encoded according to the MIDI 1.0 specification.
 5. **End of Track**:

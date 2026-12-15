@@ -23,6 +23,7 @@
 #include "rendering/RenderUtils.h"
 #include "game/ClientConfig.h"
 #include "game/FogOfWarSystem.h"
+#include "models/Colony.h"
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
@@ -201,6 +202,8 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
                 auto* selUnit = gameState().getUnit(nextUnit);
                 if (selUnit && selUnit->order == UnitActionSystem::kOrderGoTo) {
                     selUnit->order = UnitActionSystem::kOrderNone;
+                    selUnit->setGotoTarget(0, 0);
+                    selUnit->setGoToEurope(false);
                 }
             } else {
                 gameState().setActiveUnitIndex(-1);
@@ -899,7 +902,7 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
         // 1. Draw Population number centered in the middle of the colony (pure unhinted glyph, no highlight, no shadow)
         if (tinyFont) {
             std::string popStr = std::to_string(col.population);
-            const int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+            const int solPct = _gameState ? Colony::getSonsOfLibertyPercent(col, *_gameState) : 0;
             const bool majorityRebels = (solPct >= 50);
 
             const auto fallbackSdl = _screen.getColor(

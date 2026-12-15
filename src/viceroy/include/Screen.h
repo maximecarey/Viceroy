@@ -101,6 +101,12 @@ public:
      * Called when returning to this screen after a modal closes.
      */
     virtual void onResume() {}
+
+    /**
+     * Called after this screen has been popped and deactivated via PopScreen
+     * (and the underlying screen has resumed), right before destruction.
+     */
+    virtual void onPopped() {}
     
     /**
      * Handle an SDL event.
@@ -594,7 +600,16 @@ protected:
 class ScreenManager {
 public:
     ScreenManager() = default;
-    ~ScreenManager() = default;
+    ~ScreenManager() {
+        _destroying = true;
+        _pendingTransitions.clear();
+        while (!_screens.empty()) {
+            auto top = std::move(_screens.back());
+            _screens.pop_back();
+            top.reset();
+            _pendingTransitions.clear();
+        }
+    }
     
     // Non-copyable
     ScreenManager(const ScreenManager&) = delete;
@@ -715,6 +730,7 @@ private:
     void configureScreen(Screen* screen);
     std::vector<std::unique_ptr<Screen>> _screens;
     std::vector<TransitionAction> _pendingTransitions;
+    bool _destroying = false;
 
     SDL_Window* _window = nullptr;
     SDL_Renderer* _renderer = nullptr;

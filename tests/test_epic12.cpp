@@ -966,14 +966,15 @@ void test_code_review_regressions() {
         col.x = 15;
         col.y = 15;
         col.stock[0] = 50;
-        col.rebelDivisor = 100;
-        col.rebelDividend = 35; // 35% -> 6 Tories (< 8) -> efficient
+        col.rebelDivisor = 1000;
+        col.rebelDividend = 350; // 35% -> ~34% post-EMA -> 7 Tories (< 8) -> efficient
         state->addColony(col);
         TurnSystem::advanceTurn(*state, gd);
         assert((state->getColonies()[0].statusFlags & Colony::kColonyFlagToryInefficient) == 0);
 
-        // Drop SoL to 10% -> 8/9 Tories (>= 8) -> sets Tory inefficiency bit & emits INEFFICIENT
-        state->getColonies()[0].rebelDividend = 10;
+        // Drop SoL to 10% -> 9 Tories (>= 8) -> sets Tory inefficiency bit & emits INEFFICIENT
+        state->getColonies()[0].rebelDivisor = 1000;
+        state->getColonies()[0].rebelDividend = 100;
         auto resIneff = TurnSystem::advanceTurn(*state, gd);
         assert((state->getColonies()[0].statusFlags & Colony::kColonyFlagToryInefficient) != 0);
         bool sawIneff = false;
@@ -984,8 +985,9 @@ void test_code_review_regressions() {
         }
         assert(sawIneff);
 
-        // Increase SoL back to 35% -> 6 Tories (< 8) -> clears Tory inefficiency bit & emits EFFICIENT
-        state->getColonies()[0].rebelDividend = 35;
+        // Increase SoL back to 40% -> ~39% post-EMA -> 6 Tories (< 8) -> clears Tory inefficiency bit & emits EFFICIENT
+        state->getColonies()[0].rebelDivisor = 1000;
+        state->getColonies()[0].rebelDividend = 400;
         auto resEff = TurnSystem::advanceTurn(*state, gd);
         assert((state->getColonies()[0].statusFlags & Colony::kColonyFlagToryInefficient) == 0);
         bool sawEff = false;

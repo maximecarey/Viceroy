@@ -20,9 +20,24 @@ namespace Viceroy {
 EuropeScreen::EuropeScreen(GameState *gameState, std::function<void()> onClose)
     : _gameState(gameState), _onClose(std::move(onClose)) {}
 
-EuropeScreen::~EuropeScreen() {
-  if (_onClose)
-    _onClose();
+EuropeScreen::~EuropeScreen() = default;
+
+void EuropeScreen::onPopped() {
+  if (_onClose) {
+    auto cb = std::move(_onClose);
+    _onClose = nullptr;
+    cb();
+  }
+}
+
+void EuropeScreen::setActiveDialog(std::unique_ptr<Dialog> dlg) {
+  ++_activeDialogToken;
+  _activeDialog = std::move(dlg);
+}
+
+void EuropeScreen::closeActiveDialog() {
+  ++_activeDialogToken;
+  _activeDialog.reset();
 }
 
 void EuropeScreen::onEnter() {
@@ -31,11 +46,13 @@ void EuropeScreen::onEnter() {
     return;
   }
 
-  // Select the first docked ship if available, otherwise select first dock
-  // immigrant
+  // Select the first docked ship if available (preserving an explicit pre-selection)
   auto docked = getDockedShipIndices();
   if (!docked.empty()) {
-    _selectedShipIndex = docked.front();
+    if (_selectedShipIndex < 0 ||
+        std::find(docked.begin(), docked.end(), _selectedShipIndex) == docked.end()) {
+      _selectedShipIndex = docked.front();
+    }
     _selectedDockColonist = -1;
   } else {
     _selectedShipIndex = -1;
@@ -50,6 +67,8 @@ void EuropeScreen::onEnter() {
   _selectedCargoHold = 0;
   _selectedCargoBin = 0;
   _lastNetTransaction = 0;
+  _topBarMessage.clear();
+  _topBarMessageTimer = 0.0f;
 
   if (!_activeDialog) {
     const auto &gd = resolveGameData();
@@ -73,6 +92,39 @@ void EuropeScreen::onEnter() {
       _activeDialog = std::move(dlg);
     }
   }
+}
+
+std::string EuropeScreen::getCMessageLabel(int index) const {
+  if (index < 0) return "";
+  if (getLabelManager()) {
+    std::string s = getLabelManager()->getColonyMessageLabel(static_cast<size_t>(index));
+    if (!s.empty()) return s;
+  }
+  const auto &gd = resolveGameData();
+  if (const auto *entry = gd.getLabels().getEntry("CMESSAGE")) {
+    if (static_cast<size_t>(index) < entry->lines.size()) {
+      return entry->lines[static_cast<size_t>(index)].getPlainText();
+    }
+  }
+  return "";
+}
+
+void EuropeScreen::setTopBarMessage(const std::string &msg, uint8_t paletteIdx,
+                                    float duration) {
+  _topBarMessage = msg;
+  _topBarMessageColor = paletteIdx;
+  _topBarMessageTimer = duration;
+}
+
+ScreenResult EuropeScreen::update(float deltaTime) {
+  if (_topBarMessageTimer > 0.0f) {
+    _topBarMessageTimer -= deltaTime;
+    if (_topBarMessageTimer <= 0.0f) {
+      _topBarMessageTimer = 0.0f;
+      _topBarMessage.clear();
+    }
+  }
+  return ScreenResult::Continue;
 }
 
 const Colonize::GameData& EuropeScreen::resolveGameData() const {
@@ -218,14 +270,9 @@ SDL_Rect EuropeScreen::getHarborBoxRect() { return SDL_Rect{144, 118, 80, 60}; }
 SDL_Rect EuropeScreen::getDocksRect() { return SDL_Rect{225, 120, 93, 58}; }
 
 int EuropeScreen::findFirstEmptyHold(const Colonize::UnitData &ship) const {
-  int maxHolds = 2;
-  if (ship.type == static_cast<uint8_t>(Colonize::UnitType::Merchantman) ||
-      ship.type == static_cast<uint8_t>(Colonize::UnitType::Frigate)) {
-    maxHolds = 4;
-  } else if (ship.type == static_cast<uint8_t>(Colonize::UnitType::Galleon) ||
-             ship.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) {
-    maxHolds = 6;
-  }
+  const auto *uInfo = resolveGameData().getUnitByIndex(ship.type);
+  const int maxHolds =
+      uInfo ? uInfo->cargo : Colonize::UnitData::getDefaultCargoCapacity(ship.type);
 
   const int active = ship.getActiveCommodityHoldCount();
   for (int s = 0; s < active; ++s) {
@@ -254,27 +301,29 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
     return false;
 
   const auto& gameData = resolveGameData();
+  const auto *cargoInfo = gameData.getCargoByIndex(cargoIndex);
+  const std::string cName = cargoInfo ? cargoInfo->name : "";
   const int capacity = std::min(6, Colonize::UnitData::getDefaultCargoCapacity(ship->type));
-  if (MovementSystem::getTotalUsedHolds(*_gameState, gameData, _selectedShipIndex) >= capacity) {
+  int slot = -1;
+  if (MovementSystem::getTotalUsedHolds(*_gameState, gameData, _selectedShipIndex) < capacity) {
+    slot = findFirstEmptyHold(*ship);
+  }
+  if (slot < 0) {
+    const std::string noRoom = getCMessageLabel(4);
+    if (!noRoom.empty() && !cName.empty()) {
+      setTopBarMessage(noRoom + " " + cName, PaletteIndex::TopBarMessageRed);
+    }
     return false; // Ship full (passengers + cargo)
   }
 
-  int slot = findFirstEmptyHold(*ship);
-  if (slot < 0)
-    return false; // Ship full
-
   int ask = getAskPrice(cargo);
-  int totalCost = amount * ask;
+  int requestedCost = amount * ask;
+  int totalCost = requestedCost;
   const auto nation = _gameState->getHumanNation();
   uint32_t curGold = _gameState->getGold(nation);
 
   if (curGold < static_cast<uint32_t>(totalCost)) {
     if (amount == 100 && !_activeDialog) {
-      const std::string cName =
-          (cargoIndex >= 0 &&
-           cargoIndex < static_cast<int>(gameData.getCargos().size()))
-              ? gameData.getCargos()[static_cast<size_t>(cargoIndex)].name
-              : "";
       auto dlg = createTutorialDialog(
           *_gameState, 18,
           {{"%STRING0", cName},
@@ -291,8 +340,15 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
     }
     // Buy only as much as affordable
     amount = curGold / ask;
-    if (amount <= 0)
+    if (amount <= 0) {
+      const std::string tooExpensive = getCMessageLabel(8);
+      if (!tooExpensive.empty() && !cName.empty()) {
+        setTopBarMessage(cName + " (" + std::to_string(requestedCost) + ") " +
+                             tooExpensive,
+                         PaletteIndex::TopBarMessageRed);
+      }
       return false;
+    }
     totalCost = amount * ask;
   }
 
@@ -307,6 +363,13 @@ bool EuropeScreen::buyCommodity(int cargoIndex, int amount) {
   _lastNetTransaction = -totalCost;
 
   TradeRouteSystem::applyMarketVolumeDrift(*_gameState, gameData, nation, cargo, -amount);
+
+  const std::string boughtFor = getCMessageLabel(0);
+  if (!boughtFor.empty() && !cName.empty()) {
+    setTopBarMessage(std::to_string(amount) + " " + cName + " " + boughtFor +
+                         " " + std::to_string(totalCost),
+                     PaletteIndex::TopBarMessageGold);
+  }
 
   return true;
 }
@@ -350,15 +413,18 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
   }
   _lastNetTransaction = net;
 
+  const auto &gd = resolveGameData();
+  const auto *cInfo = gd.getCargoByIndex(cargoIdx);
+  const std::string cName = cInfo ? cInfo->name : "";
+
   if (cargoIdx > 0) {
-    TradeRouteSystem::applyMarketVolumeDrift(*_gameState, resolveGameData(), nation, cargo, sellQty);
+    TradeRouteSystem::applyMarketVolumeDrift(*_gameState, gd, nation, cargo, sellQty);
   } else {
     int32_t tons = _gameState->getTradeTons(nation, cargo) + sellQty;
     _gameState->setTradeTons(nation, cargo, tons);
     const int threshold = (nation == Colonize::Nation::Dutch) ? 400 : 200;
     if (tons >= threshold) {
       uint8_t curPrice = _gameState->getEuroPrice(nation, cargo);
-      const auto *cInfo = resolveGameData().getCargoByIndex(cargoIdx);
       const uint8_t minPrice = static_cast<uint8_t>(cInfo ? std::max(1, cInfo->priceLow) : 1);
       if (curPrice > minPrice) {
         _gameState->setEuroPrice(nation, cargo, curPrice - 1);
@@ -367,11 +433,15 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
     }
   }
 
-  if (!_gameState->getHeader().events.cargoFromTheNewWorld) {
-    _gameState->getHeader().events.cargoFromTheNewWorld = 1;
-    if (getScreenManager()) {
-      pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::CargoFromNewWorld));
-    }
+  const std::string soldFor = getCMessageLabel(1);
+  const std::string taxLbl = getCMessageLabel(17);
+  const std::string netLbl = getCMessageLabel(18);
+  if (!soldFor.empty() && !taxLbl.empty() && !netLbl.empty() && !cName.empty()) {
+    setTopBarMessage(std::to_string(sellQty) + " " + cName + " " + soldFor + " " +
+                         std::to_string(gross) + ". " + std::to_string(taxRate) +
+                         taxLbl + " " + std::to_string(tax) + netLbl + " " +
+                         std::to_string(net),
+                     PaletteIndex::TopBarMessageGold);
   }
 
   return true;
@@ -401,9 +471,9 @@ void EuropeScreen::sellAllCargo() {
     if (dlg) {
       dlg->setPortraitAsset("MSS2.SS");
       dlg->setOptionActivatedCallback([this](Dialog &, int) {
-        _activeDialog.reset();
+        closeActiveDialog();
       });
-      _activeDialog = std::move(dlg);
+      setActiveDialog(std::move(dlg));
       _ignoreDialogMouseUp = true;
     }
   }
@@ -426,12 +496,16 @@ ScreenResult EuropeScreen::handleEvent(const SDL_Event &event) {
     }
     _ignoreDialogMouseUp = false;
 
-    Dialog *currentDlg = _activeDialog.get();
-    auto onDismiss = [this]() { _activeDialog.reset(); };
-    auto onActivated = [this, currentDlg](int /*optionIndex*/) {
-      if (_activeDialog && _activeDialog.get() == currentDlg &&
+    const uint64_t openToken = _activeDialogToken;
+    auto onDismiss = [this, openToken]() {
+      if (_activeDialogToken == openToken) {
+        closeActiveDialog();
+      }
+    };
+    auto onActivated = [this, openToken](int /*optionIndex*/) {
+      if (_activeDialog && _activeDialogToken == openToken &&
           !_activeDialog->shouldKeepOpen()) {
-        _activeDialog.reset();
+        closeActiveDialog();
       }
     };
     handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
@@ -665,7 +739,7 @@ ScreenResult EuropeScreen::handleMouseDown(int vx, int vy, uint8_t button) {
     if (vx >= harborRect.x && vx < harborRect.x + harborRect.w &&
         vy >= harborRect.y && vy < harborRect.y + harborRect.h) {
         auto docked = getDockedShipIndices();
-        for (size_t i = 0; i < docked.size(); ++i) {
+        for (size_t i = 0; i < docked.size() && i < 2; ++i) {
             int sx = 146 + static_cast<int>(i) * 34;
             if (vx >= sx - 1 && vx < sx + 17 && vy >= 145 && vy < 163) {
                 _selectedShipIndex = docked[i];
@@ -809,7 +883,7 @@ void EuropeScreen::handleDrop(int vx, int vy) {
   if (_dragSource == EuropeDragSource::DockColonist) {
     auto docked = getDockedShipIndices();
     int targetShip = _selectedShipIndex;
-    for (size_t i = 0; i < docked.size(); ++i) {
+    for (size_t i = 0; i < docked.size() && i < 2; ++i) {
       int sx = 146 + static_cast<int>(i) * 34;
       if (vx >= sx - 1 && vx < sx + 17 && vy >= 145 && vy < 163) {
         targetShip = docked[i];
@@ -916,35 +990,39 @@ void EuropeScreen::openRecruitDialog() {
     if (optionIndex >= 1 && optionIndex <= 3) {
       int slotIndex = optionIndex - 1;
       if (gold >= static_cast<uint32_t>(passageCost)) {
-        _gameState->setGold(nation, gold - passageCost);
-        _gameState->setRecruitCount(nation,
-                                    _gameState->getRecruitCount(nation) + 1);
         uint8_t recruitedProf = _gameState->getRecruit(nation, slotIndex);
 
         Colonize::UnitData newU{};
         newU.owner = static_cast<uint8_t>(nation);
-        newU.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-        newU.profession = recruitedProf;
+        newU.homeSettlementIdx = -1;
+        UnitActionSystem::configureEuropeDockUnitType(newU, recruitedProf);
         newU.order = 1;
         newU.setEuropeTransitState(Colonize::EuropeTransitState::Docks,
                                    static_cast<uint8_t>(nation));
-        _gameState->addUnit(newU);
-
-        uint8_t replacement = ExplorationSystem::rollRecruitProfession(
-            *_gameState, resolveGameData(), nation);
-        _gameState->setRecruit(nation, slotIndex, replacement);
-        _selectedDockColonist = static_cast<int>(_gameState->getUnits().size()) - 1;
-        _focusArea = EuropeFocusArea::DockColonist;
+        const int addedIdx = _gameState->addUnit(newU);
+        if (addedIdx >= 0) {
+          _gameState->setGold(nation, gold - passageCost);
+          _gameState->setRecruitCount(
+              nation, static_cast<uint8_t>(std::min(
+                          255, static_cast<int>(_gameState->getRecruitCount(nation)) + 1)));
+          uint8_t replacement = ExplorationSystem::rollRecruitProfession(
+              *_gameState, resolveGameData(), nation);
+          _gameState->setRecruit(nation, slotIndex, replacement);
+          _selectedDockColonist = addedIdx;
+          _focusArea = EuropeFocusArea::DockColonist;
+        }
       }
     }
-    _activeDialog.reset();
+    closeActiveDialog();
   };
 
-  _activeDialog = std::make_unique<Dialog>(spec);
-  if (gold < static_cast<uint32_t>(passageCost)) {
-    _activeDialog->setSelectedIndex(0);
-  } else {
-    _activeDialog->setSelectedIndex(1);
+  setActiveDialog(std::make_unique<Dialog>(spec));
+  if (_activeDialog) {
+    if (gold < static_cast<uint32_t>(passageCost)) {
+      _activeDialog->setSelectedIndex(0);
+    } else {
+      _activeDialog->setSelectedIndex(1);
+    }
   }
   _ignoreDialogMouseUp = true;
 }
@@ -1015,28 +1093,34 @@ void EuropeScreen::openPurchaseDialog() {
     if (index > 0 && static_cast<size_t>(index - 1) < items.size()) {
       const auto &item = items[index - 1];
       if (gold >= item.cost) {
-        _gameState->setGold(nation, gold - item.cost);
         Colonize::UnitData newU{};
         newU.type = static_cast<uint8_t>(item.type);
         newU.owner = static_cast<uint8_t>(nation);
+        newU.homeSettlementIdx = -1;
         if (item.isArtillery) {
           newU.order = 1; // Sentry / Board next ship
           newU.setEuropeTransitState(Colonize::EuropeTransitState::Docks, static_cast<uint8_t>(nation));
-          _gameState->setArtilleryCount(nation, _gameState->getArtilleryCount(nation) + 1);
-          _gameState->addUnit(newU);
-          _selectedDockColonist = static_cast<int>(_gameState->getUnits().size()) - 1;
-          _focusArea = EuropeFocusArea::DockColonist;
+          const int addedIdx = _gameState->addUnit(newU);
+          if (addedIdx >= 0) {
+            _gameState->setGold(nation, gold - item.cost);
+            _gameState->setArtilleryCount(nation, _gameState->getArtilleryCount(nation) + 1);
+            _selectedDockColonist = addedIdx;
+            _focusArea = EuropeFocusArea::DockColonist;
+          }
         } else {
           newU.setGotoTarget(_gameState->getLastSeaLaneX(nation),
                              _gameState->getLastSeaLaneY(nation));
           newU.setEuropeTransitState(Colonize::EuropeTransitState::InPort, static_cast<uint8_t>(nation));
-          _gameState->addUnit(newU);
-          _selectedShipIndex = static_cast<int>(_gameState->getUnits().size()) - 1;
-          _focusArea = EuropeFocusArea::Ship;
+          const int addedIdx = _gameState->addUnit(newU);
+          if (addedIdx >= 0) {
+            _gameState->setGold(nation, gold - item.cost);
+            _selectedShipIndex = addedIdx;
+            _focusArea = EuropeFocusArea::Ship;
+          }
         }
       }
     }
-    _activeDialog.reset();
+    closeActiveDialog();
     _ignoreDialogMouseUp = false;
   };
 
@@ -1045,7 +1129,7 @@ void EuropeScreen::openPurchaseDialog() {
     if (dlg) {
       dlg->setOptions(dialogOptions);
       dlg->setOptionActivatedCallback(std::move(onPurchaseSelect));
-      _activeDialog = std::move(dlg);
+      setActiveDialog(std::move(dlg));
       _ignoreDialogMouseUp = true;
       return;
     }
@@ -1065,7 +1149,7 @@ void EuropeScreen::openPurchaseDialog() {
   }
   spec.optionActivatedCallback = std::move(onPurchaseSelect);
 
-  _activeDialog = std::make_unique<Dialog>(spec);
+  setActiveDialog(std::make_unique<Dialog>(spec));
   _ignoreDialogMouseUp = true;
 }
 
@@ -1079,6 +1163,70 @@ void EuropeScreen::openTrainDialog() {
   const auto nation = _gameState->getHumanNation();
   uint32_t gold = _gameState->getGold(nation);
 
+  struct TrainableJob {
+    int jobIdx;
+    std::string title;
+    int cost;
+  };
+  std::vector<TrainableJob> trainable;
+  std::vector<DialogOption> dialogOptions;
+
+  const auto &gd = resolveGameData();
+  const auto &misc = gd.getLabelSectionLines("MISC");
+  const std::string goldLabel = (misc.size() > 59 && !misc[59].empty()) ? misc[59] : "Gold";
+  const std::string cancelLabel = (misc.size() > 210 && !misc[210].empty()) ? misc[210] : "Cancel";
+  const auto &jobs = gd.getProfessions();
+  for (size_t i = 0; i < jobs.size(); ++i) {
+    if (jobs[i].europeCost > 0) {
+      trainable.push_back(
+          {static_cast<int>(i), jobs[i].expertTitle, jobs[i].europeCost});
+      DialogOption opt;
+      opt.text = jobs[i].expertTitle + " (" +
+                 std::to_string(jobs[i].europeCost) + " " + goldLabel + ")";
+      opt.enabled = (gold >= static_cast<uint32_t>(jobs[i].europeCost));
+      dialogOptions.push_back(std::move(opt));
+    }
+  }
+  {
+    DialogOption optCancel;
+    optCancel.text = cancelLabel;
+    optCancel.enabled = true;
+    dialogOptions.push_back(std::move(optCancel));
+  }
+
+  auto onTrainSelect = [this, nation, gold, trainable](Dialog &, int opt) {
+    if (opt >= 0 && opt < static_cast<int>(trainable.size())) {
+      int cost = trainable[opt].cost;
+      if (gold >= static_cast<uint32_t>(cost)) {
+        Colonize::UnitData newU{};
+        newU.owner = static_cast<uint8_t>(nation);
+        newU.homeSettlementIdx = -1;
+        UnitActionSystem::configureEuropeDockUnitType(
+            newU, static_cast<uint8_t>(trainable[opt].jobIdx));
+        newU.order = 1;
+        newU.setEuropeTransitState(Colonize::EuropeTransitState::Docks,
+                                   static_cast<uint8_t>(nation));
+        const int addedIdx = _gameState->addUnit(newU);
+        if (addedIdx >= 0) {
+          _gameState->setGold(nation, gold - cost);
+          _selectedDockColonist = addedIdx;
+          _focusArea = EuropeFocusArea::DockColonist;
+        }
+      }
+    }
+    closeActiveDialog();
+  };
+
+  if (getDialogManager()) {
+    if (auto dlg = getDialogManager()->createDialog("KINGRECRUIT")) {
+      dlg->setOptions(dialogOptions);
+      dlg->setOptionActivatedCallback(std::move(onTrainSelect));
+      setActiveDialog(std::move(dlg));
+      _ignoreDialogMouseUp = true;
+      return;
+    }
+  }
+
   DialogSpec spec;
   spec.name = "KINGRECRUIT";
   spec.width = 190;
@@ -1087,53 +1235,15 @@ void EuropeScreen::openTrainDialog() {
   spec.lines = {"The {Royal University} can provide us with specialists",
                 "if we grease the right palms.  Which",
                 "skill shall we request?"};
-
-  struct TrainableJob {
-    int jobIdx;
-    std::string title;
-    int cost;
-  };
-  std::vector<TrainableJob> trainable;
-
-  const auto &jobs = resolveGameData().getProfessions();
-  for (size_t i = 0; i < jobs.size(); ++i) {
-    if (jobs[i].europeCost > 0) {
-      trainable.push_back(
-          {static_cast<int>(i), jobs[i].expertTitle, jobs[i].europeCost});
-      DialogSpec::Option opt;
-      opt.text = jobs[i].expertTitle + " (" +
-                 std::to_string(jobs[i].europeCost) + " Gold)";
-      opt.enabled = (gold >= static_cast<uint32_t>(jobs[i].europeCost));
-      spec.options.push_back(opt);
-    }
+  for (const auto &dopt : dialogOptions) {
+    DialogSpec::Option opt;
+    opt.text = dopt.text;
+    opt.enabled = dopt.enabled;
+    spec.options.push_back(std::move(opt));
   }
-  DialogSpec::Option optCancel;
-  optCancel.text = "Cancel";
-  optCancel.enabled = true;
-  spec.options.push_back(optCancel);
+  spec.optionActivatedCallback = std::move(onTrainSelect);
 
-  spec.optionActivatedCallback = [this, nation, gold, trainable](Dialog &,
-                                                                 int opt) {
-    if (opt >= 0 && opt < static_cast<int>(trainable.size())) {
-      int cost = trainable[opt].cost;
-      if (gold >= static_cast<uint32_t>(cost)) {
-        _gameState->setGold(nation, gold - cost);
-        Colonize::UnitData newU{};
-        newU.owner = static_cast<uint8_t>(nation);
-        newU.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
-        newU.profession = static_cast<uint8_t>(trainable[opt].jobIdx);
-        newU.order = 1;
-        newU.setEuropeTransitState(Colonize::EuropeTransitState::Docks,
-                                   static_cast<uint8_t>(nation));
-        _gameState->addUnit(newU);
-        _selectedDockColonist = static_cast<int>(_gameState->getUnits().size()) - 1;
-        _focusArea = EuropeFocusArea::DockColonist;
-      }
-    }
-    _activeDialog.reset();
-  };
-
-  _activeDialog = std::make_unique<Dialog>(spec);
+  setActiveDialog(std::make_unique<Dialog>(spec));
   _ignoreDialogMouseUp = true;
 }
 
@@ -1380,8 +1490,18 @@ void EuropeScreen::openArmColonistDialog(int colonistUnitIndex) {
         const int unitCount = static_cast<int>(_gameState->getUnits().size());
         if (colonistUnitIndex >= 0 && colonistUnitIndex < unitCount &&
             frontIdx >= 0 && frontIdx < unitCount) {
+          MovementSystem::unlinkUnitFromTransportChain(*_gameState, colonistUnitIndex);
+          MovementSystem::unlinkUnitFromTransportChain(*_gameState, frontIdx);
           std::swap(_gameState->getUnits()[colonistUnitIndex],
                     _gameState->getUnits()[frontIdx]);
+          _gameState->getUnits()[colonistUnitIndex].transportChain = {};
+          _gameState->getUnits()[frontIdx].transportChain = {};
+          const int curActive = _gameState->getActiveUnitIndex();
+          if (curActive == colonistUnitIndex) {
+            _gameState->setActiveUnitIndex(frontIdx);
+          } else if (curActive == frontIdx) {
+            _gameState->setActiveUnitIndex(colonistUnitIndex);
+          }
           _selectedDockColonist = frontIdx;
         }
       }
@@ -1496,14 +1616,15 @@ void EuropeScreen::openShipOptionsDialog(int shipUnitIndex) {
     if (opt == 0 && curShip && !curShip->isDamaged()) {
       openSailToAmericaDialog(shipUnitIndex);
     } else if (opt == 1) {
-      _activeDialog.reset();
+      selectShip(shipUnitIndex);
+      closeActiveDialog();
       sellAllCargo();
     } else {
-      _activeDialog.reset();
+      closeActiveDialog();
     }
   };
 
-  _activeDialog = std::make_unique<Dialog>(spec);
+  setActiveDialog(std::make_unique<Dialog>(spec));
   _ignoreDialogMouseUp = true;
 }
 
@@ -1658,6 +1779,37 @@ void EuropeScreen::openBoycottBackTaxesDialog(Colonize::CargoType cargo) {
   uint32_t gold = _gameState->getGold(nation);
   int backTaxes = 500 + static_cast<int>(cargo) * 100;
 
+  auto onKissupSelect = [this, nation, cargo, gold, backTaxes](Dialog &, int opt) {
+    if (opt == 1) {
+      if (gold >= static_cast<uint32_t>(backTaxes)) {
+        _gameState->setGold(nation, gold - backTaxes);
+        _gameState->setCargoBoycotted(nation, cargo, false);
+      }
+    }
+    closeActiveDialog();
+  };
+
+  if (getDialogManager()) {
+    if (auto dlg = getDialogManager()->createDialog("KISSUP")) {
+      const auto &gd = resolveGameData();
+      const int cIdx = static_cast<int>(cargo);
+      const std::string cName =
+          (cIdx >= 0 && cIdx < static_cast<int>(gd.getCargos().size()))
+              ? gd.getCargos()[cIdx].name
+              : "";
+      const auto *cInfo = gd.getCountryByIndex(static_cast<int>(nation));
+      const std::string homePort = cInfo ? cInfo->homePort : "";
+      dlg->setPlaceholder("%STRING0", cName);
+      dlg->setPlaceholder("%STRING1", homePort);
+      dlg->setPlaceholder("%NUMBER0$", std::to_string(backTaxes));
+      dlg->setPlaceholder("%NUMBER0", std::to_string(backTaxes));
+      dlg->setOptionActivatedCallback(std::move(onKissupSelect));
+      setActiveDialog(std::move(dlg));
+      _ignoreDialogMouseUp = true;
+      return;
+    }
+  }
+
   DialogSpec spec;
   spec.name = "KISSUP";
   spec.width = 220;
@@ -1674,18 +1826,9 @@ void EuropeScreen::openBoycottBackTaxesDialog(Colonize::CargoType cargo) {
   opt1.text = "Pay " + std::to_string(backTaxes) + " Gold.";
   spec.options.push_back(opt1);
 
-  spec.optionActivatedCallback = [this, nation, cargo, gold,
-                                  backTaxes](Dialog &, int opt) {
-    if (opt == 1) {
-      if (gold >= static_cast<uint32_t>(backTaxes)) {
-        _gameState->setGold(nation, gold - backTaxes);
-        _gameState->setCargoBoycotted(nation, cargo, false);
-      }
-    }
-    _activeDialog.reset();
-  };
+  spec.optionActivatedCallback = std::move(onKissupSelect);
 
-  _activeDialog = std::make_unique<Dialog>(spec);
+  setActiveDialog(std::make_unique<Dialog>(spec));
   _ignoreDialogMouseUp = true;
 }
 
@@ -1757,6 +1900,16 @@ void EuropeScreen::renderHeader(SDL_Renderer * /*renderer*/, float /*sx*/,
   const auto &gameData = resolveGameData();
   const auto *country =
       gameData.getCountryByIndex(static_cast<int>(nation));
+
+  if (!_topBarMessage.empty() && _topBarMessageTimer > 0.0f) {
+    const SDL_Color msgCol = getColor(_topBarMessageColor);
+    const int msgW = measureText(_topBarMessage, FontType::Tiny);
+    const int startX = (320 - msgW) / 2;
+    drawTextVirtual(_topBarMessage, startX, 1, msgCol, FontType::Tiny,
+                    TextAlign::Left);
+    return;
+  }
+
   const SDL_Color greenCol = getColor(PaletteIndex::TextGreen);
 
   if (_focusArea == EuropeFocusArea::DockColonist && _selectedDockColonist >= 0) {
@@ -1810,90 +1963,104 @@ void EuropeScreen::renderTransitBoxes(SDL_Renderer *renderer, float sx,
   const SDL_Color greenCol = getColor(PaletteIndex::TextDarkGreen);
   const auto nation =
       _gameState ? _gameState->getHumanNation() : Colonize::Nation::English;
+  const auto &gd = resolveGameData();
   const auto *country =
-      getGameData()->getCountryByIndex(static_cast<int>(nation));
+      gd.getCountryByIndex(static_cast<int>(nation));
   auto icons =
       _assetManager ? _assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
   const auto *tinyFont =
       _fontManager ? _fontManager->getFont(FontType::Tiny) : nullptr;
   const auto *pal = _fontManager ? _fontManager->getPalette().get() : nullptr;
-  const auto *gameData = getGameData().get();
+  const auto *gameData = &gd;
   const int humanNation = static_cast<int>(nation);
 
-  // Box 1 (Left, x: 2..70): Expected Soon
-  drawTextVirtual("Expected Soon", 36, 120, greenCol, FontType::Tiny,
-                  TextAlign::Center);
+  auto renderTransitBoxShips = [&](const std::vector<int> &ships, int boxX,
+                                   int boxW) {
+    for (size_t i = 0; i < ships.size() && i < 2; ++i) {
+      const int shipIdx = ships[i];
+      const auto *s = _gameState->getUnit(shipIdx);
+      if (!s)
+        continue;
 
-  auto expShips = getExpectedSoonShipIndices();
-  for (size_t i = 0; i < expShips.size() && i < 2; ++i) {
-    int shipIdx = expShips[i];
-    const auto *s = _gameState->getUnit(shipIdx);
-    if (s) {
-      int shipX = 2 + static_cast<int>(i) * 34;
+      const int shipX = boxX + static_cast<int>(i) * 34;
+      const int maxRightX = (ships.size() > 1 && i == 0)
+                                ? (boxX + 34)
+                                : (boxX + boxW);
       if (icons) {
-        _unitRenderer.renderVirtual(
-            renderer, *icons, tinyFont, *s, shipX, 146, sx, sy,
-            false, pal, gameData, humanNation);
+        _unitRenderer.renderVirtual(renderer, *icons, tinyFont, *s, shipX, 146,
+                                    sx, sy, false, pal, gameData, humanNation);
       }
 
-      // Draw passenger if aboard
-      auto passengers = MovementSystem::getContainedUnits(*_gameState, shipIdx);
+      int curX = shipX + 14;
+      const auto passengers =
+          MovementSystem::getContainedUnits(*_gameState, gd, shipIdx);
       for (size_t p = 0; p < passengers.size(); ++p) {
+        if (curX + 14 > maxRightX)
+          break;
         const auto *passenger = _gameState->getUnit(passengers[p]);
         if (passenger && icons) {
-          int pxPos = shipX + 14 + static_cast<int>(p) * 14;
-          _unitRenderer.renderVirtual(
-              renderer, *icons, tinyFont, *passenger, pxPos, 146,
-              sx, sy, false, pal, gameData, humanNation);
+          _unitRenderer.renderVirtual(renderer, *icons, tinyFont, *passenger,
+                                      curX, 146, sx, sy, false, pal, gameData,
+                                      humanNation);
+          curX += 14;
         }
       }
+
+      const int activeHolds = s->getActiveCommodityHoldCount();
+      for (int h = 0; h < activeHolds; ++h) {
+        if (s->cargoHold[h] == 0)
+          continue;
+        if (curX >= maxRightX)
+          break;
+        const int cargoItem = s->getCargoItem(h);
+        const int sprIdx =
+            ((s->cargoHold[h] < 100) ? 38 : 22) + cargoItem;
+        int sprW = 8;
+        int sprH = 8;
+        if (icons && static_cast<size_t>(sprIdx) < icons->getSpriteCount()) {
+          sprW = icons->sprites[static_cast<size_t>(sprIdx)].width;
+          sprH = icons->sprites[static_cast<size_t>(sprIdx)].height;
+        }
+        if (curX + sprW > maxRightX)
+          break;
+        const int cy = 146 + std::max(0, (16 - sprH) / 2);
+        drawSprite(renderer, "ICONS.SS", sprIdx, curX, cy, sx, sy);
+        curX += std::max(sprW + 1, 9);
+      }
     }
-  }
+  };
+
+  const auto &miscLabels = gd.getLabelSectionLines("MISC");
+  const std::string expectedSoonLabel =
+      (miscLabels.size() > 9 && !miscLabels[9].empty()) ? miscLabels[9]
+                                                        : "Expected Soon";
+  const std::string boundForLabel =
+      (miscLabels.size() > 10 && !miscLabels[10].empty()) ? miscLabels[10]
+                                                          : "Bound For";
+
+  // Box 1 (Left, x: 2..70): Expected Soon
+  drawTextVirtual(expectedSoonLabel, 36, 120, greenCol, FontType::Tiny,
+                  TextAlign::Center);
+  renderTransitBoxShips(getExpectedSoonShipIndices(), 2, 69);
 
   // Box 2 (Middle, x: 73..141): Bound For <ColonyName>
-  drawTextVirtual("Bound For", 107, 120, greenCol, FontType::Tiny,
+  drawTextVirtual(boundForLabel, 107, 120, greenCol, FontType::Tiny,
                   TextAlign::Center);
   std::string colonyName = country ? country->colonyName : "New World";
   drawTextVirtual(colonyName, 107, 127, greenCol, FontType::Tiny,
                   TextAlign::Center);
-
-  auto boundShips = getBoundForAmericaShipIndices();
-  for (size_t i = 0; i < boundShips.size() && i < 2; ++i) {
-    int shipIdx = boundShips[i];
-    const auto *s = _gameState->getUnit(shipIdx);
-    if (s) {
-      int shipX = 73 + static_cast<int>(i) * 34;
-      if (icons) {
-        _unitRenderer.renderVirtual(
-            renderer, *icons, tinyFont, *s, shipX, 146, sx, sy,
-            false, pal, gameData, humanNation);
-      }
-
-      // Draw passenger if aboard
-      auto passengers = MovementSystem::getContainedUnits(*_gameState, shipIdx);
-      for (size_t p = 0; p < passengers.size(); ++p) {
-        const auto *passenger = _gameState->getUnit(passengers[p]);
-        if (passenger && icons) {
-          int pxPos = shipX + 14 + static_cast<int>(p) * 14;
-          _unitRenderer.renderVirtual(
-              renderer, *icons, tinyFont, *passenger, pxPos, 146,
-              sx, sy, false, pal, gameData, humanNation);
-        }
-      }
-    }
-  }
+  renderTransitBoxShips(getBoundForAmericaShipIndices(), 73, 69);
 }
 
 void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
                                      float sy) {
   const SDL_Color greenCol = getColor(PaletteIndex::TextDarkGreen);
-  const SDL_Color yellowCol = getColor(PaletteIndex::StockYellow);
   auto icons =
       _assetManager ? _assetManager->loadSpriteSheet("ICONS.SS") : nullptr;
   const auto *tinyFont =
       _fontManager ? _fontManager->getFont(FontType::Tiny) : nullptr;
   const auto *pal = _fontManager ? _fontManager->getPalette().get() : nullptr;
-  const auto *gameData = getGameData().get();
+  const auto& gd = resolveGameData();
   const auto nation =
       _gameState ? _gameState->getHumanNation() : Colonize::Nation::English;
   const int humanNation = static_cast<int>(nation);
@@ -1920,7 +2087,6 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
       return;
   }
 
-  const auto& gd = resolveGameData();
     std::string loadingLabel = "Loading:";
     auto misc = gd.getLabelSectionLines("MISC");
     if (misc.size() > 23 && !misc[23].empty()) {
@@ -1967,7 +2133,7 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
     capacity = gd.getUnits()[ship->type].cargo;
   }
   auto contained =
-      MovementSystem::getContainedUnits(*_gameState, _selectedShipIndex);
+      MovementSystem::getContainedUnits(*_gameState, gd, _selectedShipIndex);
   size_t passengerIdx = 0;
 
   // 6 Cargo Hold Slots at y = 165 (MS-DOS VICEROY.EXE 0x3159c..0x3169b draws no selection border on cargo holds)
@@ -1979,17 +2145,22 @@ void EuropeScreen::renderHarborBasin(SDL_Renderer *renderer, float sx,
       drawSprite(renderer, "ICONS.SS", 122, r.x, r.y, sx, sy);
     } else {
       if (s < activeHolds && ship->cargoHold[s] > 0) {
-        int cargoItem = ship->getCargoItem(s);
-        drawSprite(renderer, "ICONS.SS", 22 + cargoItem, r.x, r.y, sx, sy);
-        drawTextVirtual(std::to_string(ship->cargoHold[s]), r.x + 5, r.y + 7,
-                        yellowCol, FontType::Tiny, TextAlign::Center);
+        const int cargoItem = ship->getCargoItem(s);
+        const int sprIdx =
+            ((ship->cargoHold[s] < 100) ? 38 : 22) + cargoItem;
+        int sprW = 8;
+        if (icons && static_cast<size_t>(sprIdx) < icons->getSpriteCount()) {
+          sprW = icons->sprites[static_cast<size_t>(sprIdx)].width;
+        }
+        const int iconX = r.x + (r.w - sprW) / 2;
+        drawSprite(renderer, "ICONS.SS", sprIdx, iconX, r.y + 1, sx, sy);
       } else if (passengerIdx < contained.size()) {
         int pIdx = contained[passengerIdx++];
         const auto *pu = _gameState->getUnit(pIdx);
         if (pu && icons) {
           _unitRenderer.renderVirtual(
               renderer, *icons, tinyFont, *pu, r.x, r.y, sx, sy,
-              false, pal, gameData, humanNation);
+              false, pal, &gd, humanNation);
         }
       }
     }
@@ -2135,7 +2306,8 @@ void EuropeScreen::renderDraggedItem(SDL_Renderer *renderer, float sx,
     if (ship && _dragSourceIndex >= 0 &&
         _dragSourceIndex < ship->getActiveCommodityHoldCount() &&
         ship->cargoHold[_dragSourceIndex] > 0) {
-      spr = 22 + ship->getCargoItem(_dragSourceIndex);
+      spr = ((ship->cargoHold[_dragSourceIndex] < 100) ? 38 : 22) +
+            ship->getCargoItem(_dragSourceIndex);
     }
   } else if (_dragSource == EuropeDragSource::DockColonist) {
     const auto *u = _gameState->getUnit(_dragSourceIndex);

@@ -260,8 +260,9 @@ int main(int argc, char** argv) {
     screenManager.refreshDisplayMetrics();
 
     // Push MainMenuScreen as the root screen underneath, and OpeningCinematicScreen on top unless skipped
-    screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>());
-    if (!clientConfig.isSkipOpeningCinematicEnabled()) {
+    const bool showOpeningCinematic = !clientConfig.isSkipOpeningCinematicEnabled();
+    screenManager.pushScreen(std::make_unique<Viceroy::MainMenuScreen>(showOpeningCinematic));
+    if (showOpeningCinematic) {
         screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
     }
     screenManager.applyPendingTransitions();
@@ -274,7 +275,7 @@ int main(int argc, char** argv) {
     constexpr Uint32 TARGET_FRAME_MS = 16; // ~60 FPS cap fallback
     while (running && screenManager.hasScreens()) {
         Uint32 frameStart = SDL_GetTicks();
-        float deltaTime = (frameStart - lastTime) / 1000.0f;
+        float deltaTime = std::min((frameStart - lastTime) / 1000.0f, 0.1f);
         lastTime = frameStart;
         
         // Process events

@@ -2232,9 +2232,12 @@ void test_ai_move_visibility_rules(const Colonize::GameData &gd) {
     st->setTile(3, x, 30, l3);
   }
 
-  // 1. Explored distant tile without nearby human unit/colony is NOT visible
-  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 30, 30, 31, 30, false, false));
-  // 2. Adjacent to Tory/REF unit is NOT visible
+  // 1. Explored distant tile IS visible when showForeignMoves/showIndianMoves enabled;
+  // unexplored distant tile is NOT visible
+  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 30, 30, 31, 30, false, false));
+  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 6, 30, 30, 31, 30, false, false));
+  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 35, 35, 36, 35, false, false));
+  // 2. Adjacent to Tory/REF unit (on unexplored tiles) is NOT visible
   assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 41, 40, 42, 40, false, false));
 
   // 3. Entering or leaving Chebyshev <= 1 around human colony or unit IS visible
@@ -2320,6 +2323,316 @@ void test_batch1_and_2_ai_regressions(const Colonize::GameData &gd) {
   }
 }
 
+void test_section7_bugs_30_31_32(const Colonize::GameData &gd) {
+  std::cout << "[Test] Section 7 Bugs 30-32 (brave visit interleaving, raid alarm reset/@RAIDNOTHING, unalarmed Apache camp)..."
+            << std::endl;
+
+  // 1. Bug 32: Unalarmed Apache camp (alarm == 0, Content) must NOT raid even with hostile personality
+  {
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    state->addColony(makeColony(0, 14, 18, "Jamestown", 2));
+
+    Colonize::TribeData camp{};
+    camp.nation = 4 + 5; // Apache
+    camp.x = 18;
+    camp.y = 18;
+    camp.population = 3;
+    camp.mission = -1;
+    state->getTribes().push_back(camp);
+    // Attitude stays Content, alarm stays 0
+    state->addUnit(makeUnit(4 + 5, Colonize::UnitType::MountedBrave,
+                            Colonize::Profession::FreeColonist, 16, 18));
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    mgr.setNativePersonalityById(5, "hostile_native", gd);
+    auto pers = mgr.getNativePersonality(5);
+    assert(pers != nullptr);
+    assert(pers->getRaidAggressionScore(0, 0) == 0);
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 5);
+    assert(rep.raidsExecuted == 0);
+    assert(!hasDialog(rep.prompts, "INDIANSURPRISE"));
+    assert(!hasDialog(rep.prompts, "RAIDGOLD"));
+    assert(!hasDialog(rep.prompts, "RAIDNOTHING"));
+  }
+
+  // 2. Bug 30: Peaceful adjacent brave visit emits a colony visit move, consumes moves, and sets afterMoveIndex
+  {
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    auto col = makeColony(0, 15, 18, "Plymouth", 2);
+    col.stock[static_cast<int>(Colonize::CargoType::Food)] = 5;
+    state->addColony(col);
+
+    Colonize::TribeData camp{};
+    camp.nation = 4 + 5; // Apache
+    camp.x = 18;
+    camp.y = 18;
+    camp.population = 3;
+    camp.mission = -1;
+    state->getTribes().push_back(camp);
+
+    auto brave = makeUnit(4 + 5, Colonize::UnitType::MountedBrave,
+                          Colonize::Profession::FreeColonist, 16, 18);
+    brave.homeSettlementIdx = 0;
+    int braveIdx = state->addUnit(brave);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(5);
+    rng->pushRoll(0); // trigger giftFrequencyPercent
+    mgr.setRandomSource(std::move(rng));
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 5);
+    assert(hasDialog(rep.prompts, "INDIANGIVEFOOD"));
+    bool sawVisitMove = false;
+    for (const auto &mv : rep.visibleMoves) {
+      if (mv.fromX == 16 && mv.fromY == 18 && mv.toX == 15 && mv.toY == 18 && mv.isCombat) {
+        sawVisitMove = true;
+      }
+    }
+    assert(sawVisitMove);
+    for (const auto &p : rep.prompts) {
+      if (p.dialogName == "INDIANGIVEFOOD") {
+        assert(p.afterMoveIndex >= 1);
+        assert(p.afterMoveIndex <= static_cast<int>(rep.visibleMoves.size()));
+      }
+    }
+    const auto *postBrave = state->getUnit(braveIdx);
+    assert(postBrave != nullptr);
+    assert(!MovementSystem::hasMovesRemaining(gd, *postBrave));
+  }
+
+  // 3. Bug 31: Alarm-triggered @RAIDGOLD resets village alarm & blackboard so a 2nd brave does NOT trigger @RAIDNOTHING
+  {
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    auto col = makeColony(0, 15, 18, "Roanoke", 3);
+    state->addColony(col);
+    state->setGold(Colonize::Nation::English, 1000);
+
+    Colonize::TribeData village{};
+    village.nation = 4 + 2; // Arawak (techLevel = 1)
+    village.x = 18;
+    village.y = 18;
+    village.population = 4;
+    village.mission = -1;
+    village.setAlarm(0, 75);
+    state->getTribes().push_back(village);
+
+    auto b1 = makeUnit(4 + 2, Colonize::UnitType::ArmedBrave,
+                       Colonize::Profession::FreeColonist, 16, 18);
+    b1.homeSettlementIdx = 0;
+    auto b2 = makeUnit(4 + 2, Colonize::UnitType::ArmedBrave,
+                       Colonize::Profession::FreeColonist, 16, 19);
+    b2.homeSettlementIdx = 0;
+    state->addUnit(b1);
+    state->addUnit(b2);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(7);
+    rng->pushRoll(99); // enableAmbush skip (classical native ambush off anyway)
+    rng->pushRoll(12); // raidAttack >= raidDefense
+    rng->pushRoll(3);  // nextInt(1, 4) -> 4 (Gold)
+    rng->pushRoll(10); // gold plunder roll
+    mgr.setRandomSource(std::move(rng));
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 2);
+    assert(rep.raidsExecuted == 1);
+    assert(hasDialog(rep.prompts, "RAIDGOLD"));
+    assert(!hasDialog(rep.prompts, "RAIDNOTHING"));
+    assert(state->getTribes()[0].getAlarm(0) == 0);
+    assert(mgr.getBlackboard().tribes[2].alarmTowardNation[0] == 0);
+  }
+
+  // 4. Bug 31: Unguarded @RAIDNOTHING removes the raiding brave & resets alarm
+  {
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    state->addColony(makeColony(0, 15, 18, "Jamestown", 2));
+
+    Colonize::TribeData village{};
+    village.nation = 4 + 2;
+    village.x = 18;
+    village.y = 18;
+    village.population = 4;
+    village.mission = -1;
+    village.setAlarm(0, 75);
+    state->getTribes().push_back(village);
+
+    auto b1 = makeUnit(4 + 2, Colonize::UnitType::ArmedBrave,
+                       Colonize::Profession::FreeColonist, 16, 18);
+    b1.homeSettlementIdx = 0;
+    state->addUnit(b1);
+    assert(state->getUnits().size() == 1);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(11);
+    rng->pushRoll(99); // skip @INDIANSURPRISE
+    rng->pushRoll(0); // raidAttack = -2 < raidDefense (1) -> @RAIDNOTHING
+    mgr.setRandomSource(std::move(rng));
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 2);
+    assert(rep.raidsExecuted == 1);
+    assert(hasDialog(rep.prompts, "RAIDNOTHING"));
+    assert(state->getTribes()[0].getAlarm(0) == 0);
+    assert(state->getUnits().empty());
+  }
+
+  // 5. Bug 31: Defeating 1 of 2 defenders does not fall through to unguarded loot
+  {
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    auto col = makeColony(0, 15, 18, "Fortified", 3);
+    col.stock[static_cast<int>(Colonize::CargoType::Coats)] = 40;
+    state->addColony(col);
+    state->setGold(Colonize::Nation::English, 1000);
+
+    state->addUnit(makeUnit(0, Colonize::UnitType::Colonist,
+                            Colonize::Profession::FreeColonist, 15, 18));
+    state->addUnit(makeUnit(0, Colonize::UnitType::Colonist,
+                            Colonize::Profession::FreeColonist, 15, 18));
+
+    Colonize::TribeData village{};
+    village.nation = 4 + 2;
+    village.x = 18;
+    village.y = 18;
+    village.population = 4;
+    village.mission = -1;
+    village.setAlarm(0, 75);
+    state->getTribes().push_back(village);
+
+    auto b1 = makeUnit(4 + 2, Colonize::UnitType::MountedWarrior,
+                       Colonize::Profession::FreeColonist, 16, 18);
+    b1.homeSettlementIdx = 0;
+    state->addUnit(b1);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(13);
+    rng->pushRoll(99); // skip @INDIANSURPRISE if ambush enabled
+    mgr.setRandomSource(std::move(rng));
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 2);
+    assert(rep.raidsExecuted == 1);
+    assert(rep.battlesInitiated == 1);
+    assert(!hasDialog(rep.prompts, "RAIDGOLD"));
+    assert(!hasDialog(rep.prompts, "RAIDSTORES"));
+    assert(!hasDialog(rep.prompts, "RAIDBURN"));
+    assert(!hasDialog(rep.prompts, "RAIDSCALP"));
+    assert(state->getTribes()[0].getAlarm(0) == 0);
+  }
+
+  // 6. Code review #2: Erasure before/at brave index (defender erased & brave wiped) must NOT skip next brave
+  {
+    // 6A: Defender at index 0 (< braveIdx 1) defeated in colony raid -> b2 at index 2 (now 1) still moves
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    state->addColony(makeColony(0, 15, 18, "DefenderFirst", 2));
+
+    Colonize::TribeData village{};
+    village.nation = 4 + 2;
+    village.x = 18;
+    village.y = 18;
+    village.population = 4;
+    village.mission = -1;
+    village.setAlarm(0, 75);
+    state->getTribes().push_back(village);
+
+    Colonize::TribeData v2{};
+    v2.nation = 4 + 2;
+    v2.x = 22;
+    v2.y = 22;
+    v2.population = 4;
+    v2.mission = -1;
+    state->getTribes().push_back(v2);
+
+    state->addUnit(makeUnit(0, Colonize::UnitType::Colonist,
+                            Colonize::Profession::FreeColonist, 15, 18));
+    auto b1 = makeUnit(4 + 2, Colonize::UnitType::MountedWarrior,
+                       Colonize::Profession::FreeColonist, 16, 18);
+    b1.homeSettlementIdx = 0;
+    state->addUnit(b1);
+    auto b2 = makeUnit(4 + 2, Colonize::UnitType::Brave,
+                       Colonize::Profession::FreeColonist, 22, 22);
+    b2.homeSettlementIdx = 1;
+    state->addUnit(b2);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(17);
+    rng->pushRoll(99); // skip @INDIANSURPRISE
+    mgr.setRandomSource(std::move(rng));
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 2);
+    assert(rep.raidsExecuted == 1);
+    assert(rep.battlesInitiated == 1);
+    assert(state->getUnits().size() == 2); // Colonist removed, b1 and b2 remain
+    assert(rep.unitsMoved >= 1);           // b2 at shifted index 1 executed its move
+  }
+  {
+    // 6B: Brave at index 0 wiped out by @RAIDNOTHING -> b2 at index 1 (now 0) still moves
+    auto state = makeTestWorld(gd);
+    state->setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->setPlayerControl(3, Colonize::PlayerControl::Withdrawn);
+    state->addColony(makeColony(0, 15, 18, "WipeoutFirst", 2));
+
+    Colonize::TribeData village{};
+    village.nation = 4 + 2;
+    village.x = 18;
+    village.y = 18;
+    village.population = 4;
+    village.mission = -1;
+    village.setAlarm(0, 75);
+    state->getTribes().push_back(village);
+
+    Colonize::TribeData v2{};
+    v2.nation = 4 + 2;
+    v2.x = 22;
+    v2.y = 22;
+    v2.population = 4;
+    v2.mission = -1;
+    state->getTribes().push_back(v2);
+
+    auto b1 = makeUnit(4 + 2, Colonize::UnitType::ArmedBrave,
+                       Colonize::Profession::FreeColonist, 16, 18);
+    b1.homeSettlementIdx = 0;
+    state->addUnit(b1);
+    auto b2 = makeUnit(4 + 2, Colonize::UnitType::Brave,
+                       Colonize::Profession::FreeColonist, 22, 22);
+    b2.homeSettlementIdx = 1;
+    state->addUnit(b2);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*state, gd);
+    auto rng = std::make_unique<DeterministicRandomSource>(17);
+    rng->pushRoll(99); // skip @INDIANSURPRISE
+    rng->pushRoll(0);  // raidAttack < raidDefense -> @RAIDNOTHING & wipeOutRaidingBrave
+    mgr.setRandomSource(std::move(rng));
+
+    auto rep = mgr.executeNativeTribeTurn(*state, gd, 2);
+    assert(hasDialog(rep.prompts, "RAIDNOTHING"));
+    assert(state->getUnits().size() == 1);
+    assert(rep.unitsMoved >= 1); // b2 shifted to index 0 still moved
+  }
+}
+
 } // namespace
 
 int main() {
@@ -2339,6 +2652,7 @@ int main() {
   test_colony00_caravel_ocean_no_spurious_diplomacy(gd);
   test_ai_move_visibility_rules(gd);
   test_batch1_and_2_ai_regressions(gd);
+  test_section7_bugs_30_31_32(gd);
   std::cout << "All Epic 8 AI system tests PASSED!" << std::endl;
   return 0;
 }

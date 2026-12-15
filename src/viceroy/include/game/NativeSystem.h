@@ -207,6 +207,11 @@ public:
      */
     static std::string getPortraitAsset(const GameState& state, int villageIndex, uint8_t playerNation);
 
+    /**
+     * Return authentic leader portrait asset "IND%dA%d.SS" for a normalized tribe index (0..7).
+     */
+    static std::string getPortraitAssetForTribe(const GameState& state, uint8_t tribeIdx, uint8_t playerNation);
+
     // =========================================================================
     // 2. Alarm, Tension & Exclam Indicators
     // =========================================================================

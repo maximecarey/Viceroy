@@ -272,6 +272,8 @@ CombatIntent CombatSystem::checkCombatIntent(
     }
 
     const bool isNavalAttacker = MovementSystem::isNavalUnit(gameData, attacker->type);
+    const auto* attInfo = gameData.getUnitByIndex(attacker->type);
+    const bool canLandAttack = (attInfo != nullptr && attInfo->attack > 0);
 
     // 1. Check Indian Village
     const int vIdx = state.getTribeIndexAt(toX, toY);
@@ -280,8 +282,16 @@ CombatIntent CombatSystem::checkCombatIntent(
         intent.targetVillageIndex = vIdx;
         intent.targetNation = village.nation;
 
+        const bool isMissionary =
+            (attacker->type == static_cast<uint8_t>(Colonize::UnitType::Missionary));
         if (isAtWar(state, attacker->owner, village.nation)) {
-            intent.status = CombatIntentStatus::AttackHostileVillage;
+            if (isMissionary) {
+                intent.status = CombatIntentStatus::IndianAttackPrompt;
+            } else if (isNavalAttacker || !canLandAttack) {
+                intent.status = CombatIntentStatus::CannotAttack;
+            } else {
+                intent.status = CombatIntentStatus::AttackHostileVillage;
+            }
         } else {
             intent.status = CombatIntentStatus::IndianAttackPrompt;
         }
@@ -291,17 +301,39 @@ CombatIntent CombatSystem::checkCombatIntent(
     // 2. Check Foreign Colony (or REF vs Rebel colony during Revolution)
     const auto* col = state.getColonyAt(toX, toY);
     if (col) {
+        const bool unitIsRef = state.isRevolution() && isToryUnit(state, *attacker);
+        const bool colIsRef = state.isRevolution() && UnitActionSystem::isRefOccupiedColony(state, *col);
+        const bool sameRefFaction = (unitIsRef && colIsRef);
         const bool revMismatch = state.isRevolution() &&
-            (isToryUnit(state, *attacker) != UnitActionSystem::isRefOccupiedColony(state, *col));
-        if (col->nation != attacker->owner || revMismatch) {
+                                 (unitIsRef != colIsRef) &&
+                                 (col->nation == attacker->owner ||
+                                  (colIsRef && static_cast<int>(attacker->owner) == state.getHumanPlayerIndex()));
+        if (!sameRefFaction && (col->nation != attacker->owner || revMismatch)) {
             const int colIdx = state.getColonyIndexAt(toX, toY);
             intent.targetColonyIndex = colIdx;
             intent.targetNation = col->nation;
 
             if (revMismatch || isAtWar(state, attacker->owner, col->nation)) {
-                intent.status = CombatIntentStatus::AttackHostileColony;
+                if (isNavalAttacker || !canLandAttack) {
+                    intent.status = CombatIntentStatus::CannotAttack;
+                } else {
+                    intent.status = CombatIntentStatus::AttackHostileColony;
+                }
             } else {
-                intent.status = CombatIntentStatus::PeaceTreatyPrompt;
+                const auto attType = static_cast<Colonize::UnitType>(attacker->type);
+                const bool isPeacefulColonyVisitor =
+                    attType == Colonize::UnitType::Scout ||
+                    attType == Colonize::UnitType::WagonTrain ||
+                    attType == Colonize::UnitType::Caravel ||
+                    attType == Colonize::UnitType::Merchantman ||
+                    attType == Colonize::UnitType::Galleon;
+                if (isPeacefulColonyVisitor) {
+                    intent.status = CombatIntentStatus::PeaceTreatyPrompt;
+                } else if (isNavalAttacker || !canLandAttack) {
+                    intent.status = CombatIntentStatus::CannotAttack;
+                } else {
+                    intent.status = CombatIntentStatus::PeaceTreatyPrompt;
+                }
             }
             return intent;
         }
@@ -311,21 +343,40 @@ CombatIntent CombatSystem::checkCombatIntent(
     const auto& units = state.getUnits();
     for (size_t i = 0; i < units.size(); ++i) {
         const auto& target = units[i];
-        if (target.type == 0xFF) {
+        if (target.type == 0xFF || target.isInEuropeOrTransit()) {
             continue;
         }
         if (target.x != toX || target.y != toY) {
             continue;
         }
 
+        const bool isNavalTarget = MovementSystem::isNavalUnit(gameData, target.type);
+        if (!isNavalAttacker && !isNavalTarget &&
+            ((col == nullptr && MovementSystem::isWaterTile(state, toX, toY)) ||
+             MovementSystem::getCarrierUnitIndex(state, gameData, static_cast<int>(i)) >= 0)) {
+            continue;
+        }
+
         // Revolutionary War: Rebel and Tory forces are hostile even if sharing European nation ID
-        if (state.isRevolution()) {
+        if (state.isRevolution() && target.owner == attacker->owner) {
             const bool isAttackerTory = isToryUnit(state, *attacker);
             const bool isTargetTory = isToryUnit(state, target);
             if (isAttackerTory != isTargetTory) {
+                if (isNavalAttacker != isNavalTarget) {
+                    continue;
+                }
                 intent.targetUnitIndex = static_cast<int>(i);
                 intent.targetNation = target.owner;
-                intent.status = CombatIntentStatus::AttackHostileUnit;
+                if (isNavalAttacker) {
+                    const bool isAttackerWarship = (attInfo != nullptr && attInfo->attack > 0);
+                    intent.status = isAttackerWarship
+                        ? CombatIntentStatus::AttackHostileUnit
+                        : CombatIntentStatus::InvalidPrivateer;
+                } else if (!canLandAttack) {
+                    intent.status = CombatIntentStatus::CannotAttack;
+                } else {
+                    intent.status = CombatIntentStatus::AttackHostileUnit;
+                }
                 return intent;
             }
         }
@@ -334,25 +385,21 @@ CombatIntent CombatSystem::checkCombatIntent(
             continue;
         }
 
-        const bool isNavalTarget = MovementSystem::isNavalUnit(gameData, target.type);
-
         // Naval attacker vs Naval target
         if (isNavalAttacker && isNavalTarget) {
             intent.targetUnitIndex = static_cast<int>(i);
             intent.targetNation = target.owner;
 
+            const bool isAttackerWarship = (attInfo != nullptr && attInfo->attack > 0);
+            if (!isAttackerWarship) {
+                intent.status = CombatIntentStatus::InvalidPrivateer;
+                return intent;
+            }
+
             const bool isPrivateerAction = (attacker->type == static_cast<uint8_t>(Colonize::UnitType::Privateer) ||
                                             target.type == static_cast<uint8_t>(Colonize::UnitType::Privateer));
             if (isPrivateerAction) {
                 intent.status = CombatIntentStatus::AttackHostileUnit;
-                return intent;
-            }
-
-            const bool isAttackerWarship = (attacker->type == static_cast<uint8_t>(Colonize::UnitType::Frigate) ||
-                                            attacker->type == static_cast<uint8_t>(Colonize::UnitType::ManOWar) ||
-                                            attacker->type == static_cast<uint8_t>(Colonize::UnitType::Privateer));
-            if (!isAttackerWarship) {
-                intent.status = CombatIntentStatus::InvalidPrivateer;
                 return intent;
             }
 
@@ -368,6 +415,11 @@ CombatIntent CombatSystem::checkCombatIntent(
         if (!isNavalAttacker && !isNavalTarget) {
             intent.targetUnitIndex = static_cast<int>(i);
             intent.targetNation = target.owner;
+
+            if (!canLandAttack) {
+                intent.status = CombatIntentStatus::CannotAttack;
+                return intent;
+            }
 
             if (target.owner >= 4) {
                 if (isAtWar(state, attacker->owner, target.owner)) {
@@ -399,18 +451,28 @@ int CombatSystem::findStrongestDefender(
     int toX, int toY,
     int attackingUnitIndex
 ) {
-    (void)attackingUnitIndex;
     int bestDefenderIdx = -1;
     float bestDefenseValue = -1.0f;
 
     const auto* col = state.getColonyAt(toX, toY);
     const int colIdx = col ? state.getColonyIndexAt(toX, toY) : -1;
+    const auto* attacker = (attackingUnitIndex >= 0) ? state.getUnit(attackingUnitIndex) : nullptr;
+    const bool hasExplicitAttacker = (attacker != nullptr && attacker->type != 0xFF);
+    const bool attackerIsNaval = hasExplicitAttacker && MovementSystem::isNavalUnit(gameData, attacker->type);
 
     // Check outside garrison units on the tile
     const auto& units = state.getUnits();
     for (size_t i = 0; i < units.size(); ++i) {
         const auto& u = units[i];
-        if (u.type == 0xFF || u.x != toX || u.y != toY) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit() || u.x != toX || u.y != toY) {
+            continue;
+        }
+        const bool uIsNaval = MovementSystem::isNavalUnit(gameData, u.type);
+        if (hasExplicitAttacker) {
+            if (uIsNaval != attackerIsNaval) {
+                continue;
+            }
+        } else if (col != nullptr && uIsNaval) {
             continue;
         }
         if (col) {
@@ -933,11 +995,14 @@ CombatResult CombatSystem::resolveCombat(
             std::string repairPort = "home port";
 
             // Find nearest friendly colony with a drydock or shipyard (Story 6.2 & manual p. 86)
+            const bool loserIsRef = state.isRevolution() && isToryUnit(state, *loser);
             int nearestDrydockColIdx = -1;
             int bestDist = 9999;
             for (size_t ci = 0; ci < state.getColonies().size(); ++ci) {
                 const auto& col = state.getColonies()[ci];
-                if (col.nation == loser->owner && col.buildings.docks >= 2) {
+                const bool colIsRef = state.isRevolution() && UnitActionSystem::isRefOccupiedColony(state, col);
+                const bool sameFaction = loserIsRef ? colIsRef : (col.nation == loser->owner && !colIsRef);
+                if (sameFaction && col.buildings.docks >= 2) {
                     int d = std::max(std::abs(col.x - loser->x), std::abs(col.y - loser->y));
                     if (d < bestDist) {
                         bestDist = d;
@@ -1265,7 +1330,10 @@ CombatResult CombatSystem::resolveCombat(
 
                     // Reduce colony population by 1 and clear vacated tile/school slots
                     const int removedIdx = static_cast<int>(col.population) - 1;
-                    col.population = static_cast<uint8_t>(std::max(1, static_cast<int>(col.population) - 1));
+                    if (col.population > 1) {
+                        --col.population;
+                        col.rebelDivisor = (col.rebelDivisor > 100) ? (col.rebelDivisor - 100) : 1;
+                    }
                     if (removedIdx >= 1 && removedIdx < 32) {
                         col.occupation[removedIdx] = 0xFF;
                         col.profession[removedIdx] = 0xFF;
@@ -1290,8 +1358,31 @@ CombatResult CombatSystem::resolveCombat(
                 // European or REF conquest
                 const bool attackerIsRef = isToryUnit(state, *attacker);
                 uint8_t conquerorNation = attacker->owner;
-                if (attackerIsRef && state.getHeader().kingRefNation >= 0) {
-                    conquerorNation = static_cast<uint8_t>(state.getHeader().kingRefNation);
+                if (attackerIsRef) {
+                    if (state.getHeader().kingRefNation < 0) {
+                        const int humanIdx = state.getHumanPlayerIndex();
+                        int pickedRef = -1;
+                        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+                            if (n != humanIdx && state.getPlayerControl(n) == Colonize::PlayerControl::Withdrawn) {
+                                pickedRef = n;
+                                break;
+                            }
+                        }
+                        if (pickedRef < 0) {
+                            for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+                                if (n != static_cast<int>(attacker->owner) && n != humanIdx) {
+                                    pickedRef = n;
+                                    break;
+                                }
+                            }
+                        }
+                        if (pickedRef >= 0) {
+                            state.getHeader().kingRefNation = static_cast<int16_t>(pickedRef);
+                        }
+                    }
+                    if (state.getHeader().kingRefNation >= 0) {
+                        conquerorNation = static_cast<uint8_t>(state.getHeader().kingRefNation);
+                    }
                 }
                 resolveColonyCapture(state, gameData, colIdx, conquerorNation, result.plunderedGold);
                 result.capturedColony = true;
@@ -1484,16 +1575,31 @@ bool CombatSystem::checkCoastalFortBombardment(
                 continue;
             }
 
-            if (!isAtWar(state, col->nation, ship->owner)) {
+            bool hostileToShip = isAtWar(state, col->nation, ship->owner);
+            const bool colIsRef = state.isRevolution() && UnitActionSystem::isRefOccupiedColony(state, *col);
+            if (state.isRevolution()) {
+                const bool shipIsRef = isToryUnit(state, *ship);
+                const int humanIdx = state.getHumanPlayerIndex();
+                if (colIsRef && !shipIsRef && static_cast<int>(ship->owner) == humanIdx) {
+                    hostileToShip = true;
+                } else if (!colIsRef && static_cast<int>(col->nation) == humanIdx && shipIsRef) {
+                    hostileToShip = true;
+                } else if (colIsRef && shipIsRef) {
+                    hostileToShip = false;
+                }
+            }
+            if (!hostileToShip) {
                 continue;
             }
 
             // Count garrisoned Artillery inside the colony (MicroProse Colonization manual p. 87)
             int garrisonArtilleryCount = 0;
             for (const auto& u : state.getUnits()) {
+                const bool unitIsRef = state.isRevolution() && isToryUnit(state, u);
+                const bool sameColFaction = colIsRef ? unitIsRef : (u.owner == col->nation && !unitIsRef);
                 if (u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) &&
                     !u.isInEuropeOrTransit() &&
-                    u.owner == col->nation && u.x == col->x && u.y == col->y && !u.isDamaged()) {
+                    sameColFaction && u.x == col->x && u.y == col->y && !u.isDamaged()) {
                     garrisonArtilleryCount++;
                 }
             }
@@ -1737,7 +1843,12 @@ bool CombatSystem::isBlockedByPatrolZone(
     }
 
     for (const auto& u : state.getUnits()) {
-        if (u.type == 0xFF || u.owner == mover->owner) {
+        if (u.type == 0xFF || u.isInEuropeOrTransit()) {
+            continue;
+        }
+        const bool revHostile = state.isRevolution() && (u.owner == mover->owner) &&
+                                (isToryUnit(state, u) != isToryUnit(state, *mover));
+        if (u.owner == mover->owner && !revHostile) {
             continue;
         }
         if (!MovementSystem::isNavalUnit(gameData, u.type)) {
@@ -1753,7 +1864,7 @@ bool CombatSystem::isBlockedByPatrolZone(
         }
 
         if (std::abs(u.x - targetX) <= 1 && std::abs(u.y - targetY) <= 1) {
-            if (uType == Colonize::UnitType::Privateer || isAtWar(state, mover->owner, u.owner)) {
+            if (revHostile || uType == Colonize::UnitType::Privateer || isAtWar(state, mover->owner, u.owner)) {
                 return true;
             }
         }

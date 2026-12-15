@@ -226,6 +226,7 @@ bool ClientConfig::load(const std::string& path) {
     _masterVolume = 100;
     _musicVolume = 75;
     _sfxVolume = 75;
+    _musicEcho = true;
     _useCustomSoundFont = false;
     _soundFontPath.clear();
     _assetsPath.clear();
@@ -321,6 +322,10 @@ bool ClientConfig::load(const std::string& path) {
                 setSfxVolumePercent(std::stoi(val));
             } catch (...) {
             }
+        } else if (key == "music_echo") {
+            if (auto b = parseBool(val)) {
+                _musicEcho = *b;
+            }
         } else if (key == "use_custom_soundfont") {
             if (auto b = parseBool(val)) {
                 _useCustomSoundFont = *b;
@@ -404,6 +409,7 @@ bool ClientConfig::save(const std::string& path) const {
             << "master_volume = " << _masterVolume << "\n"
             << "music_volume = " << _musicVolume << "\n"
             << "sfx_volume = " << _sfxVolume << "\n"
+            << "music_echo = " << (_musicEcho ? "true" : "false") << "\n"
             << "use_custom_soundfont = " << (_useCustomSoundFont ? "true" : "false") << "\n"
             << "soundfont = " << _soundFontPath << "\n"
             << "\n[paths]\n"

@@ -57,7 +57,9 @@ public:
     ~EuropeScreen() override;
 
     void onEnter() override;
+    void onPopped() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
+    ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
     bool supportsWindowedSubScreen() const override { return true; }
 
@@ -111,6 +113,11 @@ public:
     EuropeDragSource getDragSource() const { return _dragSource; }
     int getDragSourceIndex() const { return _dragSourceIndex; }
 
+    void setTopBarMessage(const std::string& msg, uint8_t paletteIdx, float duration = kTopBarMessageDuration);
+    const std::string& getTopBarMessage() const { return _topBarMessage; }
+    uint8_t getTopBarMessageColor() const { return _topBarMessageColor; }
+    float getTopBarMessageTimer() const { return _topBarMessageTimer; }
+
     static SDL_Rect getHoldRect(int slot);
     static SDL_Rect getCommodityBinRect(int binIndex);
     static SDL_Rect getExitButtonRect();
@@ -137,6 +144,13 @@ private:
     bool _pendingPopScreen = false;
     bool _ignoreDialogMouseUp = false;
 
+    static constexpr float kTopBarMessageDuration = 3.5f;
+    std::string _topBarMessage;
+    uint8_t _topBarMessageColor = PaletteIndex::TopBarMessageGold;
+    float _topBarMessageTimer = 0.0f;
+
+    std::string getCMessageLabel(int index) const;
+
     // Drag and drop state
     bool _isDragging = false;
     EuropeDragSource _dragSource = EuropeDragSource::None;
@@ -147,6 +161,9 @@ private:
     int _dragCurrentY = 0;
 
     std::unique_ptr<Dialog> _activeDialog;
+    uint64_t _activeDialogToken = 0;
+    void setActiveDialog(std::unique_ptr<Dialog> dlg);
+    void closeActiveDialog();
 
     ScreenResult handleKeyDown(const SDL_KeyboardEvent& key);
     ScreenResult handleMouseDown(int vx, int vy, uint8_t button);

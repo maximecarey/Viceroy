@@ -31,7 +31,7 @@ enum class RumorOutcomeType {
 };
 
 /**
- * Secondary outcome for Indian burial grounds (@LOSTCITY4 option 0 or @SCREWED).
+ * Secondary outcome for Indian burial grounds (@LOSTCITY4 option 0).
  */
 enum class BurialOutcomeType {
     None,
@@ -74,7 +74,7 @@ struct RumorResolution {
  *   - @LOSTCITY2: Seven Cities of Cibola (Huge Treasure Train)
  *   - @LOSTCITY3: Small treasure
  *   - @LOSTCITY4: Burial Mounds (choice: Option 0 "Let us search for treasure!", Option 1 "Stay clear")
- *   - @SCREWED: Sacred Indian burial grounds (immediate massive anger, then @BURIAL1..3)
+ *   - @SCREWED: Sacred Indian burial grounds ambush (immediate anger + unit destroyed)
  *   - @BURIAL1..3: Burial exploration outcomes (Cold and empty / Trinkets / Incredible treasure)
  *   - @LOSTCITY5: Unit vanished without a trace
  *   - @LOSTCITY6: Harmless rumors

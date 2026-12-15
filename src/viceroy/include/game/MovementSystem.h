@@ -120,6 +120,16 @@ public:
     );
 
     /**
+     * Check whether any living on-map unit at (x, y) belongs to another faction
+     * (including Rebel vs. REF splits during the War of Independence).
+     */
+    static bool hasForeignUnitAt(
+        const GameState& state,
+        const Colonize::UnitData& unit,
+        int x, int y
+    );
+
+    /**
      * Determine whether the unit can board a friendly transport at (toX, toY).
      */
     static bool canBoardTransport(

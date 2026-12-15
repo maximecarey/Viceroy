@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <filesystem>
 #include <cstring>
+#include <set>
 #include "colonize/MadsPack.h"
 #include "colonize/RleDecoder.h"
 #include "colonize/Palette.h"
@@ -1646,6 +1647,140 @@ TEST(test_batch4_cache_dialog_map_regressions) {
     }
 }
 
+TEST(test_gsound_multivoice_vm_harmony_sync) {
+    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+        return;
+    }
+
+    Colonize::Gsound gsound("assets/GSOUND.COL");
+    assert(gsound.isLoaded());
+
+    // Helper to parse total ticks of each MTrk chunk in an SMF file.
+    auto getTrackTicks = [](const std::vector<uint8_t>& midi) -> std::vector<uint32_t> {
+        std::vector<uint32_t> ticks;
+        if (midi.size() < 14 || std::memcmp(&midi[0], "MThd", 4) != 0) {
+            return ticks;
+        }
+        uint32_t hdrLen = (static_cast<uint32_t>(midi[4]) << 24) |
+                          (static_cast<uint32_t>(midi[5]) << 16) |
+                          (static_cast<uint32_t>(midi[6]) << 8) |
+                          static_cast<uint32_t>(midi[7]);
+        size_t pos = 8 + hdrLen;
+        while (pos + 8 <= midi.size()) {
+            uint32_t clen = (static_cast<uint32_t>(midi[pos + 4]) << 24) |
+                            (static_cast<uint32_t>(midi[pos + 5]) << 16) |
+                            (static_cast<uint32_t>(midi[pos + 6]) << 8) |
+                            static_cast<uint32_t>(midi[pos + 7]);
+            size_t p = pos + 8;
+            size_t end = std::min(midi.size(), p + clen);
+            uint32_t tick = 0;
+            uint8_t rs = 0;
+            while (p < end) {
+                uint32_t d = 0;
+                while (p < end) {
+                    uint8_t c = midi[p++];
+                    d = (d << 7) | (c & 0x7fu);
+                    if ((c & 0x80u) == 0) break;
+                }
+                tick += d;
+                if (p >= end) break;
+                uint8_t b = midi[p];
+                uint8_t st = 0;
+                if (b & 0x80u) {
+                    st = b;
+                    ++p;
+                    rs = (st < 0xf0u) ? st : 0;
+                } else {
+                    st = rs;
+                }
+                if (st == 0xffu) {
+                    if (p >= end) break;
+                    ++p;
+                    uint32_t ml = 0;
+                    while (p < end) {
+                        uint8_t c = midi[p++];
+                        ml = (ml << 7) | (c & 0x7fu);
+                        if ((c & 0x80u) == 0) break;
+                    }
+                    p = std::min(end, p + ml);
+                } else if (st == 0xf0u || st == 0xf7u) {
+                    uint32_t sl = 0;
+                    while (p < end) {
+                        uint8_t c = midi[p++];
+                        sl = (sl << 7) | (c & 0x7fu);
+                        if ((c & 0x80u) == 0) break;
+                    }
+                    p = std::min(end, p + sl);
+                } else if ((st & 0xf0u) == 0xc0u || (st & 0xf0u) == 0xd0u) {
+                    ++p;
+                } else {
+                    p += 2;
+                }
+            }
+            ticks.push_back(tick);
+            pos = end;
+        }
+        return ticks;
+    };
+
+    // 1. Hornpipe: voices 0, 1, and 2 synchronize on final D-major triad (62, 54, 50)
+    // starting at tick 5376 (duration 63, ending at tick 5439), with SMF track lengths [5439, 5439, 5551].
+    {
+        auto vis = gsound.getTrackVisualInfo(Colonize::MusicId::Hornpipe);
+        assert(vis.voiceCount == 3);
+        bool hasV0 = false, hasV1 = false, hasV2 = false;
+        for (const auto& n : vis.notes) {
+            if (n.startTick == 5376 && n.duration == 63) {
+                if (n.voiceIndex == 0 && n.pitch == 62) hasV0 = true;
+                if (n.voiceIndex == 1 && n.pitch == 54) hasV1 = true;
+                if (n.voiceIndex == 2 && n.pitch == 50) hasV2 = true;
+            }
+        }
+        assert(hasV0 && hasV1 && hasV2 && "Hornpipe final chord D4/F#3/D3 must align at tick 5376");
+
+        auto midi = gsound.createStandardMidi(Colonize::MusicId::Hornpipe);
+        auto ticks = getTrackTicks(midi);
+        assert(ticks.size() == 3);
+        assert(ticks[0] == 5439 && ticks[1] == 5439 && ticks[2] == 5551);
+    }
+
+    // 2. LoveForever & Cornwall: harmony voice 1 follows backward 0xFB jump into voice 0's stream.
+    for (auto mid : {Colonize::MusicId::LoveForever, Colonize::MusicId::Cornwall}) {
+        auto vis = gsound.getTrackVisualInfo(mid);
+        size_t v1Count = 0;
+        for (const auto& n : vis.notes) {
+            if (n.voiceIndex == 1) ++v1Count;
+        }
+        assert(v1Count > 100);
+    }
+
+    // 3. Tenochtitlan: 0xEC random table patch must NOT produce simultaneous chords within a single voice.
+    {
+        auto vis = gsound.getTrackVisualInfo(Colonize::MusicId::Tenochtitlan);
+        assert(!vis.notes.empty());
+        for (size_t i = 1; i < vis.notes.size(); ++i) {
+            for (size_t j = 0; j < i; ++j) {
+                assert(!(vis.notes[i].voiceIndex == vis.notes[j].voiceIndex &&
+                         vis.notes[i].startTick == vis.notes[j].startTick));
+            }
+        }
+    }
+
+    // 4. OpeningVoyage: shorter 0xFB accompaniment loops must keep repeating until all
+    //    active voices enter infinite loops simultaneously (instead of silencing midway).
+    {
+        auto vis = gsound.getTrackVisualInfo(Colonize::MusicId::OpeningVoyage);
+        assert(vis.totalTicks == 8160);
+        std::set<int> lateVoices;
+        for (const auto& n : vis.notes) {
+            if (n.startTick >= 4000) {
+                lateVoices.insert(n.voiceIndex);
+            }
+        }
+        assert(lateVoices.size() >= 6);
+    }
+}
+
 void run_save_game_loader_tests();
 
 int main() {
@@ -1681,6 +1816,7 @@ int main() {
     test_widget_hierarchy_and_dynamic_parent_binding_runner r21;
     test_batch1_parsers_gsound_dialog_wrap_regressions_runner r22;
     test_batch4_cache_dialog_map_regressions_runner r23;
+    test_gsound_multivoice_vm_harmony_sync_runner r24;
 
     run_save_game_loader_tests();
 

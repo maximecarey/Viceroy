@@ -613,6 +613,8 @@ public:
     void setColonyLabelsOnBuildingsEnabled(bool enabled) { _header.colonyReportOptions.labelsOnBuildings = enabled ? 1 : 0; }
     bool isColonyLabelsOnCargoAndTerrainEnabled() const { return _header.colonyReportOptions.labelsOnCargoAndTerrain != 0; }
     void setColonyLabelsOnCargoAndTerrainEnabled(bool enabled) { _header.colonyReportOptions.labelsOnCargoAndTerrain = enabled ? 1 : 0; }
+    bool isColonyNumberModeEnabled() const { return _colonyNumberMode; }
+    void setColonyNumberModeEnabled(bool enabled) { _colonyNumberMode = enabled; }
     bool isReportWhenColonistsTrainedEnabled() const { return _header.colonyReportOptions.reportWhenColonistsTrained != 0; }
     void setReportWhenColonistsTrainedEnabled(bool enabled) { _header.colonyReportOptions.reportWhenColonistsTrained = enabled ? 1 : 0; }
     bool isReportFoodShortagesEnabled() const { return _header.colonyReportOptions.reportFoodShortages != 0; }
@@ -766,6 +768,7 @@ private:
     bool _tailConnectivityDirty = false;
     // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
     bool _allowRiverNavigation = false;
+    bool _colonyNumberMode = false;
     std::map<std::string, bool> _customBoolOptions;
     std::map<std::string, int32_t> _customIntOptions;
 };

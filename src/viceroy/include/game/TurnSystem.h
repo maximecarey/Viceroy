@@ -66,6 +66,8 @@ enum class TurnAlertKind {
     MineDepleted,
     TreasureDelivered,
     BrewsterRecruitChoice,
+    NewImmigrant,
+    ShipArrivedEurope,
     RoyalEvent,
     TutorialHint,
     SonsOfLibertyChange,
@@ -97,6 +99,11 @@ struct TurnAlert {
     MercenaryPackage mercenaryPackage{};
     WoodcutEvent woodcutEvent = WoodcutEvent::NewWorld;
     std::optional<AI::AIDiplomacyPrompt> aiPrompt;
+};
+
+struct NativeContactResult {
+    std::optional<WoodcutEvent> woodcut;
+    std::vector<int> newlyMetTribes; ///< Normalized tribe indices (0..7) whose met bit 0x20 transitioned 0 -> 1.
 };
 
 struct TurnExecutionResult {
@@ -158,6 +165,17 @@ public:
     );
 
     /**
+     * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean, Meeting Natives)
+     * and returns any newly contacted Native American tribes (0..7).
+     */
+    static NativeContactResult checkMapExploreMilestonesWithContacts(
+        GameState& state,
+        int revealedTileX,
+        int revealedTileY,
+        bool isNavalUnit = false
+    );
+
+    /**
      * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean, Meeting Natives).
      */
     static std::optional<WoodcutEvent> checkMapExploreMilestones(
@@ -165,6 +183,19 @@ public:
         int revealedTileX,
         int revealedTileY,
         bool isNavalUnit = false
+    );
+
+    /**
+     * Checks whether a native brave moving onto (braveX, braveY) establishes
+     * first land contact with any human ground unit or colony on land, returning
+     * both any triggered woodcut and newly met tribe indices (0..7).
+     */
+    static NativeContactResult checkNativeContactFromBraveMoveDetailed(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        int braveX,
+        int braveY,
+        uint8_t braveOwner
     );
 
     /**
@@ -194,6 +225,16 @@ public:
     static bool depleteSilverMine(
         GameState& state,
         int tileX, int tileY
+    );
+
+    /**
+     * Exact DOS cross threshold required for next European immigrant
+     * (VICEROY.EXE:0x35BD0..0x35CB4) plus base crosses/turn (+2 or -2 * dockCount).
+     */
+    static int calculateCrossesNeeded(
+        const GameState& state,
+        Colonize::Nation nation,
+        int* outBaseCrosses = nullptr
     );
 
     struct RoyalPetitionOutcome {

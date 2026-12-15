@@ -427,7 +427,7 @@ flowchart TD
     7. `@LOSTCITY7` (**Friendly Chief Gift**): Friendly native chief gifts trinkets and beads ($50$–$200$ gold formatted into `%NUMBER0$`).
     8. `@LOSTCITY8` (**Holy Shrines Trespass**): Unit loots sacred shrines ($100$–$300$ gold into treasury), slightly increasing local tribal alarm.
     9. `@LOSTCITY9` (**Colony Survivors**): Discovers desperate survivors from a failed former colony; spawns a new free Colonist unit.
-    10. `@SCREWED` (**Sacred Burial Ambush**): Unit inadvertently plunders sacred burial mounds without a choice; immediately escalates Indian alarm and chains to burial resolution (sound track 51 / `0x33`).
+    10. `@SCREWED` (**Sacred Burial Ambush**): Unit trespasses on sacred tribal burial grounds (`%STRING0` = nearest tribe name) without a choice; immediately escalates Indian alarm and destroys the exploring unit without any `@BURIAL1..3` follow-up (sound track 51 / `0x33`).
   - **Burial Ground Follow-Up Dialogs:**
     - `@BURIAL1`: The mounds are cold and empty; no treasure found.
     - `@BURIAL2`: Funerary trinkets found ($100$–$500$ gold into treasury) formatted into `%NUMBER0$`.
@@ -620,7 +620,7 @@ flowchart TD
 - **So that** revolutionary sentiment directly drives economic productivity and independence readiness.
 - **Acceptance Criteria:**
   - Bell generation: Town Hall base 1 + Statesmen output ($3$ regular, $6$ Elder Statesman) $\times$ Printing Press ($1.5\times$) / Newspaper ($2.0\times$) $\times$ Thomas Jefferson ($1.5\times$).
-  - SoL formula: $\text{SoL \%} = \min(100, \lfloor \frac{\text{Bells}}{\text{Pop} \times K_{\text{diff}}} \times 100 \rfloor)$.
+  - SoL formula (`VICEROY.EXE:0x2D8C6..0x2D9CB`): $\text{rebelDividend} = 0$, $\text{rebelDivisor} = 100$ at founding; $\pm 100$ to `rebelDivisor` on colonist add/remove; per-turn $\frac{1}{64}$ EMA decay adding $2 \times \text{Population}$ to `rebelDivisor` and effective bells (with $\lfloor \text{preSoL\%} / -20 \rfloor$ drift when $\text{Bells} < \text{Population}$) to `rebelDividend`, with $\text{SoL \%} = \min(100, \lfloor \frac{\text{rebelDividend} \times 100}{\text{rebelDivisor}} \rfloor)$.
   - **Rebel Majority ($\ge 50\%$):** $+1$ output bonus on all production tiles and workshops (announcement dialog loaded from `GAME.TXT @REBELMAJORITY` and `@REBELUP`).
   - **Rebel Unanimous ($100\%$):** $+2$ output bonus and education speedup (announcement dialog loaded from `GAME.TXT @REBELUNANIMOUS`).
   - **Tory Inefficiency Penalty:** If number of Tories reaches critical threshold (from 10 at Discoverer to 6 at Viceroy), apply $-1$ penalty to all production in that colony (warning dialog loaded from `GAME.TXT @INEFFICIENT`, removal from `@EFFICIENT`).
@@ -766,9 +766,9 @@ flowchart TD
 - **So that** I can conduct overseas trade, recruit colonists, and manage transatlantic shipping.
 - **Acceptance Criteria & Implementation Status:**
   - Layout includes: `[DONE - EuropeScreen::render]`
-    1. Transaction monitor (tax rate, cargo sold/bought, net gain).
-    2. Transit boxes ("Expected Soon", "Bound for New World").
-    3. Port quayside with docked ships and cargo hold boxes.
+    1. Transaction monitor in the top bar (default header shows port, nation, date, tax rate, and gold; buying/selling/error events temporarily display `@CMESSAGE` banners for $3.5\,\text{s}$ in `TopBarMessageGold` / `TopBarMessageRed`).
+    2. Transit boxes ("Expected Soon", "Bound for New World") rendering each ship along with its passengers and loaded cargo hold icons right next to the ship.
+    3. Port quayside with docked ships and 6 wooden cargo hold boxes rendering `< 100` tons with grayed icons (`38 + cargo`) and `100` tons with normal icons (`22 + cargo`), without overlaid digit badges.
     4. Immigrants waiting on the docks queue (3 recruit slots).
     5. Commodity trading depot showing 16 cargo bins with bid (sell) and ask (buy) prices.
     6. Action buttons: Recruit (`R`), Purchase (`P`), Train (`T`), Exit (`ESC`/`E`).
@@ -779,7 +779,7 @@ flowchart TD
 - **So that** maritime transit time is an authentic strategic constraint.
 - **Acceptance Criteria & Implementation Status:**
   - Sailing into high sea lane tiles (Sea Lane tiles in Map Layer 0, paired with coarse naval connectivity in `TailData::seaCoarseConnectivity`) prompts confirmation: "Sail to Europe?". `[DONE - MovementSystem / GameScreen]`
-  - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress). `[DONE - MovementSystem, TurnSystem]`
+  - Ship status set to `InTransitToEurope` (1–4 turns depending on ship speed, navigators, and east vs west departure edge; west edge takes longer unless *Magellan* in Congress). First human arrival in Europe with commodity cargo (`ExpectedSoonInEurope -> InPort`) triggers the "Cargo from the New World" woodcut (`WDCUT09.SS`), and each non-Trade-Route human arrival emits `TurnAlertKind::ShipArrivedEurope` to open `EuropeScreen` focused on that ship on the arrival turn. `[DONE - MovementSystem, TurnSystem, GameScreen]`
   - **Reversing direction:** Player can drag ship between "Expected Soon" and "Bound for New World" boxes to reverse voyage mid-transit! `[DONE - EuropeScreen]`
   - Departing Europe confirms via `@SAILAWAY` (blocked by `@EUROPENOTLEAVE` during War of Independence), sets ship status to `BoundForAmerica`, boards sentry dock units (`order == 1`), and re-enters the America map over multiple turns (`BoundForAmerica` → `ExpectedSoonInAmerica` → arrival) at the ship's High Seas departure coordinates (`gotoX/Y` or `NationData::lastSeaLaneX/Y`, resolved via `MovementSystem::findHighSeasArrivalTile` if blocked by enemy ships). `[DONE - EuropeScreen, MovementSystem, TurnSystem]`
 
@@ -810,7 +810,7 @@ flowchart TD
 - **I want** accumulated crosses to spawn new immigrants on the European docks and have full control over immigrant orders on the docks,
 - **So that** I can supply my colonies with a steady stream of European settlers.
 - **Acceptance Criteria & Implementation Status:**
-  - Cross threshold curve: $\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$. `[DONE - TurnSystem]`
+  - Cross threshold curve (`TurnSystem::calculateCrossesNeeded`, `VICEROY.EXE:0x35BD0`): $\min(4000, 8 + 2 \times (\text{ColonyPop} + \text{ActiveUnits}))$ scaled by $(8 - D)/8$ for AI and $2/3$ for England, plus $+2$ base crosses/turn (or $-2 \times \text{dockCount}$ crowding penalty once unboarded immigrants wait on the docks). Reaching the threshold resets crosses to `0`, spawns the immigrant on `EuropeTransitState::Docks`, and notifies the human player with `@UNREST` (or `@RECRUITCHOOSE` under William Brewster). `[DONE - TurnSystem, GameScreen]`
   - Immigrants on docks start on sentry duty (`S`), automatically boarding outgoing ships. `[DONE - EuropeScreen]`
   - Immigrant orders menu: "Don't get on next ship", "Get on next ship", "Move to front of docks", "Equip with muskets / horses / tools", "Bless as missionary". `[DONE - EuropeScreen]`
   - Player can spend gold to recruit an immigrant from recruitment pool immediately. `[DONE - EuropeScreen]`
@@ -1465,7 +1465,7 @@ flowchart TD
 - **Acceptance Criteria:**
   - **`VIEW -> View Pieces` (`V`):** Implement classic free-cursor inspection mode (`viewMode`), allowing arrow/numpad cursor panning across the map without moving the active unit, inspecting tiles/units, and activating units under the cursor. `[DONE]`
   - **`VIEW -> Find Colony` (`@FINDCITY` / `@NOCITY`):** Wire `onFindColonyDialogActivated` to locate matching colonies and center the map viewport on the target colony. `[DONE]`
-  - **`ORDERS -> Go to Port` (`@SAILPORT`) & `ORDERS -> Go to Place` (`@TRAVELPLACE`):** Wire destination selection callbacks to issue `kOrderGoTo` orders. `[DONE]`
+  - **`ORDERS -> Go to Port` (`@SAILPORT`) & `ORDERS -> Go to Place` (`@TRAVELPLACE`):** Wire destination selection callbacks to issue `kOrderGoTo` orders. For ships using `Go to Port`, Europe (`TRADE_ROUTE_DEST_EUROPE`) is listed first above coastal colonies, and ships ordered to Europe (`UnitData::isGoToEurope()`) sail directly upon reaching high seas without triggering `@SAILHOME`. `[DONE]`
   - **`ORDERS -> Pillage`, `ORDERS -> Join Colony (B)` & `ORDERS -> Activate unit`:** Implement tile improvement pillaging in `UnitActionSystem` (`canPillage` / `executePillage`) and handle `ActionId::Pillage`, `ActionId::JoinColony`, and `ActionId::ActivateUnitAtSelection` in `GameScreen::reduce`. `[DONE]`
   - **Cheat Menu (`CUP`):** Replace all 10 remaining `StubScreen` handlers (`Create Unit`, `Debug Info Flags`, `Set Human Player`, `Kill Indians`, `Advance Revolution Status`, `Sound Test`, `Memory Check`, `Show Strategy`, `Show Colony Sites`, `Test Routine`) with functional interactive dialogs (`GameScreen::openCheatToolsMenu`). `[DONE]`
 
@@ -1542,9 +1542,9 @@ flowchart TD
 - **I want** a clear split between local UI/display preferences and magic-tagged per-campaign savegame extensions inside `.SAV` files,
 - **So that** extended gameplay flags persist reliably across saves without breaking vanilla `.SAV` compatibility.
 - **Acceptance Criteria:**
-  - Global machine preferences (`ui_scale`, `fullscreen`, `window_width`/`window_height`, `pixel_aspect`, `scaling_filter`, `vsync`, `edge_scroll`, `edge_scroll_speed`, `animation_speed`, `skip_intro`, `master_volume`, `music_volume`, `sfx_volume`, `use_custom_soundfont`, `soundfont`, `assets_path`, `smooth_zoom`, `windowed_subscreens`) persist in local configuration (`ClientConfig`, `viceroy.cfg` / `--config=<path>`) outside `.SAV` and apply cleanly at startup and live via `ScreenManager::applyDisplayConfig()` and `SoundManager::syncFromClientConfig()`. `[DONE - ClientConfig, ScreenManager & SoundManager]`
+  - Global machine preferences (`ui_scale`, `fullscreen`, `window_width`/`window_height`, `pixel_aspect`, `scaling_filter`, `vsync`, `edge_scroll`, `edge_scroll_speed`, `animation_speed`, `skip_intro`, `master_volume`, `music_volume`, `sfx_volume`, `music_echo`, `use_custom_soundfont`, `soundfont`, `assets_path`, `smooth_zoom`, `windowed_subscreens`) persist in local configuration (`ClientConfig`, `viceroy.cfg` / `--config=<path>`) outside `.SAV` and apply cleanly at startup and live via `ScreenManager::applyDisplayConfig()` and `SoundManager::syncFromClientConfig()`. `[DONE - ClientConfig, ScreenManager & SoundManager]`
   - Extended campaign options (`enforce_classic_limits`, `max_units`, `max_colonies`, `allow_river_navigation`, custom bool/int keys) persist in `.SAV` using a CRC32-verified `"VCRYEXT\0"` TLV trailer appended after `TradeRouteData[12]` only when non-default (`SaveExtensions`), preserving byte-identical vanilla `.SAV` output. `[DONE - SaveGame & GameState]`
-  - Built-in `extensions/MENU.TXT.EXT` and `extensions/GAME.TXT.EXT` (copied via CMake `copy_extensions`) add `Viceroy Options` to `GAME` and open a grouped `@VICEROYOPTIONS` hub (`@VICEROY_DISPLAY`, `@VICEROY_CONTROLS`, `@VICEROY_AUDIO`, `@VICEROY_GAMEPLAY`, `@VICEROY_PATHS`) mixing dropdown selectors (`@type=dropdown`, `@choices=`), checkboxes, and inline text-input fields (`@type=input`) bound declaratively via `OptionRegistry` (`@id=`). `[DONE - OptionRegistry, Dialog, DialogRenderer, GameScreen & extensions/]`
+  - Built-in `extensions/MENU.TXT.EXT` and `extensions/GAME.TXT.EXT` (copied via CMake `copy_extensions`) add `Viceroy Options` to both `MENU.TXT @GAME` and `GAME.TXT @BEGINMENU` (`MainMenuScreen`, disabling campaign-only `Gameplay & Caps...` and `OptionScope::CampaignSave` bindings when `gameState == nullptr`) and open a grouped `@VICEROYOPTIONS` hub (`@VICEROY_DISPLAY`, `@VICEROY_CONTROLS`, `@VICEROY_AUDIO`, `@VICEROY_GAMEPLAY`, `@VICEROY_PATHS`) mixing dropdown selectors (`@type=dropdown`, `@choices=`), checkboxes, and inline text-input fields (`@type=input`) bound declaratively via `OptionRegistry` (`@id=`). `[DONE - OptionRegistry, Dialog, DialogRenderer, MainMenuScreen, GameScreen & extensions/]`
   - Vanilla `.SAV` files lacking the extension magic tag load cleanly with default rules. `[DONE - SaveGame & extension_tests]`
 
 ##### Story 14.3: Unlimited / Paginated Save Slots (Beyond Classic 10-Slot Limit) `[COMPLETED]`

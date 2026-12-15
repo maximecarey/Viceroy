@@ -3,6 +3,15 @@
 ;       Non-destructive overlay for GAME.TXT (never modifies assets/GAME.TXT)
 ;
 
+@BEGINMENU
+@INHERIT
+@lines
+@replace=0
+{VICEROY} Version %STRING0 -- %STRING1
+@options
+@before=View Hall of Fame
+Viceroy ~Options @id=viceroy_options @dialog=VICEROYOPTIONS
+
 @VICEROYOPTIONS
 @width=230
 Set Viceroy Options
@@ -48,6 +57,7 @@ Audio & SoundFont Options
 ~Master Volume @id=master_volume @type=dropdown @choices=0%|25%|50%|75%|100%
 M~usic Volume @id=music_volume @type=dropdown @choices=0%|25%|50%|75%|100%
 ~SFX Volume @id=sfx_volume @type=dropdown @choices=0%|25%|50%|75%|100%
+Music ~Echo (GM Reverb) @id=music_echo
 Use ~Custom SoundFont @id=use_custom_soundfont
 Sound~Font Path: @id=soundfont @type=input
 

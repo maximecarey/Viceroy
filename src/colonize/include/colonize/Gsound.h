@@ -80,7 +80,22 @@ private:
     std::vector<MusicTrackInfo> _tracks;
 
     void initializeTrackList();
-    std::vector<uint8_t> decodeVoiceTrack(uint16_t seqOffset, uint8_t channel, bool isFirstVoice = false) const;
+
+    struct TimedMidiEvent {
+        uint32_t tick = 0;
+        uint8_t priority = 0; // 0=Meta, 1=Control/Program/PitchBend, 2=NoteOff, 3=NoteOn
+        std::vector<uint8_t> bytes;
+    };
+
+    struct DecodedTrackData {
+        uint32_t totalTicks = 0;
+        size_t voiceCount = 0;
+        std::vector<std::vector<TimedMidiEvent>> voiceMidiEvents;
+        std::vector<uint32_t> voiceEndTicks;
+        std::vector<NoteVisualEvent> notes;
+    };
+
+    DecodedTrackData decodeTrack(const MusicTrackInfo& info) const;
 };
 
 } // namespace Colonize

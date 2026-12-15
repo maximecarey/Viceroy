@@ -3,6 +3,7 @@
 #include "colonize/SpriteIndex.h"
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
+#include "game/UnitActionSystem.h"
 #include "rendering/TileRenderer.h"
 #include <algorithm>
 
@@ -867,12 +868,38 @@ void Colony::applyTurnProduction(Colonize::ColonyData &colony,
 
   int bells = calculateBellProduction(colony, gameState, gameData);
   if (colony.rebelDivisor == 0) {
-    const int kDiff =
-        20 + 5 * static_cast<int>(gameState.getHeader().difficulty);
     colony.rebelDivisor = static_cast<uint32_t>(
-        std::max(1, static_cast<int>(colony.population)) * kDiff);
+        std::max(1, static_cast<int>(colony.population)) * 100);
   }
-  colony.rebelDividend += bells;
+  const int preSolPct = std::clamp(
+      static_cast<int>((colony.rebelDividend * 100u) /
+                       std::max<uint32_t>(1u, colony.rebelDivisor)),
+      0, 100);
+  int effectiveBells = bells;
+  if (gameState.isRevolution() &&
+      UnitActionSystem::isRefOccupiedColony(gameState, colony)) {
+    effectiveBells = -(effectiveBells >> 1);
+  } else if (static_cast<int>(colony.population) > effectiveBells) {
+    // Authentic DOS VICEROY.EXE 0x2D8F0..0x2D908: signed division by -20
+    effectiveBells += (preSolPct / -20);
+  }
+  int32_t div = static_cast<int32_t>(colony.rebelDivisor);
+  div -= (div >> 6);
+  if (div < 1) {
+    div = 1;
+  }
+  div += 2 * static_cast<int32_t>(colony.population);
+  colony.rebelDivisor = static_cast<uint32_t>(div);
+
+  int32_t num = static_cast<int32_t>(colony.rebelDividend);
+  num += effectiveBells - (num >> 6);
+  if (num < 0) {
+    num = 0;
+  }
+  if (num > div) {
+    num = div;
+  }
+  colony.rebelDividend = static_cast<uint32_t>(num);
 }
 
 int Colony::calculateCrossProduction(const Colonize::ColonyData &colony,
@@ -1875,6 +1902,8 @@ static void removeCitizenFromColonyInternal(Colonize::ColonyData &colony,
     colony.profession[i] = colony.profession[i + 1];
   }
   colony.population--;
+  colony.rebelDivisor =
+      (colony.rebelDivisor > 100) ? (colony.rebelDivisor - 100) : 1;
 }
 
 static int spawnEquippedUnit(Colonize::ColonyData &colony, GameState &gameState,
@@ -2135,6 +2164,7 @@ int Colony::addUnitToColony(Colonize::ColonyData &colony, GameState &gameState,
     colony.profession[newIdx] = (u->profession != 255) ? u->profession : 19;
   }
   colony.population++;
+  colony.rebelDivisor += 100;
 
   gameState.removeUnit(unitIdx);
   return newIdx;

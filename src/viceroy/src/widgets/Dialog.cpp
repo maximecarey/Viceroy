@@ -1154,48 +1154,55 @@ void Dialog::setPlaceholder(const std::string &placeholder,
 }
 
 std::string Dialog::applyPlaceholders(const std::string &text) const {
-  if (_placeholders.empty()) {
-    return text;
-  }
-
-  std::vector<std::pair<std::string, std::string>> sortedPlaceholders(
-      _placeholders.begin(), _placeholders.end());
-  std::sort(sortedPlaceholders.begin(), sortedPlaceholders.end(),
-            [](const auto &a, const auto &b) {
-              return a.first.size() > b.first.size();
-            });
-
   std::string result = text;
-  for (const auto &[placeholder, value] : sortedPlaceholders) {
-    const std::vector<std::string> patterns = {"{" + placeholder + "$}",
-                                               "{" + placeholder + "}",
-                                               placeholder + "$", placeholder};
-    const bool endsWithDigit = !placeholder.empty() &&
-                               std::isdigit(static_cast<unsigned char>(placeholder.back()));
-    for (size_t patIdx = 0; patIdx < patterns.size(); ++patIdx) {
-      const auto &pattern = patterns[patIdx];
-      const bool checkDigitBoundary = endsWithDigit && (patIdx == 3);
-      size_t pos = 0;
-      while ((pos = result.find(pattern, pos)) != std::string::npos) {
-        if (checkDigitBoundary && pos + pattern.length() < result.size() &&
-            std::isdigit(static_cast<unsigned char>(result[pos + pattern.length()]))) {
-          pos += pattern.length();
-          continue;
+  if (!_placeholders.empty()) {
+    std::vector<std::pair<std::string, std::string>> sortedPlaceholders(
+        _placeholders.begin(), _placeholders.end());
+    std::sort(sortedPlaceholders.begin(), sortedPlaceholders.end(),
+              [](const auto &a, const auto &b) {
+                return a.first.size() > b.first.size();
+              });
+
+    for (const auto &[placeholder, value] : sortedPlaceholders) {
+      const std::vector<std::string> patterns = {"{" + placeholder + "$}",
+                                                 "{" + placeholder + "}",
+                                                 placeholder + "$", placeholder};
+      const bool endsWithDigit = !placeholder.empty() &&
+                                 std::isdigit(static_cast<unsigned char>(placeholder.back()));
+      for (size_t patIdx = 0; patIdx < patterns.size(); ++patIdx) {
+        const auto &pattern = patterns[patIdx];
+        const bool checkDigitBoundary = endsWithDigit && (patIdx == 3);
+        size_t pos = 0;
+        while ((pos = result.find(pattern, pos)) != std::string::npos) {
+          if (checkDigitBoundary && pos + pattern.length() < result.size() &&
+              std::isdigit(static_cast<unsigned char>(result[pos + pattern.length()]))) {
+            pos += pattern.length();
+            continue;
+          }
+          result.replace(pos, pattern.length(), value);
+          pos += value.length();
         }
-        result.replace(pos, pattern.length(), value);
-        pos += value.length();
       }
     }
   }
 
-  // Clean up consecutive spaces or leading space inside bracketed phrases if
-  // placeholder was empty
-  size_t dblSpace = 0;
-  while ((dblSpace = result.find("  ")) != std::string::npos) {
-    result.replace(dblSpace, 2, " ");
+  // Collapse escaped DOS literal '%%' sequences to '%' (e.g. 100%% -> 100%)
+  size_t dblPct = 0;
+  while ((dblPct = result.find("%%", dblPct)) != std::string::npos) {
+    result.replace(dblPct, 2, "%");
+    ++dblPct;
   }
-  if (result.rfind(" ", 0) == 0 && !text.empty() && text[0] != ' ') {
-    result.erase(0, 1);
+
+  if (!_placeholders.empty()) {
+    // Clean up consecutive spaces or leading space inside bracketed phrases if
+    // placeholder was empty
+    size_t dblSpace = 0;
+    while ((dblSpace = result.find("  ")) != std::string::npos) {
+      result.replace(dblSpace, 2, " ");
+    }
+    if (result.rfind(" ", 0) == 0 && !text.empty() && text[0] != ' ') {
+      result.erase(0, 1);
+    }
   }
 
   return result;
@@ -1203,7 +1210,21 @@ std::string Dialog::applyPlaceholders(const std::string &text) const {
 
 std::vector<Colonize::FormattedText> Dialog::getProcessedLines() const {
   if (_placeholders.empty()) {
-    return _lines;
+    bool hasEscapedPercent = false;
+    for (const auto &line : _lines) {
+      for (const auto &span : line.spans) {
+        if (span.text.find("%%") != std::string::npos) {
+          hasEscapedPercent = true;
+          break;
+        }
+      }
+      if (hasEscapedPercent) {
+        break;
+      }
+    }
+    if (!hasEscapedPercent) {
+      return _lines;
+    }
   }
 
   std::vector<Colonize::FormattedText> processed;

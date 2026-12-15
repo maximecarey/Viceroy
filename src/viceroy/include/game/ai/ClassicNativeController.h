@@ -52,9 +52,21 @@ private:
         int tribeId,
         int braveIdx,
         int colonyIdx,
+        int homeVillageIdx,
         const INativePersonality& personality,
-        bool* outRemovedAtOrBeforeBrave = nullptr
+        int* outRemovedAtOrBeforeCount = nullptr
     ) const;
+
+    void evaluateGiftOrWarningInternal(
+        AIContext& ctx,
+        int tribeId,
+        int villageIndex,
+        int targetNation,
+        const INativePersonality& personality,
+        int preferredColonyIdx,
+        const Colonize::UnitData* visitingBraveSnap,
+        int visitingBraveIdx
+    );
 };
 
 } // namespace Viceroy::AI

@@ -177,6 +177,7 @@ void MovementSystem::sendShipToEurope(
     auto* unit = state.getUnit(unitIndex);
     if (!unit || !isNavalUnit(gameData, unit->type)) return;
 
+    unit->setGoToEurope(false);
     const uint16_t depX = unit->x;
     const uint16_t depY = unit->y;
     auto contained = getContainedUnits(state, gameData, unitIndex);
@@ -489,7 +490,8 @@ bool MovementSystem::canBoardTransport(
     for (int i = 0; i < static_cast<int>(units.size()); ++i) {
         const auto& u = units[i];
         if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
-            u.x == toX && u.y == toY && u.owner == unit.owner) {
+            u.x == toX && u.y == toY && u.owner == unit.owner &&
+            (!state.isRevolution() || UnitActionSystem::isREFUnit(state, u) == UnitActionSystem::isREFUnit(state, unit))) {
             if (isNavalUnit(gameData, u.type)) {
                 // Cannot board the same ship the unit is already on
                 const auto cargo = getContainedUnits(state, gameData, i);
@@ -562,7 +564,8 @@ int MovementSystem::getCarrierUnitIndex(
                 visited.insert(n);
 
                 const auto* nu = state.getUnit(n);
-                if (!nu || nu->type == 0xFF || nu->owner != u->owner) continue;
+                if (!nu || nu->type == 0xFF || nu->owner != u->owner ||
+                    (state.isRevolution() && UnitActionSystem::isREFUnit(state, *nu) != UnitActionSystem::isREFUnit(state, *u))) continue;
                 if (isNavalUnit(gameData, nu->type)) {
                     const auto contained = getContainedUnits(state, gameData, n);
                     for (int cIdx : contained) {
@@ -583,6 +586,7 @@ int MovementSystem::getCarrierUnitIndex(
     for (int i = 0; i < count; ++i) {
         const auto& ship = state.getUnits()[i];
         if (ship.type != 0xFF && ship.owner == u->owner &&
+            (!state.isRevolution() || UnitActionSystem::isREFUnit(state, ship) == UnitActionSystem::isREFUnit(state, *u)) &&
             ship.europeTransitEncoded == u->europeTransitEncoded &&
             ship.x == u->x && ship.y == u->y && isNavalUnit(gameData, ship.type)) {
             const auto contained = getContainedUnits(state, gameData, i);
@@ -668,7 +672,8 @@ std::vector<int> MovementSystem::getContainedUnits(
                 if (nu->x != carrier->x || nu->y != carrier->y) continue;
                 if (isNavalUnit(gameData, nu->type)) continue; // Never cross into another ship
                 if (nu->type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
-                if (nu->owner != carrier->owner) continue;
+                if (nu->owner != carrier->owner ||
+                    (state.isRevolution() && UnitActionSystem::isREFUnit(state, *nu) != UnitActionSystem::isREFUnit(state, *carrier))) continue;
                 if (nu->order == UnitActionSystem::kOrderFortify || nu->order == UnitActionSystem::kOrderFortified) continue; // Fortified garrison units are not aboard ships
 
                 // In a colony, a unit without sentry orders (kOrderNone) is stationed in the colony, not aboard a docked transport
@@ -689,6 +694,7 @@ std::vector<int> MovementSystem::getContainedUnits(
     for (int i = 0; i < count; ++i) {
         const auto& u = state.getUnits()[i];
         if (u.type != 0xFF && u.owner == carrier->owner &&
+            (!state.isRevolution() || UnitActionSystem::isREFUnit(state, u) == UnitActionSystem::isREFUnit(state, *carrier)) &&
             u.europeTransitEncoded == carrier->europeTransitEncoded &&
             u.x == carrier->x && u.y == carrier->y) {
             if (isNavalUnit(gameData, u.type)) {
@@ -701,7 +707,8 @@ std::vector<int> MovementSystem::getContainedUnits(
         for (int i = 0; i < count; ++i) {
             if (i == carrierIndex || visited.count(i)) continue;
             const auto& u = state.getUnits()[i];
-            if (u.type == 0xFF || u.owner != carrier->owner) continue;
+            if (u.type == 0xFF || u.owner != carrier->owner ||
+                (state.isRevolution() && UnitActionSystem::isREFUnit(state, u) != UnitActionSystem::isREFUnit(state, *carrier))) continue;
             if (u.europeTransitEncoded != carrier->europeTransitEncoded ||
                 u.x != carrier->x || u.y != carrier->y) continue;
             if (isNavalUnit(gameData, u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) continue;
@@ -753,7 +760,8 @@ bool MovementSystem::boardUnitOntoShip(
     if (!isNavalUnit(gameData, ship->type)) {
         return false;
     }
-    if (cargo->owner != ship->owner) {
+    if (cargo->owner != ship->owner ||
+        (state.isRevolution() && UnitActionSystem::isREFUnit(state, *cargo) != UnitActionSystem::isREFUnit(state, *ship))) {
         return false;
     }
 
@@ -885,6 +893,60 @@ bool MovementSystem::disembarkUnitFromShip(
     return true;
 }
 
+namespace {
+
+bool hasForeignColonyAt(const GameState& state, const Colonize::UnitData& unit, int x, int y) {
+    const auto* col = state.getColonyAt(x, y);
+    if (!col) {
+        return false;
+    }
+    if (state.isRevolution()) {
+        const bool unitIsRef = UnitActionSystem::isREFUnit(state, unit);
+        const bool colIsRef = UnitActionSystem::isRefOccupiedColony(state, *col);
+        if (unitIsRef && colIsRef) {
+            return false;
+        }
+        if (unitIsRef != colIsRef &&
+            (col->nation == unit.owner ||
+             (colIsRef && static_cast<int>(unit.owner) == state.getHumanPlayerIndex()))) {
+            return true;
+        }
+    }
+    return col->nation != unit.owner;
+}
+
+} // namespace
+
+bool MovementSystem::hasForeignUnitAt(
+    const GameState& state,
+    const Colonize::UnitData& unit,
+    int x, int y
+) {
+    const bool unitIsRef = state.isRevolution() && UnitActionSystem::isREFUnit(state, unit);
+    const int refNation = state.isRevolution() ? state.getHeader().kingRefNation : -1;
+    for (const auto& other : state.getUnits()) {
+        if (&other == &unit || other.type == 0xFF || other.isInEuropeOrTransit()) {
+            continue;
+        }
+        if (other.x != x || other.y != y) {
+            continue;
+        }
+        const bool otherIsRef = state.isRevolution() &&
+            (UnitActionSystem::isREFUnit(state, other) ||
+             (refNation >= 0 && static_cast<int>(other.owner) == refNation));
+        if (state.isRevolution() && (unitIsRef || otherIsRef)) {
+            if (unitIsRef != otherIsRef) {
+                return true;
+            }
+            continue;
+        }
+        if (other.owner != unit.owner) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool MovementSystem::canTraverse(
     const GameState& state,
     const Colonize::GameData& gameData,
@@ -908,7 +970,17 @@ bool MovementSystem::canTraverse(
         }
         // Naval units can enter friendly coastal colonies (must be adjacent to water)
         if (const auto* col = state.getColonyAt(toX, toY)) {
-            if (col->nation == unit.owner) {
+            bool isFriendlyColony = (col->nation == unit.owner);
+            if (state.isRevolution()) {
+                const bool unitIsRef = UnitActionSystem::isREFUnit(state, unit);
+                const bool colIsRef = UnitActionSystem::isRefOccupiedColony(state, *col);
+                if (unitIsRef && colIsRef) {
+                    isFriendlyColony = true;
+                } else if (unitIsRef != colIsRef) {
+                    isFriendlyColony = false;
+                }
+            }
+            if (isFriendlyColony) {
                 for (int ddx = -1; ddx <= 1; ++ddx) {
                     for (int ddy = -1; ddy <= 1; ++ddy) {
                         if (ddx != 0 || ddy != 0) {
@@ -1007,9 +1079,23 @@ MoveResult MovementSystem::executeMove(
             }
             const int vIdxCheck = NativeSystem::getVillageIndexAt(state, toX, toY);
             const int cIdxCheck = state.getColonyIndexAt(toX, toY);
-            if (cIdxCheck >= 0 && state.getColonies()[cIdxCheck].nation != unit->owner) {
+            if (hasForeignColonyAt(state, *unit, toX, toY)) {
                 result.status = MoveResultStatus::BlockedEnemy;
                 result.enteredColonyIndex = cIdxCheck;
+                return result;
+            }
+            const bool enteringVillageCheck =
+                (unit->owner < Colonize::NUM_NATIONS && vIdxCheck >= 0);
+            if (!enteringVillageCheck && hasForeignUnitAt(state, *unit, toX, toY)) {
+                result.status = MoveResultStatus::BlockedEnemy;
+                return result;
+            }
+            if (vIdxCheck >= 0) {
+                result.subPointsConsumed = remSubPoints;
+                unit->moves = static_cast<uint8_t>(maxSubPoints); // Disembarking/village contact consumes remaining MP
+                result.status = MoveResultStatus::EnteredIndianVillage;
+                result.villageIndex = vIdxCheck;
+                FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
                 return result;
             }
             disembarkUnitFromShip(state, gameData, unitIndex, toX, toY);
@@ -1017,20 +1103,13 @@ MoveResult MovementSystem::executeMove(
             unit->moves = static_cast<uint8_t>(maxSubPoints); // Disembarking consumes all remaining MP
             didDisembark = true;
 
-            if (vIdxCheck >= 0) {
-                result.status = MoveResultStatus::EnteredIndianVillage;
-                result.villageIndex = vIdxCheck;
-                unit->setMapPosition(static_cast<uint16_t>(result.fromX), static_cast<uint16_t>(result.fromY));
-                state.updateUnitLayer1Bit(result.fromX, result.fromY);
-                state.updateUnitLayer1Bit(toX, toY);
-                FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
-                return result;
-            }
             if (unit->owner < Colonize::NUM_NATIONS &&
+                !UnitActionSystem::isREFUnit(state, *unit) &&
                 ExplorationSystem::hasRumorAt(state, toX, toY)) {
                 result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
                 result.status = MoveResultStatus::LostCityDiscovered;
-                if (result.rumor.type != RumorOutcomeType::UnitVanished) {
+                if (result.rumor.type != RumorOutcomeType::UnitVanished &&
+                    result.rumor.type != RumorOutcomeType::SacredBurialAmbush) {
                     FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
                 }
                 return result;
@@ -1043,9 +1122,20 @@ MoveResult MovementSystem::executeMove(
         }
     }
 
-    // Regular Move: check passability
+    // Regular Move: check passability and foreign occupancy before consuming moves
     if (!canTraverse(state, gameData, *unit, toX, toY)) {
         result.status = MoveResultStatus::BlockedTerrain;
+        return result;
+    }
+    if (hasForeignColonyAt(state, *unit, toX, toY)) {
+        result.status = MoveResultStatus::BlockedEnemy;
+        result.enteredColonyIndex = state.getColonyIndexAt(toX, toY);
+        return result;
+    }
+    const bool enteringVillage =
+        (unit->owner < Colonize::NUM_NATIONS && state.getTribeIndexAt(toX, toY) >= 0);
+    if (!enteringVillage && hasForeignUnitAt(state, *unit, toX, toY)) {
+        result.status = MoveResultStatus::BlockedEnemy;
         return result;
     }
 
@@ -1098,11 +1188,10 @@ MoveResult MovementSystem::executeMove(
     state.updateUnitLayer1Bit(fromX, fromY);
     state.updateUnitLayer1Bit(toX, toY);
 
-    // When a boat gets into a colony all the sentry units that it held
+    // When a boat gets into a friendly colony all the sentry units that it held
     // automatically lose their orders and will be played in the turn.
     if (isNavalUnit(gameData, unit->type)) {
-        const auto* destCol = state.getColonyAt(toX, toY);
-        if (destCol && destCol->nation == unit->owner) {
+        if (state.getColonyAt(toX, toY) != nullptr && !hasForeignColonyAt(state, *unit, toX, toY)) {
             for (int cargoIdx : contained) {
                 auto* cargo = state.getUnit(cargoIdx);
                 if (cargo && cargo->type != 0xFF) {
@@ -1156,13 +1245,14 @@ MoveResult MovementSystem::executeMove(
         result.subPointsConsumed = remSubPoints;
         unit->moves = static_cast<uint8_t>(maxSubPoints);
     } else if (unit->owner < Colonize::NUM_NATIONS &&
+               !UnitActionSystem::isREFUnit(state, *unit) &&
                ExplorationSystem::hasRumorAt(state, toX, toY)) {
         result.rumor = ExplorationSystem::resolveRumor(state, gameData, unitIndex, toX, toY);
         result.status = MoveResultStatus::LostCityDiscovered;
     } else {
         result.status = MoveResultStatus::Success;
         const int cIdx = state.getColonyIndexAt(toX, toY);
-        if (cIdx >= 0 && state.getColonies()[cIdx].nation == unit->owner) {
+        if (cIdx >= 0 && !hasForeignColonyAt(state, *unit, toX, toY)) {
             result.enteredColonyIndex = cIdx;
         }
         if (isNavalUnit(gameData, unit->type) && !isSeaLane(state, result.fromX, result.fromY) && isSeaLane(state, toX, toY)) {
@@ -1171,7 +1261,8 @@ MoveResult MovementSystem::executeMove(
     }
 
     // Reveal shroud (unless unit vanished on a Lost City Rumor)
-    if (result.rumor.type != RumorOutcomeType::UnitVanished) {
+    if (result.rumor.type != RumorOutcomeType::UnitVanished &&
+        result.rumor.type != RumorOutcomeType::SacredBurialAmbush) {
         FogOfWarSystem::revealTilesAround(state, gameData, unitIndex);
     }
 
@@ -1248,9 +1339,13 @@ std::vector<SDL_Point> MovementSystem::findPath(
                 continue;
             }
 
-            // A unit cannot path THROUGH an intermediate Indian village to reach a destination beyond it
-            if ((nx != targetX || ny != targetY) && state.getTribeAt(nx, ny) != nullptr) {
-                continue;
+            // A unit cannot path THROUGH an intermediate Indian village, foreign unit, or foreign colony
+            if (nx != targetX || ny != targetY) {
+                if (state.getTribeAt(nx, ny) != nullptr ||
+                    hasForeignColonyAt(state, unit, nx, ny) ||
+                    hasForeignUnitAt(state, unit, nx, ny)) {
+                    continue;
+                }
             }
 
             const int stepCost = calculateMovementCost(state, gameData, unit, current.x, current.y, nx, ny);

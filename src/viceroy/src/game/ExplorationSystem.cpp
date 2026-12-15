@@ -1,5 +1,6 @@
 #include "ExplorationSystem.h"
 #include "FogOfWarSystem.h"
+#include "UnitActionSystem.h"
 #include "colonize/Map.h"
 #include "colonize/SaveGame.h"
 #include <algorithm>
@@ -150,7 +151,7 @@ RumorResolution ExplorationSystem::resolveRumor(
     }
 
     auto* unit = state.getUnit(unitIndex);
-    if (!unit || unit->owner >= Colonize::NUM_NATIONS) {
+    if (!unit || unit->owner >= Colonize::NUM_NATIONS || UnitActionSystem::isREFUnit(state, *unit)) {
         return resolution;
     }
 
@@ -329,27 +330,13 @@ RumorResolution ExplorationSystem::resolveRumor(
             break;
         }
         case 10: {
-            // @SCREWED: Sacred burial grounds ambush without choice
+            // @SCREWED: Sacred burial grounds ambush without choice (unit is slain)
             resolution.type = RumorOutcomeType::SacredBurialAmbush;
             resolution.dialogName = "SCREWED";
             resolution.soundEffectId = 51;
             escalateIndianAlarm(state, nation, 30, x, y);
-
-            int bRoll = ((roll * 7 + 13) % 100) + 1;
-            if (bRoll <= 40) {
-                resolution.burialType = BurialOutcomeType::ColdAndEmpty;
-                resolution.secondaryDialogName = "BURIAL1";
-            } else if (bRoll <= 80) {
-                resolution.burialType = BurialOutcomeType::SmallTrinkets;
-                resolution.secondaryDialogName = "BURIAL2";
-                resolution.secondaryGoldAmount = 100 + ((bRoll % 4) * 100);
-            } else {
-                resolution.burialType = BurialOutcomeType::IncredibleTreasure;
-                resolution.secondaryDialogName = "BURIAL3";
-                resolution.secondaryGoldAmount = 1000 + ((bRoll % 5) * 500);
-            }
-            applyBurialOutcome(state, gameData, resolution);
-            resolution.description = "Trespassed on sacred burial grounds; Indians angered!";
+            state.removeUnit(unitIndex);
+            resolution.description = "Trespassed on sacred burial grounds; your expedition was destroyed!";
             break;
         }
         default:
@@ -365,16 +352,11 @@ RumorResolution ExplorationSystem::resolveRumor(
 
 bool ExplorationSystem::hasWilliamBrewster(
     const GameState& state,
-    const Colonize::GameData& gameData,
+    const Colonize::GameData& /*gameData*/,
     Colonize::Nation nation
 ) {
-    const auto& fathers = gameData.getFoundingFathers();
-    for (size_t i = 0; i < fathers.size(); ++i) {
-        if (fathers[i].name == "William Brewster") {
-            return state.getFoundingFatherOwner(static_cast<int>(i)) == static_cast<int8_t>(nation);
-        }
-    }
-    return false;
+    return state.hasFoundingFather(static_cast<uint8_t>(nation),
+                                   Colonize::FoundingFatherId::WilliamBrewster);
 }
 
 uint8_t ExplorationSystem::rollRecruitProfession(

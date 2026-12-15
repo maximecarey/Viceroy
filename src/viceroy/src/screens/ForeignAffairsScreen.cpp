@@ -1,6 +1,7 @@
 #include "screens/ForeignAffairsScreen.h"
 #include "game/CombatSystem.h"
 #include "managers/AssetManager.h"
+#include "models/Colony.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -154,11 +155,9 @@ void ForeignAffairsScreen::render(SDL_Renderer *renderer) {
         n < static_cast<int>(_gameData->getCountries().size())) {
       countryName = _gameData->getCountries()[n].name;
     }
-    if (leaderName.empty()) {
-      static const char *kDefaultLeaders[4] = {"Werfv", "Jacques Cartier",
-                                               "Christopher Columbus",
-                                               "Michiel De Ruyter"};
-      leaderName = kDefaultLeaders[n];
+    if (leaderName.empty() && _gameData &&
+        n < static_cast<int>(_gameData->getLeaders().size())) {
+      leaderName = _gameData->getLeaders()[static_cast<size_t>(n)].name;
     }
 
     // Leader's Country header
@@ -174,9 +173,7 @@ void ForeignAffairsScreen::render(SDL_Renderer *renderer) {
       if (col.nation == static_cast<uint8_t>(n)) {
         colCount++;
         popTotal += col.population;
-        int sol = (col.rebelDivisor > 0)
-                      ? (col.rebelDividend * 100 / col.rebelDivisor)
-                      : 0;
+        int sol = Colony::getSonsOfLibertyPercent(col, _gameState);
         solTotal += sol;
       }
     }
@@ -234,8 +231,8 @@ void ForeignAffairsScreen::render(SDL_Renderer *renderer) {
     for (int o = 0; o < Colonize::NUM_NATIONS; ++o) {
       if (o == n)
         continue;
-      uint8_t diplo = _gameState.getPlayer(n).diplomacy;
-      bool atWar = (diplo & (1 << o)) != 0;
+      bool atWar = CombatSystem::isAtWar(
+          _gameState, static_cast<uint8_t>(n), static_cast<uint8_t>(o));
       std::string oName = _gameState.getPlayer(o).country;
       if (oName.empty() && _gameData &&
           o < static_cast<int>(_gameData->getCountries().size())) {

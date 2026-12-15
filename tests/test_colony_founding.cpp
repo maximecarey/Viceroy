@@ -2994,7 +2994,9 @@ void test_building_bitmask_tiers_and_founded_sol_divisor() {
     int cIdx = UnitActionSystem::executeFoundColony(state, fIdx, "Roanoke", &gameData);
     assert(cIdx >= 0);
     auto& col = state.getColonies()[cIdx];
-    assert(col.rebelDivisor == 30u);
+    assert(col.rebelDivisor == 100u);
+    assert(col.rebelDividend == 0u);
+    assert(col.buildingInProduction == 6); // Coastal colony defaults to Docks (cost 52, minPop 1)
     assert(Colony::getSonsOfLibertyPercent(col, state) == 0);
     for (int s = 0; s < 3; ++s) {
         assert(col.schoolSlots[s].teacherIdx == 255);
@@ -3038,6 +3040,194 @@ void test_building_bitmask_tiers_and_founded_sol_divisor() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+void test_section5_sol_default_building_and_number_mode() {
+    std::cout << "Testing Section 5: DOS SoL EMA, Colonist Add/Remove, Default Building, Persistent Number Mode & Building Hammer Badges..." << std::endl;
+
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+    state->getUnits().clear();
+
+    // Paint land & coastal water: x <= 14 is Plains land, x >= 15 is Ocean
+    for (int y = 8; y <= 18; ++y) {
+        for (int x = 8; x <= 18; ++x) {
+            Colonize::MapTile t0{};
+            t0.full = (x >= 15) ? (Colonize::TerrainFeature::Sea | 1) : 2;
+            state->setTile(0, x, y, t0);
+            Colonize::MapTile t2{};
+            t2.full = 0;
+            state->setTile(2, x, y, t2);
+        }
+    }
+
+    // Bug #17: Coastal colony defaults to Docks (6), inland colony defaults to Warehouse (15)
+    Colonize::UnitData founderCoast{};
+    founderCoast.x = 14; founderCoast.y = 12;
+    founderCoast.owner = 0;
+    founderCoast.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    founderCoast.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    int fcIdx = state->addUnit(founderCoast);
+    int coastColIdx = UnitActionSystem::executeFoundColony(*state, fcIdx, "Jamestown", &gameData);
+    assert(coastColIdx >= 0);
+
+    Colonize::UnitData founderInland{};
+    founderInland.x = 10; founderInland.y = 12;
+    founderInland.owner = 0;
+    founderInland.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    founderInland.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    int fiIdx = state->addUnit(founderInland);
+    int inlandColIdx = UnitActionSystem::executeFoundColony(*state, fiIdx, "Hartford", &gameData);
+    assert(inlandColIdx >= 0);
+
+    auto& coastCol = state->getColonies()[coastColIdx];
+    auto& inlandCol = state->getColonies()[inlandColIdx];
+    assert(coastCol.buildingInProduction == 6);  // Docks (requiresCoastal, minColonyPop = 1)
+    assert(inlandCol.buildingInProduction == 15); // Warehouse (inland, minColonyPop = 1)
+    assert(gameData.getBuildings()[coastCol.buildingInProduction].minColonyPop <= coastCol.population);
+    assert(gameData.getBuildings()[inlandCol.buildingInProduction].minColonyPop <= inlandCol.population);
+
+    // Bug #15: DOS EMA rebel sentiment pace
+    assert(coastCol.rebelDivisor == 100u && coastCol.rebelDividend == 0u);
+    for (int t = 0; t < 10; ++t) {
+        Colony::applyTurnProduction(coastCol, *state, &gameData);
+    }
+    const int solAfter10 = Colony::getSonsOfLibertyPercent(coastCol, *state);
+    assert(solAfter10 >= 5 && solAfter10 <= 12); // ~8% in DOS (1 Town Hall bell / 1 pop)
+    for (int t = 0; t < 150; ++t) {
+        Colony::applyTurnProduction(coastCol, *state, &gameData);
+    }
+    // With 1 bell per turn (equal to population=1), asymptote is 50%, never 100%
+    const int solAsymptote = Colony::getSonsOfLibertyPercent(coastCol, *state);
+    assert(solAsymptote >= 45 && solAsymptote <= 52);
+
+    // Decay check when population > bells (e.g. 2 pop with 1 bell and 40% pre-SoL)
+    coastCol.population = 2;
+    coastCol.rebelDivisor = 200;
+    coastCol.rebelDividend = 80; // 40%
+    Colony::applyTurnProduction(coastCol, *state, &gameData);
+    // preSol=40 -> 40/-20 = -2, effectiveBells = 1 + (-2) = -1; num = 80 - 1 - (80>>6=1) = 78
+    assert(coastCol.rebelDividend == 78u);
+    assert(coastCol.rebelDivisor == 201u); // 200 - (200>>6=3) + 4 = 201
+
+    // Bug #16: Adding/removing colonist recalculates rebelDivisor & SoL% immediately
+    coastCol.population = 1;
+    coastCol.rebelDivisor = 100;
+    coastCol.rebelDividend = 50; // 50% SoL
+    assert(Colony::getSonsOfLibertyPercent(coastCol, *state) == 50);
+
+    Colonize::UnitData newcomer{};
+    newcomer.x = coastCol.x; newcomer.y = coastCol.y;
+    newcomer.owner = 0;
+    newcomer.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    newcomer.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    int nIdx = state->addUnit(newcomer);
+    int citizenIdx = Colony::addUnitToColony(coastCol, *state, nIdx);
+    assert(citizenIdx == 1);
+    assert(coastCol.population == 2);
+    assert(coastCol.rebelDivisor == 200u);
+    assert(coastCol.rebelDividend == 50u);
+    assert(Colony::getSonsOfLibertyPercent(coastCol, *state) == 25);
+
+    assert(Colony::removeColonistToMap(coastCol, *state, citizenIdx));
+    assert(coastCol.population == 1);
+    assert(coastCol.rebelDivisor == 100u);
+    assert(Colony::getSonsOfLibertyPercent(coastCol, *state) == 50);
+
+    // Bug #18 & #19: Persistent Colony Number Mode across colonies & Building Tab hammer row badges
+    std::string assetsDir = std::filesystem::exists("assets") ? "assets" : "../assets";
+    auto gdPtr = std::make_shared<Colonize::GameData>(gameData);
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA8888);
+    assert(surface != nullptr);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+    assert(renderer != nullptr);
+
+    auto fontMgr = std::make_shared<FontManager>();
+    fontMgr->setAssetsPath(assetsDir);
+    fontMgr->loadDefaultPalette();
+    fontMgr->loadStandardFonts();
+
+    AssetManager assetMgr;
+    assetMgr.initialize(renderer, assetsDir);
+    assetMgr.setDefaultPalette(fontMgr->getPalette());
+
+    LabelManager labelMgr;
+    labelMgr.loadFromTextFile(gameData.getLabels());
+
+    auto textCache = std::make_shared<TextCache>();
+
+    {
+        ColonyScreen screenA(state.get(), coastColIdx);
+        screenA.setAssetManager(&assetMgr);
+        screenA.setFontManager(fontMgr);
+        screenA.setTextCache(textCache);
+        screenA.setLabelManager(&labelMgr);
+        screenA.setPalette(fontMgr->getPalette());
+        screenA.setGameData(gdPtr);
+        assert(!screenA.isAlwaysShowingNumbers());
+
+        SDL_Event nKey{};
+        nKey.type = SDL_KEYDOWN;
+        nKey.key.keysym.sym = SDLK_n;
+        screenA.handleEvent(nKey);
+        assert(screenA.isAlwaysShowingNumbers());
+        assert(state->isColonyNumberModeEnabled());
+    }
+
+    {
+        // Second colony opens with Number Mode already active
+        auto& colB = state->getColonies()[inlandColIdx];
+        colB.buildingInProduction = 1; // Fort (120 hammers -> 40/row -> 75 hammers = 40 in row 0, 35 in row 1)
+        colB.hammers = 75;
+
+        ColonyScreen screenB(state.get(), inlandColIdx);
+        screenB.setAssetManager(&assetMgr);
+        screenB.setFontManager(fontMgr);
+        screenB.setTextCache(textCache);
+        screenB.setLabelManager(&labelMgr);
+        screenB.setPalette(fontMgr->getPalette());
+        screenB.setGameData(gdPtr);
+        assert(screenB.isAlwaysShowingNumbers());
+
+        screenB.setActiveViewMode(2); // Building tab
+        screenB.render(renderer);
+
+        // Verify white digit pixels exist in row 0 badge area (214..224, 150..157)
+        // and row 1 badge area (214..224, 156..163) at 2x scale
+        auto countWhitePixels = [&](int vx0, int vy0, int vx1, int vy1) {
+            int whites = 0;
+            SDL_LockSurface(surface);
+            for (int py = vy0 * 2; py < vy1 * 2; ++py) {
+                const uint32_t* rowPtr = reinterpret_cast<const uint32_t*>(
+                    static_cast<const uint8_t*>(surface->pixels) + py * surface->pitch);
+                for (int px = vx0 * 2; px < vx1 * 2; ++px) {
+                    uint8_t r = 0, g = 0, b = 0, a = 0;
+                    SDL_GetRGBA(rowPtr[px], surface->format, &r, &g, &b, &a);
+                    if (r > 200 && g > 200 && b > 200) {
+                        ++whites;
+                    }
+                }
+            }
+            SDL_UnlockSurface(surface);
+            return whites;
+        };
+
+        assert(countWhitePixels(215, 151, 224, 157) > 0); // Row 0 "40" digit pixels
+        assert(countWhitePixels(215, 157, 224, 163) > 0); // Row 1 "35" digit pixels
+
+        // Toggling 'N' off updates GameState too
+        SDL_Event nKey{};
+        nKey.type = SDL_KEYDOWN;
+        nKey.key.keysym.sym = SDLK_n;
+        screenB.handleEvent(nKey);
+        assert(!screenB.isAlwaysShowingNumbers());
+        assert(!state->isColonyNumberModeEnabled());
+    }
+
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(surface);
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -3065,6 +3255,7 @@ int main() {
     test_colony_keyboard_shortcuts_and_howmuch();
     test_outside_unit_profession_dialog();
     test_building_bitmask_tiers_and_founded_sol_divisor();
+    test_section5_sol_default_building_and_number_mode();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

@@ -1,9 +1,12 @@
 #include "colonize/Gsound.h"
-#include <fstream>
-#include <stdexcept>
-#include <cstring>
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <tuple>
 
 namespace Colonize {
 
@@ -143,230 +146,500 @@ const MusicTrackInfo* Gsound::getTrackInfo(MusicId id) const {
     return nullptr;
 }
 
-std::vector<uint8_t> Gsound::decodeVoiceTrack(uint16_t seqOffset, uint8_t channel, bool isFirstVoice) const {
-    struct TimedMidiEvent {
-        uint32_t tick;
-        uint8_t priority; // 0=Meta, 1=Control/Program/PitchBend, 2=NoteOff, 3=NoteOn
-        std::vector<uint8_t> bytes;
+Gsound::DecodedTrackData Gsound::decodeTrack(const MusicTrackInfo& info) const {
+    DecodedTrackData result;
+    if (_data.size() <= DS_BASE_OFFSET) {
+        return result;
+    }
+
+    std::vector<VoiceInfo> voiceList;
+    if (!info.voices.empty()) {
+        voiceList = info.voices;
+    } else {
+        voiceList.reserve(info.voiceOffsets.size());
+        for (size_t i = 0; i < info.voiceOffsets.size(); ++i) {
+            uint8_t channel = static_cast<uint8_t>(i < 9 ? i : i + 1);
+            voiceList.push_back({info.voiceOffsets[i], channel});
+        }
+    }
+
+    if (voiceList.empty()) {
+        return result;
+    }
+
+    result.voiceCount = voiceList.size();
+    result.voiceMidiEvents.resize(voiceList.size());
+    result.voiceEndTicks.assign(voiceList.size(), 0);
+
+    // Copy the DS bytecode segment into mutable driver memory so self-modifying
+    // opcodes (0xEA, 0xEB, 0xEC, 0xE7) and native callbacks (0xC4) match DOS execution.
+    std::vector<uint8_t> mem(_data.begin() + DS_BASE_OFFSET, _data.end());
+    std::array<uint8_t, 256> vars{};
+
+    uint32_t rng = 0x12345678u;
+    auto nextRand = [&]() -> uint16_t {
+        rng = (rng * 1103515245u + 12345u) & 0x7FFFFFFFu;
+        return static_cast<uint16_t>((rng >> 16) & 0x7FFFu);
     };
 
-    std::vector<TimedMidiEvent> events;
-    std::vector<size_t> callStack;
+    using FbState = std::tuple<uint16_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t, int8_t, std::array<uint8_t, 256>>;
+    struct VoiceState {
+        uint16_t ip = 0;
+        uint16_t loopStart0 = 0;
+        uint16_t loopStart1 = 0;
+        uint16_t cnt0 = 0;
+        uint16_t cnt1 = 0;
+        uint16_t retAddr = 0;
+        uint8_t channel = 0;
+        uint8_t velocity = 64;
+        uint16_t dur = 1; // Initial tick decrements 1 -> 0 to run immediately at tick 0
+        int8_t transpose = 0;
+        bool active = true;
+        bool inInfiniteLoop = false;
+        std::set<FbState> fbStates;
+    };
 
-    // On first voice (track 0), write standard MIDI Set Tempo meta event.
-    // Hardware PIT timer: 1193182 / 1960 / 10 = 60.8766 Hz (~16426.66 microseconds per tick).
-    // (Timer 0 divisor 1960 -> 608.766 Hz; INT 08h tests bit 0 [/2] and counter [/5] -> 60.8766 Hz).
-    // For TICKS_PER_QUARTER (72): 72 * 16426.66 us = 1182720 us (~50.73 nominal BPM).
-    if (isFirstVoice) {
-        static constexpr uint32_t NOMINAL_USPQN = 1182720;
-        events.push_back({0, 0, {
-            0xff, 0x51, 0x03,
-            static_cast<uint8_t>((NOMINAL_USPQN >> 16) & 0xff),
-            static_cast<uint8_t>((NOMINAL_USPQN >> 8) & 0xff),
-            static_cast<uint8_t>(NOMINAL_USPQN & 0xff)
-        }});
+    std::vector<VoiceState> voices(voiceList.size());
+    for (size_t i = 0; i < voiceList.size(); ++i) {
+        voices[i].ip = voiceList[i].offset;
+        voices[i].loopStart0 = voiceList[i].offset;
+        voices[i].loopStart1 = voiceList[i].offset;
+        voices[i].channel = voiceList[i].channel;
+
+        // Hardware PIT timer: 1193182 / 1960 / 10 = 60.8766 Hz (~16426.66 us/tick).
+        // For TICKS_PER_QUARTER (72): 72 * 16426.66 us = 1182720 us (~50.73 nominal BPM).
+        if (i == 0) {
+            static constexpr uint32_t NOMINAL_USPQN = 1182720;
+            result.voiceMidiEvents[0].push_back({0, 0, {
+                0xff, 0x51, 0x03,
+                static_cast<uint8_t>((NOMINAL_USPQN >> 16) & 0xff),
+                static_cast<uint8_t>((NOMINAL_USPQN >> 8) & 0xff),
+                static_cast<uint8_t>(NOMINAL_USPQN & 0xff)
+            }});
+        }
     }
 
-    size_t curPos = DS_BASE_OFFSET + seqOffset;
-    uint32_t currentTick = 0;
-    uint8_t currentVelocity = 64;
-    int8_t transpose = 0;
-
-    // Loop state initialized to voice start
-    size_t loopStartIp[2] = {curPos, curPos}; // [0]=outer (0xff), [1]=inner (0xfe)
-    uint16_t loopCounter[2] = {0, 0};
+    auto readU16 = [&](size_t offset) -> uint16_t {
+        return static_cast<uint16_t>(mem[offset] | (mem[offset + 1] << 8));
+    };
 
     static constexpr uint32_t MAX_TICKS = 30000;
-    static constexpr uint32_t MAX_STEPS = 50000;
-    uint32_t steps = 0;
+    static constexpr uint32_t MAX_OPS_PER_TICK = 500;
 
-    while (curPos < _data.size() && currentTick < MAX_TICKS && steps < MAX_STEPS) {
-        ++steps;
-        uint8_t b = _data[curPos];
+    for (uint32_t tick = 0; tick < MAX_TICKS; ++tick) {
+        bool anyActive = false;
+        std::vector<size_t> prevEventCounts(voices.size(), 0);
+        for (size_t vi = 0; vi < voices.size(); ++vi) {
+            prevEventCounts[vi] = result.voiceMidiEvents[vi].size();
+        }
+        const size_t prevNotesCount = result.notes.size();
 
-        if (b < 0x80) { // Note or Rest
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t pitch = b;
-            uint8_t duration = _data[curPos + 1];
-            if (pitch == 0 && duration == 0) {
-                break; // Stop / end of voice stream
+        for (size_t vi = 0; vi < voices.size(); ++vi) {
+            auto& v = voices[vi];
+            if (!v.active) {
+                continue;
             }
-            curPos += 2;
-
-            if (pitch > 0) {
-                uint8_t effPitch = static_cast<uint8_t>(std::clamp<int>(pitch + transpose, 0, 127));
-                // Note On (priority 3)
-                events.push_back({currentTick, 3, {static_cast<uint8_t>(0x90 | (channel & 0x0f)), effPitch, currentVelocity}});
-                // Note Off (priority 2)
-                events.push_back({currentTick + duration, 2, {static_cast<uint8_t>(0x80 | (channel & 0x0f)), effPitch, 0}});
+            anyActive = true;
+            --v.dur;
+            if (v.dur > 0) {
+                continue;
             }
-            currentTick += duration;
-        } else if (b == 0xed || b == 0xec) { // Polyphonic Chord
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t numPitches = _data[curPos + 1];
-            if (curPos + 2 + numPitches >= _data.size()) break;
-            uint8_t duration = _data[curPos + 2 + numPitches];
 
-            for (uint8_t i = 0; i < numPitches; ++i) {
-                uint8_t p = _data[curPos + 2 + i];
-                if (p > 0) {
-                    uint8_t effPitch = static_cast<uint8_t>(std::clamp<int>(p + transpose, 0, 127));
-                    events.push_back({currentTick, 3, {static_cast<uint8_t>(0x90 | (channel & 0x0f)), effPitch, currentVelocity}});
-                    events.push_back({currentTick + duration, 2, {static_cast<uint8_t>(0x80 | (channel & 0x0f)), effPitch, 0}});
+            auto& events = result.voiceMidiEvents[vi];
+            const uint8_t chLow = static_cast<uint8_t>(v.channel & 0x0f);
+            bool hitFbRepeatThisTick = false;
+
+            for (uint32_t ops = 0; ops < MAX_OPS_PER_TICK; ++ops) {
+                const size_t ip = v.ip;
+                if (ip >= mem.size()) {
+                    v.active = false;
+                    result.voiceEndTicks[vi] = tick;
+                    break;
+                }
+
+                const uint8_t b = mem[ip];
+
+                if (b <= 0xBA) { // Note or Rest
+                    if (ip + 1 >= mem.size()) {
+                        v.active = false;
+                        result.voiceEndTicks[vi] = tick;
+                        break;
+                    }
+                    const uint8_t pitch = b;
+                    const uint8_t duration = mem[ip + 1];
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                    if (pitch == 0 && duration == 0) {
+                        v.active = false;
+                        result.voiceEndTicks[vi] = tick;
+                        break;
+                    }
+                    if (pitch > 0 && duration > 0) {
+                        const uint8_t effPitch = static_cast<uint8_t>(
+                            std::clamp<int>(static_cast<int>(pitch) + v.transpose, 0, 127));
+                        events.push_back({tick, 3, {static_cast<uint8_t>(0x90 | chLow), effPitch, v.velocity}});
+                        events.push_back({tick + duration, 2, {static_cast<uint8_t>(0x80 | chLow), effPitch, 0}});
+                        result.notes.push_back({static_cast<uint8_t>(vi), tick, duration, effPitch, v.velocity});
+                    }
+                    v.dur = duration;
+                    if (duration > 0) {
+                        break;
+                    }
+                    continue;
+                }
+
+                if (b == 0xED) { // Polyphonic Chord: ed <n> <p0..pn-1> <dur>
+                    if (ip + 1 >= mem.size()) {
+                        v.active = false;
+                        result.voiceEndTicks[vi] = tick;
+                        break;
+                    }
+                    const uint8_t n = mem[ip + 1];
+                    if (ip + 2 + n >= mem.size()) {
+                        v.active = false;
+                        result.voiceEndTicks[vi] = tick;
+                        break;
+                    }
+                    const uint8_t duration = mem[ip + 2 + n];
+                    for (uint8_t k = 0; k < n; ++k) {
+                        const uint8_t p = mem[ip + 2 + k];
+                        if (p > 0 && duration > 0) {
+                            const uint8_t effPitch = static_cast<uint8_t>(
+                                std::clamp<int>(static_cast<int>(p) + v.transpose, 0, 127));
+                            events.push_back({tick, 3, {static_cast<uint8_t>(0x90 | chLow), effPitch, v.velocity}});
+                            events.push_back({tick + duration, 2, {static_cast<uint8_t>(0x80 | chLow), effPitch, 0}});
+                            result.notes.push_back({static_cast<uint8_t>(vi), tick, duration, effPitch, v.velocity});
+                        }
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 3 + n);
+                    v.dur = duration;
+                    if (duration > 0) {
+                        break;
+                    }
+                    continue;
+                }
+
+                if (b == 0xEC) { // Random Table Patch: ec <n> <b0..bn-1> <off>
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t n = mem[ip + 1];
+                    if (ip + 2 + n >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    if (n > 0) {
+                        const uint8_t r = static_cast<uint8_t>(nextRand() % n);
+                        const uint8_t val = mem[ip + 2 + r];
+                        const uint8_t off = mem[ip + 2 + n];
+                        const size_t dst = (ip + 2) + off + n + 1;
+                        if (dst < mem.size()) {
+                            mem[dst] = val;
+                        }
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 3 + n);
+                } else if (b == 0xEB) { // Random Range Patch: eb <lo> <hi> <off>
+                    if (ip + 3 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t lo = mem[ip + 1];
+                    const uint8_t hi = mem[ip + 2];
+                    const uint8_t off = mem[ip + 3];
+                    const uint16_t span = (hi >= lo)
+                        ? static_cast<uint16_t>(static_cast<uint16_t>(hi) - static_cast<uint16_t>(lo) + 1u)
+                        : 1u;
+                    const uint8_t val = static_cast<uint8_t>(lo + (nextRand() % span));
+                    const size_t dst = (ip + 3) + off + 1;
+                    if (dst < mem.size()) {
+                        mem[dst] = val;
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 4);
+                } else if (b == 0xEA) { // Indexed Table Patch: ea <varIdx> <n> <b0..bn-1> <off>
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t vIdx = mem[ip + 1];
+                    const uint8_t n = mem[ip + 2];
+                    if (ip + 3 + n >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t idx = vars[vIdx];
+                    const uint8_t val = (ip + 3 + idx < mem.size()) ? mem[ip + 3 + idx] : 0;
+                    const uint8_t off = mem[ip + 3 + n];
+                    const size_t dst = (ip + 3) + off + n + 1;
+                    if (dst < mem.size()) {
+                        mem[dst] = val;
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 4 + n);
+                } else if (b >= 0xC5 && b <= 0xD4) { // Conditional Jump/Call
+                    if (ip + 4 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t a = mem[ip + 1];
+                    const uint8_t arg2 = mem[ip + 2];
+                    const uint16_t tgt = readU16(ip + 3);
+                    const bool isCall = (b <= 0xCC);
+                    const bool isVar2 = ((b >= 0xCD && b <= 0xD0) || (b >= 0xC5 && b <= 0xC8));
+                    const uint8_t lhs = vars[a];
+                    const uint8_t rhs = isVar2 ? vars[arg2] : arg2;
+                    const int opKind = (0xD4 - b) % 4;
+                    const bool cond = (opKind == 0) ? (lhs == rhs)
+                                    : (opKind == 1) ? (lhs != rhs)
+                                    : (opKind == 2) ? (lhs < rhs)
+                                                    : (lhs > rhs);
+                    v.inInfiniteLoop = false;
+                    if (cond) {
+                        if (isCall) {
+                            v.retAddr = static_cast<uint16_t>(ip + 5);
+                        }
+                        v.ip = tgt;
+                    } else {
+                        v.ip = static_cast<uint16_t>(ip + 5);
+                    }
+                } else if (b == 0xE9) {
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    vars[mem[ip + 1]] = mem[ip + 2];
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xE8) {
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    vars[mem[ip + 1]] = vars[mem[ip + 2]];
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xE7) {
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const size_t dst = (ip + 2) + mem[ip + 2] + 1;
+                    if (dst < mem.size()) {
+                        mem[dst] = vars[mem[ip + 1]];
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xE6) {
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    ++vars[mem[ip + 1]];
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xE5) {
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    --vars[mem[ip + 1]];
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b >= 0xD5 && b <= 0xE4) {
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t a = mem[ip + 1];
+                    const uint8_t arg2 = mem[ip + 2];
+                    const bool isVar2 = (((0xE4 - b) % 2) == 1);
+                    const uint8_t rhs = isVar2 ? vars[arg2] : arg2;
+                    const int kind = (0xE4 - b) / 2;
+                    switch (kind) {
+                        case 0: vars[a] = static_cast<uint8_t>(vars[a] + rhs); break;
+                        case 1: vars[a] = static_cast<uint8_t>(vars[a] - rhs); break;
+                        case 2: vars[a] = static_cast<uint8_t>(vars[a] * rhs); break;
+                        case 3: vars[a] = rhs ? static_cast<uint8_t>(vars[a] / rhs) : 0; break;
+                        case 4: vars[a] = rhs ? static_cast<uint8_t>(vars[a] % rhs) : 0; break;
+                        case 5: vars[a] = static_cast<uint8_t>(vars[a] & rhs); break;
+                        case 6: vars[a] = static_cast<uint8_t>(vars[a] | rhs); break;
+                        case 7: vars[a] = static_cast<uint8_t>(vars[a] ^ rhs); break;
+                        default: break;
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xC4) { // Native callback stub
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint16_t tgt = readU16(ip + 1);
+                    if (tgt == 0x2E02) { // Cornwall duration toggle
+                        if (0x485F < mem.size()) {
+                            mem[0x485F] = (mem[0x485F] == 0x10) ? 0x18 : 0x10;
+                        }
+                    } else if (tgt == 0x2C66) { // JoeClark pitch swap
+                        uint8_t bl = 0x32;
+                        uint8_t bh = 0x35;
+                        if ((nextRand() & 4u) != 0) {
+                            std::swap(bl, bh);
+                        }
+                        if (0x2D76 < mem.size()) {
+                            mem[0x2D47] = bl;
+                            mem[0x2D72] = bh;
+                            mem[0x2D4B] = bh;
+                            mem[0x2D76] = bl;
+                        }
+                    }
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xFF) { // Outer Loop (CS:02af)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t count = mem[ip + 1];
+                    if (v.cnt0 == 0) {
+                        if (count == 0) {
+                            v.ip = static_cast<uint16_t>(ip + 2);
+                            v.loopStart0 = v.ip;
+                        } else {
+                            v.cnt0 = count;
+                            v.ip = v.loopStart0;
+                        }
+                    } else {
+                        --v.cnt0;
+                        if (v.cnt0 == 0) {
+                            v.ip = static_cast<uint16_t>(ip + 2);
+                            v.loopStart0 = v.ip;
+                        } else {
+                            v.ip = v.loopStart0;
+                        }
+                    }
+                } else if (b == 0xFE) { // Inner Loop (CS:0315)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t count = mem[ip + 1];
+                    if (v.cnt1 == 0) {
+                        if (count == 0) {
+                            v.ip = static_cast<uint16_t>(ip + 2);
+                            v.loopStart1 = v.ip;
+                            v.loopStart0 = v.ip;
+                            v.cnt0 = 0;
+                        } else {
+                            v.cnt1 = count;
+                            v.ip = v.loopStart1;
+                            v.loopStart0 = v.ip;
+                        }
+                    } else {
+                        --v.cnt1;
+                        if (v.cnt1 == 0) {
+                            v.ip = static_cast<uint16_t>(ip + 2);
+                            v.loopStart1 = v.ip;
+                            v.loopStart0 = v.ip;
+                        } else {
+                            v.ip = v.loopStart1;
+                            v.loopStart0 = v.ip;
+                        }
+                    }
+                } else if (b == 0xFA) { // Call Subroutine
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.retAddr = static_cast<uint16_t>(ip + 3);
+                    v.ip = readU16(ip + 1);
+                } else if (b == 0xF9) { // Return from Subroutine
+                    if (v.retAddr != 0) {
+                        v.ip = v.retAddr;
+                        v.retAddr = 0;
+                    } else {
+                        v.ip = static_cast<uint16_t>(ip + 1);
+                    }
+                } else if (b == 0xFB) { // Jump (detect true infinite repeat loops via full VM state)
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    FbState state{static_cast<uint16_t>(ip), v.cnt0, v.cnt1, v.retAddr, v.loopStart0, v.loopStart1, v.transpose, vars};
+                    if (!v.fbStates.insert(state).second) {
+                        if (hitFbRepeatThisTick) {
+                            v.active = false;
+                            result.voiceEndTicks[vi] = tick;
+                            break;
+                        }
+                        hitFbRepeatThisTick = true;
+                        v.inInfiniteLoop = true;
+                    } else {
+                        v.inInfiniteLoop = false;
+                    }
+                    v.ip = readU16(ip + 1);
+                } else if (b == 0xFC) { // Loop Restart Jump (CS:03bc)
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    FbState state{static_cast<uint16_t>(ip), v.cnt0, v.cnt1, v.retAddr, v.loopStart0, v.loopStart1, v.transpose, vars};
+                    if (!v.fbStates.insert(state).second) {
+                        if (hitFbRepeatThisTick) {
+                            v.active = false;
+                            result.voiceEndTicks[vi] = tick;
+                            break;
+                        }
+                        hitFbRepeatThisTick = true;
+                        v.inInfiniteLoop = true;
+                    } else {
+                        v.inInfiniteLoop = false;
+                    }
+                    const uint16_t tgt = readU16(ip + 1);
+                    v.ip = tgt;
+                    v.loopStart0 = tgt;
+                    v.loopStart1 = tgt;
+                } else if (b == 0xFD) { // End of Track
+                    v.active = false;
+                    result.voiceEndTicks[vi] = tick;
+                    break;
+                } else if (b == 0xEE) { // Key Transposition
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.transpose = static_cast<int8_t>(mem[ip + 1]);
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xF4) { // Set Velocity
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.velocity = std::min<uint8_t>(127, mem[ip + 1]);
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xF8) { // Program Change
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t prog = static_cast<uint8_t>(mem[ip + 1] & 0x7f);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xc0 | chLow), prog}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xF0) { // Pan (CC 10)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t pan = static_cast<uint8_t>(mem[ip + 1] & 0x7f);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 10, pan}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xF1) { // Channel Volume (CC 7)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t vol = std::min<uint8_t>(127, mem[ip + 1]);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 7, vol}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xF2) { // Pitch Bend (0xE0)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t pb = static_cast<uint8_t>(mem[ip + 1] & 0x7f);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xe0 | chLow), 0, pb}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xC2) { // Reverb Level (CC 91)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t rev = std::min<uint8_t>(127, mem[ip + 1]);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 91, rev}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xC1) { // Chorus Level (CC 93)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t chor = std::min<uint8_t>(127, mem[ip + 1]);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 93, chor}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xBB) { // Pitch Bend Sensitivity (RPN 0,0)
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    const uint8_t range = static_cast<uint8_t>(mem[ip + 1] & 0x7f);
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 101, 0}});
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 100, 0}});
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 6, range}});
+                    events.push_back({tick, 1, {static_cast<uint8_t>(0xb0 | chLow), 38, 0}});
+                    v.ip = static_cast<uint16_t>(ip + 2);
+                } else if (b == 0xBE || b == 0xEF || b == 0xF3) {
+                    if (ip + 2 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.ip = static_cast<uint16_t>(ip + 3);
+                } else if (b == 0xF5) {
+                    if (ip + 3 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.ip = static_cast<uint16_t>(ip + 4);
+                } else {
+                    if (ip + 1 >= mem.size()) { v.active = false; result.voiceEndTicks[vi] = tick; break; }
+                    v.ip = static_cast<uint16_t>(ip + 2);
                 }
             }
-            curPos += 3 + numPitches;
-            currentTick += duration;
-        } else if (b == 0xf4) { // Set Velocity
-            if (curPos + 1 >= _data.size()) break;
-            currentVelocity = std::min<uint8_t>(127, _data[curPos + 1]);
-            curPos += 2;
-        } else if (b == 0xf8) { // Program Change
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t prog = static_cast<uint8_t>(_data[curPos + 1] & 0x7f);
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xc0 | (channel & 0x0f)), prog}});
-            curPos += 2;
-        } else if (b == 0xf0) { // Pan (Controller 10)
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t pan = static_cast<uint8_t>(_data[curPos + 1] & 0x7f);
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 10, pan}});
-            curPos += 2;
-        } else if (b == 0xf1) { // Channel Volume (Controller 7)
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t vol = std::min<uint8_t>(127, _data[curPos + 1]);
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 7, vol}});
-            curPos += 2;
-        } else if (b == 0xf2) { // Pitch Bend (Status 0xE0)
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t pb = _data[curPos + 1];
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xe0 | (channel & 0x0f)), 0, static_cast<uint8_t>(pb & 0x7f)}});
-            curPos += 2;
-        } else if (b == 0xc2) { // Reverb Level (Controller 91)
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t rev = std::min<uint8_t>(127, _data[curPos + 1]);
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 91, rev}});
-            curPos += 2;
-        } else if (b == 0xc1) { // Chorus Level (Controller 93)
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t chor = std::min<uint8_t>(127, _data[curPos + 1]);
-            events.push_back({currentTick, 1, {static_cast<uint8_t>(0xb0 | (channel & 0x0f)), 93, chor}});
-            curPos += 2;
-        } else if (b == 0xee) { // Key Transposition
-            if (curPos + 1 >= _data.size()) break;
-            transpose = static_cast<int8_t>(_data[curPos + 1]);
-            curPos += 2;
-        } else if (b == 0xfa) { // Call Subroutine
-            if (curPos + 2 >= _data.size()) break;
-            if (callStack.size() >= 16) {
-                // Prevent call stack overflow / circular subroutine loops
+            if (v.active && v.dur == 0) {
+                v.active = false;
+                result.voiceEndTicks[vi] = tick;
+            }
+        }
+
+        if (!anyActive) {
+            break;
+        }
+        bool allRemainingInInfiniteLoop = true;
+        for (size_t vi = 0; vi < voices.size(); ++vi) {
+            if (voices[vi].active && !voices[vi].inInfiniteLoop) {
+                allRemainingInInfiniteLoop = false;
                 break;
             }
-            uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
-            callStack.push_back(curPos + 3);
-            curPos = DS_BASE_OFFSET + targetOffset;
-        } else if (b == 0xf9) { // Return from Subroutine
-            if (!callStack.empty()) {
-                curPos = callStack.back();
-                callStack.pop_back();
-            } else {
-                curPos += 1;
-            }
-        } else if (b == 0xff) { // Outer Loop: ff <count>
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t count = _data[curPos + 1];
-            if (count == 0) {
-                loopStartIp[0] = curPos + 2;
-                loopCounter[0] = 0;
-                curPos += 2;
-            } else {
-                if (loopCounter[0] == 0) {
-                    loopCounter[0] = count;
-                    curPos = loopStartIp[0];
-                } else {
-                    --loopCounter[0];
-                    if (loopCounter[0] > 0) {
-                        curPos = loopStartIp[0];
-                    } else {
-                        curPos += 2;
-                        loopStartIp[0] = curPos;
-                    }
+        }
+        if (allRemainingInInfiniteLoop) {
+            for (size_t vi = 0; vi < voices.size(); ++vi) {
+                if (voices[vi].active) {
+                    result.voiceMidiEvents[vi].resize(prevEventCounts[vi]);
+                    result.voiceEndTicks[vi] = tick;
+                    voices[vi].active = false;
                 }
             }
-        } else if (b == 0xfe) { // Inner Loop: fe <count>
-            if (curPos + 1 >= _data.size()) break;
-            uint8_t count = _data[curPos + 1];
-            if (count == 0) {
-                loopStartIp[0] = curPos + 2;
-                loopStartIp[1] = curPos + 2;
-                loopCounter[0] = 0;
-                loopCounter[1] = 0;
-                curPos += 2;
-            } else {
-                if (loopCounter[1] == 0) {
-                    loopCounter[1] = count;
-                    curPos = loopStartIp[1];
-                } else {
-                    --loopCounter[1];
-                    if (loopCounter[1] > 0) {
-                        curPos = loopStartIp[1];
-                    } else {
-                        curPos += 2;
-                        loopStartIp[0] = curPos;
-                        loopStartIp[1] = curPos;
-                    }
-                }
-            }
-        } else if (b == 0xfb) { // Jump
-            if (curPos + 2 >= _data.size()) break;
-            uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
-            size_t targetPos = DS_BASE_OFFSET + targetOffset;
-            if (targetPos > curPos && targetPos < _data.size()) {
-                curPos = targetPos; // Forward jump
-            } else {
-                break; // Backward jump (repeat loop) - stop to keep MIDI finite
-            }
-        } else if (b == 0xfc) { // Loop Restart
-            curPos += 3;
-        } else if (b == 0xfd) { // End of Track
+            result.notes.resize(prevNotesCount);
             break;
-        } else if (b == 0xbb || b == 0xbc || b == 0xbd || b == 0xbf || b == 0xc0 ||
-                   b == 0xc3 || b == 0xe5 || b == 0xe6 || b == 0xf6 || b == 0xf7) {
-            curPos += 2;
-        } else if (b == 0xbe || b == 0xc4 || b == 0xef || b == 0xf3 ||
-                   (b >= 0xd5 && b <= 0xe4) || (b >= 0xe7 && b <= 0xe9)) {
-            curPos += 3;
-        } else if (b == 0xea || b == 0xeb || b == 0xf5) {
-            curPos += 4;
-        } else if (b >= 0xc5 && b <= 0xd4) {
-            curPos += 5;
-        } else {
-            curPos += 2;
         }
     }
 
-    std::stable_sort(events.begin(), events.end(), [](const TimedMidiEvent& a, const TimedMidiEvent& b) {
-        if (a.tick != b.tick) {
-            return a.tick < b.tick;
+    for (size_t vi = 0; vi < voices.size(); ++vi) {
+        if (voices[vi].active) {
+            result.voiceEndTicks[vi] = MAX_TICKS;
         }
-        return a.priority < b.priority;
-    });
-
-    std::vector<uint8_t> trackData;
-    uint32_t lastTick = 0;
-    for (const auto& ev : events) {
-        uint32_t delta = ev.tick - lastTick;
-        writeVlq(trackData, delta);
-        trackData.insert(trackData.end(), ev.bytes.begin(), ev.bytes.end());
-        lastTick = ev.tick;
+        uint32_t maxVoiceTick = result.voiceEndTicks[vi];
+        for (const auto& ev : result.voiceMidiEvents[vi]) {
+            if (ev.tick > maxVoiceTick) {
+                maxVoiceTick = ev.tick;
+            }
+        }
+        if (maxVoiceTick > result.totalTicks) {
+            result.totalTicks = maxVoiceTick;
+        }
     }
 
-    // End of Track meta-event
-    writeVlq(trackData, 0);
-    trackData.push_back(0xff);
-    trackData.push_back(0x2f);
-    trackData.push_back(0x00);
-
-    return trackData;
+    return result;
 }
 
 std::vector<uint8_t> Gsound::createStandardMidi(MusicId id) const {
@@ -375,16 +648,37 @@ std::vector<uint8_t> Gsound::createStandardMidi(MusicId id) const {
         return {};
     }
 
+    DecodedTrackData decoded = decodeTrack(*info);
+    if (decoded.voiceMidiEvents.empty()) {
+        return {};
+    }
+
     std::vector<std::vector<uint8_t>> voiceTracks;
-    if (!info->voices.empty()) {
-        for (size_t i = 0; i < info->voices.size(); ++i) {
-            voiceTracks.push_back(decodeVoiceTrack(info->voices[i].offset, info->voices[i].channel, i == 0));
+    voiceTracks.reserve(decoded.voiceMidiEvents.size());
+    for (size_t vi = 0; vi < decoded.voiceMidiEvents.size(); ++vi) {
+        auto& events = decoded.voiceMidiEvents[vi];
+        std::stable_sort(events.begin(), events.end(), [](const TimedMidiEvent& a, const TimedMidiEvent& b) {
+            if (a.tick != b.tick) {
+                return a.tick < b.tick;
+            }
+            return a.priority < b.priority;
+        });
+
+        std::vector<uint8_t> trackData;
+        uint32_t lastTick = 0;
+        for (const auto& ev : events) {
+            const uint32_t delta = ev.tick - lastTick;
+            writeVlq(trackData, delta);
+            trackData.insert(trackData.end(), ev.bytes.begin(), ev.bytes.end());
+            lastTick = ev.tick;
         }
-    } else {
-        for (size_t i = 0; i < info->voiceOffsets.size(); ++i) {
-            uint8_t channel = static_cast<uint8_t>(i < 9 ? i : i + 1);
-            voiceTracks.push_back(decodeVoiceTrack(info->voiceOffsets[i], channel, i == 0));
-        }
+
+        const uint32_t eotTick = std::max(lastTick, decoded.voiceEndTicks[vi]);
+        writeVlq(trackData, eotTick - lastTick);
+        trackData.push_back(0xff);
+        trackData.push_back(0x2f);
+        trackData.push_back(0x00);
+        voiceTracks.push_back(std::move(trackData));
     }
 
     std::vector<uint8_t> midiFile;
@@ -440,157 +734,11 @@ TrackVisualInfo Gsound::getTrackVisualInfo(MusicId id) const {
         return info;
     }
 
-    const size_t voiceCount = !track->voices.empty() ? track->voices.size() : track->voiceOffsets.size();
-    info.voiceCount = voiceCount;
+    DecodedTrackData decoded = decodeTrack(*track);
+    info.voiceCount = decoded.voiceCount;
     info.tempoBpm = 51; // Authentic nominal BPM corresponding to 60.88 Hz PIT sequencer tick rate
-    static constexpr uint32_t MAX_TICKS = 30000;
-    static constexpr uint32_t MAX_STEPS = 50000;
-
-    for (size_t v = 0; v < voiceCount; ++v) {
-        uint16_t offset = !track->voices.empty() ? track->voices[v].offset : track->voiceOffsets[v];
-        size_t curPos = DS_BASE_OFFSET + offset;
-        uint32_t currentTick = 0;
-        uint8_t currentVelocity = 64;
-        int8_t transpose = 0;
-        std::vector<size_t> callStack;
-        size_t loopStartIp[2] = {curPos, curPos};
-        uint16_t loopCounter[2] = {0, 0};
-        uint32_t steps = 0;
-
-        while (curPos < _data.size() && currentTick < MAX_TICKS && steps < MAX_STEPS) {
-            ++steps;
-            uint8_t b = _data[curPos];
-
-            if (b < 0x80) { // Note or Rest
-                if (curPos + 1 >= _data.size()) break;
-                uint8_t pitch = b;
-                uint8_t duration = _data[curPos + 1];
-                if (pitch == 0 && duration == 0) {
-                    break;
-                }
-                curPos += 2;
-
-                if (pitch > 0) {
-                    uint8_t effPitch = static_cast<uint8_t>(std::clamp<int>(pitch + transpose, 0, 127));
-                    info.notes.push_back({static_cast<uint8_t>(v), currentTick, duration, effPitch, currentVelocity});
-                }
-                currentTick += duration;
-            } else if (b == 0xed || b == 0xec) { // Polyphonic Chord
-                if (curPos + 1 >= _data.size()) break;
-                uint8_t numPitches = _data[curPos + 1];
-                if (curPos + 2 + numPitches >= _data.size()) break;
-                uint8_t duration = _data[curPos + 2 + numPitches];
-
-                for (uint8_t i = 0; i < numPitches; ++i) {
-                    uint8_t p = _data[curPos + 2 + i];
-                    if (p > 0) {
-                        uint8_t effPitch = static_cast<uint8_t>(std::clamp<int>(p + transpose, 0, 127));
-                        info.notes.push_back({static_cast<uint8_t>(v), currentTick, duration, effPitch, currentVelocity});
-                    }
-                }
-                curPos += 3 + numPitches;
-                currentTick += duration;
-            } else if (b == 0xf4) { // Set Velocity
-                if (curPos + 1 >= _data.size()) break;
-                currentVelocity = std::min<uint8_t>(127, _data[curPos + 1]);
-                curPos += 2;
-            } else if (b == 0xf1) { // Channel Volume (Controller 7)
-                curPos += 2;
-            } else if (b == 0xee) { // Key Transposition
-                if (curPos + 1 >= _data.size()) break;
-                transpose = static_cast<int8_t>(_data[curPos + 1]);
-                curPos += 2;
-            } else if (b == 0xfa) { // Call Subroutine
-                if (curPos + 2 >= _data.size() || callStack.size() >= 16) break;
-                uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
-                callStack.push_back(curPos + 3);
-                curPos = DS_BASE_OFFSET + targetOffset;
-            } else if (b == 0xf9) { // Return from Subroutine
-                if (!callStack.empty()) {
-                    curPos = callStack.back();
-                    callStack.pop_back();
-                } else {
-                    curPos += 1;
-                }
-            } else if (b == 0xff) { // Outer Loop
-                if (curPos + 1 >= _data.size()) break;
-                uint8_t count = _data[curPos + 1];
-                if (count == 0) {
-                    loopStartIp[0] = curPos + 2;
-                    loopCounter[0] = 0;
-                    curPos += 2;
-                } else {
-                    if (loopCounter[0] == 0) {
-                        loopCounter[0] = count;
-                        curPos = loopStartIp[0];
-                    } else {
-                        --loopCounter[0];
-                        if (loopCounter[0] > 0) {
-                            curPos = loopStartIp[0];
-                        } else {
-                            curPos += 2;
-                            loopStartIp[0] = curPos;
-                        }
-                    }
-                }
-            } else if (b == 0xfe) { // Inner Loop
-                if (curPos + 1 >= _data.size()) break;
-                uint8_t count = _data[curPos + 1];
-                if (count == 0) {
-                    loopStartIp[0] = curPos + 2;
-                    loopStartIp[1] = curPos + 2;
-                    loopCounter[0] = 0;
-                    loopCounter[1] = 0;
-                    curPos += 2;
-                } else {
-                    if (loopCounter[1] == 0) {
-                        loopCounter[1] = count;
-                        curPos = loopStartIp[1];
-                    } else {
-                        --loopCounter[1];
-                        if (loopCounter[1] > 0) {
-                            curPos = loopStartIp[1];
-                        } else {
-                            curPos += 2;
-                            loopStartIp[0] = curPos;
-                            loopStartIp[1] = curPos;
-                        }
-                    }
-                }
-            } else if (b == 0xfb) { // Jump
-                if (curPos + 2 >= _data.size()) break;
-                uint16_t targetOffset = _data[curPos + 1] | (_data[curPos + 2] << 8);
-                size_t targetPos = DS_BASE_OFFSET + targetOffset;
-                if (targetPos > curPos && targetPos < _data.size()) {
-                    curPos = targetPos;
-                } else {
-                    break;
-                }
-            } else if (b == 0xfc) {
-                curPos += 3;
-            } else if (b == 0xfd) {
-                break;
-            } else if (b == 0xbb || b == 0xbc || b == 0xbd || b == 0xbf || b == 0xc0 ||
-                       b == 0xc3 || b == 0xe5 || b == 0xe6 || b == 0xf6 || b == 0xf7 ||
-                       b == 0xf8 || b == 0xf0 || b == 0xf2 || b == 0xc2 || b == 0xc1) {
-                curPos += 2;
-            } else if (b == 0xbe || b == 0xc4 || b == 0xef || b == 0xf3 ||
-                       (b >= 0xd5 && b <= 0xe4) || (b >= 0xe7 && b <= 0xe9)) {
-                curPos += 3;
-            } else if (b == 0xea || b == 0xeb || b == 0xf5) {
-                curPos += 4;
-            } else if (b >= 0xc5 && b <= 0xd4) {
-                curPos += 5;
-            } else {
-                curPos += 2;
-            }
-        }
-
-        if (currentTick > info.totalTicks) {
-            info.totalTicks = currentTick;
-        }
-    }
-
+    info.totalTicks = decoded.totalTicks;
+    info.notes = std::move(decoded.notes);
     return info;
 }
 

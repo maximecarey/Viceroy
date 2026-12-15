@@ -19,9 +19,14 @@
 #include "game/GameState.h"
 #include "game/OptionRegistry.h"
 #include "game/SaveGameLoader.h"
+#include "managers/SoundManager.h"
 #include "rendering/AnimationCompositor.h"
 #include "rendering/DialogRenderer.h"
 #include "rendering/LabelManager.h"
+#include "screens/HallOfFameScreen.h"
+#include "screens/LoadGameScreen.h"
+#include "screens/MainMenuScreen.h"
+#include "screens/NewGameScreen.h"
 #include "widgets/Dialog.h"
 #include "widgets/GameMenu.h"
 #include "widgets/MapCameraController.h"
@@ -682,9 +687,19 @@ void test_builtin_extensions_viceroy_options() {
   assert(gameItems[9].label == "Exit to DOS");
   assert(gameItems[9].action == Viceroy::ActionId::OpenExitToDosDialog);
 
-  // Verify @VICEROYOPTIONS grouped hub and 5 category sub-dialogs
+  // Verify @BEGINMENU overlay inserts Viceroy Options directly above View Hall of Fame
   Viceroy::DialogManager dm;
   dm.loadFromTextFile(gd.getGameText());
+  auto beginMenuDlg = dm.createDialog("BEGINMENU");
+  assert(beginMenuDlg != nullptr);
+  assert(beginMenuDlg->getOptions().size() == 6);
+  assert(beginMenuDlg->getOptions()[4].id == "viceroy_options");
+  assert(beginMenuDlg->getOptions()[4].dialog == "VICEROYOPTIONS");
+  assert(beginMenuDlg->findOptionIndexById("viceroy_options") == 4);
+  assert(beginMenuDlg->getOptions()[5].text.find("Hall of Fame") !=
+         std::string::npos);
+
+  // Verify @VICEROYOPTIONS grouped hub and 5 category sub-dialogs
   auto hubDlg = dm.createDialog("VICEROYOPTIONS");
   assert(hubDlg != nullptr);
   assert(hubDlg->getOptions().size() == 5);
@@ -727,12 +742,14 @@ void test_builtin_extensions_viceroy_options() {
   assert(audioDlg->findOptionIndexById("master_volume") == 0);
   assert(audioDlg->findOptionIndexById("music_volume") == 1);
   assert(audioDlg->findOptionIndexById("sfx_volume") == 2);
-  assert(audioDlg->findOptionIndexById("use_custom_soundfont") == 3);
-  assert(audioDlg->findOptionIndexById("soundfont") == 4);
+  assert(audioDlg->findOptionIndexById("music_echo") == 3);
+  assert(audioDlg->findOptionIndexById("use_custom_soundfont") == 4);
+  assert(audioDlg->findOptionIndexById("soundfont") == 5);
   assert(audioDlg->getOptions()[3].isCheckboxControl(audioDlg->isCheckbox()));
-  assert(audioDlg->getOptions()[4].controlType ==
+  assert(audioDlg->getOptions()[4].isCheckboxControl(audioDlg->isCheckbox()));
+  assert(audioDlg->getOptions()[5].controlType ==
          Colonize::OptionControlType::Input);
-  assert(!audioDlg->getOptions()[4].isCheckboxControl(audioDlg->isCheckbox()));
+  assert(!audioDlg->getOptions()[5].isCheckboxControl(audioDlg->isCheckbox()));
 
   auto gameplayDlg = dm.createDialog("VICEROY_GAMEPLAY");
   assert(gameplayDlg != nullptr && gameplayDlg->isCheckbox() &&
@@ -1798,6 +1815,7 @@ void test_option_registry_display_choices_and_callbacks() {
   registry.loadDialogStates(*audioDlg, ctx);
   assert(audioDlg->getOptionChoiceValueById("master_volume") == "100%");
   assert(audioDlg->getOptionChoiceValueById("music_volume") == "75%");
+  assert(audioDlg->isOptionCheckedById("music_echo") == true);
   assert(audioDlg->isOptionCheckedById("use_custom_soundfont") == false);
   assert(audioDlg->findOptionById("soundfont")->enabled == false);
   // Disabled text input refuses typed characters
@@ -1806,10 +1824,12 @@ void test_option_registry_display_choices_and_callbacks() {
   audioDlg->appendInputChar('X');
   assert(audioDlg->getOptionInputTextById("soundfont").empty());
 
+  assert(audioDlg->setOptionCheckedById("music_echo", false));
   assert(audioDlg->setOptionCheckedById("use_custom_soundfont", true));
   assert(audioDlg->setOptionChoiceValueById("music_volume", "25%"));
   registry.saveDialogStates(*audioDlg, ctx, &globalChanged);
   registry.refreshDialogEnabledStates(*audioDlg, ctx);
+  assert(cfg.isMusicEchoEnabled() == false);
   assert(cfg.isUseCustomSoundFontEnabled() == true);
   assert(audioDlg->findOptionById("soundfont")->enabled == true);
   audioDlg->setSelectedIndex(audioDlg->findOptionIndexById("soundfont"));
@@ -1825,7 +1845,7 @@ void test_option_registry_display_choices_and_callbacks() {
   registry.saveDialogStates(*audioDlg, ctx, &globalChanged);
   assert(cfg.getMusicVolumePercent() == 25);
   assert(cfg.getSoundFontPath() == sfStr);
-  assert(audioChangedCount == 3);
+  assert(audioChangedCount == 4);
 
   // 3b. Paths & Assets dialog: no-op open/close preserves empty assets_path;
   // editing persists it
@@ -1881,6 +1901,7 @@ void test_option_registry_display_choices_and_callbacks() {
   assert(reloaded.getPixelAspectMode() == Viceroy::PixelAspectMode::Crt4x3);
   assert(reloaded.getEdgeScrollMode() == Viceroy::EdgeScrollMode::Off);
   assert(reloaded.getMusicVolumePercent() == 25);
+  assert(reloaded.isMusicEchoEnabled() == false);
   assert(reloaded.isUseCustomSoundFontEnabled() == true);
   assert(reloaded.getAssetsPath() == "/custom/col/assets");
 }
@@ -2262,6 +2283,247 @@ void test_ultrawide_display_metrics_and_overworld_layout() {
   SDL_FreeSurface(surface);
 }
 
+void test_main_menu_viceroy_options_and_campaign_disable() {
+  if (!std::filesystem::exists("assets/GAME.TXT") ||
+      !std::filesystem::exists("extensions/GAME.TXT.EXT")) {
+    return;
+  }
+
+  TempDir dir("main_menu_opts");
+  const std::string cfgPath = (dir.path / "viceroy.cfg").string();
+
+  Colonize::GameData gd;
+  Colonize::ExtensionLoadOptions extOpts;
+  extOpts.builtinOverlayDirs = {"extensions"};
+  assert(gd.load("assets/", extOpts));
+
+  Viceroy::DialogManager dm;
+  dm.loadFromTextFile(gd.getGameText());
+
+  Viceroy::ClientConfig cfg;
+  cfg.setFilePath(cfgPath);
+  cfg.setMasterVolumePercent(0); // Silent during automated test execution
+  assert(cfg.save());
+
+  Viceroy::OptionRegistry registry;
+  registry.registerBuiltinViceroyOptions();
+
+  // 1. CampaignSave options are disabled automatically when gameState == nullptr
+  {
+    auto gpDlg = dm.createDialog("VICEROY_GAMEPLAY");
+    assert(gpDlg != nullptr);
+    Viceroy::OptionContext nullCtx;
+    nullCtx.gameState = nullptr;
+    nullCtx.clientConfig = &cfg;
+    registry.loadDialogStates(*gpDlg, nullCtx);
+    assert(gpDlg->findOptionById("enforce_classic_limits")->enabled == false);
+    assert(gpDlg->findOptionById("allow_river_navigation")->enabled == false);
+  }
+
+  // 2. MainMenuScreen opens @VICEROYOPTIONS -> @VICEROY_AUDIO, saves music_echo,
+  //    syncs live to SoundManager, and Escape unwinds without exiting.
+  Viceroy::SoundManager soundManager;
+  soundManager.setMasterVolume(0.0f);
+
+  Viceroy::ScreenManager screenManager;
+  screenManager.setDialogManager(&dm);
+  screenManager.setSoundManager(&soundManager);
+  screenManager.setClientConfig(&cfg);
+  screenManager.setOptionRegistry(&registry);
+  screenManager.setGameData(std::make_shared<Colonize::GameData>(gd));
+
+  auto menuPtr = std::make_unique<Viceroy::MainMenuScreen>();
+  Viceroy::MainMenuScreen *menuScreen = menuPtr.get();
+  screenManager.pushScreen(std::move(menuPtr));
+  screenManager.applyPendingTransitions();
+
+  auto sendKey = [&](SDL_Keycode sym) {
+    SDL_Event ev{};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = sym;
+    return screenManager.handleEvent(ev);
+  };
+
+  assert(menuScreen->getActiveOptionsDialog() == nullptr);
+
+  // Hotkey 'o' -> opens @VICEROYOPTIONS with menu_gameplay disabled
+  assert(sendKey(SDLK_o) == Viceroy::ScreenResult::Continue);
+  assert(menuScreen->getActiveOptionsDialog() != nullptr);
+  assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROYOPTIONS");
+  assert(menuScreen->getActiveOptionsDialog()->findOptionById("menu_gameplay")->enabled ==
+         false);
+  assert(menuScreen->getActiveOptionsDialog()->findOptionById("menu_audio")->enabled ==
+         true);
+
+  // Hotkey 'a' -> opens @VICEROY_AUDIO
+  assert(sendKey(SDLK_a) == Viceroy::ScreenResult::Continue);
+  assert(menuScreen->getActiveOptionsDialog() != nullptr);
+  assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROY_AUDIO");
+  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById("music_echo") ==
+         true);
+
+  // Hotkey 'e' -> toggles Music ~Echo off, persists viceroy.cfg & syncs SoundManager
+  assert(sendKey(SDLK_e) == Viceroy::ScreenResult::Continue);
+  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById("music_echo") ==
+         false);
+  assert(cfg.isMusicEchoEnabled() == false);
+  assert(soundManager.isMusicEchoEnabled() == false);
+
+  Viceroy::ClientConfig reloaded;
+  assert(reloaded.load(cfgPath));
+  assert(reloaded.isMusicEchoEnabled() == false);
+
+  // Escape from @VICEROY_AUDIO returns to @VICEROYOPTIONS
+  assert(sendKey(SDLK_ESCAPE) == Viceroy::ScreenResult::Continue);
+  assert(menuScreen->getActiveOptionsDialog() != nullptr);
+  assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROYOPTIONS");
+
+  // Escape from @VICEROYOPTIONS returns to MainMenu (@BEGINMENU) without exiting
+  assert(sendKey(SDLK_ESCAPE) == Viceroy::ScreenResult::Continue);
+  assert(menuScreen->getActiveOptionsDialog() == nullptr);
+  assert(screenManager.hasScreens());
+
+  // View Hall of Fame (shifted to index 5, right below Viceroy Options at index 4)
+  assert(sendKey(SDLK_DOWN) == Viceroy::ScreenResult::Continue);
+  assert(sendKey(SDLK_RETURN) == Viceroy::ScreenResult::Continue);
+  assert(dynamic_cast<Viceroy::HallOfFameScreen*>(screenManager.getCurrentScreen()) !=
+         nullptr);
+  assert(sendKey(SDLK_ESCAPE) == Viceroy::ScreenResult::Continue);
+  assert(screenManager.getCurrentScreen() == menuScreen);
+
+  // 3. Responsive full-window UI scaling & aspect-preserving cover background
+  assert(menuScreen->isResponsiveFullWindow());
+  {
+    const SDL_Rect fit16x10 =
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(640, 400, 320, 200, 1.0f);
+    assert(fit16x10.x == 0 && fit16x10.y == 0 && fit16x10.w == 640 && fit16x10.h == 400);
+
+    const SDL_Rect wideCover =
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1407, 706, 320, 200, 1.0f);
+    assert(wideCover.x == 0 && wideCover.w == 1407 && wideCover.h == 879 &&
+           wideCover.y == -86);
+
+    const SDL_Rect tallCover =
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(800, 800, 320, 200, 1.0f);
+    assert(tallCover.y == 0 && tallCover.h == 800 && tallCover.w == 1280 &&
+           tallCover.x == -240);
+
+    const SDL_Rect crtCover =
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1280, 800, 320, 200, 1.2f);
+    assert(crtCover.x == 0 && crtCover.w == 1280 && crtCover.h == 960 &&
+           crtCover.y == -80);
+
+    SDL_Surface *mmSurf = SDL_CreateRGBSurfaceWithFormat(0, 1407, 706, 32,
+                                                         SDL_PIXELFORMAT_RGBA32);
+    assert(mmSurf != nullptr);
+    SDL_Renderer *mmRend = SDL_CreateSoftwareRenderer(mmSurf);
+    assert(mmRend != nullptr);
+
+    auto fontManager = std::make_shared<Viceroy::FontManager>();
+    fontManager->setAssetsPath("assets/");
+    assert(fontManager->loadDefaultPalette());
+    assert(fontManager->loadStandardFonts());
+
+    Viceroy::AssetManager mmAssets;
+    mmAssets.initialize(mmRend, "assets/");
+    mmAssets.setDefaultPalette(fontManager->getPalette());
+
+    Viceroy::DialogRenderer mmDialogRend(mmRend, 1407, 706);
+    mmDialogRend.setPalette(fontManager->getPalette());
+    mmDialogRend.setFontManager(fontManager);
+    mmDialogRend.setAssetManager(&mmAssets);
+
+    Viceroy::LabelManager mmLabels;
+    mmLabels.loadFromTextFile(gd.getLabels());
+
+    Viceroy::ClientConfig mmCfg;
+    mmCfg.setUiScale(2);
+
+    Viceroy::ScreenManager mmSm;
+    mmSm.setRenderer(mmRend);
+    mmSm.setDialogManager(&dm);
+    mmSm.setDialogRenderer(&mmDialogRend);
+    mmSm.setLabelManager(&mmLabels);
+    mmSm.setAssetManager(&mmAssets);
+    mmSm.setSoundManager(&soundManager);
+    mmSm.setFontManager(fontManager);
+    mmSm.setPalette(fontManager->getPalette());
+    mmSm.setClientConfig(&mmCfg);
+    mmSm.setOptionRegistry(&registry);
+    mmSm.setGameData(std::make_shared<Colonize::GameData>(gd));
+    mmSm.refreshDisplayMetrics();
+
+    auto mmPtr = std::make_unique<Viceroy::MainMenuScreen>();
+    Viceroy::MainMenuScreen *mmScreen = mmPtr.get();
+    mmSm.pushScreen(std::move(mmPtr));
+    mmSm.applyPendingTransitions();
+
+    const SDL_Rect vp = mmSm.getViewportForScreen(*mmScreen);
+    assert(vp.x == 0 && vp.y == 0 && vp.w == 1407 && vp.h == 706);
+    assert(std::abs(mmSm.getScaleXForScreen(*mmScreen) - 2.0f) < 0.001f);
+    mmSm.render(mmRend);
+
+    mmCfg.setUiScale(1);
+    mmSm.applyDisplayConfig();
+    assert(std::abs(mmSm.getScaleXForScreen(*mmScreen) - 1.0f) < 0.001f);
+    mmSm.render(mmRend);
+
+    // 4. NewGameScreen and LoadGameScreen respect windowed_subscreens over MainMenuScreen
+    mmCfg.setUiScale(2);
+    mmCfg.setWindowedSubScreensEnabled(false);
+    mmSm.applyDisplayConfig();
+
+    auto ngPtr = std::make_unique<Viceroy::NewGameScreen>(Viceroy::NewGameType::NewWorld);
+    Viceroy::NewGameScreen *ngScreen = ngPtr.get();
+    mmSm.pushScreen(std::move(ngPtr));
+    mmSm.applyPendingTransitions();
+    assert(ngScreen->supportsWindowedSubScreen());
+    assert(ngScreen->getCurrentSubScreen() != nullptr);
+    assert(ngScreen->getCurrentSubScreen()->supportsWindowedSubScreen());
+    assert(!mmSm.isScreenWindowed(*ngScreen));
+    const SDL_Rect ngFullVp = mmSm.getViewportForScreen(*ngScreen);
+    assert(ngFullVp.w == 1130 && ngFullVp.h == 706);
+
+    mmCfg.setWindowedSubScreensEnabled(true);
+    mmSm.applyDisplayConfig();
+    assert(mmSm.isScreenWindowed(*ngScreen));
+    const SDL_Rect ngWinVp = mmSm.getViewportForScreen(*ngScreen);
+    assert(ngWinVp.w == 640 && ngWinVp.h == 400);
+    assert(std::abs(mmSm.getScaleXForScreen(*ngScreen) - 2.0f) < 0.001f);
+    assert(std::abs(ngScreen->getCurrentSubScreen()->getScaleX() - 2.0f) < 0.001f);
+    mmSm.render(mmRend);
+
+    mmSm.popScreen();
+    mmSm.applyPendingTransitions();
+    assert(mmSm.getCurrentScreen() == mmScreen);
+
+    mmCfg.setWindowedSubScreensEnabled(false);
+    mmSm.applyDisplayConfig();
+    auto lgPtr = std::make_unique<Viceroy::LoadGameScreen>();
+    Viceroy::LoadGameScreen *lgScreen = lgPtr.get();
+    mmSm.pushScreen(std::move(lgPtr));
+    mmSm.applyPendingTransitions();
+    assert(lgScreen->supportsWindowedSubScreen());
+    assert(!mmSm.isScreenWindowed(*lgScreen));
+    assert(mmSm.getViewportForScreen(*lgScreen).w == 1130);
+
+    mmCfg.setWindowedSubScreensEnabled(true);
+    mmSm.applyDisplayConfig();
+    assert(mmSm.isScreenWindowed(*lgScreen));
+    const SDL_Rect lgWinVp = mmSm.getViewportForScreen(*lgScreen);
+    assert(lgWinVp.w == 640 && lgWinVp.h == 400);
+    assert(std::abs(mmSm.getScaleXForScreen(*lgScreen) - 2.0f) < 0.001f);
+    mmSm.render(mmRend);
+
+    mmSm.popScreen();
+    mmSm.applyPendingTransitions();
+    assert(mmSm.getCurrentScreen() == mmScreen);
+
+    SDL_DestroyRenderer(mmRend);
+    SDL_FreeSurface(mmSurf);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -2296,6 +2558,8 @@ int main() {
           test_option_registry_display_choices_and_callbacks);
   runTest("test_ultrawide_display_metrics_and_overworld_layout",
           test_ultrawide_display_metrics_and_overworld_layout);
+  runTest("test_main_menu_viceroy_options_and_campaign_disable",
+          test_main_menu_viceroy_options_and_campaign_disable);
 
   std::cout << "\nExtension Framework Test Summary: " << gTestsPassed << " / "
             << gTestsRun << " tests passed.\n";

@@ -98,12 +98,18 @@ bool UnitActionSystem::setUnitOrder(
 
         case kOrderNone:
             unit->order = kOrderNone;
+            unit->setGotoTarget(0, 0);
+            unit->setGoToEurope(false);
             unit->turnsWorked = 0;
             unit->moves = 0;
             return true;
 
         default:
             unit->order = order;
+            if (order != kOrderGoTo) {
+                unit->setGotoTarget(0, 0);
+                unit->setGoToEurope(false);
+            }
             return true;
     }
 }
@@ -411,14 +417,24 @@ void UnitActionSystem::advanceTurnUnits(
             }
             const int targetX = u.getGotoX();
             const int targetY = u.getGotoY();
+            const bool unitGoToEurope = u.isGoToEurope();
 
-            if (u.x == targetX && u.y == targetY) {
+            if (unitGoToEurope && MovementSystem::isSeaLane(state, u.x, u.y)) {
+                u.setGoToEurope(false);
+                u.order = kOrderNone;
+                u.setGotoTarget(0, 0);
+                if (!(state.isRevolution() && humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation))) {
+                    MovementSystem::sendShipToEurope(state, gameData, static_cast<int>(i));
+                }
+            } else if (u.x == targetX && u.y == targetY) {
+                u.setGoToEurope(false);
                 u.order = kOrderNone;
                 u.setGotoTarget(0, 0);
             } else {
                 auto path = MovementSystem::findPath(state, gameData, u, targetX, targetY);
                 if (path.empty()) {
                     // Blocked or unreachable: wake up unit
+                    u.setGoToEurope(false);
                     u.order = kOrderNone;
                     u.setGotoTarget(0, 0);
                 } else {
@@ -433,7 +449,9 @@ void UnitActionSystem::advanceTurnUnits(
                         const auto step = path[stepIdx];
                         const size_t countBefore = units.size();
                         auto res = MovementSystem::executeMove(state, gameData, static_cast<int>(i), step.x, step.y);
-                        if (res.rumor.type == RumorOutcomeType::UnitVanished || units.size() < countBefore) {
+                        if (res.rumor.type == RumorOutcomeType::UnitVanished ||
+                            res.rumor.type == RumorOutcomeType::SacredBurialAmbush ||
+                            units.size() < countBefore) {
                             unitRemoved = true;
                             break;
                         }
@@ -447,12 +465,24 @@ void UnitActionSystem::advanceTurnUnits(
                             res.status != MoveResultStatus::Disembarked &&
                             res.status != MoveResultStatus::LostCityDiscovered) {
                             // Interrupted by enemy / obstacle
+                            postUnit->setGoToEurope(false);
                             postUnit->order = kOrderNone;
                             postUnit->setGotoTarget(0, 0);
                             break;
                         }
+                        if (unitGoToEurope &&
+                            (res.reachedHighSeas || MovementSystem::isSeaLane(state, postUnit->x, postUnit->y))) {
+                            postUnit->setGoToEurope(false);
+                            postUnit->order = kOrderNone;
+                            postUnit->setGotoTarget(0, 0);
+                            if (!(state.isRevolution() && humanNation >= 0 && postUnit->owner == static_cast<uint8_t>(humanNation))) {
+                                MovementSystem::sendShipToEurope(state, gameData, static_cast<int>(i));
+                            }
+                            break;
+                        }
                         stepIdx++;
                         if (postUnit->x == targetX && postUnit->y == targetY) {
+                            postUnit->setGoToEurope(false);
                             postUnit->order = kOrderNone;
                             postUnit->setGotoTarget(0, 0);
                             break;
@@ -466,6 +496,7 @@ void UnitActionSystem::advanceTurnUnits(
                     auto* endUnit = state.getUnit(i);
                     if (endUnit && endUnit->type != 0xFF) {
                         if (endUnit->x == targetX && endUnit->y == targetY) {
+                            endUnit->setGoToEurope(false);
                             endUnit->order = kOrderNone;
                             endUnit->setGotoTarget(0, 0);
                         } else if (endUnit->order == kOrderGoTo) {
@@ -613,8 +644,8 @@ int UnitActionSystem::executeFoundColony(
     std::strncpy(col.name, colonyName.c_str(), 23);
     col.name[23] = '\0';
     col.population = 1;
-    const int kDiff = 20 + 5 * static_cast<int>(state.getHeader().difficulty);
-    col.rebelDivisor = static_cast<uint32_t>(std::max(1, static_cast<int>(col.population)) * kDiff);
+    col.rebelDividend = 0;
+    col.rebelDivisor = 100;
 
     // Base profession of founding colonist
     col.profession[0] = profession;
@@ -642,7 +673,6 @@ int UnitActionSystem::executeFoundColony(
     col.buildings.tobacconistsHouse = 1;
     col.buildings.rumDistillersHouse = 1;
     col.buildings.furTradersHouse = 1;
-    col.buildingInProduction = 0; // Stockade default production
     {
         uint16_t defaultMask = Colonize::CUSTOM_HOUSE_DEFAULT_MASK;
         std::memcpy(&col.customHouse, &defaultMask, sizeof(uint16_t));
@@ -685,6 +715,9 @@ int UnitActionSystem::executeFoundColony(
 
     if (isCoastalTile(state, x, y)) {
         col.statusFlags |= Colony::kColonyFlagCoastalPort;
+        col.buildingInProduction = 6; // Docks (DOS VICEROY.EXE:0x2ECEA)
+    } else {
+        col.buildingInProduction = 15; // Warehouse (DOS VICEROY.EXE:0x2ECDF)
     }
 
     // Automatically assign founding colonist to a role in the colony
@@ -732,6 +765,34 @@ bool UnitActionSystem::executePillage(
     const int maxSub = MovementSystem::getMaxSubPoints(gameData, *u, state);
     u->moves = static_cast<uint8_t>(std::max(0, maxSub));
     return true;
+}
+
+void UnitActionSystem::configureEuropeDockUnitType(
+    Colonize::UnitData& unit,
+    uint8_t profession
+) {
+    unit.profession = profession;
+    switch (static_cast<Colonize::Profession>(profession)) {
+        case Colonize::Profession::JesuitMissionary:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+            break;
+        case Colonize::Profession::HardyPioneer:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+            unit.setPioneerTools(100);
+            break;
+        case Colonize::Profession::VeteranSoldier:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+            break;
+        case Colonize::Profession::SeasonedScout:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+            break;
+        case Colonize::Profession::VeteranDragoon:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+            break;
+        default:
+            unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+            break;
+    }
 }
 
 } // namespace Viceroy

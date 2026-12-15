@@ -10,6 +10,7 @@
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
 #include "game/TradeRouteSystem.h"
+#include "game/UnitActionSystem.h"
 #include "models/Colony.h"
 #include "rendering/TileRenderer.h"
 #include "widgets/Dialog.h"
@@ -185,12 +186,54 @@ void ColonyScreen::updatePlayerColonyList() {
   }
 }
 
+void ColonyScreen::onPopped() {
+  if (_onClose) {
+    auto cb = std::move(_onClose);
+    _onClose = nullptr;
+    cb();
+  }
+}
+
+void ColonyScreen::setActiveDialog(std::shared_ptr<Dialog> dlg) {
+  ++_activeDialogToken;
+  _activeDialog = std::move(dlg);
+}
+
+void ColonyScreen::closeActiveDialog() {
+  ++_activeDialogToken;
+  _activeDialog.reset();
+}
+
+void ColonyScreen::onGlobalUnitRemoved(int removedIndex) {
+  auto shiftVec = [removedIndex](std::vector<int> &vec) {
+    for (auto it = vec.begin(); it != vec.end();) {
+      if (*it == removedIndex) {
+        it = vec.erase(it);
+      } else {
+        if (*it > removedIndex) {
+          --(*it);
+        }
+        ++it;
+      }
+    }
+  };
+  shiftVec(_customMilitaryUnitOrder);
+  shiftVec(_customDockUnitOrder);
+  if (_initialGateUnitGlobalIndex == removedIndex) {
+    _initialGateUnitGlobalIndex = -1;
+  } else if (_initialGateUnitGlobalIndex > removedIndex) {
+    --_initialGateUnitGlobalIndex;
+  }
+}
+
 void ColonyScreen::selectColony(int colonyIndex) {
   if (!_gameState)
     return;
   if (colonyIndex >= 0 &&
       colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
     _colonyIndex = colonyIndex;
+    _customMilitaryUnitOrder.clear();
+    _customDockUnitOrder.clear();
     _selectedDockUnitIndex = 0;
     _selectedCitizenIndex = 0;
     _selectedMilitaryUnitIndex = 0;
@@ -461,10 +504,10 @@ void ColonyScreen::promptWarehouseFullDialog(Colonize::ColonyData &colony,
           unloadCargoFromCarrier(col, carrierUnitIndex, slot, amt);
         }
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -586,8 +629,12 @@ void ColonyScreen::promptColonyUnitOrdersDialog(int unitIndex) {
           _gameState->setActiveUnitIndex(unitIndex);
         }
       } else if (optionIndex == 1) { // Clear orders
-        unit.order = 0;
+        unit.order = UnitActionSystem::kOrderNone;
+        unit.setGotoTarget(0, 0);
+        unit.setGoToEurope(false);
       } else if (optionIndex == 2) { // Sentry / Board ship
+        unit.setGotoTarget(0, 0);
+        unit.setGoToEurope(false);
         bool boarded = false;
         if (_gameData && _colonyIndex >= 0 &&
             _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
@@ -602,15 +649,17 @@ void ColonyScreen::promptColonyUnitOrdersDialog(int unitIndex) {
           }
         }
         if (!boarded) {
-          unit.order = 1; // Sentry
+          unit.order = UnitActionSystem::kOrderSentry; // Sentry
         }
       } else if (optionIndex == 3) { // Fortify
-        unit.order = 5;              // Fortify
+        unit.setGotoTarget(0, 0);
+        unit.setGoToEurope(false);
+        unit.order = UnitActionSystem::kOrderFortify; // Fortify
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -693,7 +742,8 @@ void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
   // Option 3: Anchor in harbor ("Fortify").
   DialogSpec::Option opt3;
   opt3.text = optLabels[3];
-  opt3.enabled = (u.order != 5);
+  opt3.enabled = (u.order != UnitActionSystem::kOrderFortify &&
+                  u.order != UnitActionSystem::kOrderFortified);
   spec.options.push_back(opt3);
 
   // Option 4: Unload all cargo.
@@ -733,28 +783,37 @@ void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
           _selectedDockUnitIndex = 0;
         }
       } else if (optionIndex == 1) { // Clear orders
-        ship.order = 0;
+        ship.order = UnitActionSystem::kOrderNone;
+        ship.setGotoTarget(0, 0);
+        ship.setGoToEurope(false);
       } else if (optionIndex == 2) { // Sentry
-        ship.order = 1;
+        ship.order = UnitActionSystem::kOrderSentry;
+        ship.setGotoTarget(0, 0);
+        ship.setGoToEurope(false);
       } else if (optionIndex == 3) { // Anchor in harbor ("Fortify")
-        ship.order = 5;
+        ship.order = UnitActionSystem::kOrderFortify;
+        ship.setGotoTarget(0, 0);
+        ship.setGoToEurope(false);
       } else if (optionIndex == 4) { // Unload all cargo
-        _activeDialog.reset();
+        closeActiveDialog();
         if (_gameState && _colonyIndex >= 0 &&
             _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
           auto &col = _gameState->getColonies()[_colonyIndex];
           for (int s = ship.getActiveCommodityHoldCount() - 1; s >= 0; --s) {
             if (ship.cargoHold[s] > 0) {
               tryUnloadCargoFromCarrier(col, carrierUnitIndex, s);
+              if (_activeDialog) {
+                break;
+              }
             }
           }
         }
         return;
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -1773,7 +1832,7 @@ ScreenResult ColonyScreen::handleKeyDown(const SDL_KeyboardEvent &keyEvent) {
     return ScreenResult::Continue;
 
   case SDLK_n:
-    _alwaysShowNumbers = !_alwaysShowNumbers;
+    setAlwaysShowNumbers(!isAlwaysShowingNumbers());
     return ScreenResult::Continue;
 
   case SDLK_m:
@@ -2305,8 +2364,10 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
           bool isWide = (sW >= 12);
           int unitSpriteX = isWide ? (curX + 2) : (curX + 3);
           int unitSpriteY = 174 - sH;
-          int badgeX = isWide ? (unitSpriteX + 2) : (unitSpriteX + sW - 1);
-          int badgeY = isWide ? 158 : 165;
+          const SDL_Point badgeOff =
+              EntityRenderer::getUnitBadgeNativeOffset(u, sW);
+          int badgeX = isWide ? (curX + badgeOff.x) : (unitSpriteX + sW - 1);
+          int badgeY = isWide ? (unitSpriteY + badgeOff.y) : 165;
           int badgeW = 7;
           int badgeH = 9;
           SDL_Rect badgeRect{badgeX, badgeY, badgeW, badgeH};
@@ -2700,6 +2761,7 @@ ScreenResult ColonyScreen::handleOutsideUnitDrop(int vx, int vy,
           int newIdx =
               Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
           if (newIdx >= 0) {
+            onGlobalUnitRemoved(draggedOutsideUnit);
             Colony::assignToTile(col, offsetIdx, newIdx, *_gameState,
                                  _gameData.get());
             _activeUnitType = ActiveUnitType::Citizen;
@@ -2745,6 +2807,7 @@ ScreenResult ColonyScreen::handleOutsideUnitDrop(int vx, int vy,
         int newIdx =
             Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
         if (newIdx >= 0) {
+          onGlobalUnitRemoved(draggedOutsideUnit);
           Colony::assignToBuilding(col, newIdx, b.occupation);
           _activeUnitType = ActiveUnitType::Citizen;
           _selectedCitizenIndex = newIdx;
@@ -2885,12 +2948,16 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event &event) {
     }
     _ignoreDialogMouseUp = false;
 
-    Dialog *currentDialogPtr = _activeDialog.get();
-    auto onDismiss = [this]() { _activeDialog.reset(); };
-    auto onActivated = [this, currentDialogPtr](int /*optionIndex*/) {
-      if (_activeDialog && _activeDialog.get() == currentDialogPtr &&
+    const uint64_t openToken = _activeDialogToken;
+    auto onDismiss = [this, openToken]() {
+      if (_activeDialogToken == openToken) {
+        closeActiveDialog();
+      }
+    };
+    auto onActivated = [this, openToken](int /*optionIndex*/) {
+      if (_activeDialog && _activeDialogToken == openToken &&
           !_activeDialog->shouldKeepOpen()) {
-        _activeDialog.reset();
+        closeActiveDialog();
       }
     };
     handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
@@ -3244,6 +3311,7 @@ void ColonyScreen::openConstructionDialog(int page) {
     opt.text = "";
     opt.rightText = getLabel("MISC", 189, "(F1 for Help)");
     opt.rightTextColor = getColor(PaletteIndex::GoldEmphasis);
+    opt.enabled = false;
     spec.options.push_back(opt);
     dispOptions.push_back({-1, false, false});
   }
@@ -4129,6 +4197,7 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
             int newIdx = Colony::addUnitToColony(colony, *_gameState,
                                                  draggedOutsideUnit);
             if (newIdx >= 0) {
+              onGlobalUnitRemoved(draggedOutsideUnit);
               Colony::assignToTile(colony, offsetIdx, newIdx, *_gameState,
                                    _gameData.get());
               _activeUnitType = ActiveUnitType::Citizen;
@@ -4187,6 +4256,7 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
           int newIdx =
               Colony::addUnitToColony(colony, *_gameState, draggedOutsideUnit);
           if (newIdx >= 0) {
+            onGlobalUnitRemoved(draggedOutsideUnit);
             Colony::assignToTile(colony, offsetIdx, newIdx, *_gameState,
                                  _gameData.get());
             _activeUnitType = ActiveUnitType::Citizen;
@@ -4477,6 +4547,10 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         Colony::getOffsetFromTileIndex(t, tdx, tdy);
         int tx = colony.x + tdx;
         int ty = colony.y + tdy;
+        if (tx < 0 || tx >= _gameState->getMapWidth() ||
+            ty < 0 || ty >= _gameState->getMapHeight()) {
+          continue;
+        }
         if (waterOnly) {
           uint8_t tl0 = _gameState->getTile(0, tx, ty).full;
           if ((tl0 & Colonize::TerrainFeature::Sea) !=
@@ -4484,8 +4558,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
             continue;
           }
         }
-        if (!hasExemption && tx >= 0 && tx < _gameState->getMapWidth() &&
-            ty >= 0 && ty < _gameState->getMapHeight()) {
+        if (!hasExemption) {
           const uint8_t l2 = _gameState->getTile(2, tx, ty).full;
           const int owner = (l2 >> 4) & 0x0F;
           if (owner >= 4 && owner <= 11) {
@@ -4527,9 +4600,10 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         int newIdx =
             Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
         if (newIdx < 0) {
-          _activeDialog.reset();
+          closeActiveDialog();
           return;
         }
+        onGlobalUnitRemoved(outsideUnitIndex);
         Colony::assignToTile(colony, chosenTile, newIdx, *_gameState, gdLocal);
         int cIdxDx = 0, cIdxDy = 0;
         Colony::getOffsetFromTileIndex(chosenTile, cIdxDx, cIdxDy);
@@ -4550,9 +4624,10 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         int newIdx =
             Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
         if (newIdx < 0) {
-          _activeDialog.reset();
+          closeActiveDialog();
           return;
         }
+        onGlobalUnitRemoved(outsideUnitIndex);
         Colony::assignToBuilding(colony, newIdx, selectedJob);
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::SettlementBuilding;

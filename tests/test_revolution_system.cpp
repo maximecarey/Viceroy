@@ -483,9 +483,24 @@ void testRefAmphibiousLandingAndToryUprising() {
     state->addUnit(rebelSoldier);
     int rebelIdx = static_cast<int>(state->getUnits().size()) - 1;
 
-    // Check intent against a landed Tory unit
-    auto intent = CombatSystem::checkCombatIntent(*state, gameData, rebelIdx, state->getUnits()[0].x, state->getUnits()[0].y);
+    // Check intent against a landed Tory unit (skipping offshore Man-O'-Wars)
+    const Colonize::UnitData* landedTory = nullptr;
+    const Colonize::UnitData* offshoreMow = nullptr;
+    for (const auto& u : state->getUnits()) {
+        if (u.royalFlags == 0) continue;
+        if (!MovementSystem::isNavalUnit(gameData, u.type) && !landedTory) {
+            landedTory = &u;
+        } else if (MovementSystem::isNavalUnit(gameData, u.type) && !offshoreMow) {
+            offshoreMow = &u;
+        }
+    }
+    assert(landedTory != nullptr && "Expected at least one landed Tory land unit");
+    auto intent = CombatSystem::checkCombatIntent(*state, gameData, rebelIdx, landedTory->x, landedTory->y);
     assert(intent.status == CombatIntentStatus::AttackHostileUnit);
+    if (offshoreMow && (offshoreMow->x != landedTory->x || offshoreMow->y != landedTory->y)) {
+        auto navalIntent = CombatSystem::checkCombatIntent(*state, gameData, rebelIdx, offshoreMow->x, offshoreMow->y);
+        assert(navalIntent.status == CombatIntentStatus::None);
+    }
 
     std::cout << "REF amphibious invasion landing waves and Tory uprisings passed.\n";
 }

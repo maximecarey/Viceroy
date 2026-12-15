@@ -396,6 +396,7 @@ void ClassicDiplomacyStrategy::evaluateTurnDiplomacy(
             p.kind = AIDiplomacyPromptKind::EuropeanAudience;
             const bool isInd = isIndependentNation(ctx.state, nation);
             p.dialogName = isInd ? "SIEGESUSA" : "SIEGES";
+            p.dismissOptionIndex = isInd ? 1 : 0;
             p.actorNation = nation;
             p.targetNation = human;
             p.advisorAsset = getEuropeanDiplomatPortrait(nation);
@@ -1260,6 +1261,7 @@ void ClassicDiplomacyStrategy::resolveScoutColonyEntry(
     AIDiplomacyPrompt p;
     p.kind = AIDiplomacyPromptKind::EuropeanTradeVisit;
     p.dialogName = "SCOUTCOLONY";
+    p.dismissOptionIndex = 3;
     p.actorNation = aiNation;
     p.targetNation = humanNation;
     p.colonyIndex = colonyIndex;
@@ -1472,6 +1474,7 @@ void ClassicDiplomacyStrategy::resolveMerchantColonyEntry(
     AIDiplomacyPrompt offer;
     offer.kind = AIDiplomacyPromptKind::EuropeanTradeVisit;
     offer.dialogName = "TRADEWITH";
+    offer.dismissOptionIndex = 2;
     offer.actorNation = aiNation;
     offer.targetNation = humanNation;
     offer.colonyIndex = colonyIndex;

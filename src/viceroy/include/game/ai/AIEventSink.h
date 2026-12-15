@@ -17,6 +17,7 @@ enum class AIDiplomacyPromptKind {
     EuropeanFirstContact,
     EuropeanAudience,
     EuropeanTradeVisit,
+    NativeFirstContact,
     NativeChiefAudience,
     NativeGiftOffer,
     NativeRaidAlert,
@@ -39,11 +40,13 @@ struct AIDiplomacyPrompt {
     int villageIndex = -1;      ///< Relevant village index in GameState::getTribes()
     int colonyIndex = -1;       ///< Relevant colony index in GameState::getColonies()
     int unitIndex = -1;         ///< Acting/target unit index in GameState::getUnits()
+    int afterMoveIndex = -1;    ///< Number of moves in AITurnReport::visibleMoves preceding this prompt (-1 = after all moves)
     int goldAmount = 0;         ///< Offered gift, tribute, demand, or plunder amount
     int cargoType = -1;         ///< Cargo type index (-1 if none)
     int cargoAmount = 0;        ///< Tonnage of gift/trade/plunder
     int skillProfession = -1;   ///< Skill profession taught at Native village (-1 if none)
     std::string advisorAsset;   ///< Optional portrait override (e.g. "MCH0.SS", "KING.SS")
+    int dismissOptionIndex = 0; ///< Option index equivalent to ESC/dismissal
     std::vector<std::string> stringTokens; ///< %STRING0..%STRINGN substitutions
     std::vector<int> numberTokens;         ///< %NUMBER0..%NUMBERN substitutions
     std::function<void(int optionIndex)> onResponse; ///< Optional interactive resolution hook

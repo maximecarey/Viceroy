@@ -190,10 +190,25 @@ void testContextualActions() {
 
     auto actionsColonist = NativeSystem::getAvailableActions(state, gameData, colonist, 0);
     bool hasLearn = false;
+    bool hasColonistAttack = false;
     for (const auto& a : actionsColonist) {
         if (a.action == VillageAction::LiveAmongNatives) hasLearn = true;
+        if (a.action == VillageAction::AttackVillage) hasColonistAttack = true;
     }
     assert(hasLearn);
+    assert(!hasColonistAttack);
+
+    // Pioneer (unarmed) cannot AttackVillage either
+    Colonize::UnitData pioneer{};
+    pioneer.type = static_cast<uint8_t>(Colonize::UnitType::Pioneer);
+    pioneer.profession = 19;
+    pioneer.owner = 0;
+    pioneer.x = 15;
+    pioneer.y = 15;
+    auto actionsPioneer = NativeSystem::getAvailableActions(state, gameData, pioneer, 0);
+    for (const auto& a : actionsPioneer) {
+        assert(a.action == VillageAction::CancelAction);
+    }
 
     std::cout << "[PASS] testContextualActions\n";
 }
@@ -948,6 +963,126 @@ void testExecuteBuyRejectsPassengerFullShip() {
     std::cout << "[PASS] testExecuteBuyRejectsPassengerFullShip\n";
 }
 
+void testMissionaryActionsAndSection8BadgeOffsets() {
+    Colonize::GameData gameData;
+    assert(gameData.load("assets"));
+
+    // Bug 28: Missionary must NEVER be offered AttackVillage
+    {
+        GameState state;
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            state.getPlayer(n).control = static_cast<uint8_t>(
+                n == 0 ? Colonize::PlayerControl::Human : Colonize::PlayerControl::AI);
+        }
+        Colonize::TribeData village{};
+        village.nation = 4 + 2; // Arawak
+        village.population = 4;
+        village.mission = -1;
+        village.x = 20;
+        village.y = 20;
+        state.getTribes().push_back(village);
+
+        Colonize::UnitData miss{};
+        miss.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+        miss.profession = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+        miss.owner = 0;
+        miss.x = 19;
+        miss.y = 20;
+        int missIdx = state.addUnit(miss);
+
+        auto actions = NativeSystem::getAvailableActions(state, gameData, *state.getUnit(missIdx), 0);
+        bool hasEstablish = false;
+        bool hasIncite = false;
+        bool hasAttack = false;
+        for (const auto& act : actions) {
+            if (act.action == VillageAction::EstablishMission) hasEstablish = true;
+            if (act.action == VillageAction::InciteIndians) hasIncite = true;
+            if (act.action == VillageAction::AttackVillage) hasAttack = true;
+        }
+        assert(hasEstablish);
+        assert(hasIncite);
+        assert(!hasAttack);
+    }
+
+    // Bug 33: Wide mounted/cavalry & early ships have {0, 0} left-aligned nation/order flag offset
+    {
+        auto checkZero = [](Colonize::UnitType t, int spriteW) {
+            Colonize::UnitData u{};
+            u.type = static_cast<uint8_t>(t);
+            SDL_Point off = EntityRenderer::getUnitBadgeNativeOffset(u, spriteW);
+            assert(off.x == 0 && off.y == 0);
+        };
+        checkZero(Colonize::UnitType::Dragoon, 14);
+        checkZero(Colonize::UnitType::ContinentalCavalry, 14);
+        checkZero(Colonize::UnitType::ToryCavalry, 14);
+        checkZero(Colonize::UnitType::MountedBrave, 14);
+        checkZero(Colonize::UnitType::MountedWarrior, 14);
+        checkZero(Colonize::UnitType::Scout, 13);
+        checkZero(Colonize::UnitType::Caravel, 13);
+        checkZero(Colonize::UnitType::Merchantman, 13);
+
+        Colonize::UnitData col{};
+        col.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        SDL_Point colOff = EntityRenderer::getUnitBadgeNativeOffset(col, 6);
+        assert(colOff.x == 10 && colOff.y == 8);
+
+        Colonize::UnitData art{};
+        art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+        SDL_Point artOff = EntityRenderer::getUnitBadgeNativeOffset(art, 14);
+        assert(artOff.x == 6 && artOff.y == 0);
+    }
+
+    // Code review #3: getPortraitAssetForTribe must NOT double-normalize tribes 4..7
+    {
+        GameState state;
+        NativeSystem::setAttitude(state, 4 + 2, 0, TribalAttitude::Content);
+        NativeSystem::setAttitude(state, 4 + 6, 0, TribalAttitude::War);
+        assert(NativeSystem::getPortraitAssetForTribe(state, 2, 0) == "IND2A0.SS");
+        assert(NativeSystem::getPortraitAssetForTribe(state, 6, 0) == "IND6A3.SS");
+    }
+
+    // Pass-3 #2: 8 NativeSystem calls must not double-normalize tribes 4..7 (e.g. Cherokee 4+4 vs Inca 4+0)
+    {
+        GameState state;
+        Colonize::GameData gd;
+        state.setGold(Colonize::Nation::English, 5000);
+        NativeSystem::setAttitude(state, 4 + 0, 1, TribalAttitude::Content);
+        NativeSystem::setAttitude(state, 4 + 4, 1, TribalAttitude::Content);
+
+        Colonize::TribeData cherokee{};
+        cherokee.nation = 4 + 4; // Cherokee
+        cherokee.x = 22;
+        cherokee.y = 22;
+        cherokee.population = 3;
+        state.getTribes().push_back(cherokee);
+
+        Colonize::UnitData miss{};
+        miss.type = static_cast<uint8_t>(Colonize::UnitType::Missionary);
+        miss.owner = 0; // English
+        miss.x = 21;
+        miss.y = 22;
+        int mIdx = state.addUnit(miss);
+
+        assert(NativeSystem::executeInciteIndians(state, gd, mIdx, 0, 1, 500));
+        // Cherokee (4+4) becomes War toward nation 1; Inca (4+0) stays Content!
+        assert(NativeSystem::getAttitude(state, 4 + 4, 1) == TribalAttitude::War);
+        assert(NativeSystem::getAttitude(state, 4 + 0, 1) == TribalAttitude::Content);
+
+        // French Colonist learning at angry Cherokee village must read Cherokee's War attitude (TribalAnger)
+        // rather than Inca's Content attitude (CanLearn)
+        Colonize::UnitData frColonist{};
+        frColonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+        frColonist.profession = 19; // Free Colonist
+        frColonist.owner = 1;
+        frColonist.x = 22;
+        frColonist.y = 22;
+        auto skRes = NativeSystem::checkSkillLearning(state, gd, frColonist, 0);
+        assert(skRes.status == SkillLearningStatus::TribalAnger);
+    }
+
+    std::cout << "[PASS] testMissionaryActionsAndSection8BadgeOffsets\n";
+}
+
 int main() {
     std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
     testTribalAttitudeAndPortraits();
@@ -964,6 +1099,7 @@ int main() {
     testWagonTrainMoveAdjacentAndChiefDialogLayout();
     testIndianLandClaimAndTotemFormula();
     testExecuteBuyRejectsPassengerFullShip();
+    testMissionaryActionsAndSection8BadgeOffsets();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

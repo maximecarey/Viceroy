@@ -158,8 +158,9 @@ Core game progression and settings.
 | `reportSonsOfLibertyMembership` | Report Sons of Liberty changes (`@SONSUP`, `@SONSDOWN`) |
 | `reportRebelMajorities` | Report rebel/Tory majority flips (`@REBELMAJORITY`, `@REBELUNANIMOUS`, `@TORYMAJORITY`, `@TORYMINORITY`) |
 
-> **Runtime Engine Extensions & Bitfield Helpers (`GameState`):**
+> - **Runtime Engine Extensions & Bitfield Helpers (`GameState`):**
 > - **Optional Classic Limits & `.SAV` Extensions (`"VCRYEXT\0"`):** `GameState::_enforceClassicLimits` (default `true`), `_maxUnits` (`300`), `_maxColonies` (`100`), `_allowRiverNavigation` (`false`), and extensible `_customBoolOptions`/`_customIntOptions` persist inside `.SAV` files via a CRC32-verified `"VCRYEXT\0"` trailer block appended after `TradeRouteData[12]` when non-default (vanilla `.SAV` files keep zero extra bytes and load with defaults; extended `.SAV` saves support up to `4096` units and `127` colonies). Exposed interactively via `GAME -> Viceroy Options` (`@VICEROYOPTIONS` + `OptionRegistry`).
+> - **Session UI Toggles:** `GameState::_colonyNumberMode` (`isColonyNumberModeEnabled()` / `setColonyNumberModeEnabled()`) keeps `ColonyScreen` Number Mode active across colonies for the current session without modifying `.SAV` bitfields.
 > - **Tutorial Hints:** `GameState::isTutorialShown(int id)` / `setTutorialShown(int id)` map `@TUTORIAL1..19` across `tut2.nr1..nr4`, `tut3.nr5..nr12`, `tut1.nr13..nr17`, `tut1.unk7` (18), and `tut1.nr19`.
 > - **REF Colony Occupation:** `UnitActionSystem::isRefOccupiedColony` identifies colonies controlled by `SaveGameHeader::kingRefNation` (`col.nation == kingRefNation`) during the War of Independence (`@LOSING1..3`). `ColonyData::statusFlags & 0x40` (`kColonyFlagCoastalPort`) marks coastal settlements founded on ocean access.
 
@@ -281,7 +282,7 @@ Each unit represents a colonist, ship, wagon, or military unit.
 | `type` | UnitType | Unit type (0-22) |
 | `owner` | uint8_t (4 bits) | Owner nation (0-3 European, 4-11 Indian) |
 | `royalFlags` | uint8_t (4 bits) | In MS-DOS `.SAV` files, high nibble encodes `seenByNationMask` (`1 << nation` for spotting European nations); synthetically set to `0xF` on REF Artillery / Men-O'-War during Independence. Viceroy distinguishes REF/Tory units via `UnitActionSystem::isREFUnit(state, unit)` (`ToryRegular`/`ToryCavalry`, or `state.isRevolution() && (Artillery || ManOWar) && royalFlags != 0`) rather than testing raw `royalFlags != 0` |
-| `statusFlags` | uint8_t | Unit flags (`0x80` Damaged, bits `4..6` transatlantic transit turns countdown) |
+| `statusFlags` | uint8_t | Unit flags (`0x01` GoTo Europe `isGoToEurope()`/`setGoToEurope()` auto-cleared by `setGotoTarget(0, 0)`, `0x80` Damaged, bits `4..6` transatlantic transit turns countdown) |
 | `moves` | uint8_t | Accumulated movement sub-points spent this turn ($0$ = fresh turn / unmoved; $S_{\text{max}} = \text{baseMovement} \times 3$; moves remaining = $\max(0, S_{\text{max}} - \text{moves})$) |
 | `order` | UnitOrder | Current order |
 | `gotoX`, `gotoY` | uint8_t | GoTo target coordinates / High Seas departure coordinates |

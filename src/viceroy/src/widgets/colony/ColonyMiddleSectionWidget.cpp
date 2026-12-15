@@ -76,10 +76,15 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
 
   // 1. Left Box (x = 0..119): Sentiment & Colonists
   // Rebel Sentiment (Betsy Ross Flag + 8% (0))
-  uint32_t rebels = colony.rebelDividend;
-  uint32_t divisor = colony.rebelDivisor;
-  int solPct = (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0;
-  solPct = std::clamp(solPct, 0, 100);
+  int solPct = 0;
+  if (_screen._gameState) {
+    solPct = Colony::getSonsOfLibertyPercent(colony, *_screen._gameState);
+  } else {
+    uint32_t rebels = colony.rebelDividend;
+    uint32_t divisor = colony.rebelDivisor;
+    solPct = std::clamp(
+        (divisor > 0) ? static_cast<int>(rebels * 100 / divisor) : 0, 0, 100);
+  }
   int rebelColonists = (colony.population * solPct + 50) / 100;
   if (solPct > 0 && rebelColonists == 0) {
     rebelColonists = 1;
@@ -897,8 +902,9 @@ void ColonyMiddleSectionWidget::renderUnitsPresentTab(
             : static_cast<int>(colony.nation);
     SDL_Color nationColor = EntityRenderer::getUnitNationColor(
         u, pal, _screen._gameData.get(), humanNation);
-    int badgeX = isWide ? (unitSpriteX + 2) : (unitSpriteX + sW - 1);
-    int badgeY = isWide ? 158 : 165;
+    const SDL_Point badgeOff = EntityRenderer::getUnitBadgeNativeOffset(u, sW);
+    int badgeX = isWide ? (curX + badgeOff.x) : (unitSpriteX + sW - 1);
+    int badgeY = isWide ? (unitSpriteY + badgeOff.y) : 165;
     int badgeW = 7;
     int badgeH = 9;
     SDL_Rect badgeRect{badgeX, badgeY, badgeW, badgeH};
@@ -1082,23 +1088,48 @@ void ColonyMiddleSectionWidget::renderBuildingTab(
             : spriteW;
     float spacing = std::clamp(dynamicSpacing, 1.0f, spriteW);
 
+    int rowCounts[3] = {0, 0, 0};
     for (int r = 0; r < 3; ++r) {
-      int rowHammers = 0;
       if (r == 0) {
-        rowHammers = std::min(hammersProduced, hammersPerRow);
+        rowCounts[r] = std::min(hammersProduced, hammersPerRow);
       } else if (r == 1) {
-        rowHammers = std::min(std::max(0, hammersProduced - hammersPerRow),
-                              hammersPerRow);
+        rowCounts[r] = std::min(std::max(0, hammersProduced - hammersPerRow),
+                                hammersPerRow);
       } else {
-        rowHammers = std::min(
+        rowCounts[r] = std::min(
             std::max(0, hammersProduced - 2 * hammersPerRow), hammersPerRow);
       }
 
+      const int maxIcons =
+          std::max(1, static_cast<int>((88.0f - spriteW) / spacing) + 1);
+      const int drawCount = std::min(rowCounts[r], maxIcons);
       int hy = 149 + r * 6;
-      for (int k = 0; k < rowHammers; ++k) {
+      for (int k = 0; k < drawCount; ++k) {
         int hx = 212 + static_cast<int>(std::round(k * spacing));
         _screen.drawSprite(renderer, "ICONS.SS", 54, hx, hy, scaleX, scaleY);
       }
+    }
+
+    const SDL_Color blackCol = _screen.getColor(PaletteIndex::Black);
+    for (int r = 0; r < 3; ++r) {
+      if (rowCounts[r] <= 0) {
+        continue;
+      }
+      const bool shouldDrawRowNumber =
+          _screen.isAlwaysShowingNumbers() ||
+          (spacing <= 1.0f && rowCounts[r] > 1);
+      if (!shouldDrawRowNumber) {
+        continue;
+      }
+      const std::string countStr = std::to_string(rowCounts[r]);
+      const int textW = _screen.measureText(countStr, FontType::Tiny);
+      const int boxW = (rowCounts[r] < 10) ? 5 : (textW + 2);
+      const int boxH = 7;
+      const int boxX = 212 + 2;
+      const int boxY = (149 + r * 6) + 1;
+      _screen.drawFilledRect(SDL_Rect{boxX, boxY, boxW, boxH}, blackCol);
+      _screen.drawTextVirtual(countStr, boxX + 1, boxY + 1, whiteCol,
+                              FontType::Tiny, TextAlign::Left);
     }
   }
 

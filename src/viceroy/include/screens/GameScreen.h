@@ -18,6 +18,7 @@
 #include "game/ai/AIEventSink.h"
 #include "rendering/UnitRenderer.h"
 
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -100,7 +101,7 @@ public:
     bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
     bool isProcessingAITurn() const { return _aiPlayback.active; }
     void endTurn();
-    void executeDragMove(int targetX, int targetY);
+    void executeDragMove(int targetX, int targetY, bool goToEurope = false);
 
     using CustomMenuActionHandler = std::function<void(const std::string& itemId)>;
     void registerCustomMenuAction(const std::string& actionName, CustomMenuActionHandler handler);
@@ -134,6 +135,7 @@ private:
     void openSureDisbandDialog();
     void openRuntimeToolsDialog();
     void focusAdviserUnitOrEurope(int unitIdx);
+    bool tryMoveActiveUnitStep(int dx, int dy);
     bool isPersistentOptionsDialog(const Dialog& dialog) const;
     void loadPersistentDialogState(Dialog& dialog);
     void savePersistentDialogState(Dialog& dialog);
@@ -204,6 +206,7 @@ private:
 
         std::vector<SDL_Point> remainingSteps;
         bool isGoTo = false;
+        bool goToEurope = false;
         bool isTradeRoute = false;
         bool tradeRouteToEurope = false;
         bool wasBlocked = false;
@@ -215,8 +218,10 @@ private:
         RumorResolution pendingRumor;
         int pendingVillageIndex = -1;
         int villageUnitIndex = -1;
+        int pendingVillagePreEntryMoves = -1;
         bool pendingSailHome = false;
         int sailHomeUnitIndex = -1;
+        bool pendingAutoSailEurope = false;
         bool pendingLandfall = false;
         int landfallUnitIndex = -1;
         int pendingTreasureUnitIndex = -1;
@@ -224,6 +229,7 @@ private:
         bool pendingBombardment = false;
         CombatResult pendingBombardResult;
         std::optional<WoodcutEvent> pendingWoodcut;
+        std::vector<int> pendingNativeContacts;
 
         bool isActive() const { return phase != Phase::None; }
 
@@ -262,9 +268,11 @@ private:
                                 const std::vector<SDL_Point>& remainingSteps, bool isGoTo,
                                 int gotoTargetX = -1, int gotoTargetY = -1,
                                 bool isLandfall = false, int landfallTargetX = -1, int landfallTargetY = -1,
-                                bool isTradeRoute = false, bool tradeRouteToEurope = false);
+                                bool isTradeRoute = false, bool tradeRouteToEurope = false,
+                                bool goToEurope = false);
     void updateUnitMoveAnimation(float deltaTime);
     void finishUnitMoveAnimation();
+    void cancelUnitMoveAnimation();
     void processNextAutoMoveUnit();
     void presentTradeRouteAlert(const TradeRouteExecResult& res, std::function<void()> onDone, bool usePendingDialog = false);
     bool startTradeRouteUnitMove(int unitIndex, bool forceUpdateTarget, bool usePendingDialog = false);
@@ -273,6 +281,7 @@ private:
     void updateAIMoveAnimation(float deltaTime);
     void cancelAITurnPhase();
     void focusNextMovableUnit();
+    void advanceFocusAfterVillageAction();
     void setAwaitingEndOfTurn(bool awaiting);
     void syncEndOfTurnState();
 
@@ -283,11 +292,17 @@ private:
     );
 
     void presentRumorDialog(const RumorResolution& rumor);
-    void presentBurialDialog(const RumorResolution& rumor);
-    std::unique_ptr<Dialog> createFountainRecruitDialog(Colonize::Nation nation, int remainingCount);
+    bool presentBurialDialog(const RumorResolution& rumor);
+    void setActiveDialog(std::unique_ptr<Dialog> dlg);
+    std::unique_ptr<Dialog> createFountainRecruitDialog(
+        Colonize::Nation nation,
+        int remainingCount,
+        std::function<void()> onComplete = nullptr);
 
     void promptIndianVillageDialog(int unitIndex, int villageIndex);
+    void presentNativeFirstContactQueue(std::vector<int> tribeIds, std::function<void()> onDone = nullptr);
     void handleVillageAction(int unitIndex, int villageIndex, VillageAction action);
+    int _pendingVillagePreEntryMoves = -1;
     void presentChiefAudienceDialog(int unitIndex, int villageIndex);
     void presentLearnSkillDialog(int unitIndex, int villageIndex);
     void presentEstablishMissionDialog(int unitIndex, int villageIndex);
@@ -319,8 +334,11 @@ private:
     GameMenu _menu;
     std::unordered_map<std::string, CustomMenuActionHandler> _customMenuActions;
     std::unique_ptr<Dialog> _activeDialog;
+    uint64_t _activeDialogToken = 0;
+    std::shared_ptr<bool> _aliveToken = std::make_shared<bool>(true);
     std::function<void()> _activeDialogOnDismiss;
     std::unique_ptr<Dialog> _pendingDialog;
+    std::vector<Colonize::FoundingFatherId> _whichFreedomCandidates;
     std::optional<CombatOdds> _activeCombatOdds;
     std::optional<CombatIntent> _activeCombatIntent;
     int _activeCombatAttackerIndex = -1;
@@ -364,6 +382,7 @@ private:
         std::vector<Colonize::UnitData> playbackUnits;
         std::deque<AI::AIMoveEvent> pendingMoves;
         std::deque<AI::AIDiplomacyPrompt> pendingPrompts;
+        int movesConsumed = 0;
         bool animatingMove = false;
         AI::AIMoveEvent currentMove{};
         int hiddenPlaybackIdx = -1;
@@ -384,6 +403,7 @@ private:
     bool _processingAutoMoves = false;
     bool _canAutoEndTurn = false;
     bool _awaitingEndOfTurn = false;
+    bool _preserveActiveFocusOnResume = false;
     bool _shouldExitApp = false;
 };
 

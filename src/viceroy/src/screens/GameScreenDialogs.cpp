@@ -136,7 +136,7 @@ void GameScreen::openPickIndependenceDialog() {
         if (_activeDialog) {
             _pendingDialog = std::move(dialog);
         } else {
-            _activeDialog = std::move(dialog);
+            setActiveDialog(std::move(dialog));
         }
     }
 }
@@ -160,7 +160,7 @@ void GameScreen::openPickMilitaryDialog() {
         if (_activeDialog) {
             _pendingDialog = std::move(dialog);
         } else {
-            _activeDialog = std::move(dialog);
+            setActiveDialog(std::move(dialog));
         }
     }
 }
@@ -184,7 +184,7 @@ void GameScreen::openPickIndianDialog() {
         if (_activeDialog) {
             _pendingDialog = std::move(dialog);
         } else {
-            _activeDialog = std::move(dialog);
+            setActiveDialog(std::move(dialog));
         }
     }
 }
@@ -198,7 +198,7 @@ void GameScreen::openSaveGameDialog() {
     _saveSlots = enumerateAllSaveSlots(
         getAssetsPath(), getGameData().get(), getLabelManager(),
         /*includeNewVsvAction=*/true, getEffectiveVsvSavesPath());
-    _activeDialog = createSaveGameDialog(*getDialogManager(), _saveSlots, requiresVsv);
+    setActiveDialog(createSaveGameDialog(*getDialogManager(), _saveSlots, requiresVsv));
 }
 
 void GameScreen::openLoadGameDialog() {
@@ -209,7 +209,7 @@ void GameScreen::openLoadGameDialog() {
     _saveSlots = enumerateSaveSlots(
         getAssetsPath(), getGameData().get(), getLabelManager(),
         getEffectiveVsvSavesPath());
-    _activeDialog = createLoadGameDialog(*getDialogManager(), _saveSlots);
+    setActiveDialog(createLoadGameDialog(*getDialogManager(), _saveSlots));
 }
 
 void GameScreen::openDeleteSaveDialog(const SaveSlotInfo& slot, bool returnToSaveDialog) {
@@ -226,7 +226,7 @@ void GameScreen::openDeleteSaveDialog(const SaveSlotInfo& slot, bool returnToSav
             openLoadGameDialog();
         }
     };
-    _activeDialog = createDeleteSaveDialog(*getDialogManager(), slot);
+    setActiveDialog(createDeleteSaveDialog(*getDialogManager(), slot));
 }
 
 
@@ -246,7 +246,7 @@ void GameScreen::openDeclareDialog() {
         if (dlg) {
             dlg->setPlaceholder("%NUMBER0%", std::to_string(solPct) + "%");
             dlg->setPlaceholder("%NUMBER0", std::to_string(solPct));
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -263,7 +263,7 @@ void GameScreen::openDeclareDialog() {
             }
         }
         dlg->setPlaceholder("%STRING0", countryName);
-        _activeDialog = std::move(dlg);
+        setActiveDialog(std::move(dlg));
         _mapViewport.markMapDirty();
     }
 }
@@ -322,7 +322,7 @@ void GameScreen::openBuildColonyDialog() {
             auto dlg = getDialogManager() ? getDialogManager()->createDialog("TOONEAR") : nullptr;
             if (dlg) {
                 dlg->setPlaceholder("%STRING0", check.nearestColonyName);
-                _activeDialog = std::move(dlg);
+                setActiveDialog(std::move(dlg));
             }
             return;
         }
@@ -342,7 +342,7 @@ void GameScreen::openBuildColonyDialog() {
                     promptIndianLandOrColonyName(active, check);
                 }
             });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             return;
         }
     }
@@ -388,7 +388,7 @@ void GameScreen::promptIndianLandOrColonyName(int unitIndex, const UnitActionSys
                         promptColonyNameDialog(unitIndex);
                     }
                 });
-                _activeDialog = std::move(dlg);
+                setActiveDialog(std::move(dlg));
                 return;
             }
         }
@@ -422,7 +422,7 @@ void GameScreen::promptColonyNameDialog(int unitIndex) {
             }
             finalizeFoundColony(unitIndex, chosen);
         });
-        _activeDialog = std::move(dlg);
+        setActiveDialog(std::move(dlg));
     }
 }
 
@@ -469,12 +469,21 @@ void GameScreen::triggerNewWorldDiscovery() {
 }
 
 void GameScreen::promptLandHoDialog() {
+    auto advanceAfterLandHo = [this]() {
+        const int active = gameState().getActiveUnitIndex();
+        const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+        if (!u || !getGameData() ||
+            !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+            focusNextMovableUnit();
+        }
+    };
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("LANDHO") : nullptr;
     if (dlg) {
         if (dlg->getInputText().empty()) {
             dlg->setInputText("America");
         }
-        dlg->setOptionActivatedCallback([this](Dialog& dialog, int /*optionIndex*/) {
+        _activeDialogOnDismiss = advanceAfterLandHo;
+        dlg->setOptionActivatedCallback([this, advanceAfterLandHo](Dialog& dialog, int /*optionIndex*/) {
             std::string chosen = dialog.getInputText();
             if (chosen.empty()) {
                 chosen = "America";
@@ -485,9 +494,20 @@ void GameScreen::promptLandHoDialog() {
             }
             closeActiveDialog();
             triggerTutorialHint(2);
+            if (_activeDialog) {
+                _activeDialogOnDismiss = advanceAfterLandHo;
+                _activeDialog->setOptionActivatedCallback([this, advanceAfterLandHo](Dialog&, int) {
+                    closeActiveDialog();
+                    advanceAfterLandHo();
+                });
+            } else {
+                advanceAfterLandHo();
+            }
         });
-        _activeDialog = std::move(dlg);
+        setActiveDialog(std::move(dlg));
         _mapViewport.markMapDirty();
+    } else {
+        advanceAfterLandHo();
     }
 }
 
@@ -515,8 +535,16 @@ void GameScreen::promptSailHomeDialog(int unitIndex) {
         }
     }
 
+    auto focusIfNoMoves = [this, unitIndex]() {
+        const auto* u = gameState().getUnit(unitIndex);
+        if (!u || !getGameData() ||
+            !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+            focusNextMovableUnit();
+        }
+    };
     dlg->useSmallFont(false);
-    dlg->setOptionActivatedCallback([this, unitIndex](Dialog&, int optionIndex) {
+    _activeDialogOnDismiss = focusIfNoMoves;
+    dlg->setOptionActivatedCallback([this, unitIndex, focusIfNoMoves](Dialog&, int optionIndex) {
         if (optionIndex == 0) { // "Yes, steady as she goes."
             MovementSystem::sendShipToEurope(gameState(), *getGameData(), unitIndex);
             closeActiveDialog();
@@ -524,13 +552,10 @@ void GameScreen::promptSailHomeDialog(int unitIndex) {
             _mapViewport.markMapDirty();
         } else { // "No, let us remain in these waters."
             closeActiveDialog();
-            const auto* u = gameState().getUnit(unitIndex);
-            if (!u || !MovementSystem::hasMovesRemaining(*getGameData(), *u)) {
-                focusNextMovableUnit();
-            }
+            focusIfNoMoves();
         }
     });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
     _mapViewport.markMapDirty();
 }
 
@@ -571,8 +596,16 @@ void GameScreen::promptLandfallDialog(int shipUnitIndex, int targetX, int target
         }
     }
 
+    auto focusIfShipExhausted = [this, shipUnitIndex]() {
+        const auto* ship = gameState().getUnit(shipUnitIndex);
+        if (!ship || !getGameData() ||
+            !MovementSystem::hasMovesRemaining(*getGameData(), *ship, gameState())) {
+            focusNextMovableUnit();
+        }
+    };
     dlg->useSmallFont(false);
-    dlg->setOptionActivatedCallback([this, shipUnitIndex, targetX, targetY](Dialog&, int optionIndex) {
+    _activeDialogOnDismiss = focusIfShipExhausted;
+    dlg->setOptionActivatedCallback([this, shipUnitIndex, targetX, targetY, focusIfShipExhausted](Dialog&, int optionIndex) {
         if (optionIndex == 1) { // "Make Landfall"
             // 1. Clear sentry orders from all units inside the boat
             auto contained = MovementSystem::getContainedUnits(gameState(), *getGameData(), shipUnitIndex);
@@ -599,11 +632,12 @@ void GameScreen::promptLandfallDialog(int shipUnitIndex, int targetX, int target
             _mapViewport.markMapDirty();
         } else { // "Stay With Ships" (option 0)
             closeActiveDialog();
+            focusIfShipExhausted();
             _mapViewport.markMapDirty();
         }
     });
 
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
     _mapViewport.markMapDirty();
 }
 
@@ -619,6 +653,7 @@ void GameScreen::openSailToPortDialog() {
     if (humanNation < 0) return;
 
     std::vector<uint16_t> dests;
+    dests.push_back(Colonize::TRADE_ROUTE_DEST_EUROPE);
     const auto& cols = gameState().getColonies();
     for (size_t i = 0; i < cols.size(); ++i) {
         if (cols[i].nation == static_cast<uint8_t>(humanNation) &&
@@ -627,7 +662,6 @@ void GameScreen::openSailToPortDialog() {
             dests.push_back(static_cast<uint16_t>(i));
         }
     }
-    dests.push_back(Colonize::TRADE_ROUTE_DEST_EUROPE);
 
     openPaginatedTradeColonyDialog(
         kSailPortDialog, 0, dests, 0,
@@ -636,6 +670,22 @@ void GameScreen::openSailToPortDialog() {
             auto* unit = gameState().getUnit(active);
             if (!unit || !getGameData()) return;
             if (dest == Colonize::TRADE_ROUTE_DEST_EUROPE) {
+                if (gameState().isRevolution()) {
+                    if (getDialogManager()) {
+                        if (auto dlg = getDialogManager()->createDialog("EUROPENOTLEAVE")) {
+                            setActiveDialog(std::move(dlg));
+                            _mapViewport.markMapDirty();
+                        }
+                    }
+                    return;
+                }
+                if (MovementSystem::isSeaLane(gameState(), unit->x, unit->y)) {
+                    unit->setGoToEurope(false);
+                    MovementSystem::sendShipToEurope(gameState(), *getGameData(), active);
+                    _mapViewport.markMapDirty();
+                    focusNextMovableUnit();
+                    return;
+                }
                 const auto nat = static_cast<Colonize::Nation>(humanNation);
                 int slX = gameState().getLastSeaLaneX(nat);
                 int slY = gameState().getLastSeaLaneY(nat);
@@ -657,7 +707,7 @@ void GameScreen::openSailToPortDialog() {
                     }
                 }
                 if (MovementSystem::isSeaLane(gameState(), slX, slY)) {
-                    executeDragMove(slX, slY);
+                    executeDragMove(slX, slY, true);
                 }
             } else if (dest < gameState().getColonies().size()) {
                 const auto& col = gameState().getColonies()[dest];
@@ -793,7 +843,7 @@ void GameScreen::openPaginatedTradeColonyDialog(
     if (_activeDialog) {
         _pendingDialog = std::move(dlg);
     } else {
-        _activeDialog = std::move(dlg);
+        setActiveDialog(std::move(dlg));
     }
     _mapViewport.markMapDirty();
 }
@@ -837,7 +887,7 @@ void GameScreen::openTradeStartDialog() {
             dlg->setOptionActivatedCallback([this](Dialog&, int) {
                 closeActiveDialog();
             });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -854,7 +904,7 @@ void GameScreen::openTradeStartDialog() {
         auto dlg = getDialogManager()->createDialog("TRADENONE");
         if (dlg) {
             dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -906,7 +956,7 @@ void GameScreen::openTradeSelectDialog() {
         auto dlg = getDialogManager()->createDialog("TRADENONE");
         if (dlg) {
             dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -937,7 +987,7 @@ void GameScreen::openTradeSelectDialog() {
                 gameState(), getGameData().get(), opt));
         }
     };
-    _activeDialog = getDialogManager()->createDialog(spec);
+    setActiveDialog(getDialogManager()->createDialog(spec));
     _mapViewport.markMapDirty();
 }
 
@@ -948,7 +998,7 @@ void GameScreen::openTradeDeleteDialog() {
         auto dlg = getDialogManager()->createDialog("TRADENONE");
         if (dlg) {
             dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -989,7 +1039,7 @@ void GameScreen::openTradeDeleteDialog() {
         });
         _pendingDialog = std::move(sureDlg);
     };
-    _activeDialog = getDialogManager()->createDialog(spec);
+    setActiveDialog(getDialogManager()->createDialog(spec));
     _mapViewport.markMapDirty();
 }
 
@@ -1006,7 +1056,7 @@ void GameScreen::openBeginTradeRouteDialog() {
         auto dlg = getDialogManager()->createDialog("TRADENONE");
         if (dlg) {
             dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -1039,7 +1089,7 @@ void GameScreen::openBeginTradeRouteDialog() {
             });
             dlg->setPlaceholder("%STRING0", typeWord);
             dlg->setOptionActivatedCallback([this](Dialog&, int) { closeActiveDialog(); });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
         }
         return;
@@ -1102,7 +1152,7 @@ void GameScreen::openBeginTradeRouteDialog() {
         _pendingDialog = getDialogManager()->createDialog(stopSpec);
     };
 
-    _activeDialog = getDialogManager()->createDialog(spec);
+    setActiveDialog(getDialogManager()->createDialog(spec));
     _mapViewport.markMapDirty();
 }
 
@@ -1144,7 +1194,7 @@ void GameScreen::openOverboardDialog() {
             gameState(), *getGameData(), active, holdSlots[static_cast<size_t>(optIdx)]);
         _mapViewport.markMapDirty();
     };
-    _activeDialog = getDialogManager()->createDialog(spec);
+    setActiveDialog(getDialogManager()->createDialog(spec));
     _mapViewport.markMapDirty();
 }
 
@@ -1224,7 +1274,7 @@ void GameScreen::handleUnloadCargoAction() {
                     }
                 }
             });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
             return;
         }
@@ -1253,7 +1303,7 @@ void GameScreen::openDialogByName(const std::string& dialogName) {
         return;
     }
 
-    _activeDialog = getDialogManager()->createDialog(dialogName);
+    setActiveDialog(getDialogManager()->createDialog(dialogName));
     if (_activeDialog) {
         loadPersistentDialogState(*_activeDialog);
     }
@@ -1398,6 +1448,24 @@ void GameScreen::savePersistentDialogState(Dialog& dialog) {
     }
 }
 
+void GameScreen::setActiveDialog(std::unique_ptr<Dialog> dlg) {
+    _activeDialog = std::move(dlg);
+    ++_activeDialogToken;
+}
+
+void GameScreen::advanceFocusAfterVillageAction() {
+    if (_processingAutoMoves) {
+        processNextAutoMoveUnit();
+    } else if (!_aiPlayback.active) {
+        const int active = gameState().getActiveUnitIndex();
+        const auto* u = (active >= 0) ? gameState().getUnit(active) : nullptr;
+        if (!u || !getGameData() ||
+            !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+            focusNextMovableUnit();
+        }
+    }
+}
+
 void GameScreen::closeActiveDialog() {
     if (_activeDialog) {
         savePersistentDialogState(*_activeDialog);
@@ -1434,14 +1502,16 @@ void GameScreen::closeActiveDialog() {
             _processingTurnAlerts = false;
             _processingAutoMoves = false;
             cancelAITurnPhase();
-            finishUnitMoveAnimation();
+            cancelUnitMoveAnimation();
             _canAutoEndTurn = false;
             syncEndOfTurnState();
             updateMenuItemState();
         }
 
+        _whichFreedomCandidates.clear();
         _activeDialogOnDismiss = nullptr;
         _activeDialog.reset();
+        ++_activeDialogToken;
     }
     _pendingLoadedGameState.reset();
 }
@@ -1684,7 +1754,7 @@ void GameScreen::onNewVsvSaveDialogActivated(Dialog& dialog, int optionIndex) {
                 _activeDialogOnDismiss = [this]() {
                     openSaveGameDialog();
                 };
-                _activeDialog = createNewVsvSaveDialog(*getDialogManager(), stem);
+                setActiveDialog(createNewVsvSaveDialog(*getDialogManager(), stem));
             }
         };
         _pendingDialog = createOverwriteSaveDialog(
@@ -1856,11 +1926,32 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
 
     const auto humanNation = state.getHumanNation();
     const uint8_t nationIdx = static_cast<uint8_t>(humanNation);
+    if (state.getHeader().kingRefNation < 0) {
+        int pickedRef = -1;
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            if (n != static_cast<int>(nationIdx) &&
+                state.getPlayerControl(n) == Colonize::PlayerControl::Withdrawn) {
+                pickedRef = n;
+                break;
+            }
+        }
+        if (pickedRef < 0) {
+            for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+                if (n != static_cast<int>(nationIdx)) {
+                    pickedRef = n;
+                    break;
+                }
+            }
+        }
+        if (pickedRef >= 0) {
+            state.getHeader().kingRefNation = static_cast<int16_t>(pickedRef);
+        }
+    }
 
     // 1. Continental Army muster from Veteran Soldiers & Dragoons across colonies
     for (const auto& col : state.getColonies()) {
         if (col.nation != nationIdx) continue;
-        int solPct = (col.rebelDivisor > 0) ? static_cast<int>(col.rebelDividend * 100 / col.rebelDivisor) : 0;
+        int solPct = Colony::getSonsOfLibertyPercent(col, state);
         if (solPct < 50) continue;
 
         std::vector<int> vetIndices;
@@ -1940,17 +2031,26 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
     _turnAlerts.push_back(ambushAlert);
 
     // 4. Show @INDEPENDENCE proclamation dialog
+    auto startIndependenceAlerts = [this]() {
+        _processingTurnAlerts = true;
+        processNextTurnAlert();
+    };
     if (getDialogManager()) {
         auto dlg = getDialogManager()->createDialog("INDEPENDENCE");
         if (dlg) {
             dlg->setPlaceholder("%STRING0", leaderName);
-            dlg->setOptionActivatedCallback([this](Dialog&, int) {
+            _activeDialogOnDismiss = startIndependenceAlerts;
+            dlg->setOptionActivatedCallback([this, startIndependenceAlerts](Dialog&, int) {
                 closeActiveDialog();
-                processNextTurnAlert();
+                startIndependenceAlerts();
             });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
             _mapViewport.markMapDirty();
+        } else {
+            startIndependenceAlerts();
         }
+    } else {
+        startIndependenceAlerts();
     }
 }
 
@@ -2023,7 +2123,7 @@ void GameScreen::onFindColonyDialogActivated(Dialog& dialog, int optionIndex) {
             noDlg->setOptionActivatedCallback([this](Dialog&, int) {
                 closeActiveDialog();
             });
-            _activeDialog = std::move(noDlg);
+            setActiveDialog(std::move(noDlg));
             _mapViewport.markMapDirty();
         }
     }
@@ -2083,11 +2183,15 @@ void GameScreen::presentRumorDialog(const RumorResolution& rumor) {
     dialog->setPlaceholder("%NUMBER1$", goldStr);
     dialog->setPlaceholder("%NUMBER1", goldStr);
 
-    if (!rumor.tribeName.empty()) {
+    if (rumor.type == RumorOutcomeType::ColonySurvivors) {
+        if (!rumor.nationName.empty()) {
+            dialog->setPlaceholder("%STRING0", rumor.nationName);
+            dialog->setPlaceholder("%STRING1", rumor.nationName);
+        }
+    } else if (!rumor.tribeName.empty()) {
         dialog->setPlaceholder("%STRING0", rumor.tribeName);
         dialog->setPlaceholder("%STRING1", rumor.tribeName);
-    }
-    if (!rumor.nationName.empty()) {
+    } else if (!rumor.nationName.empty()) {
         dialog->setPlaceholder("%STRING0", rumor.nationName);
         dialog->setPlaceholder("%STRING1", rumor.nationName);
     }
@@ -2096,53 +2200,62 @@ void GameScreen::presentRumorDialog(const RumorResolution& rumor) {
         getSoundManager()->playEventMusic(static_cast<Colonize::MusicId>(rumor.soundEffectId));
     }
 
+    auto advanceFocusAfterRumor = [this]() {
+        if (_processingAutoMoves) {
+            processNextAutoMoveUnit();
+        } else if (!_aiPlayback.active) {
+            const int active = gameState().getActiveUnitIndex();
+            if (active < 0 || !UnitActionSystem::isUnitMovable(gameState(), active)) {
+                focusNextMovableUnit();
+            }
+        }
+    };
+
     if (rumor.type == RumorOutcomeType::FountainOfYouth) {
         if (!gameState().getHeader().events.theFountainOfYouth) {
             gameState().getHeader().events.theFountainOfYouth = 1;
+            _preserveActiveFocusOnResume = true;
             pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::FountainOfYouth));
         }
-        _pendingDialog = createFountainRecruitDialog(static_cast<Colonize::Nation>(rumor.nation), rumor.immigrantsRecruited);
+        _pendingDialog = createFountainRecruitDialog(
+            static_cast<Colonize::Nation>(rumor.nation),
+            rumor.immigrantsRecruited,
+            advanceFocusAfterRumor);
     }
 
     if (rumor.type == RumorOutcomeType::BurialMounds) {
-        dialog->setOptionActivatedCallback([this, rumor](Dialog&, int optionIndex) {
-            if (optionIndex == 0) {
+        dialog->setOptionActivatedCallback([this, rumor, advanceFocusAfterRumor](Dialog&, int optionIndex) {
+            if (optionIndex == 0 && getGameData()) {
                 // "Let us search for treasure!"
                 ExplorationSystem::escalateIndianAlarm(gameState(), rumor.nation, 30, rumor.tileX, rumor.tileY);
                 RumorResolution mutatedRumor = rumor;
                 ExplorationSystem::applyBurialOutcome(gameState(), *getGameData(), mutatedRumor);
-                presentBurialDialog(mutatedRumor);
+                if (presentBurialDialog(mutatedRumor)) {
+                    _activeDialogOnDismiss = advanceFocusAfterRumor;
+                } else {
+                    closeActiveDialog();
+                    advanceFocusAfterRumor();
+                }
             } else {
                 // "Stay clear of those!"
                 closeActiveDialog();
+                advanceFocusAfterRumor();
             }
         });
-    } else if (rumor.type == RumorOutcomeType::SacredBurialAmbush) {
-        // Pre-create secondary burial dialog and queue as _pendingDialog
-        auto secondaryDlg = getDialogManager()->createDialog(rumor.secondaryDialogName);
-        if (secondaryDlg) {
-            secondaryDlg->useSmallFont(false);
-            secondaryDlg->setPortraitAsset(rumor.advisorAsset);
-            const std::string secGoldStr = std::to_string(rumor.secondaryGoldAmount);
-            secondaryDlg->setPlaceholder("%NUMBER0$", secGoldStr);
-            secondaryDlg->setPlaceholder("%NUMBER0", secGoldStr);
-            secondaryDlg->setPlaceholder("%NUMBER1$", secGoldStr);
-            secondaryDlg->setPlaceholder("%NUMBER1", secGoldStr);
-            _pendingDialog = std::move(secondaryDlg);
-        }
     }
 
-    _activeDialog = std::move(dialog);
+    _activeDialogOnDismiss = advanceFocusAfterRumor;
+    setActiveDialog(std::move(dialog));
 }
 
-void GameScreen::presentBurialDialog(const RumorResolution& rumor) {
+bool GameScreen::presentBurialDialog(const RumorResolution& rumor) {
     if (!getDialogManager() || rumor.secondaryDialogName.empty()) {
-        return;
+        return false;
     }
 
     auto dialog = getDialogManager()->createDialog(rumor.secondaryDialogName);
     if (!dialog) {
-        return;
+        return false;
     }
 
     dialog->useSmallFont(false);
@@ -2154,7 +2267,8 @@ void GameScreen::presentBurialDialog(const RumorResolution& rumor) {
     dialog->setPlaceholder("%NUMBER1$", goldStr);
     dialog->setPlaceholder("%NUMBER1", goldStr);
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
+    return true;
 }
 
 void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::vector<int>& unitIndices) {
@@ -2184,8 +2298,9 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
             if (u && u->order != UnitActionSystem::kOrderNone) {
                 // Clear the active order and keep the dialog open
                 u->order = UnitActionSystem::kOrderNone;
+                u->setGotoTarget(0, 0);
+                u->setGoToEurope(false);
                 u->turnsWorked = 0;
-                u->moves = 0;
                 if (selectedOption < static_cast<int>(dlg.getOptions().size())) {
                     if (dlg.getOptions()[selectedOption].unitIcon.has_value()) {
                         dlg.getOptions()[selectedOption].unitIcon->order = UnitActionSystem::kOrderNone;
@@ -2206,10 +2321,14 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
         }
     });
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
-std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation nation, int remainingCount) {
+std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(
+    Colonize::Nation nation,
+    int remainingCount,
+    std::function<void()> onComplete
+) {
     if (!getDialogManager() || !getGameData() || remainingCount <= 0) {
         return nullptr;
     }
@@ -2239,7 +2358,7 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
     }
     dialog->setOptions(std::move(options));
 
-    dialog->setOptionActivatedCallback([this, nation, remainingCount](Dialog&, int selectedSlot) {
+    dialog->setOptionActivatedCallback([this, nation, remainingCount, onComplete](Dialog&, int selectedSlot) {
         if (selectedSlot < 0 || selectedSlot >= 3) {
             selectedSlot = 0;
         }
@@ -2247,9 +2366,8 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
         // 1. Spawn unit on European harbor dock with Sentry order
         uint8_t chosenProf = gameState().getRecruit(nation, selectedSlot);
         Colonize::UnitData unit{};
-        unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
         unit.owner = static_cast<uint8_t>(nation);
-        unit.profession = chosenProf;
+        UnitActionSystem::configureEuropeDockUnitType(unit, chosenProf);
         unit.moves = 0;
         unit.order = UnitActionSystem::kOrderSentry;
         unit.setEuropeTransitState(Colonize::EuropeTransitState::Docks, static_cast<uint8_t>(nation));
@@ -2264,13 +2382,166 @@ std::unique_ptr<Dialog> GameScreen::createFountainRecruitDialog(Colonize::Nation
         // 3. Decrement remaining wave count and present next prompt if needed
         int nextRemaining = remainingCount - 1;
         if (nextRemaining > 0) {
-            _pendingDialog = createFountainRecruitDialog(nation, nextRemaining);
+            _pendingDialog = createFountainRecruitDialog(nation, nextRemaining, onComplete);
         } else {
             _pendingDialog.reset();
+            closeActiveDialog();
+            if (onComplete) {
+                onComplete();
+            }
         }
     });
 
     return dialog;
+}
+
+void GameScreen::presentNativeFirstContactQueue(
+    std::vector<int> tribeIds,
+    std::function<void()> onDone
+) {
+    if (tribeIds.empty()) {
+        if (onDone) {
+            onDone();
+        }
+        return;
+    }
+
+    const int tribeId = tribeIds.front();
+    tribeIds.erase(tribeIds.begin());
+
+    auto finishQueue = [this, remaining = std::move(tribeIds), onDone]() mutable {
+        if (!remaining.empty()) {
+            presentNativeFirstContactQueue(std::move(remaining), std::move(onDone));
+        } else if (onDone) {
+            onDone();
+        }
+    };
+
+    const int humanNation = gameState().getHumanPlayerIndex();
+    if (!getDialogManager() || !getGameData() || humanNation < 0 ||
+        tribeId < 0 || tribeId >= Colonize::NUM_INDIAN_NATIONS) {
+        finishQueue();
+        return;
+    }
+
+    auto welcomeDlg = getDialogManager()->createDialog("INDIANWELCOME");
+    if (!welcomeDlg) {
+        finishQueue();
+        return;
+    }
+
+    auto toLowerCopy = [](std::string s) {
+        for (char& ch : s) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        return s;
+    };
+
+    const auto* tribeInfo = getGameData()->getTribeByIndex(tribeId);
+    const std::string tribeSing = tribeInfo ? tribeInfo->singularName : "Indian";
+    const std::string tribePlural = tribeInfo ? tribeInfo->pluralName : "Indians";
+
+    int villageCount = 0;
+    for (const auto& tr : gameState().getTribes()) {
+        if (tr.population > 0 &&
+            static_cast<int>(NativeSystem::getNormalizedNation(tr.nation)) == tribeId) {
+            ++villageCount;
+        }
+    }
+    villageCount = std::max(1, villageCount);
+
+    const auto* rel = gameState().getIndianRelations(tribeId);
+    const int civLevelIdx = rel ? static_cast<int>(rel->level) : (tribeInfo ? tribeInfo->techLevel : 1);
+    std::string settlementPlural = "villages";
+    if (!getGameData()->getCivLevels().empty()) {
+        const auto& levels = getGameData()->getCivLevels();
+        const int clampedIdx = std::clamp(civLevelIdx, 0, static_cast<int>(levels.size()) - 1);
+        if (!levels[clampedIdx].settlementPlural.empty()) {
+            settlementPlural = toLowerCopy(levels[clampedIdx].settlementPlural);
+        }
+    }
+
+    const auto* country = getGameData()->getCountryByIndex(humanNation);
+    const std::string nationality = country ? country->nationality : "European";
+
+    welcomeDlg->setPortraitAsset(NativeSystem::getPortraitAssetForTribe(
+        gameState(), static_cast<uint8_t>(tribeId), static_cast<uint8_t>(humanNation)));
+    welcomeDlg->setPlaceholder("%STRING0", tribeSing);
+    welcomeDlg->setPlaceholder("%NUMBER0", std::to_string(villageCount));
+    welcomeDlg->setPlaceholder("%STRING1", settlementPlural);
+
+    auto handleChoice = [this, tribeId, humanNation, tribeSing, tribePlural, nationality, finishQueue](int optIdx) mutable {
+        auto* mutRel = gameState().getIndianRelations(tribeId);
+        if (optIdx == 1) {
+            if (mutRel) {
+                mutRel->aggr[humanNation].aggr = static_cast<uint8_t>(
+                    std::min<int>(255, static_cast<int>(mutRel->aggr[humanNation].aggr) + 100));
+            }
+            if (auto shunDlg = getDialogManager() ? getDialogManager()->createDialog("INDIANSHUN") : nullptr) {
+                shunDlg->setPortraitAsset(NativeSystem::getPortraitAssetForTribe(
+                    gameState(), static_cast<uint8_t>(tribeId), static_cast<uint8_t>(humanNation)));
+                shunDlg->setPlaceholder("%STRING0", tribePlural);
+                _activeDialogOnDismiss = [finishQueue]() mutable {
+                    finishQueue();
+                };
+                setActiveDialog(std::move(shunDlg));
+                _mapViewport.markMapDirty();
+                return;
+            }
+            finishQueue();
+            return;
+        }
+
+        int postAggr = 0;
+        if (mutRel) {
+            mutRel->aggr[humanNation].aggr = static_cast<uint8_t>(
+                std::max<int>(0, static_cast<int>(mutRel->aggr[humanNation].aggr) - 10));
+            postAggr = static_cast<int>(mutRel->aggr[humanNation].aggr);
+        }
+        const std::string portrait = NativeSystem::getPortraitAssetForTribe(
+            gameState(), static_cast<uint8_t>(tribeId), static_cast<uint8_t>(humanNation));
+
+        auto showComeOrFinish = [this, portrait, tribeSing, postAggr, finishQueue]() mutable {
+            if (postAggr < 25 && getDialogManager()) {
+                if (auto comeDlg = getDialogManager()->createDialog("INDIANCOME")) {
+                    comeDlg->setPortraitAsset(portrait);
+                    comeDlg->setPlaceholder("%STRING0", tribeSing);
+                    _activeDialogOnDismiss = [finishQueue]() mutable {
+                        finishQueue();
+                    };
+                    setActiveDialog(std::move(comeDlg));
+                    _mapViewport.markMapDirty();
+                    return;
+                }
+            }
+            finishQueue();
+        };
+
+        if (auto peaceDlg = getDialogManager() ? getDialogManager()->createDialog("INDIANPEACE") : nullptr) {
+            peaceDlg->setPortraitAsset(portrait);
+            peaceDlg->setPlaceholder("%STRING0", tribePlural);
+            peaceDlg->setPlaceholder("%STRING1", nationality);
+            _activeDialogOnDismiss = showComeOrFinish;
+            setActiveDialog(std::move(peaceDlg));
+            _mapViewport.markMapDirty();
+            return;
+        }
+        showComeOrFinish();
+    };
+
+    Dialog* welcomePtr = welcomeDlg.get();
+    _activeDialogOnDismiss = [handleChoice]() mutable {
+        handleChoice(0);
+    };
+    welcomeDlg->setOptionActivatedCallback([this, welcomePtr, handleChoice](Dialog&, int optIdx) mutable {
+        _activeDialogOnDismiss = nullptr;
+        if (_activeDialog.get() == welcomePtr) {
+            closeActiveDialog();
+        }
+        handleChoice(optIdx);
+    });
+    setActiveDialog(std::move(welcomeDlg));
+    _mapViewport.markMapDirty();
 }
 
 void GameScreen::promptIndianVillageDialog(int unitIndex, int villageIndex) {
@@ -2281,6 +2552,19 @@ void GameScreen::promptIndianVillageDialog(int unitIndex, int villageIndex) {
 
     const auto& tribes = gameState().getTribes();
     if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) return;
+
+    if (!gameState().getHeader().events.enteringIndianVillage) {
+        gameState().getHeader().events.enteringIndianVillage = 1;
+        if (getScreenManager()) {
+            _preserveActiveFocusOnResume = true;
+            pushScreen(std::make_unique<WoodcutScreen>(
+                WoodcutEvent::EnteringIndianVillage, "", "",
+                [this, unitIndex, villageIndex]() {
+                    promptIndianVillageDialog(unitIndex, villageIndex);
+                }));
+            return;
+        }
+    }
 
     const auto& v = tribes[villageIndex];
     uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
@@ -2297,13 +2581,27 @@ void GameScreen::promptIndianVillageDialog(int unitIndex, int villageIndex) {
     // Village entry choice has no advisor portrait
     dialog->setPortraitAsset("");
 
+    auto toLowerCopy = [](std::string s) {
+        for (char& ch : s) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        return s;
+    };
     std::string habitation = "village";
-    if (indNorm == 0 || indNorm == 1) habitation = "city";
-    else if (indNorm >= 5) habitation = "camp";
+    const auto* rel = gameState().getIndianRelations(indNorm);
+    const auto* tribeInfo = getGameData() ? getGameData()->getTribeByIndex(indNorm) : nullptr;
+    const int civLevelIdx = rel ? static_cast<int>(rel->level) : (tribeInfo ? tribeInfo->techLevel : 1);
+    if (getGameData() && !getGameData()->getCivLevels().empty()) {
+        const auto& levels = getGameData()->getCivLevels();
+        const int clampedIdx = std::clamp(civLevelIdx, 0, static_cast<int>(levels.size()) - 1);
+        if (!levels[clampedIdx].settlementName.empty()) {
+            habitation = toLowerCopy(levels[clampedIdx].settlementName);
+        }
+    }
 
     std::string tribeName = "Indian";
-    if (getGameData() && indNorm < getGameData()->getTribes().size()) {
-        tribeName = getGameData()->getTribes()[indNorm].pluralName;
+    if (tribeInfo) {
+        tribeName = tribeInfo->pluralName;
     }
 
     dialog->setPlaceholder("%STRING0", habitation);
@@ -2328,17 +2626,23 @@ void GameScreen::promptIndianVillageDialog(int unitIndex, int villageIndex) {
         }
     });
 
-    _activeDialog = std::move(dialog);
-
-    if (!gameState().getHeader().events.enteringIndianVillage) {
-        gameState().getHeader().events.enteringIndianVillage = 1;
-        if (getScreenManager()) {
-            pushScreen(std::make_unique<WoodcutScreen>(WoodcutEvent::EnteringIndianVillage));
+    _activeDialogOnDismiss = [this, unitIndex]() {
+        if (_processingAutoMoves) {
+            processNextAutoMoveUnit();
+        } else if (!_aiPlayback.active) {
+            const auto* u = gameState().getUnit(unitIndex);
+            if (!u || !getGameData() ||
+                !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+                focusNextMovableUnit();
+            }
         }
-    }
+    };
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::handleVillageAction(int unitIndex, int villageIndex, VillageAction action) {
+    const int savedPreEntryMoves = _pendingVillagePreEntryMoves;
+    _pendingVillagePreEntryMoves = -1;
     closeActiveDialog();
     switch (action) {
         case VillageAction::AskToSpeakWithChief:
@@ -2362,7 +2666,13 @@ void GameScreen::handleVillageAction(int unitIndex, int villageIndex, VillageAct
         case VillageAction::InciteIndians:
             presentInciteIndiansDialog(unitIndex, villageIndex);
             break;
-        case VillageAction::AttackVillage: {
+        case VillageAction::AttackVillage:
+        case VillageAction::EnterHostileVillage: {
+            if (savedPreEntryMoves >= 0) {
+                if (auto* au = gameState().getUnit(unitIndex)) {
+                    au->moves = static_cast<uint8_t>(savedPreEntryMoves);
+                }
+            }
             const auto& tribes = gameState().getTribes();
             if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size()) && getGameData()) {
                 const auto& v = tribes[villageIndex];
@@ -2375,6 +2685,8 @@ void GameScreen::handleVillageAction(int unitIndex, int villageIndex, VillageAct
                            intent.status == CombatIntentStatus::AttackHostileColony ||
                            intent.status == CombatIntentStatus::AttackHostileVillage) {
                     executeCombatEncounter(unitIndex, v.x, v.y, intent);
+                } else if (intent.status == CombatIntentStatus::CannotAttack) {
+                    advanceFocusAfterVillageAction();
                 } else {
                     CombatSystem::setWar(gameState(), static_cast<uint8_t>(gameState().getHumanNation()), v.nation, true);
                     intent.status = CombatIntentStatus::AttackHostileVillage;
@@ -2386,9 +2698,18 @@ void GameScreen::handleVillageAction(int unitIndex, int villageIndex, VillageAct
             break;
         }
         case VillageAction::CancelAction:
-        default:
-            closeActiveDialog();
+        default: {
+            if (_processingAutoMoves) {
+                processNextAutoMoveUnit();
+            } else if (!_aiPlayback.active) {
+                const auto* u = gameState().getUnit(unitIndex);
+                if (!u || !getGameData() ||
+                    !MovementSystem::hasMovesRemaining(*getGameData(), *u, gameState())) {
+                    focusNextMovableUnit();
+                }
+            }
             break;
+        }
     }
 }
 
@@ -2447,23 +2768,29 @@ void GameScreen::presentChiefAudienceDialog(int unitIndex, int villageIndex) {
         }
     }
 
-    dialog->setOptionActivatedCallback([this, res](Dialog&, int) {
-        closeActiveDialog();
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    auto continueAfterChief = [this, res, advanceAfterVillage]() {
         if (res.scoutPromoted) {
             auto wellSeasonedDlg = getDialogManager()->createDialog("WELLSEASONED");
             if (wellSeasonedDlg) {
-                wellSeasonedDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                _activeDialogOnDismiss = advanceAfterVillage;
+                wellSeasonedDlg->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
                     closeActiveDialog();
-                    focusNextMovableUnit();
+                    advanceAfterVillage();
                 });
-                _activeDialog = std::move(wellSeasonedDlg);
+                setActiveDialog(std::move(wellSeasonedDlg));
                 return;
             }
         }
-        focusNextMovableUnit();
+        advanceAfterVillage();
+    };
+    _activeDialogOnDismiss = continueAfterChief;
+    dialog->setOptionActivatedCallback([this, continueAfterChief](Dialog&, int) {
+        closeActiveDialog();
+        continueAfterChief();
     });
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentLearnSkillDialog(int unitIndex, int villageIndex) {
@@ -2475,11 +2802,11 @@ void GameScreen::presentLearnSkillDialog(int unitIndex, int villageIndex) {
     if (!dialog) return;
 
     dialog->setPortraitAsset(res.advisorAsset); // Native leader portrait "IND%dA%d.SS"
+    std::string tribeName = "Indian";
     const auto& tribes = gameState().getTribes();
     if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
         const auto& v = tribes[villageIndex];
         uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
-        std::string tribeName = "Indian";
         if (getGameData() && indNorm < getGameData()->getTribes().size()) {
             tribeName = getGameData()->getTribes()[indNorm].pluralName;
         }
@@ -2487,8 +2814,11 @@ void GameScreen::presentLearnSkillDialog(int unitIndex, int villageIndex) {
         dialog->setPlaceholder("%STRING1", res.skillName);
     }
 
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    _activeDialogOnDismiss = advanceAfterVillage;
+
     if (res.status == SkillLearningStatus::CanLearn) {
-        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, res](Dialog&, int optIdx) {
+        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, res, tribeName, advanceAfterVillage](Dialog&, int optIdx) {
             if (optIdx == 0) {
                 // "Then I shall become a master %STRING1."
                 NativeSystem::executeLearnSkill(gameState(), *getGameData(), unitIndex, villageIndex);
@@ -2496,29 +2826,31 @@ void GameScreen::presentLearnSkillDialog(int unitIndex, int villageIndex) {
                 auto doneDlg = getDialogManager()->createDialog("LEARNDONE");
                 if (doneDlg) {
                     doneDlg->setPortraitAsset(res.advisorAsset);
+                    doneDlg->setPlaceholder("%STRING0", tribeName);
                     doneDlg->setPlaceholder("%STRING1", res.skillName);
-                    doneDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    _activeDialogOnDismiss = advanceAfterVillage;
+                    doneDlg->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
                         closeActiveDialog();
-                        focusNextMovableUnit();
+                        advanceAfterVillage();
                     });
-                    _activeDialog = std::move(doneDlg);
+                    setActiveDialog(std::move(doneDlg));
                 } else {
-                    focusNextMovableUnit();
+                    advanceAfterVillage();
                 }
             } else {
                 // "Not right now, thanks."
                 closeActiveDialog();
-                focusNextMovableUnit();
+                advanceAfterVillage();
             }
         });
     } else {
-        dialog->setOptionActivatedCallback([this](Dialog&, int) {
+        dialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
             closeActiveDialog();
-            focusNextMovableUnit();
+            advanceAfterVillage();
         });
     }
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentEstablishMissionDialog(int unitIndex, int villageIndex) {
@@ -2535,39 +2867,84 @@ void GameScreen::presentEstablishMissionDialog(int unitIndex, int villageIndex) 
         if (getGameData() && indNorm < getGameData()->getTribes().size()) {
             tribeName = getGameData()->getTribes()[indNorm].pluralName;
         }
-        std::string natName = "French";
+        std::string natName;
         const int missionNation = v.mission & 0x0F;
         if (getGameData() && v.mission >= 0 && missionNation < static_cast<int>(getGameData()->getCountries().size())) {
             natName = getGameData()->getCountries()[missionNation].nationality;
         }
+        std::string orderModifier;
+        if ((v.mission & 0x10) != 0 && getGameData()) {
+            const auto& profs = getGameData()->getProfessions();
+            const size_t missProfIdx = static_cast<size_t>(Colonize::Profession::JesuitMissionary);
+            if (missProfIdx < profs.size()) {
+                const std::string& expertTitle = profs[missProfIdx].expertTitle;
+                const size_t spacePos = expertTitle.find(' ');
+                orderModifier = (spacePos != std::string::npos) ? expertTitle.substr(0, spacePos) : expertTitle;
+            }
+        }
 
         dialog->setPlaceholder("%STRING0", natName);
-        dialog->setPlaceholder("%STRING1", "Jesuit");
+        dialog->setPlaceholder("%STRING1", orderModifier);
         dialog->setPlaceholder("%STRING2", tribeName);
         dialog->setPlaceholder("%NUMBER0", std::to_string(gameState().getYear()));
         dialog->setPlaceholder("%STRING3", tribeName);
     }
 
-    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    _activeDialogOnDismiss = advanceAfterVillage;
+    dialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
         closeActiveDialog();
-        focusNextMovableUnit();
+        advanceAfterVillage();
     });
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentDenounceHeresyDialog(int unitIndex, int villageIndex) {
+    std::string attackerNat;
+    std::string rivalNat;
+    std::string tribeName = "Indian";
+    if (getGameData()) {
+        if (const auto* unit = gameState().getUnit(unitIndex)) {
+            if (unit->owner < getGameData()->getCountries().size()) {
+                attackerNat = getGameData()->getCountries()[unit->owner].nationality;
+            }
+        }
+        const auto& tribes = gameState().getTribes();
+        if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size())) {
+            const auto& v = tribes[villageIndex];
+            const uint8_t indNorm = NativeSystem::getNormalizedNation(v.nation);
+            if (indNorm < getGameData()->getTribes().size()) {
+                tribeName = getGameData()->getTribes()[indNorm].pluralName;
+            }
+            if (v.mission >= 0) {
+                const size_t rivalNation = static_cast<size_t>(v.mission & 0x0F);
+                if (rivalNation < getGameData()->getCountries().size()) {
+                    rivalNat = getGameData()->getCountries()[rivalNation].nationality;
+                }
+            }
+        }
+    }
+
     auto res = NativeSystem::resolveHeresyTrial(gameState(), *getGameData(), unitIndex, villageIndex);
     auto dialog = getDialogManager()->createDialog(res.dialogName);
-    if (!dialog) return;
+    if (!dialog) {
+        advanceFocusAfterVillageAction();
+        return;
+    }
 
     dialog->setPortraitAsset(getAdvisorAsset(AdvisorType::Religious)); // Religious Advisor portrait
-    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+    dialog->setPlaceholder("%STRING0", attackerNat);
+    dialog->setPlaceholder("%STRING1", rivalNat);
+    dialog->setPlaceholder("%STRING2", tribeName);
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    _activeDialogOnDismiss = advanceAfterVillage;
+    dialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
         closeActiveDialog();
-        focusNextMovableUnit();
+        advanceAfterVillage();
     });
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
@@ -2590,6 +2967,7 @@ void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
     const int usedHolds = MovementSystem::getTotalUsedHolds(gameState(), *getGameData(), unitIndex);
     const bool hasFreeHolds = (usedHolds < cap);
 
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
     if (occupiedHolds.empty()) {
         if (hasFreeHolds) {
             presentBuyFromVillageDialog(unitIndex, villageIndex);
@@ -2598,10 +2976,14 @@ void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
         auto dlg = getDialogManager()->createDialog("TRADENOCARGO");
         if (dlg) {
             dlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, unit->owner));
-            dlg->setOptionActivatedCallback([this](Dialog&, int) {
+            _activeDialogOnDismiss = advanceAfterVillage;
+            dlg->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
                 closeActiveDialog();
+                advanceAfterVillage();
             });
-            _activeDialog = std::move(dlg);
+            setActiveDialog(std::move(dlg));
+        } else {
+            advanceAfterVillage();
         }
         return;
     }
@@ -2645,24 +3027,34 @@ void GameScreen::presentTradeDialog(int unitIndex, int villageIndex) {
         opts.push_back(std::move(cancelOpt));
     }
     dlg->setOptions(std::move(opts));
-    dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, occupiedHolds, hasFreeHolds](Dialog&, int optIdx) {
+    _activeDialogOnDismiss = advanceAfterVillage;
+    dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, occupiedHolds, hasFreeHolds, advanceAfterVillage](Dialog&, int optIdx) {
         closeActiveDialog();
         if (optIdx >= 0 && optIdx < static_cast<int>(occupiedHolds.size())) {
             presentTradeHoldDialog(unitIndex, villageIndex, occupiedHolds[optIdx].cargoType, occupiedHolds[optIdx].amount);
         } else if (hasFreeHolds && optIdx == static_cast<int>(occupiedHolds.size())) {
             presentBuyFromVillageDialog(unitIndex, villageIndex);
+        } else {
+            advanceAfterVillage();
         }
     });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
 }
 
 void GameScreen::presentTradeHoldDialog(int unitIndex, int villageIndex, uint8_t cargoType, int amount) {
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
     auto* unit = gameState().getUnit(unitIndex);
-    if (!unit || !getGameData() || !getDialogManager()) return;
+    if (!unit || !getGameData() || !getDialogManager()) {
+        advanceAfterVillage();
+        return;
+    }
 
     auto tradeRes = NativeSystem::evaluateTradeOffer(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, false);
     auto dialog = getDialogManager()->createDialog(tradeRes.dialogName);
-    if (!dialog) return;
+    if (!dialog) {
+        advanceAfterVillage();
+        return;
+    }
 
     dialog->setPortraitAsset(tradeRes.advisorAsset);
     const auto& cargos = getGameData()->getCargos();
@@ -2677,16 +3069,18 @@ void GameScreen::presentTradeHoldDialog(int unitIndex, int villageIndex, uint8_t
     dialog->setPlaceholder("%NUMBER1$", std::to_string(tradeRes.counterOffer));
     dialog->setPlaceholder("%NUMBER1", std::to_string(tradeRes.counterOffer));
 
+    _activeDialogOnDismiss = advanceAfterVillage;
     if (tradeRes.consecutiveTradeViolation) {
         dialog->setPlaceholder("%STRING0", cargoName);
         dialog->setPlaceholder("%STRING1", getCargoStr(tradeRes.alternateDemands[0]));
         dialog->setPlaceholder("%STRING2", getCargoStr(tradeRes.alternateDemands[1]));
         dialog->setPlaceholder("%STRING3", getCargoStr(tradeRes.alternateDemands[2]));
-        dialog->setOptionActivatedCallback([this](Dialog&, int) {
+        dialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
             closeActiveDialog();
+            advanceAfterVillage();
         });
     } else {
-        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, tradeRes, cargoName](Dialog&, int optIdx) {
+        dialog->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, tradeRes, cargoName, advanceAfterVillage](Dialog&, int optIdx) {
             if (optIdx == 0) {
                 NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, tradeRes.initialOffer, false);
                 closeActiveDialog();
@@ -2700,38 +3094,53 @@ void GameScreen::presentTradeHoldDialog(int unitIndex, int villageIndex, uint8_t
                     dlgHaggle->setPlaceholder("%STRING1", cargoName);
                     dlgHaggle->setPlaceholder("%NUMBER0$", std::to_string(haggleRes.counterOffer));
                     dlgHaggle->setPlaceholder("%NUMBER0", std::to_string(haggleRes.counterOffer));
-                    dlgHaggle->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, haggleRes](Dialog&, int hOptIdx) {
+                    _activeDialogOnDismiss = advanceAfterVillage;
+                    dlgHaggle->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, haggleRes, advanceAfterVillage](Dialog&, int hOptIdx) {
                         closeActiveDialog();
                         if (hOptIdx == 0) {
                             NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, haggleRes.counterOffer, false);
                             presentBuyFromVillageDialog(unitIndex, villageIndex);
+                        } else {
+                            advanceAfterVillage();
                         }
                     });
-                    _activeDialog = std::move(dlgHaggle);
+                    setActiveDialog(std::move(dlgHaggle));
+                } else {
+                    advanceAfterVillage();
                 }
             } else if (optIdx == 2) {
                 NativeSystem::executeTrade(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, 0, true);
                 closeActiveDialog();
+                advanceAfterVillage();
             } else {
                 closeActiveDialog();
+                advanceAfterVillage();
             }
         });
     }
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
     auto* unit = gameState().getUnit(unitIndex);
-    if (!unit || !getGameData() || !getDialogManager()) return;
+    if (!unit || !getGameData() || !getDialogManager()) {
+        advanceAfterVillage();
+        return;
+    }
 
     const int cap = std::min(6, Colonize::UnitData::getDefaultCargoCapacity(unit->type));
     if (MovementSystem::getTotalUsedHolds(gameState(), *getGameData(), unitIndex) >= cap) {
+        advanceAfterVillage();
         return;
     }
 
     const auto goods = NativeSystem::getGoodsForSale(gameState(), *getGameData(), villageIndex);
-    if (goods.size() < 3) return;
+    if (goods.size() < 3) {
+        advanceAfterVillage();
+        return;
+    }
 
     const auto& cargos = getGameData()->getCargos();
     auto getCargoStr = [&cargos](uint8_t c) -> std::string {
@@ -2739,18 +3148,28 @@ void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
     };
 
     auto dlg = getDialogManager()->createDialog("BUYWHICH");
-    if (!dlg) return;
+    if (!dlg) {
+        advanceAfterVillage();
+        return;
+    }
     dlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, unit->owner));
     dlg->setPlaceholder("%STRING0", getCargoStr(goods[0]));
     dlg->setPlaceholder("%STRING1", getCargoStr(goods[1]));
     dlg->setPlaceholder("%STRING2", getCargoStr(goods[2]));
 
-    dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, goods, getCargoStr](Dialog&, int optIdx) {
+    _activeDialogOnDismiss = advanceAfterVillage;
+    dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, goods, getCargoStr, advanceAfterVillage](Dialog&, int optIdx) {
         closeActiveDialog();
-        if (optIdx < 0 || optIdx >= 3) return;
+        if (optIdx < 0 || optIdx >= 3) {
+            advanceAfterVillage();
+            return;
+        }
         const uint8_t chosenCargo = goods[optIdx];
         auto* u = gameState().getUnit(unitIndex);
-        if (!u || !getGameData() || !getDialogManager()) return;
+        if (!u || !getGameData() || !getDialogManager()) {
+            advanceAfterVillage();
+            return;
+        }
 
         int buyAmount = 100;
         const int askPrice = NativeSystem::calculateBuyPrice(gameState(), *getGameData(), villageIndex, chosenCargo, buyAmount, false);
@@ -2762,7 +3181,10 @@ void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
         const std::string carrierName = ut ? ut->name : "";
 
         auto buyDlg = getDialogManager()->createDialog("BUY0");
-        if (!buyDlg) return;
+        if (!buyDlg) {
+            advanceAfterVillage();
+            return;
+        }
         buyDlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, u->owner));
         buyDlg->setPlaceholder("%STRING0", cName);
         buyDlg->setPlaceholder("%STRING1", carrierName);
@@ -2780,13 +3202,18 @@ void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
             buyDlg->getOptions()[1].enabled = false;
         }
 
-        buyDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, chosenCargo, buyAmount, askPrice, hagglePrice, cName, carrierName, playerGold](Dialog&, int buyOpt) {
+        _activeDialogOnDismiss = advanceAfterVillage;
+        buyDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, chosenCargo, buyAmount, askPrice, hagglePrice, cName, carrierName, playerGold, advanceAfterVillage](Dialog&, int buyOpt) {
             closeActiveDialog();
             if (buyOpt == 0) {
                 NativeSystem::executeBuy(gameState(), *getGameData(), unitIndex, villageIndex, chosenCargo, buyAmount, askPrice);
+                advanceAfterVillage();
             } else if (buyOpt == 1) {
                 auto buy1Dlg = getDialogManager()->createDialog("BUY1");
-                if (!buy1Dlg) return;
+                if (!buy1Dlg) {
+                    advanceAfterVillage();
+                    return;
+                }
                 buy1Dlg->setPortraitAsset(NativeSystem::getPortraitAsset(gameState(), villageIndex, gameState().getUnit(unitIndex) ? gameState().getUnit(unitIndex)->owner : 0));
                 buy1Dlg->setPlaceholder("%STRING0", cName);
                 buy1Dlg->setPlaceholder("%STRING1", carrierName);
@@ -2800,18 +3227,22 @@ void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
                 if (playerGold < static_cast<uint32_t>(hagglePrice) && !buy1Dlg->getOptions().empty()) {
                     buy1Dlg->getOptions()[0].enabled = false;
                 }
-                buy1Dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, chosenCargo, buyAmount, hagglePrice](Dialog&, int b1Opt) {
+                _activeDialogOnDismiss = advanceAfterVillage;
+                buy1Dlg->setOptionActivatedCallback([this, unitIndex, villageIndex, chosenCargo, buyAmount, hagglePrice, advanceAfterVillage](Dialog&, int b1Opt) {
                     closeActiveDialog();
                     if (b1Opt == 0) {
                         NativeSystem::executeBuy(gameState(), *getGameData(), unitIndex, villageIndex, chosenCargo, buyAmount, hagglePrice);
                     }
+                    advanceAfterVillage();
                 });
-                _activeDialog = std::move(buy1Dlg);
+                setActiveDialog(std::move(buy1Dlg));
+            } else {
+                advanceAfterVillage();
             }
         });
-        _activeDialog = std::move(buyDlg);
+        setActiveDialog(std::move(buyDlg));
     });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
 }
 
 void GameScreen::presentDemandTributeDialog(int unitIndex, int villageIndex) {
@@ -2861,12 +3292,14 @@ void GameScreen::presentDemandTributeDialog(int unitIndex, int villageIndex) {
         }
     }
 
-    dialog->setOptionActivatedCallback([this](Dialog&, int) {
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    _activeDialogOnDismiss = advanceAfterVillage;
+    dialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
         closeActiveDialog();
-        focusNextMovableUnit();
+        advanceAfterVillage();
     });
 
-    _activeDialog = std::move(dialog);
+    setActiveDialog(std::move(dialog));
 }
 
 void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
@@ -2921,9 +3354,12 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
     options.push_back(neverMindOpt);
     warpathDlg->setOptions(std::move(options));
 
-    warpathDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, rivals, tribePlural, tribeSingular](Dialog&, int optIdx) {
+    auto advanceAfterVillage = [this]() { advanceFocusAfterVillageAction(); };
+    _activeDialogOnDismiss = advanceAfterVillage;
+    warpathDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, rivals, tribePlural, tribeSingular, advanceAfterVillage](Dialog&, int optIdx) {
         if (optIdx < 0 || optIdx >= static_cast<int>(rivals.size())) {
             closeActiveDialog();
+            advanceAfterVillage();
             return;
         }
 
@@ -2938,7 +3374,10 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
 
         // Step 2: Show @INDIANWARPATH2 asking for payment
         auto offerDlg = getDialogManager()->createDialog("INDIANWARPATH2");
-        if (!offerDlg) return;
+        if (!offerDlg) {
+            advanceAfterVillage();
+            return;
+        }
 
         const auto* u = gameState().getUnit(unitIndex);
         uint8_t pOwner = u ? u->owner : 0;
@@ -2947,15 +3386,18 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
         offerDlg->setPlaceholder("%NUMBER0$", std::to_string(bribePrice));
         offerDlg->setPlaceholder("%NUMBER0", std::to_string(bribePrice));
 
-        offerDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, targetNation, bribePrice, tribePlural, tribeSingular, targetNationName](Dialog&, int oIdx) {
+        _activeDialogOnDismiss = advanceAfterVillage;
+        offerDlg->setOptionActivatedCallback([this, unitIndex, villageIndex, targetNation, bribePrice, tribePlural, tribeSingular, targetNationName, advanceAfterVillage](Dialog&, int oIdx) {
             if (oIdx != 0) { // "Never mind"
                 closeActiveDialog();
+                advanceAfterVillage();
                 return;
             }
 
             const auto* currUnit = gameState().getUnit(unitIndex);
             if (!currUnit) {
                 closeActiveDialog();
+                advanceAfterVillage();
                 return;
             }
 
@@ -2963,6 +3405,15 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
             if (gameState().getGold(nat) < static_cast<uint32_t>(bribePrice)) {
                 closeActiveDialog();
                 openDialogByName("NOTENOUGH");
+                if (_activeDialog) {
+                    _activeDialogOnDismiss = advanceAfterVillage;
+                    _activeDialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
+                        closeActiveDialog();
+                        advanceAfterVillage();
+                    });
+                } else {
+                    advanceAfterVillage();
+                }
                 return;
             }
 
@@ -2983,18 +3434,21 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
                 warfareDlg->setPlaceholder("%STRING2", tribePlural);
                 warfareDlg->setPlaceholder("%STRING3", targetNationName);
 
-                warfareDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                _activeDialogOnDismiss = advanceAfterVillage;
+                warfareDlg->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
                     closeActiveDialog();
-                    focusNextMovableUnit();
+                    advanceAfterVillage();
                 });
-                _activeDialog = std::move(warfareDlg);
+                setActiveDialog(std::move(warfareDlg));
+            } else {
+                advanceAfterVillage();
             }
         });
 
-        _activeDialog = std::move(offerDlg);
+        setActiveDialog(std::move(offerDlg));
     });
 
-    _activeDialog = std::move(warpathDlg);
+    setActiveDialog(std::move(warpathDlg));
 }
 
 void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex) {
@@ -3048,6 +3502,7 @@ void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex)
         galleonDlg->setPlaceholder("%NUMBER0%", std::to_string(taxRate));
     }
 
+    _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
     galleonDlg->setOptionActivatedCallback([this, unitIndex, totalGold, taxRate, hasCortes, ownerNation](Dialog&, int optIdx) {
         closeActiveDialog();
         if (optIdx == 0) {
@@ -3065,16 +3520,13 @@ void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex)
             auto nat = static_cast<Colonize::Nation>(ownerNation);
             gameState().setGold(nat, gameState().getGold(nat) + netGold);
 
-            auto* u = gameState().getUnit(unitIndex);
-            if (u) {
-                u->type = 0xFF;
-            }
+            gameState().removeUnit(unitIndex);
         }
 
         focusNextMovableUnit();
     });
 
-    _activeDialog = std::move(galleonDlg);
+    setActiveDialog(std::move(galleonDlg));
 }
 
 void GameScreen::promptPeaceTreatyDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent) {
@@ -3096,7 +3548,7 @@ void GameScreen::promptPeaceTreatyDialog(int unitIndex, int targetX, int targetY
         }
     });
 
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
 }
 
 void GameScreen::promptIndianAttackDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent) {
@@ -3105,8 +3557,9 @@ void GameScreen::promptIndianAttackDialog(int unitIndex, int targetX, int target
     if (!dlg) return;
 
     std::string tribeName = "Natives";
-    if (getGameData() && intent.targetNation < getGameData()->getTribes().size()) {
-        tribeName = getGameData()->getTribes()[intent.targetNation].pluralName;
+    const uint8_t tribeIdx = NativeSystem::getNormalizedNation(intent.targetNation);
+    if (getGameData() && tribeIdx < getGameData()->getTribes().size()) {
+        tribeName = getGameData()->getTribes()[tribeIdx].pluralName;
     }
     dlg->setPlaceholder("%STRING0", tribeName);
 
@@ -3118,7 +3571,7 @@ void GameScreen::promptIndianAttackDialog(int unitIndex, int targetX, int target
         }
     });
 
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
 }
 
 void GameScreen::resolveAndAnimateCombat(int attackerUnitIndex, int targetX, int targetY, const CombatOdds& odds) {
@@ -3167,38 +3620,24 @@ void GameScreen::executeCombatEncounter(int activeUnit, int targetX, int targetY
         return;
     }
 
-    // Check if attacking land unit is fatigued (remSub < maxSub) and prompt @HALF
+    // Check if attacking land unit is fatigued (< 1 full move left) and prompt @HALF
     const auto* u = gameState().getUnit(activeUnit);
     if (u && !MovementSystem::isNavalUnit(*getGameData(), u->type)) {
         const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
         const int remSub = MovementSystem::getRemainingSubPoints(*getGameData(), *u, gameState());
-        if (remSub < maxSub && maxSub > 0) {
-            DialogSpec spec;
-            spec.name = "HALF";
-            spec.width = 190;
-            spec.placeholders["%NUMBER0"] = std::to_string(remSub);
-
-            DialogSpec::Option optCharge;
-            optCharge.text = "Charge!";
-            spec.options.push_back(optCharge);
-
-            DialogSpec::Option optRest;
-            optRest.text = "Then let them rest.";
-            spec.options.push_back(optRest);
-
-            spec.optionActivatedCallback = [this, activeUnit, targetX, targetY, odds](Dialog&, int optIdx) {
-                closeActiveDialog();
-                if (optIdx == 0) { // Charge!
-                    resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
-                }
-            };
-
-            auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
-            if (!dlg) {
-                dlg = std::make_unique<Dialog>(spec);
+        if (remSub < MovementSystem::kSubPointsPerMove && maxSub > 0 && getDialogManager()) {
+            auto dlg = getDialogManager()->createDialog("HALF");
+            if (dlg) {
+                dlg->setPlaceholder("%NUMBER0", std::to_string(remSub));
+                dlg->setOptionActivatedCallback([this, activeUnit, targetX, targetY, odds](Dialog&, int optIdx) {
+                    closeActiveDialog();
+                    if (optIdx == 0) { // Charge!
+                        resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
+                    }
+                });
+                setActiveDialog(std::move(dlg));
+                return;
             }
-            _activeDialog = std::move(dlg);
-            return;
         }
     }
 
@@ -3237,7 +3676,8 @@ void GameScreen::promptCombatAnalysisDialog(int activeUnit, int targetX, int tar
     if (!dlg) {
         dlg = std::make_unique<Dialog>(spec);
     }
-    _activeDialog = std::move(dlg);
+    _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
+    setActiveDialog(std::move(dlg));
 }
 
 void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog& dialog) {
@@ -3500,7 +3940,8 @@ void GameScreen::promptPickCargoDialog(const CombatResult& result) {
     if (!dlg) {
         dlg = std::make_unique<Dialog>(spec);
     }
-    _activeDialog = std::move(dlg);
+    _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
+    setActiveDialog(std::move(dlg));
     _mapViewport.markMapDirty();
 }
 
@@ -3586,12 +4027,13 @@ void GameScreen::presentCombatResultDialog(const CombatResult& result) {
         dlg->setPlaceholder("%NUMBER" + std::to_string(i) + "$", std::to_string(result.numberTokens[i]));
     }
 
+    _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
     dlg->setOptionActivatedCallback([this](Dialog&, int) {
         closeActiveDialog();
         focusNextMovableUnit();
     });
 
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
     _mapViewport.markMapDirty();
 
     if (pendingCombatWoodcut.has_value() && getScreenManager()) {

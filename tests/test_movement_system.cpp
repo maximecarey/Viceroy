@@ -1,5 +1,6 @@
 #include <iostream>
 #include <cassert>
+#include <cstdlib>
 #include <vector>
 #include <stdexcept>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include "colonize/Map.h"
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
+#include "game/CombatSystem.h"
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
 #include "game/ExplorationSystem.h"
@@ -693,14 +695,28 @@ TEST(test_lost_city_rumor_resolution) {
     assert(newColonist != nullptr);
     assert(newColonist->type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
 
-    // Outcome 10: @SCREWED (Sacred Burial Ambush without choice)
+    // Add a nearby tribe village so res8/res10 resolve a concrete tribe name
+    Colonize::TribeData village{};
+    village.x = 2;
+    village.y = 2;
+    village.nation = 6; // Aztec
+    village.population = 3;
+    state->getTribes().push_back(village);
+
+    // Outcome 10: @SCREWED (Sacred Burial Ambush without choice -> unit removed, no burial follow-up)
+    const size_t countBeforeScrewed = state->getUnits().size();
     state->setTile(2, rx, ry, l2Tile);
     auto res10 = Viceroy::ExplorationSystem::resolveRumor(*state, gameData, sIdx, rx, ry, 10);
     assert(res10.type == Viceroy::RumorOutcomeType::SacredBurialAmbush);
     assert(res10.dialogName == "SCREWED");
     assert(res10.soundEffectId == 51);
-    assert(res10.secondaryDialogName == "BURIAL1" || res10.secondaryDialogName == "BURIAL2" || res10.secondaryDialogName == "BURIAL3");
+    assert(res10.secondaryDialogName.empty());
+    assert(!res10.tribeName.empty());
+    assert(res10.tribeName != res10.nationName);
+    assert(state->getUnits().size() == countBeforeScrewed - 1);
 
+    // Re-spawn scout before testing Outcome 5 (@LOSTCITY5 Unit Vanished)
+    sIdx = state->addUnit(scout);
     size_t countBeforeVanishing = state->getUnits().size();
     state->setTile(2, rx, ry, l2Tile);
     auto res5 = Viceroy::ExplorationSystem::resolveRumor(*state, gameData, sIdx, rx, ry, 5);
@@ -2045,6 +2061,7 @@ TEST(test_gamescreen_sequential_goto_and_traderoute_animations) {
 }
 
 TEST(test_gamescreen_ai_faction_move_visibility_playback) {
+    std::srand(12345);
     const auto gameData = loadTestGameData();
     auto state = Viceroy::GameState::createNewGame(
         Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus");
@@ -2071,7 +2088,12 @@ TEST(test_gamescreen_ai_faction_move_visibility_playback) {
     state->getPlayer(static_cast<int>(Colonize::Nation::Spanish)).discoveryFlags |=
         Colonize::kPlayerFlagLandfall;
 
-    // Land around Isabella (10, 10) and Arawak village (12, 10)
+    // Land tile at (5, 5) for Isabella away from Arawak village/brave
+    state->setTile(0, 5, 5, makeTile(0x02));
+    state->setTile(1, 5, 5, makeTile(0));
+    state->setTile(2, 5, 5, makeTile(1));
+
+    // Land around observer (10, 10) and Arawak village (12, 10)
     for (int y = 8; y <= 13; ++y) {
         for (int x = 8; x <= 14; ++x) {
             state->setTile(0, x, y, makeTile(0x02));
@@ -2100,8 +2122,8 @@ TEST(test_gamescreen_ai_faction_move_visibility_playback) {
 
     Colonize::ColonyData col{};
     std::strncpy(col.name, "Isabella", sizeof(col.name) - 1);
-    col.x = 10;
-    col.y = 10;
+    col.x = 5;
+    col.y = 5;
     col.nation = static_cast<uint8_t>(Colonize::Nation::Spanish);
     col.population = 1;
     col.stock[0] = 50;
@@ -2156,6 +2178,16 @@ TEST(test_gamescreen_ai_faction_move_visibility_playback) {
     frScout.x = 36;
     frScout.y = 36;
     state->addUnit(frScout);
+
+    // Fortified Spanish observer at (10, 10) so Arawak brave moves are visible without colony gift visits
+    Colonize::UnitData spObserver{};
+    spObserver.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+    spObserver.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    spObserver.x = 10;
+    spObserver.y = 10;
+    spObserver.order = Viceroy::UnitActionSystem::kOrderFortified;
+    spObserver.moves = 0;
+    state->addUnit(spObserver);
 
     Viceroy::GameScreen gameScreen(std::move(state));
     gameScreen.setGameData(std::make_shared<Colonize::GameData>(gameData));
@@ -2374,6 +2406,106 @@ TEST(test_caravel_goto_friendly_colony_with_seen_mask_multi_turn) {
     runScenario(true);
 }
 
+TEST(test_section3_and_4_regression_fixes) {
+    const auto gameData = loadTestGameData();
+    auto state = Viceroy::GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+    state->getUnits().clear();
+
+    // Paint a clear 10x10 plains island from (10,10)..(19,19)
+    for (int y = 10; y < 20; ++y) {
+        for (int x = 10; x < 20; ++x) {
+            auto t = makeTile(0);
+            t.tile = 2; // Plains
+            state->setTile(0, x, y, t);
+            auto l2 = makeTile(0);
+            state->setTile(2, x, y, l2);
+        }
+    }
+
+    // Bug #12 & #13: Unit move/GoTo must never stack onto native or foreign units;
+    // Combat intent must detect native/foreign attacks vs unarmed units.
+    Colonize::UnitData soldier{};
+    soldier.x = 12; soldier.y = 12;
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 0;
+    soldier.moves = 0;
+    int solIdx = state->addUnit(soldier);
+
+    Colonize::UnitData colonist{};
+    colonist.x = 12; colonist.y = 13;
+    colonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    colonist.owner = 0;
+    colonist.moves = 0;
+    int colIdx = state->addUnit(colonist);
+
+    Colonize::UnitData brave{};
+    brave.x = 13; brave.y = 12;
+    brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+    brave.owner = 6; // Aztec
+    brave.moves = 0;
+    state->addUnit(brave);
+
+    Colonize::UnitData frenchSoldier{};
+    frenchSoldier.x = 11; frenchSoldier.y = 12;
+    frenchSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    frenchSoldier.owner = 1; // French
+    frenchSoldier.moves = 0;
+    state->addUnit(frenchSoldier);
+
+    // 1. Direct executeMove onto native brave or French soldier is blocked without moving
+    auto moveBrave = Viceroy::MovementSystem::executeMove(*state, gameData, solIdx, 13, 12);
+    assert(moveBrave.status == Viceroy::MoveResultStatus::BlockedEnemy);
+    assert(state->getUnit(solIdx)->x == 12 && state->getUnit(solIdx)->y == 12);
+    assert(state->getUnit(solIdx)->moves == 0);
+
+    auto moveFrench = Viceroy::MovementSystem::executeMove(*state, gameData, solIdx, 11, 12);
+    assert(moveFrench.status == Viceroy::MoveResultStatus::BlockedEnemy);
+    assert(state->getUnit(solIdx)->x == 12 && state->getUnit(solIdx)->y == 12);
+
+    // 2. findPath routes around intermediate native brave (13,12) to reach (14,12)
+    auto pathAround = Viceroy::MovementSystem::findPath(*state, gameData, *state->getUnit(solIdx), 14, 12);
+    assert(!pathAround.empty());
+    for (const auto& pt : pathAround) {
+        assert(!(pt.x == 13 && pt.y == 12));
+    }
+
+    // 3. GoTo order targeting the native unit tile gets cancelled cleanly instead of stacking
+    state->getUnit(solIdx)->order = Viceroy::UnitActionSystem::kOrderGoTo;
+    state->getUnit(solIdx)->setGotoTarget(13, 12);
+    Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData, true);
+    assert(state->getUnit(solIdx)->x == 12 && state->getUnit(solIdx)->y == 12);
+    assert(state->getUnit(solIdx)->order == Viceroy::UnitActionSystem::kOrderNone);
+
+    // 4. Combat intent: armed Soldier -> IndianAttackPrompt (peace) / AttackHostileUnit (war);
+    //    unarmed Colonist -> CannotAttack
+    auto intentPeace = Viceroy::CombatSystem::checkCombatIntent(*state, gameData, solIdx, 13, 12);
+    assert(intentPeace.status == Viceroy::CombatIntentStatus::IndianAttackPrompt);
+    assert(intentPeace.targetUnitIndex >= 0);
+
+    auto intentUnarmed = Viceroy::CombatSystem::checkCombatIntent(*state, gameData, colIdx, 13, 12);
+    assert(intentUnarmed.status == Viceroy::CombatIntentStatus::CannotAttack);
+
+    Viceroy::CombatSystem::setWar(*state, 0, 6, true);
+    auto intentWar = Viceroy::CombatSystem::checkCombatIntent(*state, gameData, solIdx, 13, 12);
+    assert(intentWar.status == Viceroy::CombatIntentStatus::AttackHostileUnit);
+
+    // Bug #14: Fortifying or sentry-ing a soldier with 0 moves spent skips it when cycling
+    state->getUnit(solIdx)->moves = 0;
+    state->getUnit(colIdx)->moves = 0;
+    state->setActiveUnitIndex(solIdx);
+    assert(Viceroy::UnitActionSystem::isUnitMovable(*state, solIdx));
+
+    state->getUnit(solIdx)->order = Viceroy::UnitActionSystem::kOrderFortify;
+    assert(!Viceroy::UnitActionSystem::isUnitMovable(*state, solIdx));
+    const int focusedNext = Viceroy::UnitActionSystem::focusNextMovableUnit(*state);
+    assert(focusedNext == colIdx);
+
+    state->getUnit(colIdx)->order = Viceroy::UnitActionSystem::kOrderSentry;
+    assert(!Viceroy::UnitActionSystem::isUnitMovable(*state, colIdx));
+    const int focusedNone = Viceroy::UnitActionSystem::focusNextMovableUnit(*state);
+    assert(focusedNone == -1);
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -2406,6 +2538,7 @@ int main() {
     test_gamescreen_sequential_goto_and_traderoute_animations_runner();
     test_gamescreen_ai_faction_move_visibility_playback_runner();
     test_caravel_goto_friendly_colony_with_seen_mask_multi_turn_runner();
+    test_section3_and_4_regression_fixes_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

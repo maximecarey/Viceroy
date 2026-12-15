@@ -21,6 +21,8 @@ public:
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
 
+    bool supportsWindowedSubScreen() const override { return true; }
+
 private:
     void refreshSaveSlots();
     void createLoadDialog();

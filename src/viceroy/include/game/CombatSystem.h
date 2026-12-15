@@ -124,7 +124,8 @@ enum class CombatIntentStatus {
     AttackHostileVillage,///< Tile has hostile Indian village
     PeaceTreatyPrompt,  ///< Tile has peaceful European entity (prompts @HAVETREATY)
     IndianAttackPrompt, ///< Tile has neutral/peaceful Indian settlement (prompts @WHACKINDIANS)
-    InvalidPrivateer    ///< Only warships/privateers can attack ships (@SHIPCOMBAT)
+    InvalidPrivateer,   ///< Only warships/privateers can attack ships (@SHIPCOMBAT)
+    CannotAttack        ///< Non-combatant land unit cannot initiate attack (@CANNOTATTACK)
 };
 
 struct CombatIntent {

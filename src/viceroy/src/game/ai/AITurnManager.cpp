@@ -6,6 +6,7 @@
 #include "ClassicNativeController.h"
 #include "ClassicSiteEvaluator.h"
 #include "ClassicUnitTactics.h"
+#include "../FogOfWarSystem.h"
 #include "../GameState.h"
 #include "../MovementSystem.h"
 #include "../NativeSystem.h"
@@ -264,7 +265,9 @@ bool AITurnManager::isAIMoveVisibleToHuman(
         return false;
     }
 
-    bool isObserved = cheatReveal || (state.getHeader().cheatMapRevealed != 0);
+    bool isObserved = cheatReveal || (state.getHeader().cheatMapRevealed != 0) ||
+                      FogOfWarSystem::isTileVisible(state, humanNation, fromX, fromY) ||
+                      FogOfWarSystem::isTileVisible(state, humanNation, toX, toY);
     if (!isObserved) {
         for (const auto& col : state.getColonies()) {
             if (static_cast<int>(col.nation) == humanNation &&

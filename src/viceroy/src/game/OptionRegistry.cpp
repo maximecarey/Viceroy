@@ -114,9 +114,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "ui_scale",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"Auto", "1x", "2x", "3x", "4x"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>& choices) {
             if (!ctx.clientConfig || choices.empty()) {
                 return 0;
@@ -248,9 +246,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "pixel_aspect",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"Square (1:1)", "CRT (4:3)"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             return (ctx.clientConfig &&
                     ctx.clientConfig->getPixelAspectMode() == PixelAspectMode::Crt4x3) ? 1 : 0;
@@ -272,9 +268,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "scaling_filter",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"Nearest", "Linear"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             return (ctx.clientConfig &&
                     ctx.clientConfig->getScalingFilterMode() == ScalingFilterMode::Linear) ? 1 : 0;
@@ -315,9 +309,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "edge_scroll",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"Always", "Fullscreen Only", "Off"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             if (!ctx.clientConfig) {
                 return 0;
@@ -337,9 +329,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "edge_scroll_speed",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"3 tiles/s", "6 tiles/s", "12 tiles/s"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             if (!ctx.clientConfig) {
                 return 1;
@@ -361,9 +351,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "animation_speed",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"Classic", "Fast", "Instant"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             if (!ctx.clientConfig) {
                 return 0;
@@ -398,9 +386,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "master_volume",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"0%", "25%", "50%", "75%", "100%"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             return ctx.clientConfig
                 ? nearestPercentChoiceIndex(ctx.clientConfig->getMasterVolumePercent())
@@ -422,9 +408,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "music_volume",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"0%", "25%", "50%", "75%", "100%"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             return ctx.clientConfig
                 ? nearestPercentChoiceIndex(ctx.clientConfig->getMusicVolumePercent())
@@ -446,9 +430,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
     registerChoiceOption(ChoiceOptionBinding{
         "sfx_volume",
         OptionScope::GlobalConfig,
-        [](const OptionContext&) -> std::vector<std::string> {
-            return {"0%", "25%", "50%", "75%", "100%"};
-        },
+        {},
         [](const OptionContext& ctx, const std::vector<std::string>&) {
             return ctx.clientConfig
                 ? nearestPercentChoiceIndex(ctx.clientConfig->getSfxVolumePercent())
@@ -460,6 +442,25 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
             }
         },
         [](OptionContext& ctx, int, const std::string&) {
+            if (ctx.onAudioConfigChanged) {
+                ctx.onAudioConfigChanged();
+            }
+        },
+        {}
+    });
+
+    registerBoolOption(BooleanOptionBinding{
+        "music_echo",
+        OptionScope::GlobalConfig,
+        [](const OptionContext& ctx) {
+            return ctx.clientConfig ? ctx.clientConfig->isMusicEchoEnabled() : true;
+        },
+        [](OptionContext& ctx, bool val) {
+            if (ctx.clientConfig) {
+                ctx.clientConfig->setMusicEchoEnabled(val);
+            }
+        },
+        [](OptionContext& ctx, bool) {
             if (ctx.onAudioConfigChanged) {
                 ctx.onAudioConfigChanged();
             }
@@ -726,16 +727,28 @@ void OptionRegistry::refreshDialogEnabledStates(Dialog& dialog, const OptionCont
         const bool wasEnabled = opt.enabled;
         bool enabled = opt.enabled;
         if (const auto* binding = findOption(opt.id)) {
-            if (binding->isEnabled) {
+            if (binding->scope == OptionScope::CampaignSave && ctx.gameState == nullptr) {
+                enabled = false;
+            } else if (binding->isEnabled) {
                 enabled = binding->isEnabled(ctx);
+            } else {
+                enabled = true;
             }
         } else if (const auto* choiceBinding = findChoiceOption(opt.id)) {
-            if (choiceBinding->isEnabled) {
+            if (choiceBinding->scope == OptionScope::CampaignSave && ctx.gameState == nullptr) {
+                enabled = false;
+            } else if (choiceBinding->isEnabled) {
                 enabled = choiceBinding->isEnabled(ctx);
+            } else {
+                enabled = true;
             }
         } else if (const auto* textBinding = findTextOption(opt.id)) {
-            if (textBinding->isEnabled) {
+            if (textBinding->scope == OptionScope::CampaignSave && ctx.gameState == nullptr) {
+                enabled = false;
+            } else if (textBinding->isEnabled) {
                 enabled = textBinding->isEnabled(ctx);
+            } else {
+                enabled = true;
             }
         }
         opt.enabled = enabled;

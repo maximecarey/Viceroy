@@ -78,6 +78,59 @@ void emitNativeMoveEvent(AIContext &ctx, const Colonize::UnitData &snapshot,
   ctx.eventSink.onAIMove(ev);
 }
 
+void resetHomeVillageAlarmAfterRaid(AIContext &ctx, int tribeId,
+                                    int homeVillageIdx, int braveX, int braveY,
+                                    int targetNation) {
+  if (targetNation < 0 || targetNation >= Colonize::NUM_NATIONS) {
+    return;
+  }
+  auto &tribes = ctx.state.getTribes();
+  bool resetAny = false;
+  if (homeVillageIdx >= 0 &&
+      homeVillageIdx < static_cast<int>(tribes.size()) &&
+      tribes[homeVillageIdx].population > 0 &&
+      static_cast<int>(NativeSystem::getNormalizedNation(
+          tribes[homeVillageIdx].nation)) == tribeId) {
+    tribes[homeVillageIdx].setAlarm(targetNation, 0);
+    resetAny = true;
+  }
+  if (!resetAny) {
+    for (auto &tv : tribes) {
+      if (tv.population > 0 &&
+          static_cast<int>(NativeSystem::getNormalizedNation(tv.nation)) ==
+              tribeId &&
+          NativeSystem::octagonalDistance(braveX, braveY, tv.x, tv.y) <= 8) {
+        tv.setAlarm(targetNation, 0);
+        break;
+      }
+    }
+  }
+  int maxAlarm = 0;
+  for (const auto &tv : tribes) {
+    if (tv.population > 0 &&
+        static_cast<int>(NativeSystem::getNormalizedNation(tv.nation)) ==
+            tribeId) {
+      maxAlarm = std::max(maxAlarm, static_cast<int>(tv.getAlarm(targetNation)));
+    }
+  }
+  ctx.blackboard.tribes[tribeId].alarmTowardNation[targetNation] = maxAlarm;
+}
+
+void wipeOutRaidingBrave(AIContext &ctx, int braveIdx,
+                         int *outRemovedAtOrBeforeCount) {
+  if (braveIdx < 0 ||
+      braveIdx >= static_cast<int>(ctx.state.getUnits().size())) {
+    return;
+  }
+  if (ctx.state.getUnits()[braveIdx].type == 0xFF) {
+    return;
+  }
+  ctx.state.removeUnit(braveIdx);
+  if (outRemovedAtOrBeforeCount) {
+    ++(*outRemovedAtOrBeforeCount);
+  }
+}
+
 } // namespace
 
 void ClassicNativeController::executeNativeTurn(
@@ -171,21 +224,26 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
       continue;
     }
 
+    const uint8_t villageCont = ctx.state.getTile(2, v.x, v.y).full & 0x0F;
+    int threatVal = 0;
+    const int threatNation =
+        NativeSystem::calculateVillageThreat(ctx.state, ctx.gameData, vi, &threatVal);
+
     // Update alarm per active European nation
     for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
       if (ctx.state.getPlayerControl(n) == Colonize::PlayerControl::Withdrawn) {
         continue;
       }
 
-      int calcAlarm = NativeSystem::calculateVillageAlarm(
-          ctx.state, ctx.gameData, vi, static_cast<uint8_t>(n));
-      int curAlarm = static_cast<int>(v.getAlarm(n));
-      int adjusted = std::max(curAlarm, calcAlarm);
+      int adjusted = static_cast<int>(v.getAlarm(n));
+      if (threatNation == n && threatVal > 0) {
+        adjusted += personality.adjustAlarmDelta(std::min(threatVal, 4), L);
+      }
 
-      // Border encroachment check: European colonies within claim radius + 1
-      // raise alarm
+      // Same-continent border encroachment check: European colonies within claim radius + 1
       for (const auto &col : colonies) {
-        if (static_cast<int>(col.nation) == n) {
+        if (static_cast<int>(col.nation) == n &&
+            (ctx.state.getTile(2, col.x, col.y).full & 0x0F) == villageCont) {
           int dist = NativeSystem::octagonalDistance(v.x, v.y, col.x, col.y);
           if (dist <=
               NativeSystem::getClaimRadius(static_cast<uint8_t>(L)) + 1) {
@@ -193,6 +251,11 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
                 personality.adjustAlarmDelta(prof.borderEncroachmentAlarm, L);
           }
         }
+      }
+
+      // Mission calming effect (-2 regular mission, -4 Jesuit mission)
+      if (v.mission >= 0 && (v.mission & 0x0F) == n) {
+        adjusted -= (v.mission & 0x10) ? 4 : 2;
       }
 
       // Passive turn alarm decay (enhanced with Pocahontas)
@@ -220,6 +283,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
           p.advisorAsset = "MSS4.SS";
           p.stringTokens = {getTribePlural(ctx.gameData, tribeId),
                             getNationality(ctx.gameData, n)};
+          p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
           ctx.report.prompts.push_back(p);
           ctx.eventSink.onDiplomacyPrompt(p);
         }
@@ -287,6 +351,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
       p.targetNation = human;
       const std::string tPlural = getTribePlural(ctx.gameData, tribeId);
       p.stringTokens = {tPlural, tPlural};
+      p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
       for (int vi = 0; vi < static_cast<int>(tribes.size()); ++vi) {
         if (tribes[vi].population > 0 &&
             static_cast<int>(NativeSystem::getNormalizedNation(
@@ -341,6 +406,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
       p.targetNation = ctx.state.getHumanPlayerIndex();
       p.advisorAsset = "MSS3.SS";
       p.stringTokens = {getTribePlural(ctx.gameData, tribeId)};
+      p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
       ctx.report.prompts.push_back(p);
       ctx.eventSink.onDiplomacyPrompt(p);
     }
@@ -350,7 +416,6 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
 void ClassicNativeController::executeTribalBraves(
     AIContext &ctx, int tribeId, const INativePersonality &personality) {
   const auto &prof = personality.getProfile();
-  const auto &tribeAI = ctx.blackboard.tribes[tribeId];
   const auto *tribeInfo = ctx.gameData.getTribeByIndex(tribeId);
   const int civLevel = tribeInfo ? tribeInfo->techLevel : 1;
   const uint8_t tribeOwnerByte = static_cast<uint8_t>(4 + tribeId);
@@ -375,21 +440,31 @@ void ClassicNativeController::executeTribalBraves(
       continue;
     }
 
-    // Find home village coordinates (nearest living village of this tribe)
+    // Resolve home village coordinates (prefer homeSettlementIdx, fallback to nearest living village)
     int homeX = brave.x, homeY = brave.y, homeVillageIdx = -1;
-    int bestVDist = std::numeric_limits<int>::max();
     const auto &tribes = ctx.state.getTribes();
-    for (int vi = 0; vi < static_cast<int>(tribes.size()); ++vi) {
-      if (tribes[vi].population > 0 &&
-          static_cast<int>(NativeSystem::getNormalizedNation(
-              tribes[vi].nation)) == tribeId) {
-        int d = NativeSystem::octagonalDistance(brave.x, brave.y, tribes[vi].x,
-                                                tribes[vi].y);
-        if (d < bestVDist) {
-          bestVDist = d;
-          homeX = tribes[vi].x;
-          homeY = tribes[vi].y;
-          homeVillageIdx = vi;
+    if (brave.homeSettlementIdx >= 0 &&
+        brave.homeSettlementIdx < static_cast<int>(tribes.size()) &&
+        tribes[brave.homeSettlementIdx].population > 0 &&
+        static_cast<int>(NativeSystem::getNormalizedNation(
+            tribes[brave.homeSettlementIdx].nation)) == tribeId) {
+      homeVillageIdx = brave.homeSettlementIdx;
+      homeX = tribes[homeVillageIdx].x;
+      homeY = tribes[homeVillageIdx].y;
+    } else {
+      int bestVDist = std::numeric_limits<int>::max();
+      for (int vi = 0; vi < static_cast<int>(tribes.size()); ++vi) {
+        if (tribes[vi].population > 0 &&
+            static_cast<int>(NativeSystem::getNormalizedNation(
+                tribes[vi].nation)) == tribeId) {
+          int d = NativeSystem::octagonalDistance(brave.x, brave.y, tribes[vi].x,
+                                                  tribes[vi].y);
+          if (d < bestVDist) {
+            bestVDist = d;
+            homeX = tribes[vi].x;
+            homeY = tribes[vi].y;
+            homeVillageIdx = vi;
+          }
         }
       }
     }
@@ -398,7 +473,7 @@ void ClassicNativeController::executeTribalBraves(
     int hostileColonyIdx = -1;
     int hostileUnitIdx = -1;
     int targetX = -1, targetY = -1;
-    int bestTargetScore = -1;
+    int bestTargetScore = std::numeric_limits<int>::min();
 
     for (int ci = 0; ci < static_cast<int>(ctx.state.getColonies().size());
          ++ci) {
@@ -408,12 +483,20 @@ void ClassicNativeController::executeTribalBraves(
         continue;
       TribalAttitude att = NativeSystem::getAttitude(
           ctx.state, static_cast<uint8_t>(4 + tribeId), col.nation);
-      int raidScore = personality.getRaidAggressionScore(
-          tribeAI.alarmTowardNation[n], civLevel);
-      if (att >= TribalAttitude::Angry || raidScore >= prof.raidTriggerAlarm) {
+      const int localAlarm =
+          (homeVillageIdx >= 0) ? static_cast<int>(tribes[homeVillageIdx].getAlarm(n))
+                                : 0;
+      const bool atWar = (att == TribalAttitude::War);
+      const int raidScore =
+          personality.getRaidAggressionScore(localAlarm, civLevel);
+      const bool canRaid =
+          atWar || (localAlarm >= 45 && raidScore >= prof.raidTriggerAlarm);
+      if (canRaid) {
         int dist =
             NativeSystem::octagonalDistance(brave.x, brave.y, col.x, col.y);
-        int score = raidScore * 2 - dist * 5;
+        const int effectiveScore =
+            atWar ? std::max(raidScore, prof.raidTriggerAlarm) : raidScore;
+        int score = effectiveScore * 2 - dist * 5;
         if (score > bestTargetScore && dist <= 12) {
           bestTargetScore = score;
           hostileColonyIdx = ci;
@@ -424,7 +507,16 @@ void ClassicNativeController::executeTribalBraves(
       } else if (NativeSystem::octagonalDistance(brave.x, brave.y, col.x,
                                                  col.y) <= 1 &&
                  att <= TribalAttitude::Uneasy && homeVillageIdx >= 0) {
-        evaluateGiftOrWarning(ctx, tribeId, homeVillageIdx, n, personality);
+        const size_t promptsBefore = ctx.report.prompts.size();
+        const Colonize::UnitData braveSnap = brave;
+        evaluateGiftOrWarningInternal(ctx, tribeId, homeVillageIdx, n,
+                                      personality, ci, &braveSnap,
+                                      static_cast<int>(i));
+        if (ctx.report.prompts.size() > promptsBefore) {
+          ctx.state.getUnits()[i].moves = static_cast<uint8_t>(
+              MovementSystem::getMaxSubPoints(ctx.gameData, brave.type));
+          break;
+        }
       }
     }
 
@@ -434,11 +526,20 @@ void ClassicNativeController::executeTribalBraves(
         continue;
       if (MovementSystem::isNavalUnit(ctx.gameData, u.type))
         continue;
+      if (ctx.state.getColonyAt(u.x, u.y) != nullptr)
+        continue;
       TribalAttitude att = NativeSystem::getAttitude(
           ctx.state, static_cast<uint8_t>(4 + tribeId), u.owner);
-      int raidScore = personality.getRaidAggressionScore(
-          tribeAI.alarmTowardNation[u.owner], civLevel);
-      if (att >= TribalAttitude::Angry || raidScore >= prof.raidTriggerAlarm) {
+      const int localAlarm =
+          (homeVillageIdx >= 0)
+              ? static_cast<int>(tribes[homeVillageIdx].getAlarm(u.owner))
+              : 0;
+      const bool atWar = (att == TribalAttitude::War);
+      const int raidScore =
+          personality.getRaidAggressionScore(localAlarm, civLevel);
+      const bool canRaid =
+          atWar || (localAlarm >= 45 && raidScore >= prof.raidTriggerAlarm);
+      if (canRaid) {
         int dist = NativeSystem::octagonalDistance(brave.x, brave.y, u.x, u.y);
         const auto *uInfo = ctx.gameData.getUnitByIndex(u.type);
         int bonus =
@@ -454,7 +555,9 @@ void ClassicNativeController::executeTribalBraves(
           bonus += 10;
         if (uInfo && uInfo->attack == 0)
           bonus += 15;
-        int score = raidScore * 2 - dist * 4 + bonus;
+        const int effectiveScore =
+            atWar ? std::max(raidScore, prof.raidTriggerAlarm) : raidScore;
+        int score = effectiveScore * 2 - dist * 4 + bonus;
         if (score > bestTargetScore && dist <= 8) {
           bestTargetScore = score;
           hostileColonyIdx = -1;
@@ -465,7 +568,7 @@ void ClassicNativeController::executeTribalBraves(
       }
     }
 
-    bool erasedCurrentOrEarlier = false;
+    int removedAtOrBeforeCount = 0;
     int steps = 0;
     while (steps < kMaxBraveStepsPerTurn && i < ctx.state.getUnits().size() &&
            ctx.state.getUnits()[i].type != 0xFF &&
@@ -480,8 +583,8 @@ void ClassicNativeController::executeTribalBraves(
         const auto &col = ctx.state.getColonies()[hostileColonyIdx];
         if (NativeSystem::octagonalDistance(cur.x, cur.y, col.x, col.y) <= 1) {
           executeSurpriseColonyRaid(ctx, tribeId, static_cast<int>(i),
-                                    hostileColonyIdx, personality,
-                                    &erasedCurrentOrEarlier);
+                                    hostileColonyIdx, homeVillageIdx,
+                                    personality, &removedAtOrBeforeCount);
           break;
         }
       }
@@ -509,7 +612,8 @@ void ClassicNativeController::executeTribalBraves(
           if (ctx.state.getUnits().size() < beforeCount &&
               ((!cres.attackerWon && cres.attackerNewType < 0) ||
                hostileUnitIdx < static_cast<int>(i))) {
-            erasedCurrentOrEarlier = true;
+            removedAtOrBeforeCount +=
+                static_cast<int>(beforeCount - ctx.state.getUnits().size());
           }
           break;
         }
@@ -528,7 +632,8 @@ void ClassicNativeController::executeTribalBraves(
            cur.type ==
                static_cast<uint8_t>(Colonize::UnitType::MountedWarrior));
       const bool canUpgradeArms = rel && rel->armedBraves > 0 && !isArmed;
-      const bool canUpgradeMount = tribeAI.horsePool >= 25 && !isMounted;
+      const bool canUpgradeMount =
+          ctx.blackboard.tribes[tribeId].horsePool >= 25 && !isMounted;
 
       for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
@@ -653,34 +758,50 @@ void ClassicNativeController::executeTribalBraves(
                                               static_cast<int>(i), toX, toY);
       if (mres.status == MoveResultStatus::Success) {
         ++ctx.report.unitsMoved;
-        if (auto wc = TurnSystem::checkNativeContactFromBraveMove(
-                ctx.state, ctx.gameData, toX, toY, tribeOwnerByte);
-            wc.has_value()) {
-          ctx.report.woodcutEvents.push_back(*wc);
-        }
         const auto *postU = ctx.state.getUnit(static_cast<int>(i));
         const Colonize::UnitData snap =
             (postU && postU->type != 0xFF) ? *postU : preSnap;
         emitNativeMoveEvent(ctx, snap, static_cast<int>(i), fromX, fromY, toX,
                             toY, false);
+        auto contact = TurnSystem::checkNativeContactFromBraveMoveDetailed(
+            ctx.state, ctx.gameData, toX, toY, tribeOwnerByte);
+        if (contact.woodcut.has_value()) {
+          ctx.report.woodcutEvents.push_back(*contact.woodcut);
+        }
+        for (int metTribeId : contact.newlyMetTribes) {
+          AIDiplomacyPrompt p;
+          p.kind = AIDiplomacyPromptKind::NativeFirstContact;
+          p.dialogName = "INDIANWELCOME";
+          p.tribeId = metTribeId;
+          p.targetNation = ctx.state.getHumanPlayerIndex();
+          p.advisorAsset = NativeSystem::getPortraitAssetForTribe(
+              ctx.state, metTribeId,
+              static_cast<uint8_t>(ctx.state.getHumanPlayerIndex()));
+          p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
+          ctx.report.prompts.push_back(p);
+          ctx.eventSink.onDiplomacyPrompt(p);
+        }
         ++steps;
       } else {
         break;
       }
     }
 
-    if (!erasedCurrentOrEarlier) {
+    if (removedAtOrBeforeCount <= 0) {
       ++i;
+    } else if (removedAtOrBeforeCount > 1) {
+      const size_t stepBack = static_cast<size_t>(removedAtOrBeforeCount - 1);
+      i = (i > stepBack) ? (i - stepBack) : 0;
     }
   }
 }
 
 void ClassicNativeController::executeSurpriseColonyRaid(
     AIContext &ctx, int tribeId, int braveIdx, int colonyIdx,
-    const INativePersonality &personality,
-    bool *outRemovedAtOrBeforeBrave) const {
-  if (outRemovedAtOrBeforeBrave)
-    *outRemovedAtOrBeforeBrave = false;
+    int homeVillageIdx, const INativePersonality &personality,
+    int *outRemovedAtOrBeforeCount) const {
+  if (outRemovedAtOrBeforeCount)
+    *outRemovedAtOrBeforeCount = 0;
   auto *col = ctx.state.getColony(colonyIdx);
   auto *brave = ctx.state.getUnit(braveIdx);
   if (!col || !brave)
@@ -713,6 +834,7 @@ void ClassicNativeController::executeSurpriseColonyRaid(
     surp.targetNation = targetNation;
     surp.advisorAsset = "MSS1.SS";
     surp.stringTokens = {tPlural, colName, tSing};
+    surp.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
     ctx.report.prompts.push_back(surp);
     ctx.eventSink.onDiplomacyPrompt(surp);
   }
@@ -734,10 +856,13 @@ void ClassicNativeController::executeSurpriseColonyRaid(
     ++ctx.report.battlesInitiated;
 
     if (!cres.attackerWon) {
-      if (outRemovedAtOrBeforeBrave &&
+      resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX,
+                                     braveY, targetNation);
+      if (outRemovedAtOrBeforeCount &&
           ctx.state.getUnits().size() < beforeCount &&
           (!cres.attackerWon && cres.attackerNewType < 0)) {
-        *outRemovedAtOrBeforeBrave = true;
+        *outRemovedAtOrBeforeCount +=
+            static_cast<int>(beforeCount - ctx.state.getUnits().size());
       }
       if (targetNation == humanNation && !cres.burnedColony) {
         AIDiplomacyPrompt raidAlert;
@@ -748,24 +873,65 @@ void ClassicNativeController::executeSurpriseColonyRaid(
         raidAlert.advisorAsset = "MSS1.SS";
         raidAlert.dialogName = "RAIDNOTHING";
         raidAlert.stringTokens = {tPlural, colName};
+        raidAlert.afterMoveIndex =
+            static_cast<int>(ctx.report.visibleMoves.size());
         ctx.report.prompts.push_back(raidAlert);
         ctx.eventSink.onDiplomacyPrompt(raidAlert);
       }
       return;
     }
-    if (outRemovedAtOrBeforeBrave &&
-        ctx.state.getUnits().size() < beforeCount && defIdx < braveIdx) {
-      *outRemovedAtOrBeforeBrave = true;
+    if (ctx.state.getUnits().size() < beforeCount && defIdx < braveIdx) {
+      const int removed = static_cast<int>(beforeCount - ctx.state.getUnits().size());
+      braveIdx -= removed;
+      if (outRemovedAtOrBeforeCount) {
+        *outRemovedAtOrBeforeCount += removed;
+      }
     }
     if (cres.burnedColony || cres.raidedColony) {
+      if (cres.burnedColony) {
+        for (auto &pr : ctx.report.prompts) {
+          if (pr.colonyIndex == colonyIdx) {
+            pr.colonyIndex = -1;
+          } else if (pr.colonyIndex > colonyIdx) {
+            --pr.colonyIndex;
+          }
+        }
+      }
+      if (targetNation == humanNation && !cres.dialogName.empty()) {
+        AIDiplomacyPrompt colonyAlert;
+        colonyAlert.kind = AIDiplomacyPromptKind::NativeRaidAlert;
+        colonyAlert.tribeId = tribeId;
+        colonyAlert.colonyIndex = cres.burnedColony ? -1 : colonyIdx;
+        colonyAlert.targetNation = targetNation;
+        colonyAlert.advisorAsset = "MSS1.SS";
+        colonyAlert.dialogName = cres.dialogName;
+        colonyAlert.stringTokens = cres.stringTokens;
+        colonyAlert.numberTokens = cres.numberTokens;
+        colonyAlert.afterMoveIndex =
+            static_cast<int>(ctx.report.visibleMoves.size());
+        ctx.report.prompts.push_back(colonyAlert);
+        ctx.eventSink.onDiplomacyPrompt(colonyAlert);
+      }
       // CombatSystem::resolveCombat already executed burned/raided colony consequences
+      resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX,
+                                     braveY, targetNation);
       return;
     }
 
     // Colony refetched safely if still intact
     col = ctx.state.getColony(colonyIdx);
-    if (!col)
+    if (!col) {
+      resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX,
+                                     braveY, targetNation);
       return;
+    }
+    if (CombatSystem::findStrongestDefender(ctx.state, ctx.gameData, col->x,
+                                            col->y, braveIdx) >= 0) {
+      // Other garrison defenders remain; do not fall through to unguarded loot
+      resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX,
+                                     braveY, targetNation);
+      return;
+    }
   }
 
   AIDiplomacyPrompt raidAlert;
@@ -774,8 +940,11 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   raidAlert.colonyIndex = colonyIdx;
   raidAlert.targetNation = targetNation;
   raidAlert.advisorAsset = "MSS1.SS";
+  raidAlert.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
 
   if (targetNation != humanNation) {
+    resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX, braveY,
+                                   targetNation);
     raidAlert.dialogName = "RAIDWREAK";
     raidAlert.stringTokens = {tPlural, colName, "",
                               getNationality(ctx.gameData, targetNation)};
@@ -791,6 +960,9 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   const int raidDefense = 3 * fortLevel + 1;
   const int raidAttack = ctx.rng.roll(13) - 1 + (diff - 2);
   if (raidAttack < raidDefense) {
+    resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX, braveY,
+                                   targetNation);
+    wipeOutRaidingBrave(ctx, braveIdx, outRemovedAtOrBeforeCount);
     raidAlert.dialogName = "RAIDNOTHING";
     raidAlert.stringTokens = {tPlural, colName};
     ctx.report.prompts.push_back(raidAlert);
@@ -801,6 +973,9 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   int outcome = ctx.rng.nextInt(1, 4); // 1=Stores, 2=Burn, 3=Ship, 4=Gold
   const int turn = static_cast<int>(ctx.state.getTurn());
   if (diff <= 1 && turn < (2 - diff) * 40 && (outcome == 2 || outcome == 3)) {
+    resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX, braveY,
+                                   targetNation);
+    wipeOutRaidingBrave(ctx, braveIdx, outRemovedAtOrBeforeCount);
     raidAlert.dialogName = "RAIDNOTHING";
     raidAlert.stringTokens = {tPlural, colName};
     ctx.report.prompts.push_back(raidAlert);
@@ -808,17 +983,9 @@ void ClassicNativeController::executeSurpriseColonyRaid(
     return;
   }
 
-  // Reset nearest home village alarm toward raided nation upon raid execution
-  // (OVL16:0eda)
-  for (auto &tv : ctx.state.getTribes()) {
-    if (tv.population > 0 &&
-        static_cast<int>(NativeSystem::getNormalizedNation(tv.nation)) ==
-            tribeId &&
-        NativeSystem::octagonalDistance(braveX, braveY, tv.x, tv.y) <= 8) {
-      tv.setAlarm(targetNation, 0);
-      break;
-    }
-  }
+  // Reset home village alarm toward raided nation upon raid execution (OVL16:0eda)
+  resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX, braveY,
+                                 targetNation);
 
   if (outcome == 4) {
     uint32_t curGold =
@@ -891,6 +1058,7 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   }
   if (outcome == 2) {
     if (fortLevel >= 2) {
+      wipeOutRaidingBrave(ctx, braveIdx, outRemovedAtOrBeforeCount);
       raidAlert.dialogName = "RAIDNOTHING";
       raidAlert.stringTokens = {tPlural, colName};
       ctx.report.prompts.push_back(raidAlert);
@@ -910,6 +1078,7 @@ void ClassicNativeController::executeSurpriseColonyRaid(
       ctx.eventSink.onDiplomacyPrompt(raidAlert);
       return;
     }
+    wipeOutRaidingBrave(ctx, braveIdx, outRemovedAtOrBeforeCount);
     raidAlert.dialogName = "RAIDNOTHING";
     raidAlert.stringTokens = {tPlural, colName};
     ctx.report.prompts.push_back(raidAlert);
@@ -925,6 +1094,12 @@ void ClassicNativeController::executeSurpriseColonyRaid(
         su.setDamaged(true);
         const int oldShipX = su.x;
         const int oldShipY = su.y;
+        const auto passengers =
+            MovementSystem::getContainedUnits(ctx.state, ctx.gameData, static_cast<int>(sui));
+        for (int pIdx : passengers) {
+          MovementSystem::disembarkUnitFromShip(ctx.state, ctx.gameData, pIdx, oldShipX, oldShipY);
+        }
+        MovementSystem::unlinkUnitFromTransportChain(ctx.state, static_cast<int>(sui));
         int nearestDrydockColIdx = -1;
         int bestPortDist = std::numeric_limits<int>::max();
         for (size_t ci = 0; ci < ctx.state.getColonies().size(); ++ci) {
@@ -945,7 +1120,8 @@ void ClassicNativeController::executeSurpriseColonyRaid(
           su.order = UnitActionSystem::kOrderSentry;
           ctx.state.updateUnitLayer1Bit(oldShipX, oldShipY);
           ctx.state.updateUnitLayer1Bit(dc.x, dc.y);
-        } else if (su.type != static_cast<uint8_t>(Colonize::UnitType::Privateer) &&
+        } else if (!ctx.state.isRevolution() &&
+                   su.type != static_cast<uint8_t>(Colonize::UnitType::Privateer) &&
                    targetNation < Colonize::NUM_NATIONS) {
           su.setEuropeTransitState(Colonize::EuropeTransitState::InPort,
                                    static_cast<uint8_t>(targetNation));
@@ -972,6 +1148,14 @@ void ClassicNativeController::executeSurpriseColonyRaid(
 void ClassicNativeController::evaluateGiftOrWarning(
     AIContext &ctx, int tribeId, int villageIndex, int targetNation,
     const INativePersonality &personality) {
+  evaluateGiftOrWarningInternal(ctx, tribeId, villageIndex, targetNation,
+                                personality, -1, nullptr, -1);
+}
+
+void ClassicNativeController::evaluateGiftOrWarningInternal(
+    AIContext &ctx, int tribeId, int villageIndex, int targetNation,
+    const INativePersonality &personality, int preferredColonyIdx,
+    const Colonize::UnitData *visitingBraveSnap, int visitingBraveIdx) {
   if (targetNation != ctx.state.getHumanPlayerIndex())
     return;
   auto &tribeAI = ctx.blackboard.tribes[tribeId];
@@ -981,7 +1165,7 @@ void ClassicNativeController::evaluateGiftOrWarning(
   if (!ctx.rng.chance(personality.getProfile().giftFrequencyPercent))
     return;
 
-  // Locate target human colony near village
+  // Locate target human colony near village (or use the exact adjacent colony if specified)
   const auto *v =
       (villageIndex >= 0 &&
        villageIndex < static_cast<int>(ctx.state.getTribes().size()))
@@ -991,15 +1175,22 @@ void ClassicNativeController::evaluateGiftOrWarning(
     return;
 
   int colIdx = -1;
-  int bestD = 9;
-  for (int ci = 0; ci < static_cast<int>(ctx.state.getColonies().size());
-       ++ci) {
-    const auto &c = ctx.state.getColonies()[ci];
-    if (static_cast<int>(c.nation) == targetNation) {
-      int d = NativeSystem::octagonalDistance(v->x, v->y, c.x, c.y);
-      if (d < bestD) {
-        bestD = d;
-        colIdx = ci;
+  if (preferredColonyIdx >= 0 &&
+      preferredColonyIdx < static_cast<int>(ctx.state.getColonies().size()) &&
+      static_cast<int>(ctx.state.getColonies()[preferredColonyIdx].nation) ==
+          targetNation) {
+    colIdx = preferredColonyIdx;
+  } else {
+    int bestD = 9;
+    for (int ci = 0; ci < static_cast<int>(ctx.state.getColonies().size());
+         ++ci) {
+      const auto &c = ctx.state.getColonies()[ci];
+      if (static_cast<int>(c.nation) == targetNation) {
+        int d = NativeSystem::octagonalDistance(v->x, v->y, c.x, c.y);
+        if (d < bestD) {
+          bestD = d;
+          colIdx = ci;
+        }
       }
     }
   }
@@ -1037,9 +1228,11 @@ void ClassicNativeController::evaluateGiftOrWarning(
     p.cargoAmount = requested;
     p.stringTokens = {tPlural, col.name};
     p.numberTokens = {requested, curFood};
-    p.onResponse = [&state = ctx.state, &tribeAI, colIdx, targetNation, tribeId,
+    const uint16_t colX = col.x;
+    const uint16_t colY = col.y;
+    p.onResponse = [&state = ctx.state, &tribeAI, colX, colY, targetNation, tribeId,
                     requested](int opt) {
-      auto *c = state.getColony(colIdx);
+      auto *c = state.getColonyAt(colX, colY);
       const bool accepted = (opt == 1 && c && c->stock[0] >= requested);
       if (accepted) {
         c->stock[0] -= static_cast<int16_t>(requested);
@@ -1049,13 +1242,14 @@ void ClassicNativeController::evaluateGiftOrWarning(
         tribeAI.alarmTowardNation[targetNation] =
             std::min(100, tribeAI.alarmTowardNation[targetNation] + 10);
       }
+      const int16_t delta = accepted ? -15 : 10;
       for (auto &tv : state.getTribes()) {
         if (tv.population > 0 &&
             static_cast<int>(NativeSystem::getNormalizedNation(tv.nation)) ==
                 tribeId) {
-          tv.setAlarm(
-              targetNation,
-              static_cast<int16_t>(tribeAI.alarmTowardNation[targetNation]));
+          const int nextAlarm =
+              std::clamp(static_cast<int>(tv.getAlarm(targetNation)) + delta, 0, 100);
+          tv.setAlarm(targetNation, static_cast<int16_t>(nextAlarm));
         }
       }
       if (!accepted) {
@@ -1078,6 +1272,12 @@ void ClassicNativeController::evaluateGiftOrWarning(
     p.numberTokens = {amount};
   }
 
+  if (visitingBraveSnap != nullptr) {
+    emitNativeMoveEvent(ctx, *visitingBraveSnap, visitingBraveIdx,
+                        visitingBraveSnap->x, visitingBraveSnap->y, col.x,
+                        col.y, true);
+  }
+  p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
   ctx.report.prompts.push_back(p);
   ctx.eventSink.onDiplomacyPrompt(p);
 }

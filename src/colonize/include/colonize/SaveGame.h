@@ -667,6 +667,15 @@ struct UnitData {
         }
     }
 
+    bool isGoToEurope() const { return (statusFlags & 0x01) != 0; }
+    void setGoToEurope(bool value) {
+        if (value) {
+            statusFlags |= 0x01;
+        } else {
+            statusFlags &= static_cast<uint8_t>(~0x01);
+        }
+    }
+
     bool isInEuropeOrTransit() const { return europeTransitEncoded >= 1 && europeTransitEncoded <= 5; }
 
     EuropeTransitState getEuropeTransitState() const {
@@ -734,6 +743,9 @@ struct UnitData {
     void setGotoTarget(uint16_t gx, uint16_t gy) {
         gotoX = gx;
         gotoY = gy;
+        if (gx == 0 && gy == 0) {
+            setGoToEurope(false);
+        }
     }
 
     uint8_t getTradeRouteIndex() const { return profession & 0x0F; }

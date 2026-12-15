@@ -105,6 +105,9 @@ public:
     int getSfxVolumePercent() const { return _sfxVolume; }
     void setSfxVolumePercent(int percent);
 
+    bool isMusicEchoEnabled() const { return _musicEcho; }
+    void setMusicEchoEnabled(bool enabled) { _musicEcho = enabled; }
+
     bool isUseCustomSoundFontEnabled() const { return _useCustomSoundFont; }
     void setUseCustomSoundFontEnabled(bool enabled) { _useCustomSoundFont = enabled; }
 
@@ -150,6 +153,7 @@ private:
     int _masterVolume = 100;
     int _musicVolume = 75;
     int _sfxVolume = 75;
+    bool _musicEcho = true;
     bool _useCustomSoundFont = false;
     std::string _soundFontPath;
     std::string _assetsPath;

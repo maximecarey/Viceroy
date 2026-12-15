@@ -30,7 +30,8 @@ colorFromPaletteIndex(const std::shared_ptr<Colonize::Palette> &palette,
 DialogRenderer::DialogRenderer(SDL_Renderer *renderer, int screenWidth,
                                int screenHeight)
     : _renderer(renderer) {
-  setViewportSize(screenWidth, screenHeight, 0.0f);
+  applyViewportSize(screenWidth, screenHeight, 0.0f, 0.0f);
+  _hasExplicitViewport = false;
 }
 
 DialogRenderer::~DialogRenderer() {
@@ -102,6 +103,14 @@ void DialogRenderer::setViewportSize(int width, int height, float scaleX, float 
   if (width <= 0 || height <= 0) {
     return;
   }
+  _hasExplicitViewport = true;
+  applyViewportSize(width, height, scaleX, scaleY);
+}
+
+void DialogRenderer::applyViewportSize(int width, int height, float scaleX, float scaleY) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
   const float clampedOverrideX = (scaleX > 0.0f) ? scaleX : 0.0f;
   const float clampedOverrideY = (scaleY > 0.0f) ? scaleY : clampedOverrideX;
   const float fitScale = std::max(
@@ -133,6 +142,9 @@ void DialogRenderer::setViewportSize(int width, int height, float scaleX, float 
 }
 
 void DialogRenderer::updateScreenDimensions() const {
+  if (_hasExplicitViewport) {
+    return;
+  }
   if (_renderer) {
     int w = _screenWidth;
     int h = _screenHeight;
@@ -145,7 +157,7 @@ void DialogRenderer::updateScreenDimensions() const {
       SDL_GetRendererOutputSize(_renderer, &w, &h);
     }
     if (w > 0 && h > 0 && (w != _screenWidth || h != _screenHeight)) {
-      const_cast<DialogRenderer *>(this)->setViewportSize(w, h, _uiScaleOverride, _uiScaleYOverride);
+      const_cast<DialogRenderer *>(this)->applyViewportSize(w, h, _uiScaleOverride, _uiScaleYOverride);
     }
   }
 }
@@ -952,7 +964,7 @@ void DialogRenderer::renderBorder(int x, int y, int width, int height,
                                   int thickness) {
   (void)thickness;
   FrameColors frameColors;
-  frameColors.outer = colorFromPaletteIndex(_palette, 0);
+  frameColors.outer = _palette ? colorFromPaletteIndex(_palette, 0) : _colors.fontShadow;
   frameColors.border = _colors.border;
   frameColors.highlight = _colors.borderHighlight;
   frameColors.shadow = _colors.borderShadow;

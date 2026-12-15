@@ -1506,6 +1506,158 @@ void testMultiHoldSeizureAndFatigueThreshold() {
   std::cout << "[PASS] testMultiHoldSeizureAndFatigueThreshold\n";
 }
 
+void testCombatIntentMixedNavalUnarmedAndRevolution() {
+  Colonize::GameData gd;
+  assert(gd.load("assets"));
+
+  GameState state;
+  state.setPlayerControl(0, Colonize::PlayerControl::Human);
+  state.setPlayerControl(1, Colonize::PlayerControl::AI);
+
+  // Peaceful French colony at (15, 15)
+  Colonize::ColonyData col{};
+  col.nation = 1;
+  col.x = 15;
+  col.y = 15;
+  col.population = 2;
+  state.addColony(col);
+
+  // Peaceful Arawak village at (20, 20)
+  Colonize::TribeData v{};
+  v.nation = 4 + 2;
+  v.x = 20;
+  v.y = 20;
+  v.population = 3;
+  state.getTribes().push_back(v);
+
+  auto addU = [&](uint8_t owner, Colonize::UnitType t, int x, int y,
+                  uint8_t royal = 0) {
+    Colonize::UnitData u{};
+    u.owner = owner;
+    u.type = static_cast<uint8_t>(t);
+    u.x = static_cast<uint8_t>(x);
+    u.y = static_cast<uint8_t>(y);
+    u.royalFlags = royal;
+    return state.addUnit(u);
+  };
+
+  int colonistIdx = addU(0, Colonize::UnitType::Colonist, 14, 15);
+  int wagonIdx = addU(0, Colonize::UnitType::WagonTrain, 14, 15);
+  int caravelIdx = addU(0, Colonize::UnitType::Caravel, 19, 20);
+  int toryMowIdx = addU(0, Colonize::UnitType::ManOWar, 25, 25, 0xF);
+  int rebelArmyIdx = addU(0, Colonize::UnitType::ContinentalArmy, 24, 25, 0);
+  int rebelCaravelIdx = addU(0, Colonize::UnitType::Caravel, 24, 25, 0);
+
+  // Unarmed Colonist onto peaceful foreign colony -> CannotAttack; WagonTrain -> PeaceTreatyPrompt
+  assert(CombatSystem::checkCombatIntent(state, gd, colonistIdx, 15, 15).status ==
+         CombatIntentStatus::CannotAttack);
+  assert(CombatSystem::checkCombatIntent(state, gd, wagonIdx, 15, 15).status ==
+         CombatIntentStatus::PeaceTreatyPrompt);
+
+  // At-war Caravel onto village/colony -> CannotAttack
+  CombatSystem::setWar(state, 0, 1, true);
+  CombatSystem::setWar(state, 0, 4 + 2, true);
+  assert(CombatSystem::checkCombatIntent(state, gd, caravelIdx, 20, 20).status ==
+         CombatIntentStatus::CannotAttack);
+  assert(CombatSystem::checkCombatIntent(state, gd, caravelIdx, 15, 15).status ==
+         CombatIntentStatus::CannotAttack);
+
+  // Revolution: land unit skips Tory warship, unarmed ship gets InvalidPrivateer
+  state.setRevolution(true);
+  assert(CombatSystem::checkCombatIntent(state, gd, rebelArmyIdx, 25, 25).status ==
+         CombatIntentStatus::None);
+  assert(CombatSystem::checkCombatIntent(state, gd, rebelCaravelIdx, 25, 25).status ==
+         CombatIntentStatus::InvalidPrivateer);
+  (void)toryMowIdx;
+
+  // Pass-2 #15: Missionary targeting an at-war village is allowed (IndianAttackPrompt)
+  int missionaryIdx = addU(0, Colonize::UnitType::Missionary, 19, 20);
+  assert(CombatSystem::checkCombatIntent(state, gd, missionaryIdx, 20, 20).status ==
+         CombatIntentStatus::IndianAttackPrompt);
+
+  // Pass-2 #4 & #5: REF unit enters REF-occupied colony without combat and does not treat
+  // peaceful third-party Europeans or natives as automatically hostile
+  state.getHeader().kingRefNation = 2;
+  Colonize::ColonyData refCol{};
+  std::snprintf(refCol.name, sizeof(refCol.name), "ToryPort");
+  refCol.nation = 2;
+  refCol.x = 30;
+  refCol.y = 30;
+  refCol.population = 2;
+  state.addColony(refCol);
+
+  int toryRegIdx = addU(0, Colonize::UnitType::ToryRegular, 30, 29, 0xF);
+  int portSolIdx = addU(3, Colonize::UnitType::Soldier, 31, 29, 0);
+  int incaBraveIdx = addU(4, Colonize::UnitType::Brave, 29, 29, 0);
+  (void)portSolIdx;
+  (void)incaBraveIdx;
+
+  assert(MovementSystem::canTraverse(state, gd, *state.getUnit(toryRegIdx), 30, 30));
+  assert(CombatSystem::checkCombatIntent(state, gd, toryRegIdx, 30, 30).status ==
+         CombatIntentStatus::None);
+  assert(CombatSystem::checkCombatIntent(state, gd, toryRegIdx, 31, 29).status ==
+         CombatIntentStatus::PeaceTreatyPrompt);
+  assert(CombatSystem::checkCombatIntent(state, gd, toryRegIdx, 29, 29).status ==
+         CombatIntentStatus::IndianAttackPrompt);
+
+  // Pass-3 #3: Peaceful Portuguese Soldier approaching REF-occupied colony gets PeaceTreatyPrompt
+  assert(CombatSystem::checkCombatIntent(state, gd, portSolIdx, 30, 30).status ==
+         CombatIntentStatus::PeaceTreatyPrompt);
+
+  // Pass-3 #15a: Unarmed Caravel targeting enemy Privateer gets InvalidPrivateer (not AttackHostileUnit)
+  int frPrivIdx = addU(1, Colonize::UnitType::Privateer, 35, 35, 0);
+  int engCaravelSea = addU(0, Colonize::UnitType::Caravel, 34, 35, 0);
+  assert(CombatSystem::checkCombatIntent(state, gd, engCaravelSea, 35, 35).status ==
+         CombatIntentStatus::InvalidPrivateer);
+  (void)frPrivIdx;
+
+  // Pass-3 #4 & #15b: Land attacker skips embarked passenger on sea tile; Rebel land cannot board REF ship
+  int refMowIdx = addU(0, Colonize::UnitType::ManOWar, 36, 36, 0xF);
+  int embarkedToryIdx = addU(0, Colonize::UnitType::ToryRegular, 36, 36, 0xF);
+  state.getUnit(embarkedToryIdx)->order = UnitActionSystem::kOrderSentry;
+  assert(MovementSystem::boardUnitOntoShip(state, gd, embarkedToryIdx, refMowIdx));
+  int rebArmyShore = addU(0, Colonize::UnitType::ContinentalArmy, 36, 35, 0);
+  assert(CombatSystem::checkCombatIntent(state, gd, rebArmyShore, 36, 36).status ==
+         CombatIntentStatus::None);
+  assert(!MovementSystem::canBoardTransport(state, gd, *state.getUnit(rebArmyShore), 36, 36));
+
+  // Pass-3: findStrongestDefender ignores docked ships when land unit attacks coastal colony
+  {
+    Colonize::ColonyData coastCol{};
+    std::snprintf(coastCol.name, sizeof(coastCol.name), "Plymouth");
+    coastCol.nation = 3;
+    coastCol.x = 40;
+    coastCol.y = 40;
+    coastCol.population = 1;
+    state.addColony(coastCol);
+    int dockedFrig = addU(3, Colonize::UnitType::Frigate, 40, 40, 0);
+    int engAtt = addU(0, Colonize::UnitType::Soldier, 40, 41, 0);
+    assert(CombatSystem::findStrongestDefender(state, gd, 40, 40, engAtt) != dockedFrig);
+  }
+
+  // Pass-3 #16: REF colony capture with kingRefNation == -1 assigns valid kingRefNation
+  {
+    state.getHeader().kingRefNation = -1;
+    state.setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+    Colonize::ColonyData rebCol{};
+    std::snprintf(rebCol.name, sizeof(rebCol.name), "Lexington");
+    rebCol.nation = 0;
+    rebCol.x = 45;
+    rebCol.y = 45;
+    rebCol.population = 2;
+    state.addColony(rebCol);
+    int toryCapIdx = addU(0, Colonize::UnitType::ToryRegular, 45, 44, 0xF);
+    CombatOdds capOdds = CombatSystem::calculateCombatOdds(state, gd, toryCapIdx, -1,
+                                                           state.getColonyIndexAt(45, 45), -1);
+    CombatResult capRes = CombatSystem::resolveCombat(state, gd, capOdds, true);
+    assert(capRes.capturedColony);
+    assert(state.getHeader().kingRefNation >= 0);
+    assert(UnitActionSystem::isRefOccupiedColony(state, *state.getColonyAt(45, 45)));
+  }
+
+  std::cout << "[PASS] testCombatIntentMixedNavalUnarmedAndRevolution\n";
+}
+
 int main() {
   std::cout << "Running Viceroy Epic 6 Combat System Tests...\n";
   testCombatBaseStrengthAndModifiers();
@@ -1524,6 +1676,7 @@ int main() {
   testTurnSystemMercenaryOffer();
   testCombatTokensAndDrydockRouting();
   testMultiHoldSeizureAndFatigueThreshold();
+  testCombatIntentMixedNavalUnarmedAndRevolution();
   std::cout << "All Epic 6 Combat System Tests PASSED successfully!\n";
   return 0;
 }

@@ -290,6 +290,16 @@ SDL_Point EntityRenderer::getUnitBadgeNativeOffset(const Colonize::UnitData& uni
         uType == Colonize::UnitType::ManOWar) {
         return {10, 0};
     }
+    if (uType == Colonize::UnitType::Dragoon ||
+        uType == Colonize::UnitType::Scout ||
+        uType == Colonize::UnitType::ContinentalCavalry ||
+        uType == Colonize::UnitType::ToryCavalry ||
+        uType == Colonize::UnitType::MountedBrave ||
+        uType == Colonize::UnitType::MountedWarrior ||
+        uType == Colonize::UnitType::Caravel ||
+        uType == Colonize::UnitType::Merchantman) {
+        return {0, 0};
+    }
 
     const bool isWide = (spriteW >= 12);
     return {isWide ? 0 : 10, isWide ? 0 : 8};

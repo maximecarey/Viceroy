@@ -239,6 +239,17 @@ public:
         const std::string& colonyName,
         const Colonize::GameData* gameData = nullptr
     );
+
+    /**
+     * Configures a newly spawned European dock unit's UnitType (and Pioneer tools)
+     * from its innate profession (e.g., JesuitMissionary -> Missionary,
+     * HardyPioneer -> Pioneer with 100 tools, VeteranSoldier -> Soldier,
+     * SeasonedScout -> Scout, VeteranDragoon -> Dragoon).
+     */
+    static void configureEuropeDockUnitType(
+        Colonize::UnitData& unit,
+        uint8_t profession
+    );
 };
 
 } // namespace Viceroy

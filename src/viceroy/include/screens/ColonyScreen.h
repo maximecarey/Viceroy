@@ -75,11 +75,10 @@ public:
     static constexpr float kChangeButtonFlashInterval = 1.0f / 3.0f;
 
     ColonyScreen(GameState* gameState, int colonyIndex, int initialViewMode = -1, std::function<void()> onClose = nullptr, int initialGateUnitGlobalIndex = -1);
-    ~ColonyScreen() override {
-        if (_onClose) _onClose();
-    }
+    ~ColonyScreen() override = default;
 
     void onEnter() override;
+    void onPopped() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
@@ -162,8 +161,15 @@ public:
     int getActiveViewMode() const { return _activeViewMode; }
     void setActiveViewMode(int mode) { _activeViewMode = mode; }
 
-    bool isAlwaysShowingNumbers() const { return _alwaysShowNumbers; }
-    void setAlwaysShowNumbers(bool val) { _alwaysShowNumbers = val; }
+    bool isAlwaysShowingNumbers() const {
+        return _gameState ? _gameState->isColonyNumberModeEnabled() : _alwaysShowNumbers;
+    }
+    void setAlwaysShowNumbers(bool val) {
+        _alwaysShowNumbers = val;
+        if (_gameState) {
+            _gameState->setColonyNumberModeEnabled(val);
+        }
+    }
 
     int getSelectedDockUnitIndex() const { return _selectedDockUnitIndex; }
     void setSelectedDockUnitIndex(int idx) { _selectedDockUnitIndex = idx; }
@@ -200,7 +206,7 @@ public:
     void promptTooManyUnitsDialog();
     const std::shared_ptr<Dialog>& getActiveDialog() const { return _activeDialog; }
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
-    void closeActiveDialog() { _activeDialog.reset(); }
+    void closeActiveDialog();
 
     // Child widget accessors
     ColonyTopBarWidget& getTopBarWidget() { return _topBarWidget; }
@@ -259,6 +265,9 @@ private:
     void handleWarehouseBinCitizenInteraction(int bin, int citizenIdx);
     bool checkAndPromptIndianLandDialog(int offsetIdx, int draggedCitizen, int draggedOutsideUnit = -1);
 
+    void onGlobalUnitRemoved(int removedIndex);
+    void setActiveDialog(std::shared_ptr<Dialog> dlg);
+
     ColonyTopBarWidget _topBarWidget;
     ColonyLotWidget _lotWidget;
     ColonySurroundingsWidget _surroundingsWidget;
@@ -285,6 +294,7 @@ private:
     TerrainBlender _terrainBlender;
     std::shared_ptr<const CachedSpriteSheet> _iconsSheet;
     std::shared_ptr<Dialog> _activeDialog;
+    uint64_t _activeDialogToken = 0;
     bool _ignoreDialogMouseUp = false;
 
     // Drag-and-drop state

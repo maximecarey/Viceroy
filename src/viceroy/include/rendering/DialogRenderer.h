@@ -255,6 +255,7 @@ private:
     std::vector<DialogOption> getRenderableOptions(const Dialog& dialog) const;
     std::vector<SDL_Rect> calculateOptionRects(const Dialog& dialog, const Colonize::Font& font,
                                                const DialogLayout& layout) const;
+    void applyViewportSize(int width, int height, float scaleX, float scaleY);
     void updateScreenDimensions() const;
 
     SDL_Renderer* _renderer;
@@ -287,6 +288,7 @@ private:
     float _uiScaleYOverride = 0.0f;
     float _scaleX = 1.0f;
     float _scaleY = 1.0f;
+    bool _hasExplicitViewport = false;
     
     // Original game resolution
     static constexpr int ORIGINAL_WIDTH = 320;

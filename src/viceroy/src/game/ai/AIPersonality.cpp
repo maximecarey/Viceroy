@@ -162,7 +162,11 @@ int ClassicNativePersonality::adjustAlarmDelta(int rawDelta, int civLevel) const
 }
 
 int ClassicNativePersonality::getRaidAggressionScore(int alarm, int civLevel) const {
-    return alarm + profile_.baseAggressionMod * 3 + (3 - std::clamp(civLevel, 0, 3)) * 4;
+    if (alarm <= 0) {
+        return 0;
+    }
+    int bonusPct = std::max(0, profile_.baseAggressionMod * 2 + (3 - std::clamp(civLevel, 0, 3)) * 2);
+    return alarm + (alarm * bonusPct) / 100;
 }
 
 // ============================================================================

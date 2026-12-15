@@ -66,6 +66,8 @@ public:
         assert(renderer != nullptr && "SetupSubScreen::render called with null renderer");
         setRenderer(renderer);
     }
+
+    bool supportsWindowedSubScreen() const override { return true; }
 };
 
 /**
@@ -203,6 +205,8 @@ public:
     void onExit() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
+
+    bool supportsWindowedSubScreen() const override { return true; }
 
     SetupSubScreen* getCurrentSubScreen() { return _currentSubScreen.get(); }
     const SetupSubScreen* getCurrentSubScreen() const { return _currentSubScreen.get(); }

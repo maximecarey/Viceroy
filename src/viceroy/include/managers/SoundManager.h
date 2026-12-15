@@ -71,7 +71,7 @@ public:
     /**
      * Returns true if audio device and sound data are successfully initialized.
      */
-    bool isInitialized() const { return _initialized; }
+    bool isInitialized() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _initialized; }
 
     // ========================================================================
     // Sound Effects Playback
@@ -120,6 +120,12 @@ public:
     void playMidi(const std::vector<uint8_t>& midiBuffer, bool loop = true, uint8_t bpm = 120);
 
     /**
+     * Zero out MIDI CC 91 (Reverb Depth) across all MTrk chunks in an SMF buffer
+     * so tracks play dry without synthesizer echo/reverb.
+     */
+    static void disableMidiReverbInBuffer(std::vector<uint8_t>& midiBuffer);
+
+    /**
      * Stop background music playback.
      */
     void stopMusic();
@@ -138,9 +144,9 @@ public:
      * Query music playback status.
      */
     bool isMusicPlaying() const;
-    bool isMusicPaused() const { return _musicPaused; }
-    Colonize::MusicId getCurrentMusicTrack() const { return _currentMusicId; }
-    Colonize::MusicId getCurrentMusicId() const { return _currentMusicId; }
+    bool isMusicPaused() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _musicPaused; }
+    Colonize::MusicId getCurrentMusicTrack() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _currentMusicId; }
+    Colonize::MusicId getCurrentMusicId() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _currentMusicId; }
 
     /**
      * Query current music playback position in ticks (72 ticks per beat).
@@ -157,29 +163,32 @@ public:
     // ========================================================================
 
     void setMasterVolume(float volume);
-    float getMasterVolume() const { return _masterVolume; }
+    float getMasterVolume() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _masterVolume; }
 
     void setSfxVolume(float volume);
-    float getSfxVolume() const { return _sfxVolume; }
+    float getSfxVolume() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _sfxVolume; }
 
     void setMusicVolume(float volume);
-    float getMusicVolume() const { return _musicVolume; }
+    float getMusicVolume() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _musicVolume; }
 
     void setSfxMuted(bool muted);
-    bool isSfxMuted() const { return _sfxMuted; }
+    bool isSfxMuted() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _sfxMuted; }
 
     void setMusicMuted(bool muted);
-    bool isMusicMuted() const { return _musicMuted; }
+    bool isMusicMuted() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _musicMuted; }
 
     // Story 12.3: SoundOptions sync & contextual music scheduler
     void setBackgroundMusicEnabled(bool enabled);
-    bool isBackgroundMusicEnabled() const { return _backgroundMusicEnabled; }
+    bool isBackgroundMusicEnabled() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _backgroundMusicEnabled; }
 
     void setEventMusicEnabled(bool enabled);
-    bool isEventMusicEnabled() const { return _eventMusicEnabled; }
+    bool isEventMusicEnabled() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _eventMusicEnabled; }
 
     void setSoundEffectsEnabled(bool enabled) { setSfxMuted(!enabled); }
-    bool isSoundEffectsEnabled() const { return !_sfxMuted; }
+    bool isSoundEffectsEnabled() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return !_sfxMuted; }
+
+    void setMusicEchoEnabled(bool enabled);
+    bool isMusicEchoEnabled() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _musicEchoEnabled; }
 
     void syncFromGameState(const GameState& state);
     void syncFromClientConfig(const ClientConfig& config);
@@ -195,8 +204,8 @@ public:
      * Set an optional custom SoundFont (.sf2) file path for MIDI synthesis.
      */
     bool setSoundFont(const std::string& path);
-    const std::string& getSoundFont() const { return _soundFontPath; }
-    const std::string& getDefaultSoundFont() const { return _defaultSoundFontPath; }
+    std::string getSoundFont() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _soundFontPath; }
+    std::string getDefaultSoundFont() const { std::lock_guard<std::recursive_mutex> lock(_musicMutex); return _defaultSoundFontPath; }
 
     /**
      * Access underlying Coldig instance.
@@ -209,7 +218,12 @@ public:
     const Colonize::Gsound& getGsound() const { return _gsound; }
 
 private:
+    void playMusicLocked(Colonize::MusicId id, bool loop, bool startPaused);
+    void playMidiLocked(const std::vector<uint8_t>& midiBuffer, bool loop, uint8_t bpm, bool startPaused);
     void applyVolumes();
+    void restartCurrentMusicPreservingState();
+
+    mutable std::recursive_mutex _musicMutex;
 
     std::string _defaultSoundFontPath;
     std::string _soundFontPath;
@@ -235,6 +249,7 @@ private:
     bool _musicMuted = false;
     bool _backgroundMusicEnabled = true;
     bool _eventMusicEnabled = true;
+    bool _musicEchoEnabled = true;
     bool _playingEventMusic = false;
     MusicContext _currentContext = MusicContext::Colonial;
     MusicScheduler _scheduler;

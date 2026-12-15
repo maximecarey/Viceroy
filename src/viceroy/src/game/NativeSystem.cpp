@@ -192,10 +192,17 @@ std::string NativeSystem::getPortraitAsset(const GameState& state, int villageIn
     }
 
     uint8_t indNorm = getNormalizedNation(tribes[villageIndex].nation);
-    TribalAttitude att = getAttitude(state, indNorm, playerNation);
+    return getPortraitAssetForTribe(state, indNorm, playerNation);
+}
+
+std::string NativeSystem::getPortraitAssetForTribe(const GameState& state, uint8_t tribeIdx, uint8_t playerNation) {
+    if (tribeIdx >= Colonize::NUM_INDIAN_NATIONS) {
+        return "IND0A0.SS";
+    }
+    TribalAttitude att = getAttitude(state, static_cast<uint8_t>(tribeIdx + 4), playerNation);
     int attIdx = std::clamp(static_cast<int>(att), 0, 3);
 
-    return "IND" + std::to_string(indNorm) + "A" + std::to_string(attIdx) + ".SS";
+    return "IND" + std::to_string(tribeIdx) + "A" + std::to_string(attIdx) + ".SS";
 }
 
 // =============================================================================
@@ -445,8 +452,7 @@ uint8_t NativeSystem::getExclamColor(const GameState& state, int villageIndex, u
     }
 
     const auto& v = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(v.nation);
-    TribalAttitude att = getAttitude(state, indNorm, europeanNation);
+    TribalAttitude att = getAttitude(state, v.nation, europeanNation);
     int panicTier = std::clamp(static_cast<int>(v.getAlarm(europeanNation)) >> 5, 0, 3);
     int attTier = std::clamp(static_cast<int>(att), 0, 3);
     int tier = std::max(panicTier, attTier);
@@ -558,8 +564,7 @@ std::vector<VillageActionOption> NativeSystem::getAvailableActions(
     }
 
     const auto& village = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(village.nation);
-    TribalAttitude att = getAttitude(state, indNorm, unit.owner);
+    TribalAttitude att = getAttitude(state, village.nation, unit.owner);
 
     const auto& actions = gameData.getActions();
     auto getActionLabel = [&actions](size_t idx, const char* fallback) -> std::string {
@@ -594,7 +599,6 @@ std::vector<VillageActionOption> NativeSystem::getAvailableActions(
             options.push_back({ VillageAction::DenounceHeresy, std::move(label), true });
         }
         options.push_back({ VillageAction::InciteIndians, getActionLabel(6, "Incite Indians"), true });
-        options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
         options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
@@ -610,7 +614,16 @@ std::vector<VillageActionOption> NativeSystem::getAvailableActions(
     // Unarmed Colonist or Indentured Servant
     if (unit.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
         options.push_back({ VillageAction::LiveAmongNatives, getActionLabel(4, "Live Among The Natives"), true });
-        options.push_back({ VillageAction::AttackVillage, getActionLabel(8, "Attack Village"), true });
+        options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
+        return options;
+    }
+
+    const auto* unitInfo = gameData.getUnitByIndex(unit.type);
+    const bool canAttackVillage = unitInfo
+        ? (unitInfo->attack > 0)
+        : (unit.type != static_cast<uint8_t>(Colonize::UnitType::Pioneer) &&
+           unit.type != static_cast<uint8_t>(Colonize::UnitType::Treasure));
+    if (!canAttackVillage) {
         options.push_back({ VillageAction::CancelAction, getActionLabel(9, "Cancel Action"), true });
         return options;
     }
@@ -649,7 +662,7 @@ ChiefAudienceResult NativeSystem::resolveChiefAudience(
 
     auto& village = tribes[villageIndex];
     uint8_t indNorm = getNormalizedNation(village.nation);
-    TribalAttitude att = getAttitude(state, indNorm, scout->owner);
+    TribalAttitude att = getAttitude(state, village.nation, scout->owner);
     res.advisorAsset = getPortraitAsset(state, villageIndex, scout->owner);
 
     // Hostile execution check: Angry/War tribes with high alarm may execute the scout
@@ -819,8 +832,7 @@ SkillLearningResult NativeSystem::checkSkillLearning(
     }
 
     const auto& v = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(v.nation);
-    TribalAttitude att = getAttitude(state, indNorm, unit.owner);
+    TribalAttitude att = getAttitude(state, v.nation, unit.owner);
     res.advisorAsset = getPortraitAsset(state, villageIndex, unit.owner);
     res.skillTaught = getVillageSkill(state, gameData, villageIndex);
     if (res.skillTaught < static_cast<int>(gameData.getProfessions().size())) {
@@ -912,8 +924,7 @@ MissionEstablishResult NativeSystem::establishMission(
     }
 
     auto& v = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(v.nation);
-    TribalAttitude att = getAttitude(state, indNorm, unit->owner);
+    TribalAttitude att = getAttitude(state, v.nation, unit->owner);
 
     int8_t missionVal = static_cast<int8_t>(unit->owner & 0x0F);
     if (unit->profession == 24) {
@@ -1075,8 +1086,7 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
     if (!carrier) return res;
 
     const auto& v = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(v.nation);
-    TribalAttitude att = getAttitude(state, indNorm, carrier->owner);
+    TribalAttitude att = getAttitude(state, v.nation, carrier->owner);
     res.advisorAsset = getPortraitAsset(state, villageIndex, carrier->owner);
 
     if (amount <= 0) {
@@ -1382,7 +1392,7 @@ int NativeSystem::calculateInciteBribePrice(
     const auto& village = tribes[villageIndex];
     uint8_t indNorm = getNormalizedNation(village.nation);
 
-    TribalAttitude att = getAttitude(state, indNorm, targetNation);
+    TribalAttitude att = getAttitude(state, village.nation, targetNation);
     int price = 300;
     if (att == TribalAttitude::Angry || att == TribalAttitude::Restless) {
         price = 150;
@@ -1426,7 +1436,7 @@ bool NativeSystem::executeInciteIndians(
 
     // Set War attitude and maximum aggression against target nation
     uint8_t indNorm = getNormalizedNation(tribes[villageIndex].nation);
-    setAttitude(state, indNorm, targetNation, TribalAttitude::War);
+    setAttitude(state, tribes[villageIndex].nation, targetNation, TribalAttitude::War);
     auto* rel = state.getIndianRelations(indNorm);
     if (rel && targetNation < 4) {
         rel->aggr[targetNation].aggr = 100;

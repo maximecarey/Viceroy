@@ -26,7 +26,7 @@ This document provides the definitive mathematical formulas, algorithms, thresho
 13. [War of Independence & Expeditionary Forces](#13-war-of-independence--expeditionary-forces)
 14. [Final Victory Score & Rating](#14-final-victory-score--rating)
 15. [Artificial Intelligence (AI) Formulas & Decision Engines](#15-artificial-intelligence-ai-formulas--decision-engines)
-    - Faction execution order & AI move visibility (`VICEROY.EXE:0x03f15a..0x03f2aa`, `0x007156`, `0x00bdf0`): Native tribes `0..7` then European AI `0..3` then REF; a move `(from, to)` is observed only when cheat reveal is active or at least one endpoint is within Chebyshev distance $\le 1$ of a human colony or non-REF human unit (combat bypasses `showIndianMoves`/`showForeignMoves`; non-combat respects them; viewport recenters only outside a 2-tile inner margin).
+    - Faction execution order & AI move visibility (`VICEROY.EXE:0x03f15a..0x03f2aa`, `0x007156`, `0x00bdf0`): Native tribes `0..7` then European AI `0..3` then REF; a move `(from, to)` is observed when cheat reveal is active, either endpoint is explored/visible to the human player (`FogOfWarSystem::isTileVisible`), or either endpoint is within Chebyshev distance $\le 1$ of a human colony or non-REF human unit (combat bypasses `showIndianMoves`/`showForeignMoves`; non-combat respects them; viewport recenters only outside a 2-tile inner margin).
 16. [Music & Audio Track Selection Algorithm](#16-music--audio-track-selection-algorithm)
 17. [Water Color Cycling (`CYCLE.DAT`)](#17-water-color-cycling-cycledat)
 
@@ -395,15 +395,17 @@ Liberty Bells generate revolutionary sentiment across the colony.
    - Printing Press (`printingPress == 1`): Adds $+50\%$ to current total ($\text{Bells} \leftarrow \text{Bells} + \lfloor \text{Bells} / 2 \rfloor$).
    - Newspaper (`printingPress >= 2`): Doubles current total ($\text{Bells} \leftarrow \text{Bells} \times 2$).
 
-### Sons of Liberty Percentage
-$$\text{SoL \%} = \min\left(100, \left\lfloor \frac{\text{Accumulated Liberty Bells}}{\text{Colony Population} \times K_{\text{diff}}} \times 100 \right\rfloor\right)$$
-
-Where $K_{\text{diff}}$ difficulty divisor:
-- Discoverer: $K = 20$
-- Explorer: $K = 25$
-- Conquistador: $K = 30$
-- Governor: $K = 35$
-- Viceroy: $K = 40$
+### Sons of Liberty Percentage (Authentic DOS EMA, `VICEROY.EXE:0x2D8C6..0x2D9CB`)
+- **Initialization on Founding (`VICEROY.EXE:0x2EB16..0x2EB2B`):**
+  - $\text{rebelDividend} = 0$, $\text{rebelDivisor} = 100$ (so $\text{SoL \%} = 0\%$).
+- **Immediate Population Change Updates (`0x092FD` / `0x08EDC`):**
+  - Adding a colonist to a colony adds $+100$ to $\text{rebelDivisor}$ (immediately diluting colony $\text{SoL \%}$ while keeping $\text{rebelDividend}$ intact).
+  - Removing a colonist subtracts $100$ from $\text{rebelDivisor}$ (clamped $\ge 1$).
+- **Per-Turn Exponential Moving Average Update (`Colony::applyTurnProduction`):**
+  1. Effective bells decay if insufficient statesmen work the Town Hall: if $\text{Population} > \text{Bells}$, adjust $\text{EffectiveBells} = \text{Bells} + \lfloor \text{preSoL\%} / -20 \rfloor$ (truncating toward zero; REF-occupied colonies instead apply $-(\text{Bells} \gg 1)$).
+  2. $\text{rebelDivisor} \leftarrow \max(1, \text{rebelDivisor} - \lfloor \text{rebelDivisor} / 64 \rfloor) + 2 \times \text{Population}$.
+  3. $\text{rebelDividend} \leftarrow \text{clamp}(\text{rebelDividend} + \text{EffectiveBells} - \lfloor \text{rebelDividend} / 64 \rfloor,\ 0,\ \text{rebelDivisor})$.
+  4. $$\text{SoL \%} = \min\left(100,\ \left\lfloor \frac{\text{rebelDividend} \times 100}{\text{rebelDivisor}} \right\rfloor + (20 \text{ if Simon Bolivar})\right)$$
 
 ### Effects of Rebel Sentiment
 - **Rebel Majority / Unanimous Flag Bits & Hysteresis (`VICEROY.EXE 0x2DA80..0x2DC55`):**
@@ -432,13 +434,14 @@ Colonists assigned to preach in the church (occupation 16: Firebrand Preacher) c
 - When a Cathedral (`church >= 2`) is constructed, each preacher's cross output is doubled ($\times 2$).
 - William Penn (Founding Father 21) grants a $+50\%$ bonus ($\text{output} \leftarrow \text{output} + \lfloor \text{output} / 2 \rfloor$) specifically to preacher cross output across all player colonies.
 
-### Next Immigrant Cost Formula
-The number of crosses required to produce the $N$-th European immigrant recruit on the docks:
-
-$$\text{Crosses Required}(N) = C_{\text{base}} + (N - 1) \times C_{\text{step}}$$
-
-Where:
-- Standard: $C_{\text{base}} = 10$, $C_{\text{step}} = 10$ (i.e., 10, 20, 30, 40, 50...).
+### Next Immigrant Cost Formula (`VICEROY.EXE:0x35BD0..0x35CB4`, `0x3620F..0x36361`)
+Each European nation receives a base cross contribution each turn in `TurnSystem::calculateCrossesNeeded` alongside colony cross production:
+- **Base crosses/turn:** $+2$ per turn from Europe (`base = 2`), replaced by a dock-crowding penalty of $-2 \times \text{dockCount}$ if `recruitCount > 0` and unboarded colonists are waiting on the European docks.
+- **Cross threshold (`NationData::crossesNeeded`):**
+  $$\text{Crosses Required} = \max\left(1, \left\lfloor \min\left(4000, 8 + 2 \times \left(\sum \text{ColonyPop} + \text{ActiveUnits}\right)\right) \times M_{\text{AI}} \times M_{\text{English}} \right\rfloor\right)$$
+  - $M_{\text{AI}} = \frac{8 - D}{8}$ for AI nations (where $D \in [0, 4]$ is difficulty level); $1$ for human players.
+  - $M_{\text{English}} = \frac{2}{3}$ for the English player ($\times 2 / 3$ religious unrest bonus); $1$ for other nations.
+- When `crosses >= crossesNeeded`, `crosses` resets to `0`, `recruitCount` increments, one recruit slot ($0..2$) spawns as a Sentry colonist on the docks (replaced via `ExplorationSystem::rollRecruitProfession`), and the human player receives `@UNREST` (`MSS4.SS`) — or `@RECRUITCHOOSE` with **William Brewster**.
 - **William Penn:** $+50\%$ preacher cross output across all colonies.
 - **William Brewster:** Removes Petty Criminals and Indentured Servants from the dock recruitment queue, allowing player selection.
 
@@ -890,10 +893,10 @@ Upon entering an unvisited rumor tile (Layer 2 nibble $= 0x0F$), the exploration
 | **7** | `@LOSTCITY7` | **Friendly Chief Gift**: Friendly native chief presents a gift of trinkets and beads ($50$–$200$ gold into treasury). | — | `%NUMBER0$` (Gold amount) |
 | **8** | `@LOSTCITY8` | **Holy Shrines Trespass**: Unit loots sacred shrines ($100$–$300$ gold into treasury), slightly increasing local tribal alarm. | — | `%NUMBER0$` (Gold amount) |
 | **9** | `@LOSTCITY9` | **Colony Survivors**: Discovers desperate survivors from a failed former colony; spawns a new free Colonist unit. | — | New Colonist unit |
-| **10** | `@SCREWED` | **Sacred Burial Ambush (No Choice)**: Unit inadvertently plunders sacred burial mounds. Immediately escalates Indian alarm and chains to burial resolution. | `51` (`0x33`) | Follow-up `@BURIAL1..3` |
+| **10** | `@SCREWED` | **Sacred Burial Ambush (No Choice)**: Unit trespasses on sacred tribal burial grounds (`%STRING0` = tribe name). Immediately escalates Indian alarm and destroys the exploring unit. | `51` (`0x33`) | Unit eliminated (`@SCREWED`) |
 
 #### Burial Ground Follow-Up Outcomes
-When searching burial mounds (`@LOSTCITY4` Option 0 or `@SCREWED`), a secondary outcome dialog is triggered:
+When searching burial mounds (`@LOSTCITY4` Option 0), a secondary outcome dialog is triggered:
 
 | Dialog Name | Title & Outcome | Gameplay Effects | Placeholders |
 | :--- | :--- | :--- | :--- |

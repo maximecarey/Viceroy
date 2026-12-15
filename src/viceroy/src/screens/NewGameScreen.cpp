@@ -659,6 +659,8 @@ void NewGameScreen::createSubScreenForPhase() {
         subScreen->setDialogManager(_dialogManager);
         subScreen->setDialogRenderer(_dialogRenderer);
         subScreen->setLabelManager(_labelManager);
+        subScreen->setClientConfig(_clientConfig);
+        subScreen->setGameData(_gameData);
         subScreen->setTextCache(_textCache);
         subScreen->setFontManager(_fontManager);
         subScreen->setPalette(_palette);
