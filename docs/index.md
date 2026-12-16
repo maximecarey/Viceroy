@@ -46,7 +46,6 @@ All development on Viceroy must adhere to three core principles:
 - **[Architecture Overview](architecture-overview.md)**: Complete reference for CMake targets (`colonize`, `sdlutil`, `viceroy_lib`, `viceroy`, `viewer`, `tools`, `tests`), directory responsibilities, domain systems, runtime control flows, and core invariants.
 - **[Display Scaling, Smooth Zoom & Sub-Screen Windowing (Post-1.0)](display-scaling-and-zoom-roadmap.md)**: Post-1.0 technical roadmap for unifying pixel multipliers, independent UI scale, continuous mouse-wheel zooming, and floating windowed in-game sub-screens.
 - **[Non-Destructive Asset & Savegame Extension Framework (Post-1.0)](asset-and-save-extension-roadmap.md)**: Post-1.0 design specification for companion `*.EXT` overlays (`@OVERRIDE` / `@INHERIT`), global config vs. savegame separation, magic-tagged `.SAV` extension blocks, `> 10` save slots, and a native format for maps larger than `227×255`.
-- **[Codebase Inconsistencies](codebase-inconsistencies.md)**: Identified architectural tensions, palette handling duplications, and path resolution contracts.
 
 ### 2. Game Rules, Formulas & State
 - **[Gameplay Mechanics: Epics & User Stories](gameplay-mechanics-epics-stories.md)**: Exhaustive breakdown of gameplay epics (Epics 1–14 Completed; Epic 15 Post-1.0 In Progress), user stories with acceptance criteria, and phased implementation schedule.
@@ -69,7 +68,3 @@ All development on Viceroy must adhere to three core principles:
 - **[Plan: New Game Flow Implementation](workflows.md)**: Design documentation for the new game selection sequence.
 
 ---
-
-## Additional Assets & Resources
-
-- `menu-actions.txt`: Extracted menu command IDs and hotkey mappings from the original executable.

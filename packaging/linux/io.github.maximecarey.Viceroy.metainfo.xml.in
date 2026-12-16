@@ -7,7 +7,7 @@
   <project_license>GPL-3.0-or-later</project_license>
   <description>
     <p>
-      Viceroy is a clean-room C++23/SDL2 engine reimplementation of the 1994
+      Viceroy is a C++23/SDL2 engine reimplementation of the 1994
       strategy classic Sid Meier's Colonization. Users supply their own original
       MS-DOS game assets.
     </p>

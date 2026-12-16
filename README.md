@@ -4,9 +4,13 @@
 
 The project aims to faithfully preserve and modernize the original DOS game experience on contemporary operating systems (Linux, Windows, macOS) with native high-resolution presentation, cross-platform audio mixing, polyphonic General MIDI soundtrack playback, and comprehensive asset parsing tools.
 
+Contributions are welcomed and encouraged! Feel free to open issues or PRs, I'd be happy to review them. This is a solo project, so your help is much appreciated.
+
 > [!NOTE]
 > **Implementation Methodology & Disclaimer**
 > Viceroy is a re-implementation, but is **not** a clean-room project. Game logic, mechanics, formulas, and internal data structures are analyzed and extracted from decompiled original DOS binaries using AI-assisted reverse engineering. This approach ensures faithful behavioral parity with Brian Reynolds' original design while building an entirely new, readable, and portable C++23 codebase. No proprietary machine code or copyrighted game assets are hosted in or distributed with this repository.
+
+AI has been leveraged extensivly to assist in this project. You may find discutable or questionnable decisions throughout the codebase. Any comments or PRs with respect to those decisions are welcome and encouraged! AI is a tool, and like any tool, it is only as good as the user operating it. Given that I have created this project all by myself, AI usage has allowed to create this project at a pace that would have been impossible otherwise.
 
 ---
 
@@ -106,6 +110,16 @@ If no `--assets` directory is specified on the CLI, `viceroy` checks `VICEROY_AS
 The `viewer` tool allows inspecting any original Colonization asset file directly (resolving filenames via `--assets <dir>`, `VICEROY_ASSETS_PATH`, or `[paths] assets_path` in `viceroy.cfg`):
 
 ```bash
+# View graphic files
+./build/bin/viewer CURSOR.SS
+./build/bin/viewer COLONY.PIK
+
+# View font files
+./build/bin/viewer FONT.FF
+
+# View palette files
+./build/bin/viewer VICEROY.PAL
+
 # View digital sound effects and test PCM playback
 ./build/bin/viewer COLDIG.BIN
 
@@ -116,9 +130,8 @@ The `viewer` tool allows inspecting any original Colonization asset file directl
 ./build/bin/viewer AMER2.MP
 ./build/bin/viewer COLONY00.SAV
 
-# View animations and pictures
+# View animations
 ./build/bin/viewer OPENING.TXT
-./build/bin/viewer OPENMENU.PIK
 ```
 
 **Soundtrack Viewer Shortcuts:**
@@ -158,6 +171,25 @@ When present, the engine automatically loads the SoundFont and routes playback t
 
 ---
 
+## Future improvements
+
+This project is only begining! Many new functionalities and features are planned for the future, including:
+
+- Map size selection in the custom world creation process with world size up to 4096x4096!
+- Custom AI personalities
+- Custom map generators
+- Hot seat multiplayer
+- Networked multiplayer
+- Support for high resolution assets
+- Support for external music tracks (mods)
+- Improved animations system
+- Adding Portugal as a selectable nation
+- And much more!
+
+Feel free to reach out and contribute!
+
+---
+
 ## Documentation
 
 Comprehensive technical documentation, architectural specifications, and reverse-engineering notes are located in the [`docs/`](docs/) directory:
@@ -178,7 +210,6 @@ Comprehensive technical documentation, architectural specifications, and reverse
 | 🖼️ **[Terrain Rendering Specification](docs/terrain-rendering-spec.md)** | 16-state bitmask autotiling, shoreline transitions, and blending rules. |
 | 🎨 **[PHYS0 Sprites Reference](docs/PHYS0-sprites.md)** | Terrain feature and resource sprite indices in `PHYS0.SS`. |
 | 🔍 **[VICEROY.EXE Disassembly Notes](docs/viceroy-disassembly-notes.md)** | 16-bit DOS disassembly notes and decompiled routine references. |
-| ⚠️ **[Codebase Inconsistencies](docs/codebase-inconsistencies.md)** | Known architectural tensions and technical debt audit. |
 | 🔄 **[New Game Flow Plan](docs/workflows.md)** | State machine and component architecture for the multi-phase New Game setup wizard. |
 | 🪟 **[Display Scaling & Zoom Roadmap](docs/display-scaling-and-zoom-roadmap.md)** | Post-1.0 specification for centralized UI scale, smooth zoom, and windowed sub-screens. |
 | 🧩 **[Asset & Save Extension Roadmap](docs/asset-and-save-extension-roadmap.md)** | Post-1.0 specification for `*.EXT` asset overlays, `.SAV` extensions, and large maps. |
@@ -215,3 +246,9 @@ To play this game using Viceroy, you must legally purchase and own a copy of the
 - 🛒 **[Sid Meier's Colonization on Steam](https://store.steampowered.com/app/32760/Sid_Meiers_Colonization/)** (Steam digital release)
 
 *All trademarks, service marks, and trade names (including "MicroProse", "Sid Meier's Colonization", and related titles) are the property of their respective owners.*
+
+I have no intention to pursue any kind of commercial usage of this project. I am also not affiliated with MicroProse. As such, I consider this project to be an homage to the original game and its creators, and constitutes fair use. If you are a representative of MicroProse, or any other company that owns the rights to this game, and believe that this project violates your rights, please contact me directly. I will otherwise dispute any takedown notice that could be filed against this project.
+
+## Copyrights
+
+This project is copyrighted to Maxime Carey, 2026. All other copyrights belong to their respective owners.

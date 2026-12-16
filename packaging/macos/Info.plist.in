@@ -29,6 +29,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright (C) Viceroy Contributors — Licensed under GNU GPLv3</string>
+    <string>Copyright (C) Maxime Carey — Licensed under GNU GPLv3</string>
 </dict>
 </plist>
