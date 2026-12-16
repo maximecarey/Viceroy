@@ -96,7 +96,7 @@ Reverse-engineering of `GSOUND.COL` (dispatch routine at file offset `0x32c4`–
 #include <colonize/Coldig.h>
 #include <colonize/SoundId.h>
 
-Colonize::Coldig coldig("assets/COLDIG.BIN");
+Colonize::Coldig coldig("/path/to/colonization/COLDIG.BIN");
 
 // Access by index (0..34)
 const auto& sfx = coldig.getSound(0);

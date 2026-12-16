@@ -53,11 +53,12 @@ Each living village (`TribeData` in `tribes[0..tribeCount-1]`) executes the foll
    *(Semi-Nomadic: $3$/$4$; Agrarian: $5$/$7$; Civilized: $7$/$10$; Advanced: $9$/$13$.)*
 
 2. **Population & Brave Spawning (`OVL12:152e`):**
-   - Each turn, $\text{village.growthProgress} \leftarrow \text{village.growthProgress} + \text{village.population}$.
-   - When $\text{village.growthProgress} \ge 20$:
-     - $\text{village.growthProgress} \leftarrow \text{village.growthProgress} - 20$.
-     - **If $\text{village.population} < P_{\max}$:** increment $\text{village.population}$.
-     - **Else (at cap) and total active units $< \text{maxUnits}$:** spawn a new unit belonging to `owner = t + 4` with `homeVillage = villageIdx`:
+   - Each village maintains at most **1 living Brave** (`homeSettlementIdx == villageIdx`). `TribeData::state` bit `0` (`needsBrave`, `0x01`) tracks whether the village currently lacks a living brave (`1` = eligible to spawn replacement, `0` = already owns a brave; cleared upon spawn and set when its last brave is removed via `GameState::removeUnit`).
+   - Brave replacement (`needsBrave == 1`) takes priority over population growth (`action = 1` overrides `action = 2` when `population < P_max`). If the village is at $P_{\max}$ **and** already owns a living brave (`action = 0`), growth accumulation stops completely.
+   - Otherwise, each turn $\text{village.growthProgress} \leftarrow \text{village.growthProgress} + \text{village.population}$, and once $\text{village.growthProgress} \ge 20$:
+     - Reset $\text{village.growthProgress} \leftarrow 0$.
+     - **If `action == 2` ($\text{village.population} < P_{\max}$ and brave alive):** increment $\text{village.population}$.
+     - **If `action == 1` (`needsBrave == 1`) and total active units $< \text{maxUnits}$:** spawn 1 new unit belonging to `owner = t + 4` with `homeSettlementIdx = villageIdx` and clear `state.needsBrave = 0`:
        - Start with `UnitType::Brave (19)`.
        - If $\text{indianRel}[t].\text{armedBraves} > 0$: upgrade type $+1$ (`ArmedBrave (20)`), and consume $1$ stockpile from `armedBraves` with probability $\frac{1}{\text{difficulty} + 1}$.
        - If $\text{tribeState}[t].\text{horsePool} \ge 50$: upgrade type $+2$ (`MountedBrave (21)` or `MountedWarrior (22)`), consuming $50$ horses from `horsePool`.

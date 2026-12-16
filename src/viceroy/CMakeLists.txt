@@ -68,6 +68,7 @@ add_library(viceroy_lib STATIC
     src/rendering/TileRenderer.cpp
     src/rendering/TextCache.cpp
     src/Screen.cpp
+    src/NativeFileDialog.cpp
     src/screens/MainMenuScreen.cpp
     src/screens/HallOfFameScreen.cpp
     src/screens/LoadGameScreen.cpp
@@ -77,6 +78,7 @@ add_library(viceroy_lib STATIC
     src/game/GameState.cpp
     src/game/GameAction.cpp
     src/game/ClientConfig.cpp
+    src/game/AssetSetup.cpp
     src/game/OptionRegistry.cpp
     src/screens/NewGameScreen.cpp
     src/screens/GameScreen.cpp
@@ -167,10 +169,13 @@ if(APPLE)
         "-framework AudioToolbox"
         "-framework CoreFoundation"
     )
+elseif(WIN32)
+    target_link_libraries(viceroy_lib PUBLIC ole32 shell32)
 endif()
 
 add_executable(viceroy 
     src/main.cpp
+    src/AssetSetupPrompt.cpp
 )
 
 add_dependencies(viceroy viceroy_version copy_extensions)
@@ -179,4 +184,70 @@ target_link_libraries(viceroy PRIVATE
     viceroy_lib
 )
 
+# SDL.h redefines main() as SDL_main on Windows; SDL2main provides the real entry point.
+if(WIN32 AND TARGET SDL2::SDL2main)
+    target_link_libraries(viceroy PRIVATE SDL2::SDL2main)
+endif()
+
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+include(GNUInstallDirs)
+
+if(APPLE)
+    if(VICEROY_MACOS_BUNDLE)
+        set(VICEROY_BUNDLE_EXECUTABLE "Viceroy")
+        configure_file(
+            ${VICEROY_REPO_ROOT}/packaging/macos/Info.plist.in
+            ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
+            @ONLY
+        )
+        set(VICEROY_MACOS_ICON "${VICEROY_REPO_ROOT}/packaging/icons/viceroy.icns")
+        target_sources(viceroy PRIVATE "${VICEROY_MACOS_ICON}")
+        set_source_files_properties("${VICEROY_MACOS_ICON}" PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources"
+        )
+        set_target_properties(viceroy PROPERTIES
+            MACOSX_BUNDLE TRUE
+            OUTPUT_NAME "Viceroy"
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist"
+        )
+        install(TARGETS viceroy
+            BUNDLE DESTINATION .
+        )
+    else()
+        set(VICEROY_BUNDLE_EXECUTABLE "viceroy")
+        configure_file(
+            ${VICEROY_REPO_ROOT}/packaging/macos/Info.plist.in
+            ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
+            @ONLY
+        )
+        target_link_options(viceroy PRIVATE
+            "SHELL:-Wl,-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_BINARY_DIR}/Info.plist"
+        )
+        install(TARGETS viceroy
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+elseif(WIN32)
+    set(VICEROY_WIN_ICON_PATH "${VICEROY_REPO_ROOT}/packaging/icons/viceroy.ico")
+    set(VICEROY_WIN_MANIFEST_PATH "${VICEROY_REPO_ROOT}/packaging/windows/viceroy.manifest")
+    configure_file(
+        ${VICEROY_REPO_ROOT}/packaging/windows/viceroy.rc.in
+        ${CMAKE_CURRENT_BINARY_DIR}/viceroy.rc
+        @ONLY
+    )
+    target_sources(viceroy PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/viceroy.rc")
+    install(TARGETS viceroy
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+else()
+    if(VICEROY_BUNDLE_RUNTIME_DEPS)
+        set_target_properties(viceroy PROPERTIES
+            INSTALL_RPATH "$ORIGIN/../lib"
+            INSTALL_RPATH_USE_LINK_PATH FALSE
+        )
+    endif()
+    install(TARGETS viceroy
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()

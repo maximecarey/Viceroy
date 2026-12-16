@@ -165,8 +165,21 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
 
   int activeVillages = 0;
   const auto &colonies = ctx.state.getColonies();
+  const uint8_t tribeOwnerByte = static_cast<uint8_t>(4 + tribeId);
 
   auto &tribes = ctx.state.getTribes();
+  std::vector<int> bravesPerVillage(tribes.size(), 0);
+  for (const auto &u : ctx.state.getUnits()) {
+    if (u.type == 0xFF || u.owner != tribeOwnerByte ||
+        !isNativeUnitType(u.type)) {
+      continue;
+    }
+    if (u.homeSettlementIdx >= 0 &&
+        u.homeSettlementIdx < static_cast<int16_t>(tribes.size())) {
+      ++bravesPerVillage[u.homeSettlementIdx];
+    }
+  }
+
   for (int vi = 0; vi < static_cast<int>(tribes.size()); ++vi) {
     auto &v = tribes[vi];
     if (static_cast<int>(NativeSystem::getNormalizedNation(v.nation)) !=
@@ -178,20 +191,34 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
     ++activeVillages;
 
     const int popCap = (2 * L + 3) + (v.state.capital != 0 ? (L + 1) : 0);
+    const bool needsBrave = (bravesPerVillage[vi] == 0);
+    v.state.needsBrave = needsBrave ? 1 : 0;
 
-    // Accumulate DOS OVL12:152e village growth -> pop / brave spawn
+    // DOS OVL12:154D..1602: 1 = spawn missing brave (priority), 2 = pop growth, 0 = idle
+    int growthAction = 0;
+    if (v.population < popCap) {
+      growthAction = 2;
+    }
+    if (needsBrave) {
+      growthAction = 1;
+    }
+    if (growthAction == 0) {
+      continue;
+    }
+
     int growth =
         static_cast<int>(v.growthProgress) + static_cast<int>(v.population);
     if (growth >= 20) {
-      growth -= 20;
-      if (v.population < popCap) {
+      growth = 0;
+      if (growthAction == 2) {
         ++v.population;
       } else if (ctx.state.canCreateUnit()) {
         Colonize::UnitData spawned{};
         spawned.x = v.x;
         spawned.y = v.y;
-        spawned.owner = static_cast<uint8_t>(4 + tribeId);
-        spawned.homeSettlementIdx = static_cast<int16_t>(std::clamp(vi, 0, Colonize::MAX_VSV_TRIBES - 1));
+        spawned.owner = tribeOwnerByte;
+        spawned.homeSettlementIdx =
+            static_cast<int16_t>(std::clamp(vi, 0, Colonize::MAX_VSV_TRIBES - 1));
         spawned.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
         spawned.profession =
             static_cast<uint8_t>(Colonize::Profession::FreeColonist);
@@ -201,15 +228,18 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
             --rel->armedBraves;
           }
         }
-        if (tribeAI.horsePool >= 25) {
+        if (tribeAI.horsePool >= 50) {
           spawned.type = static_cast<uint8_t>(
               spawned.type + 2); // MountedBrave / MountedWarrior
-          tribeAI.horsePool -= 25;
+          tribeAI.horsePool -= 50;
           writeSavHorsePool(rel, tribeAI.horsePool);
         }
         Colonize::UnitData::initDosDefaults(
             spawned, static_cast<uint16_t>(ctx.state.getTurn()));
-        ctx.state.addUnit(spawned);
+        if (ctx.state.addUnit(spawned) >= 0) {
+          ++bravesPerVillage[vi];
+          v.state.needsBrave = 0;
+        }
       }
     }
     v.growthProgress = static_cast<uint8_t>(std::min(255, growth));

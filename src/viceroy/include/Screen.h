@@ -233,7 +233,7 @@ public:
     void setAssetsPath(const std::string& path) { _assetsPath = path; }
 
     /**
-     * User directory for native .VSV save files (kept separate from assets/).
+     * User directory for native .VSV save files (kept separate from the Colonization assets directory).
      */
     const std::string& getVsvSavesPath() const { return _vsvSavesPath; }
     void setVsvSavesPath(const std::string& path) { _vsvSavesPath = path; }

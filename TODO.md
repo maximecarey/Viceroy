@@ -241,7 +241,7 @@ This document tracks identified bugs, memory safety issues, performance bottlene
 
 - [ ] **Fix CTest Subprocess Working Directory and Assets Resolution**
   - **Files:** `tests/CMakeLists.txt:18`, `tests/test_parsers.cpp:268, 308, 380`
-  - **Issue:** Running `ctest --test-dir build` fails because test subprocesses execute in `${CMAKE_CURRENT_BINARY_DIR}` (`build/tests/`), where relative asset path `"assets/"` does not resolve, causing `SoundManager` assertions to fail. While `test_save_game_loader.cpp` uses a multi-path resolver `getTestAssetsPath()`, `test_parsers.cpp` hardcodes `"assets/"` and `tests/CMakeLists.txt` does not specify `WORKING_DIRECTORY`.
+  - **Issue:** Running `ctest --test-dir build` fails because test subprocesses execute in `${CMAKE_CURRENT_BINARY_DIR}` (`build/tests/`), where relative asset path resolution fails, causing `SoundManager` assertions to fail. While `test_save_game_loader.cpp` uses a multi-path resolver `getTestAssetsPath()`, `test_parsers.cpp` hardcodes relative paths and `tests/CMakeLists.txt` does not specify `WORKING_DIRECTORY`.
   - **Action:** Add `set_tests_properties(colonize_parsers_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")` in `tests/CMakeLists.txt` and standardize asset path discovery across both test files.
 
 ---
@@ -274,7 +274,7 @@ This document tracks identified bugs, memory safety issues, performance bottlene
   - **Status:** Core engine implementation complete.
   - **Features:** 
     - `SoundManager::setSoundFont(path)` calls `Mix_SetSoundFonts(path.c_str())`.
-    - Auto-detects custom soundfont via `VICEROY_SOUNDFONT` environment variable or `assets/soundfont.sf2`.
+    - Auto-detects custom soundfont via `VICEROY_SOUNDFONT` environment variable or `<assets_path>/soundfont.sf2`.
     - Allows players to drop in an `OPL3.sf2`, `SC-55.sf2`, or `GUS.sf2` to override MIDI instrument timbres.
     - Future enhancement: hook up to an in-game Audio Settings configuration menu.
 

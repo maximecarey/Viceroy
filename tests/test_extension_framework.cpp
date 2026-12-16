@@ -10,10 +10,13 @@
 
 #include "AssetManager.h"
 #include "FontManager.h"
+#include "NativeFileDialog.h"
 #include "Screen.h"
+#include "TestFixturePaths.h"
 #include "colonize/GameData.h"
 #include "colonize/SaveGame.h"
 #include "colonize/TextParser.h"
+#include "game/AssetSetup.h"
 #include "game/ClientConfig.h"
 #include "game/GameAction.h"
 #include "game/GameState.h"
@@ -66,6 +69,13 @@ class MockScreen : public Viceroy::Screen {
 public:
   Viceroy::ScreenResult handleEvent(const SDL_Event &) override {
     return Viceroy::ScreenResult::Continue;
+  }
+
+  bool driveModal(const SDL_Event &ev, Viceroy::Dialog &dlg,
+                  std::function<void()> onDismiss,
+                  std::function<void(int)> onActivated) {
+    return handleModalDialog(ev, dlg, std::move(onDismiss),
+                             std::move(onActivated));
   }
 };
 
@@ -643,11 +653,12 @@ void test_dialog_extensions_and_id_binding() {
 }
 
 void test_real_assets_non_regression() {
-  if (!std::filesystem::exists("assets/GAME.TXT")) {
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
+  if (assetsDir.empty() || !std::filesystem::exists(assetsDir + "GAME.TXT")) {
     return;
   }
   Colonize::GameData gd;
-  assert(gd.load("assets/"));
+  assert(gd.load(assetsDir));
   assert(!gd.getUnits().empty());
   assert(!gd.getBuildings().empty());
   assert(gd.hasGameEntry("GAMEOPTIONS"));
@@ -657,7 +668,8 @@ void test_real_assets_non_regression() {
 }
 
 void test_builtin_extensions_viceroy_options() {
-  if (!std::filesystem::exists("assets/GAME.TXT") ||
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
+  if (assetsDir.empty() || !std::filesystem::exists(assetsDir + "GAME.TXT") ||
       !std::filesystem::exists("extensions/MENU.TXT.EXT") ||
       !std::filesystem::exists("extensions/GAME.TXT.EXT")) {
     return;
@@ -667,7 +679,7 @@ void test_builtin_extensions_viceroy_options() {
   opts.builtinOverlayDirs = {"extensions"};
 
   Colonize::GameData gd;
-  assert(gd.load("assets/", opts));
+  assert(gd.load(assetsDir, opts));
 
   MockScreen screen;
   Viceroy::GameMenu menu(screen);
@@ -687,7 +699,8 @@ void test_builtin_extensions_viceroy_options() {
   assert(gameItems[9].label == "Exit to DOS");
   assert(gameItems[9].action == Viceroy::ActionId::OpenExitToDosDialog);
 
-  // Verify @BEGINMENU overlay inserts Viceroy Options directly above View Hall of Fame
+  // Verify @BEGINMENU overlay inserts Viceroy Options directly above View Hall
+  // of Fame
   Viceroy::DialogManager dm;
   dm.loadFromTextFile(gd.getGameText());
   auto beginMenuDlg = dm.createDialog("BEGINMENU");
@@ -748,7 +761,7 @@ void test_builtin_extensions_viceroy_options() {
   assert(audioDlg->getOptions()[3].isCheckboxControl(audioDlg->isCheckbox()));
   assert(audioDlg->getOptions()[4].isCheckboxControl(audioDlg->isCheckbox()));
   assert(audioDlg->getOptions()[5].controlType ==
-         Colonize::OptionControlType::Input);
+         Colonize::OptionControlType::FileInput);
   assert(!audioDlg->getOptions()[5].isCheckboxControl(audioDlg->isCheckbox()));
 
   auto gameplayDlg = dm.createDialog("VICEROY_GAMEPLAY");
@@ -764,10 +777,10 @@ void test_builtin_extensions_viceroy_options() {
          pathsDlg->hasTypedInputOptions());
   assert(pathsDlg->findOptionIndexById("assets_path") == 0);
   assert(pathsDlg->getOptions()[0].controlType ==
-         Colonize::OptionControlType::Input);
+         Colonize::OptionControlType::DirectoryInput);
   assert(pathsDlg->findOptionIndexById("saves_path") == 1);
   assert(pathsDlg->getOptions()[1].controlType ==
-         Colonize::OptionControlType::Input);
+         Colonize::OptionControlType::DirectoryInput);
 
   const auto *saveLabelsEntry = dm.getEntry("VICEROY_SAVE_LABELS");
   assert(saveLabelsEntry != nullptr && saveLabelsEntry->lines.size() == 3);
@@ -836,6 +849,51 @@ void test_client_config_roundtrip() {
       setenv("VICEROY_SAVES_PATH", savedEnv.c_str(), 1);
     } else {
       unsetenv("VICEROY_SAVES_PATH");
+    }
+  }
+#endif
+
+#ifndef _WIN32
+  {
+    const char *prevAssetsEnv = std::getenv("VICEROY_ASSETS_PATH");
+    const std::string savedAssetsEnv = prevAssetsEnv ? prevAssetsEnv : "";
+    const char *prevCfgEnv = std::getenv("VICEROY_CONFIG_PATH");
+    const std::string savedCfgEnv = prevCfgEnv ? prevCfgEnv : "";
+
+    unsetenv("VICEROY_ASSETS_PATH");
+    assert(cfg.resolveAssetsPath("", (dir.path / "no_default_assets").string())
+               .empty());
+    assert(!Viceroy::ClientConfig::defaultAssetsDir().empty());
+
+    Viceroy::ClientConfig precCfg;
+    precCfg.setAssetsPath("/cfg/colonization");
+    assert(precCfg.resolveAssetsPath().empty() == false);
+    assert(precCfg.resolveAssetsPath() == "/cfg/colonization");
+
+    setenv("VICEROY_ASSETS_PATH", "/env/colonization", 1);
+    assert(precCfg.resolveAssetsPath() == "/env/colonization");
+    assert(precCfg.resolveAssetsPath("/cli/colonization") ==
+           "/cli/colonization");
+    assert(Viceroy::ClientConfig::loadDefaultAssetsPath() ==
+           "/env/colonization");
+
+    unsetenv("VICEROY_ASSETS_PATH");
+    const std::string tempCfgPath =
+        (dir.path / "default_assets_test.cfg").string();
+    assert(precCfg.save(tempCfgPath));
+    setenv("VICEROY_CONFIG_PATH", tempCfgPath.c_str(), 1);
+    assert(Viceroy::ClientConfig::loadDefaultAssetsPath() ==
+           "/cfg/colonization");
+
+    if (prevCfgEnv != nullptr) {
+      setenv("VICEROY_CONFIG_PATH", savedCfgEnv.c_str(), 1);
+    } else {
+      unsetenv("VICEROY_CONFIG_PATH");
+    }
+    if (prevAssetsEnv != nullptr) {
+      setenv("VICEROY_ASSETS_PATH", savedAssetsEnv.c_str(), 1);
+    } else {
+      unsetenv("VICEROY_ASSETS_PATH");
     }
   }
 #endif
@@ -1026,15 +1084,7 @@ void test_savegame_extension_trailer_and_vanilla_parity() {
 
 void test_vsv_native_save_format_and_dialogs() {
   TempDir dir("vsv_native");
-  std::string assetsDir;
-  for (const auto *candidate :
-       {"assets", "../assets", "../../assets", "build/assets"}) {
-    if (std::filesystem::exists(std::filesystem::path(candidate) /
-                                "LABELS.TXT")) {
-      assetsDir = candidate;
-      break;
-    }
-  }
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
   std::string extDir;
   for (const auto *candidate : {"extensions", "../extensions",
                                 "../../extensions", "build/extensions"}) {
@@ -1407,8 +1457,8 @@ void test_vsv_native_save_format_and_dialogs() {
   assert(delDlg != nullptr && delDlg->getOptions().size() == 2);
 
   // Case-insensitive overwrite collision detection & prompt
-  auto existingMatch =
-      Viceroy::findExistingVsvSavePath(userSavesDir.string(), "custom_campaign");
+  auto existingMatch = Viceroy::findExistingVsvSavePath(userSavesDir.string(),
+                                                        "custom_campaign");
   assert(existingMatch.has_value());
   assert(std::filesystem::path(*existingMatch).filename() ==
          "CUSTOM_CAMPAIGN.VSV");
@@ -1686,10 +1736,12 @@ void test_dropdown_ext_parsing_and_dialog_interaction() {
 }
 
 void test_option_registry_display_choices_and_callbacks() {
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
+  assert(!assetsDir.empty());
   Colonize::ExtensionLoadOptions extOpts;
   extOpts.builtinOverlayDirs = {"extensions"};
   Colonize::GameData gd;
-  assert(gd.load("assets/", extOpts));
+  assert(gd.load(assetsDir, extOpts));
 
   Viceroy::DialogManager dm;
   dm.loadFromTextFile(gd.getGameText());
@@ -1979,7 +2031,7 @@ void test_ultrawide_display_metrics_and_overworld_layout() {
 
   // 3. GameMenu right-anchors PEDIA cleanly on 2560x1080
   auto fontManager = std::make_shared<Viceroy::FontManager>();
-  fontManager->setAssetsPath("assets/");
+  fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
   assert(fontManager->loadDefaultPalette());
   assert(fontManager->loadStandardFonts());
   respPtr->setFontManager(fontManager);
@@ -2123,7 +2175,7 @@ void test_ultrawide_display_metrics_and_overworld_layout() {
     SDL_SetRenderDrawColor(wRend, 200, 100, 50, 255);
     SDL_RenderClear(wRend);
     Viceroy::AssetManager testAssets;
-    testAssets.initialize(wRend, "assets/");
+    testAssets.initialize(wRend, ViceroyTest::getAssetsDirString());
     testAssets.setDefaultPalette(fontManager->getPalette());
     Viceroy::AnimationCompositor compositor;
     const SDL_Rect innerVp{320, 200, 640, 400};
@@ -2186,21 +2238,21 @@ void test_ultrawide_display_metrics_and_overworld_layout() {
     Colonize::ExtensionLoadOptions extOpts;
     extOpts.builtinOverlayDirs = {"extensions"};
     Colonize::GameData gd;
-    assert(gd.load("assets/", extOpts));
+    assert(gd.load(ViceroyTest::getAssetsDirString(), extOpts));
     Viceroy::DialogManager dm2;
     dm2.loadFromTextFile(gd.getGameText());
     auto audioRenderDlg = dm2.createDialog("VICEROY_AUDIO");
     assert(audioRenderDlg != nullptr);
     audioRenderDlg->setOptionCheckedById("use_custom_soundfont", true);
     audioRenderDlg->setOptionInputTextById(
-        "soundfont",
-        "/Users/player/very/long/path/to/soundfonts/GeneralUser_GS.sf2");
+        "soundfont", "/path/to/very/long/soundfonts/GeneralUser_GS.sf2");
     audioRenderDlg->setSelectedIndex(
         audioRenderDlg->findOptionIndexById("soundfont"));
     dr.renderDialog(*audioRenderDlg);
     auto pathsRenderDlg = dm2.createDialog("VICEROY_PATHS");
     assert(pathsRenderDlg != nullptr);
-    pathsRenderDlg->setOptionInputTextById("assets_path", "assets/");
+    pathsRenderDlg->setOptionInputTextById("assets_path",
+                                           "/path/to/colonization");
     dr.renderDialog(*pathsRenderDlg);
 
     // Unique hotkeys across built-in Viceroy option dialogs + hotkey focusing
@@ -2284,7 +2336,8 @@ void test_ultrawide_display_metrics_and_overworld_layout() {
 }
 
 void test_main_menu_viceroy_options_and_campaign_disable() {
-  if (!std::filesystem::exists("assets/GAME.TXT") ||
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
+  if (assetsDir.empty() || !std::filesystem::exists(assetsDir + "GAME.TXT") ||
       !std::filesystem::exists("extensions/GAME.TXT.EXT")) {
     return;
   }
@@ -2295,7 +2348,7 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   Colonize::GameData gd;
   Colonize::ExtensionLoadOptions extOpts;
   extOpts.builtinOverlayDirs = {"extensions"};
-  assert(gd.load("assets/", extOpts));
+  assert(gd.load(assetsDir, extOpts));
 
   Viceroy::DialogManager dm;
   dm.loadFromTextFile(gd.getGameText());
@@ -2308,7 +2361,8 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   Viceroy::OptionRegistry registry;
   registry.registerBuiltinViceroyOptions();
 
-  // 1. CampaignSave options are disabled automatically when gameState == nullptr
+  // 1. CampaignSave options are disabled automatically when gameState ==
+  // nullptr
   {
     auto gpDlg = dm.createDialog("VICEROY_GAMEPLAY");
     assert(gpDlg != nullptr);
@@ -2320,7 +2374,8 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
     assert(gpDlg->findOptionById("allow_river_navigation")->enabled == false);
   }
 
-  // 2. MainMenuScreen opens @VICEROYOPTIONS -> @VICEROY_AUDIO, saves music_echo,
+  // 2. MainMenuScreen opens @VICEROYOPTIONS -> @VICEROY_AUDIO, saves
+  // music_echo,
   //    syncs live to SoundManager, and Escape unwinds without exiting.
   Viceroy::SoundManager soundManager;
   soundManager.setMasterVolume(0.0f);
@@ -2350,22 +2405,25 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   assert(sendKey(SDLK_o) == Viceroy::ScreenResult::Continue);
   assert(menuScreen->getActiveOptionsDialog() != nullptr);
   assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROYOPTIONS");
-  assert(menuScreen->getActiveOptionsDialog()->findOptionById("menu_gameplay")->enabled ==
-         false);
-  assert(menuScreen->getActiveOptionsDialog()->findOptionById("menu_audio")->enabled ==
-         true);
+  assert(menuScreen->getActiveOptionsDialog()
+             ->findOptionById("menu_gameplay")
+             ->enabled == false);
+  assert(menuScreen->getActiveOptionsDialog()
+             ->findOptionById("menu_audio")
+             ->enabled == true);
 
   // Hotkey 'a' -> opens @VICEROY_AUDIO
   assert(sendKey(SDLK_a) == Viceroy::ScreenResult::Continue);
   assert(menuScreen->getActiveOptionsDialog() != nullptr);
   assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROY_AUDIO");
-  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById("music_echo") ==
-         true);
+  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById(
+             "music_echo") == true);
 
-  // Hotkey 'e' -> toggles Music ~Echo off, persists viceroy.cfg & syncs SoundManager
+  // Hotkey 'e' -> toggles Music ~Echo off, persists viceroy.cfg & syncs
+  // SoundManager
   assert(sendKey(SDLK_e) == Viceroy::ScreenResult::Continue);
-  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById("music_echo") ==
-         false);
+  assert(menuScreen->getActiveOptionsDialog()->isOptionCheckedById(
+             "music_echo") == false);
   assert(cfg.isMusicEchoEnabled() == false);
   assert(soundManager.isMusicEchoEnabled() == false);
 
@@ -2378,16 +2436,18 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   assert(menuScreen->getActiveOptionsDialog() != nullptr);
   assert(menuScreen->getActiveOptionsDialog()->getName() == "VICEROYOPTIONS");
 
-  // Escape from @VICEROYOPTIONS returns to MainMenu (@BEGINMENU) without exiting
+  // Escape from @VICEROYOPTIONS returns to MainMenu (@BEGINMENU) without
+  // exiting
   assert(sendKey(SDLK_ESCAPE) == Viceroy::ScreenResult::Continue);
   assert(menuScreen->getActiveOptionsDialog() == nullptr);
   assert(screenManager.hasScreens());
 
-  // View Hall of Fame (shifted to index 5, right below Viceroy Options at index 4)
+  // View Hall of Fame (shifted to index 5, right below Viceroy Options at index
+  // 4)
   assert(sendKey(SDLK_DOWN) == Viceroy::ScreenResult::Continue);
   assert(sendKey(SDLK_RETURN) == Viceroy::ScreenResult::Continue);
-  assert(dynamic_cast<Viceroy::HallOfFameScreen*>(screenManager.getCurrentScreen()) !=
-         nullptr);
+  assert(dynamic_cast<Viceroy::HallOfFameScreen *>(
+             screenManager.getCurrentScreen()) != nullptr);
   assert(sendKey(SDLK_ESCAPE) == Viceroy::ScreenResult::Continue);
   assert(screenManager.getCurrentScreen() == menuScreen);
 
@@ -2395,37 +2455,42 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   assert(menuScreen->isResponsiveFullWindow());
   {
     const SDL_Rect fit16x10 =
-        Viceroy::MainMenuScreen::computeCoverBackgroundRect(640, 400, 320, 200, 1.0f);
-    assert(fit16x10.x == 0 && fit16x10.y == 0 && fit16x10.w == 640 && fit16x10.h == 400);
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(640, 400, 320, 200,
+                                                            1.0f);
+    assert(fit16x10.x == 0 && fit16x10.y == 0 && fit16x10.w == 640 &&
+           fit16x10.h == 400);
 
     const SDL_Rect wideCover =
-        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1407, 706, 320, 200, 1.0f);
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1407, 706, 320, 200,
+                                                            1.0f);
     assert(wideCover.x == 0 && wideCover.w == 1407 && wideCover.h == 879 &&
            wideCover.y == -86);
 
     const SDL_Rect tallCover =
-        Viceroy::MainMenuScreen::computeCoverBackgroundRect(800, 800, 320, 200, 1.0f);
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(800, 800, 320, 200,
+                                                            1.0f);
     assert(tallCover.y == 0 && tallCover.h == 800 && tallCover.w == 1280 &&
            tallCover.x == -240);
 
     const SDL_Rect crtCover =
-        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1280, 800, 320, 200, 1.2f);
+        Viceroy::MainMenuScreen::computeCoverBackgroundRect(1280, 800, 320, 200,
+                                                            1.2f);
     assert(crtCover.x == 0 && crtCover.w == 1280 && crtCover.h == 960 &&
            crtCover.y == -80);
 
-    SDL_Surface *mmSurf = SDL_CreateRGBSurfaceWithFormat(0, 1407, 706, 32,
-                                                         SDL_PIXELFORMAT_RGBA32);
+    SDL_Surface *mmSurf = SDL_CreateRGBSurfaceWithFormat(
+        0, 1407, 706, 32, SDL_PIXELFORMAT_RGBA32);
     assert(mmSurf != nullptr);
     SDL_Renderer *mmRend = SDL_CreateSoftwareRenderer(mmSurf);
     assert(mmRend != nullptr);
 
     auto fontManager = std::make_shared<Viceroy::FontManager>();
-    fontManager->setAssetsPath("assets/");
+    fontManager->setAssetsPath(assetsDir);
     assert(fontManager->loadDefaultPalette());
     assert(fontManager->loadStandardFonts());
 
     Viceroy::AssetManager mmAssets;
-    mmAssets.initialize(mmRend, "assets/");
+    mmAssets.initialize(mmRend, assetsDir);
     mmAssets.setDefaultPalette(fontManager->getPalette());
 
     Viceroy::DialogRenderer mmDialogRend(mmRend, 1407, 706);
@@ -2468,12 +2533,14 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
     assert(std::abs(mmSm.getScaleXForScreen(*mmScreen) - 1.0f) < 0.001f);
     mmSm.render(mmRend);
 
-    // 4. NewGameScreen and LoadGameScreen respect windowed_subscreens over MainMenuScreen
+    // 4. NewGameScreen and LoadGameScreen respect windowed_subscreens over
+    // MainMenuScreen
     mmCfg.setUiScale(2);
     mmCfg.setWindowedSubScreensEnabled(false);
     mmSm.applyDisplayConfig();
 
-    auto ngPtr = std::make_unique<Viceroy::NewGameScreen>(Viceroy::NewGameType::NewWorld);
+    auto ngPtr = std::make_unique<Viceroy::NewGameScreen>(
+        Viceroy::NewGameType::NewWorld);
     Viceroy::NewGameScreen *ngScreen = ngPtr.get();
     mmSm.pushScreen(std::move(ngPtr));
     mmSm.applyPendingTransitions();
@@ -2490,7 +2557,8 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
     const SDL_Rect ngWinVp = mmSm.getViewportForScreen(*ngScreen);
     assert(ngWinVp.w == 640 && ngWinVp.h == 400);
     assert(std::abs(mmSm.getScaleXForScreen(*ngScreen) - 2.0f) < 0.001f);
-    assert(std::abs(ngScreen->getCurrentSubScreen()->getScaleX() - 2.0f) < 0.001f);
+    assert(std::abs(ngScreen->getCurrentSubScreen()->getScaleX() - 2.0f) <
+           0.001f);
     mmSm.render(mmRend);
 
     mmSm.popScreen();
@@ -2524,6 +2592,297 @@ void test_main_menu_viceroy_options_and_campaign_disable() {
   }
 }
 
+void test_asset_setup_validation_and_copy() {
+  TempDir dir("asset_setup");
+
+  // 1. Copyable extension filter (required + optional vs DOS runtime junk)
+  for (const char *ext :
+       {".ss", ".SS", ".pik", ".ff", ".pal", ".mp", ".mov", ".txt", ".dat",
+        ".bin", ".col", ".sav", ".sf2", ".ext"}) {
+    assert(Viceroy::isCopyableAssetExtension(ext));
+  }
+  for (const char *ext :
+       {".exe", ".EXE", ".ovl", ".bat", ".com", ".drv", ".doc", ".hlp", ""}) {
+    assert(!Viceroy::isCopyableAssetExtension(ext));
+  }
+
+  // 2. Empty / incomplete folder fails validation with missing files list
+  const auto emptyVal = Viceroy::validateAssetsDirectory(dir.path / "missing");
+  assert(!emptyVal.valid);
+  assert(emptyVal.missingRequiredFiles.size() == 7);
+
+  dir.writeFile("partial/VICEROY.PAL", "pal");
+  const auto partialVal =
+      Viceroy::validateAssetsDirectory(dir.path / "partial");
+  assert(!partialVal.valid);
+  assert(partialVal.missingRequiredFiles.size() == 6);
+
+  // 3. Lowercase source files inside GOG/Steam MPS/COLONIZE subfolder resolve
+  // and copy cleanly
+  const std::string srcSub = "gog_root/MPS/COLONIZE/";
+  dir.writeFile(srcSub + "viceroy.pal", "pal");
+  dir.writeFile(srcSub + "fontintr.ff", "ff1");
+  dir.writeFile(srcSub + "fontsmal.ff", "ff2");
+  dir.writeFile(srcSub + "names.txt", "names");
+  dir.writeFile(srcSub + "game.txt", "game");
+  dir.writeFile(srcSub + "labels.txt", "labels");
+  dir.writeFile(srcSub + "menu.txt", "menu");
+  dir.writeFile(srcSub + "icons.ss", "ss");
+  dir.writeFile(srcSub + "openmenu.pik", "pik");
+  dir.writeFile(srcSub + "amer2.mp", "mp");
+  dir.writeFile(srcSub + "intro.mov", "mov");
+  dir.writeFile(srcSub + "cycle.dat", "dat");
+  dir.writeFile(srcSub + "coldig.bin", "bin");
+  dir.writeFile(srcSub + "gsound.col", "col");
+  dir.writeFile(srcSub + "colony00.sav", "sav");
+  dir.writeFile(srcSub + "SoundFont.SF2", "sf2");
+  dir.writeFile(srcSub + "game.txt.ext", "ext");
+  // Non-game DOS runtime files that must NOT be copied
+  dir.writeFile(srcSub + "VICEROY.EXE", "exe");
+  dir.writeFile(srcSub + "MPS.OVL", "ovl");
+  dir.writeFile(srcSub + "INSTALL.BAT", "bat");
+  dir.writeFile(srcSub + "README.DOC", "doc");
+
+  const auto resolvedVal =
+      Viceroy::resolveSourceAssetsDirectory(dir.path / "gog_root");
+  assert(resolvedVal.valid);
+  assert(resolvedVal.resolvedDir ==
+         (dir.path / "gog_root" / "MPS" / "COLONIZE"));
+  assert(resolvedVal.missingOptionalAudioFiles.empty());
+
+  const auto destDir = dir.path / "user_assets";
+  const auto copyRes =
+      Viceroy::copyRequiredAssets(dir.path / "gog_root", destDir);
+  assert(copyRes.success);
+  assert(copyRes.filesCopied == 17);
+  assert(std::filesystem::exists(destDir / "VICEROY.PAL"));
+  assert(std::filesystem::exists(destDir / "COLDIG.BIN"));
+  assert(std::filesystem::exists(destDir / "GSOUND.COL"));
+  assert(std::filesystem::exists(destDir / "COLONY00.SAV"));
+  assert(std::filesystem::exists(destDir / "GAME.TXT.EXT"));
+  assert(std::filesystem::exists(destDir / "soundfont.sf2"));
+  assert(!std::filesystem::exists(destDir / "VICEROY.EXE"));
+  assert(!std::filesystem::exists(destDir / "MPS.OVL"));
+  assert(!std::filesystem::exists(destDir / "INSTALL.BAT"));
+  assert(!std::filesystem::exists(destDir / "README.DOC"));
+
+  // Self-copy is a safe 0-file no-op
+  const auto selfCopy = Viceroy::copyRequiredAssets(destDir, destDir);
+  assert(selfCopy.success);
+  assert(selfCopy.filesCopied == 0);
+
+  // 4. ClientConfig 4-level fallback resolves valid defaultDirOverride
+  // automatically
+#ifndef _WIN32
+  {
+    const char *prevAssetsEnv = std::getenv("VICEROY_ASSETS_PATH");
+    const std::string savedAssetsEnv = prevAssetsEnv ? prevAssetsEnv : "";
+    unsetenv("VICEROY_ASSETS_PATH");
+
+    Viceroy::ClientConfig emptyCfg;
+    assert(emptyCfg.resolveAssetsPath("", (dir.path / "partial").string())
+               .empty());
+    assert(emptyCfg.resolveAssetsPath("", destDir.string()) ==
+           destDir.string());
+
+    emptyCfg.setAssetsPath("/explicit/cfg/path");
+    assert(emptyCfg.resolveAssetsPath("", destDir.string()) ==
+           "/explicit/cfg/path");
+
+    setenv("VICEROY_ASSETS_PATH", "/explicit/env/path", 1);
+    assert(emptyCfg.resolveAssetsPath("", destDir.string()) ==
+           "/explicit/env/path");
+    assert(emptyCfg.resolveAssetsPath("/explicit/cli/path", destDir.string()) ==
+           "/explicit/cli/path");
+
+    if (prevAssetsEnv != nullptr) {
+      setenv("VICEROY_ASSETS_PATH", savedAssetsEnv.c_str(), 1);
+    } else {
+      unsetenv("VICEROY_ASSETS_PATH");
+    }
+  }
+#endif
+}
+
+void test_browseable_path_inputs_and_native_dialog_helper() {
+  // 1. TextParser parses @type=dir, @type=directory, and @type=file
+  Colonize::TextParser parser;
+  const auto parsed = parser.parse(
+      "@CUSTOM_PATHS\n"
+      "@width=280\n"
+      "Path Settings\n"
+      "@options\n"
+      "Assets ~Directory: @id=assets_path @type=dir\n"
+      "Viceroy ~Saves Dir: @id=saves_path @type=directory\n"
+      "Sound~Font Path: @id=soundfont @type=file\n"
+      "@END\n");
+  assert(parsed.hasEntry("CUSTOM_PATHS"));
+  const auto *entry = parsed.getEntry("CUSTOM_PATHS");
+  assert(entry != nullptr);
+  assert(entry->options.size() == 3);
+  assert(entry->options[0].controlType == Colonize::OptionControlType::DirectoryInput);
+  assert(entry->options[1].controlType == Colonize::OptionControlType::DirectoryInput);
+  assert(entry->options[2].controlType == Colonize::OptionControlType::FileInput);
+
+  // 2. Dialog predicates & built-in extensions/GAME.TXT.EXT
+  assert(std::filesystem::exists("extensions/GAME.TXT.EXT"));
+  const auto extFile = parser.parseFile("extensions/GAME.TXT.EXT");
+  assert(extFile.hasEntry("VICEROY_PATHS"));
+  assert(extFile.hasEntry("VICEROY_AUDIO"));
+
+  const auto *pathsEntry = extFile.getEntry("VICEROY_PATHS");
+  assert(pathsEntry != nullptr);
+  Viceroy::Dialog pathsDlg(*pathsEntry);
+  assert(pathsDlg.hasTypedInputOptions());
+  assert(pathsDlg.getOptions()[0].isDirectoryInput());
+  assert(pathsDlg.getOptions()[0].isBrowseableInput());
+  assert(pathsDlg.getOptions()[0].isTypedInputControl());
+  assert(pathsDlg.getOptions()[0].isInputField);
+  assert(pathsDlg.getOptions()[1].isDirectoryInput());
+
+  const auto *audioEntry = extFile.getEntry("VICEROY_AUDIO");
+  assert(audioEntry != nullptr);
+  Viceroy::Dialog audioDlg(*audioEntry);
+  assert(audioDlg.hasTypedInputOptions());
+  const auto *sfOpt = audioDlg.findOptionById("soundfont");
+  assert(sfOpt != nullptr);
+  assert(sfOpt->isFileInput());
+  assert(sfOpt->isBrowseableInput());
+  assert(sfOpt->isTypedInputControl());
+
+  // 3. OptionRegistry populates .sf2 filter & Screen Ctrl+O triggers NativeFileDialog
+  struct PickerResetGuard {
+    ~PickerResetGuard() {
+      Viceroy::setDirectoryPickerOverrideForTesting({});
+      Viceroy::setFilePickerOverrideForTesting({});
+    }
+  } guard;
+
+  std::string lastDirPrompt;
+  std::string lastDirInitial;
+  Viceroy::setDirectoryPickerOverrideForTesting(
+      [&](const std::string &prompt,
+          const std::string &initialDir) -> std::optional<std::string> {
+        lastDirPrompt = prompt;
+        lastDirInitial = initialDir;
+        return std::string("/picked/colonization/dir");
+      });
+
+  std::string lastFilePrompt;
+  std::vector<Viceroy::NativeFileFilter> lastFileFilters;
+  Viceroy::setFilePickerOverrideForTesting(
+      [&](const std::string &prompt, const std::string &,
+          const std::vector<Viceroy::NativeFileFilter> &filters)
+          -> std::optional<std::string> {
+        lastFilePrompt = prompt;
+        lastFileFilters = filters;
+        return std::string("/picked/soundfonts/SC55.sf2");
+      });
+
+  Viceroy::ClientConfig cfg;
+  cfg.setAssetsPath("/initial/assets");
+  cfg.setUseCustomSoundFontEnabled(true);
+  Viceroy::OptionRegistry reg;
+  reg.registerBuiltinViceroyOptions();
+  Viceroy::OptionContext ctx{};
+  ctx.clientConfig = &cfg;
+
+  reg.loadDialogStates(pathsDlg, ctx);
+  reg.loadDialogStates(audioDlg, ctx);
+  assert(pathsDlg.getOptionInputTextById("assets_path") == "/initial/assets");
+  assert(audioDlg.findOptionById("soundfont")->fileFilters.size() == 1);
+  assert(audioDlg.findOptionById("soundfont")->fileFilters[0].extensions ==
+         std::vector<std::string>{"sf2"});
+
+  MockScreen screen;
+  int activatedIdx = -1;
+  pathsDlg.setSelectedIndex(0);
+  SDL_Event ctrlO{};
+  ctrlO.type = SDL_KEYDOWN;
+  ctrlO.key.keysym.sym = SDLK_o;
+  ctrlO.key.keysym.mod = KMOD_CTRL;
+  assert(screen.driveModal(ctrlO, pathsDlg, {}, [&](int idx) {
+    activatedIdx = idx;
+    reg.saveDialogStates(pathsDlg, ctx);
+  }));
+  assert(activatedIdx == 0);
+  assert(lastDirPrompt == "Select Assets Directory");
+  assert(lastDirInitial == "/initial/assets");
+  assert(pathsDlg.getOptionInputTextById("assets_path") == "/picked/colonization/dir");
+  assert(cfg.getAssetsPath() == "/picked/colonization/dir");
+
+  const int sfIdx = audioDlg.findOptionIndexById("soundfont");
+  assert(sfIdx >= 0);
+  audioDlg.setSelectedIndex(sfIdx);
+  activatedIdx = -1;
+  assert(screen.driveModal(ctrlO, audioDlg, {}, [&](int idx) {
+    activatedIdx = idx;
+    reg.saveDialogStates(audioDlg, ctx);
+  }));
+  assert(activatedIdx == sfIdx);
+  assert(lastFilePrompt == "Select SoundFont Path");
+  assert(lastFileFilters.size() == 1 && lastFileFilters[0].extensions[0] == "sf2");
+  assert(cfg.getSoundFontPath() == "/picked/soundfonts/SC55.sf2");
+
+  // 4. Optional DialogRenderer hit-testing check when real fonts are configured
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
+  if (!assetsDir.empty()) {
+    SDL_Surface *surf =
+        SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *rend = SDL_CreateSoftwareRenderer(surf);
+    auto fm = std::make_shared<Viceroy::FontManager>();
+    fm->setAssetsPath(assetsDir);
+    if (fm->loadDefaultPalette() && fm->loadStandardFonts()) {
+      Viceroy::DialogRenderer dr(rend, 640, 400);
+      dr.setPalette(fm->getPalette());
+      dr.setFontManager(fm);
+      dr.renderDialog(pathsDlg);
+
+      const auto &font = fm->getNormalFont() ? *fm->getNormalFont() : *fm->getSmallFont();
+      (void)font;
+      // Scan across rendered dialog area for the browse button of option 0
+      int foundX = -1;
+      int foundY = -1;
+      for (int y = 0; y < 400 && foundX < 0; y += 2) {
+        for (int x = 0; x < 640; x += 2) {
+          if (dr.getInputBrowseButtonOptionAtPoint(pathsDlg, x, y) == 0) {
+            foundX = x;
+            foundY = y;
+            break;
+          }
+        }
+      }
+      assert(foundX >= 0 && foundY >= 0);
+
+      screen.setDialogRenderer(&dr);
+      Viceroy::setDirectoryPickerOverrideForTesting(
+          [](const std::string &, const std::string &) {
+            return std::optional<std::string>("/clicked/browse/assets");
+          });
+      SDL_Event md{};
+      md.type = SDL_MOUSEBUTTONDOWN;
+      md.button.button = SDL_BUTTON_LEFT;
+      md.button.x = foundX;
+      md.button.y = foundY;
+      SDL_Event mu{};
+      mu.type = SDL_MOUSEBUTTONUP;
+      mu.button.button = SDL_BUTTON_LEFT;
+      mu.button.x = foundX;
+      mu.button.y = foundY;
+      activatedIdx = -1;
+      screen.driveModal(md, pathsDlg, {}, {});
+      screen.driveModal(mu, pathsDlg, {}, [&](int idx) {
+        activatedIdx = idx;
+        reg.saveDialogStates(pathsDlg, ctx);
+      });
+      assert(activatedIdx == 0);
+      assert(cfg.getAssetsPath() == "/clicked/browse/assets");
+    }
+    SDL_DestroyRenderer(rend);
+    SDL_FreeSurface(surf);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -2547,6 +2906,10 @@ int main() {
   runTest("test_builtin_extensions_viceroy_options",
           test_builtin_extensions_viceroy_options);
   runTest("test_client_config_roundtrip", test_client_config_roundtrip);
+  runTest("test_asset_setup_validation_and_copy",
+          test_asset_setup_validation_and_copy);
+  runTest("test_browseable_path_inputs_and_native_dialog_helper",
+          test_browseable_path_inputs_and_native_dialog_helper);
   runTest("test_savegame_extension_trailer_and_vanilla_parity",
           test_savegame_extension_trailer_and_vanilla_parity);
   runTest("test_vsv_native_save_format_and_dialogs",

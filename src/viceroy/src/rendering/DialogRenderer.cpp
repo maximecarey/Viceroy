@@ -216,13 +216,12 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
   int maxOptionWidth = 0;
   for (const auto &option : renderableOptions) {
     if (!option.text.empty() &&
-        (!option.isInputField ||
-         option.controlType == Colonize::OptionControlType::Input)) {
+        (!option.isInputField || option.isTypedInputControl())) {
       int optW = calculateTextWidth(option.text, font);
       if (option.unitIcon.has_value()) {
         optW += 20;
-      } else if (option.controlType == Colonize::OptionControlType::Input) {
-        optW += MENU_TEXT_INDENT + 10 + 96;
+      } else if (option.isTypedInputControl()) {
+        optW += MENU_TEXT_INDENT + 10 + 96 + (option.isBrowseableInput() ? 18 : 0);
       } else if (option.isDropdown()) {
         int maxChoiceW = calculateTextWidth("---", font);
         for (const auto &choice : option.choices) {
@@ -471,7 +470,7 @@ std::vector<DialogOption>
 DialogRenderer::getRenderableOptions(const Dialog &dialog) const {
   auto options = dialog.getOptions();
   for (auto &option : options) {
-    if (option.controlType == Colonize::OptionControlType::Input) {
+    if (option.isTypedInputControl()) {
       option.isInputField = true;
       continue;
     }
@@ -868,6 +867,51 @@ DialogRenderer::getDropdownChoiceAtPoint(const Dialog &dialog, int screenX,
   return std::nullopt;
 }
 
+SDL_Rect DialogRenderer::calculateInputBrowseButtonRect(
+    const DialogOption &option, const SDL_Rect &optionRect,
+    const Colonize::Font &font) const {
+  if (!option.isBrowseableInput() || optionRect.w <= 0 || optionRect.h <= 0) {
+    return SDL_Rect{0, 0, 0, 0};
+  }
+  const int scaledMenuTextIndent = scaleX(MENU_TEXT_INDENT);
+  const int scaledFontHeight = scaleY(font.getMaxHeight());
+  const int innerPadTop =
+      std::max(1, scaleY(INPUT_FIELD_PADDING + INPUT_FIELD_TOP_PADDING_EXTRA));
+  const int innerPadBottom = std::max(1, scaleY(INPUT_FIELD_PADDING));
+  const int btnH = scaledFontHeight + innerPadTop + innerPadBottom;
+  const int btnW = std::max(scaleX(16), scaleX(calculateTextWidth("...", font)) + scaleX(6));
+  const int btnX = optionRect.x + optionRect.w - scaledMenuTextIndent - btnW;
+  return SDL_Rect{btnX, optionRect.y, btnW, btnH};
+}
+
+std::optional<int> DialogRenderer::getInputBrowseButtonOptionAtPoint(
+    const Dialog &dialog, int screenX, int screenY) const {
+  if (!_fontManager || !_fontManager->isReady()) {
+    return std::nullopt;
+  }
+
+  const Colonize::Font &font = getDialogFont(dialog);
+  DialogLayout layout = calculateDialogLayout(dialog, font);
+  auto optionRects = calculateOptionRects(dialog, font, layout);
+  const auto renderableOptions = getRenderableOptions(dialog);
+
+  SDL_Point point{screenX, screenY};
+  for (size_t index = 0; index < optionRects.size() && index < renderableOptions.size(); ++index) {
+    if (optionRects[index].w <= 0 || optionRects[index].h <= 0) {
+      continue;
+    }
+    if (!renderableOptions[index].isBrowseableInput()) {
+      continue;
+    }
+    const SDL_Rect btnRect =
+        calculateInputBrowseButtonRect(renderableOptions[index], optionRects[index], font);
+    if (btnRect.w > 0 && btnRect.h > 0 && SDL_PointInRect(&point, &btnRect)) {
+      return static_cast<int>(index);
+    }
+  }
+  return std::nullopt;
+}
+
 bool DialogRenderer::isPointInOpenDropdown(const Dialog &dialog, int screenX,
                                            int screenY) const {
   if (!_fontManager || !_fontManager->isReady() || !dialog.isDropdownOpen()) {
@@ -1175,25 +1219,35 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
       promptLabelWidth = scaleX(calculateTextWidth(option.text + " ", font));
     }
 
+    int inputFieldHeight = scaledFontHeight + innerPadTop + innerPadBottom;
+    const SDL_Rect fullOptionRect{x, y, width, inputFieldHeight};
+    const SDL_Rect browseRect =
+        calculateInputBrowseButtonRect(option, fullOptionRect, font);
+    const int browseGap = (browseRect.w > 0) ? std::max(1, scaleX(2)) : 0;
+    const int browseReservedW = (browseRect.w > 0) ? (browseRect.w + browseGap) : 0;
+
     int inputFieldWidth = 0;
     if (promptLabelWidth > 0) {
-      inputFieldWidth = std::max(scaleX(60), width - scaledMenuTextIndent * 2 -
-                                                 promptLabelWidth);
+      inputFieldWidth = std::max(
+          scaleX(44), width - scaledMenuTextIndent * 2 - promptLabelWidth - browseReservedW);
+    } else if (browseReservedW > 0) {
+      inputFieldWidth = std::max(
+          scaleX(44), width - scaledMenuTextIndent * 2 - browseReservedW);
     } else {
       int textW = scaleX(calculateTextWidth(option.text, font));
       inputFieldWidth = (textW > 0) ? (textW + 2 * innerPadX)
                                     : (width - scaledMenuTextIndent * 2);
     }
-    int inputFieldHeight = scaledFontHeight + innerPadTop + innerPadBottom;
 
     int boxX = (promptLabelWidth > 0)
                    ? (x + scaledMenuTextIndent + promptLabelWidth)
-                   : (x + (width - inputFieldWidth) / 2);
+                   : (browseReservedW > 0
+                          ? (x + scaledMenuTextIndent)
+                          : (x + (width - inputFieldWidth) / 2));
     int boxY = y;
 
     if (hasPromptLabel) {
-      if (selected && option.enabled &&
-          option.controlType == Colonize::OptionControlType::Input) {
+      if (selected && option.enabled && option.isTypedInputControl()) {
         const int labelHighlightW = std::max(0, boxX - scaleX(2) - x);
         if (labelHighlightW > 0) {
           drawFilledRect(_renderer, _colors.selected, x,
@@ -1252,6 +1306,33 @@ void DialogRenderer::renderOption(const DialogOption &option, int x, int y,
     }
 
     SDL_RenderSetClipRect(_renderer, hadClip ? &prevClip : nullptr);
+
+    if (browseRect.w > 0 && browseRect.h > 0) {
+      drawFilledRect(_renderer, _colors.selected, browseRect.x, browseRect.y,
+                     browseRect.w, browseRect.h);
+      const SDL_Color btnBorder =
+          !option.enabled ? _colors.textDisabled
+                          : (selected ? _colors.hotkey : _colors.border);
+      drawStrokedRect(_renderer, btnBorder, borderThickness, browseRect.x,
+                      browseRect.y, browseRect.w, browseRect.h);
+      if (browseRect.w > borderThickness * 4 && browseRect.h > borderThickness * 4) {
+        drawFilledRect(_renderer, _colors.borderHighlight,
+                       browseRect.x + borderThickness,
+                       browseRect.y + borderThickness,
+                       browseRect.w - borderThickness * 2, borderThickness);
+        drawFilledRect(_renderer, _colors.borderShadow,
+                       browseRect.x + borderThickness,
+                       browseRect.y + browseRect.h - borderThickness * 2,
+                       browseRect.w - borderThickness * 2, borderThickness);
+      }
+      const SDL_Color dotsColor =
+          !option.enabled ? _colors.textDisabled
+                          : (selected ? _colors.selectedText : _colors.hotkey);
+      const int dotsY =
+          browseRect.y + std::max(0, (browseRect.h - scaledFontHeight) / 2);
+      renderText("...", browseRect.x + browseRect.w / 2, dotsY, font,
+                 dotsColor, TextAlign::Center);
+    }
     return;
   }
 
@@ -1719,7 +1800,7 @@ int DialogRenderer::calculateDialogHeight(const Dialog &dialog,
     int optSpacing = dialog.useCompactOptionSpacing() ? 1 : OPTION_SPACING;
     for (const auto &option : dialog.getOptions()) {
       bool isInputField =
-          (option.controlType == Colonize::OptionControlType::Input) ||
+          option.isTypedInputControl() ||
           (!option.text.empty() &&
            (option.text.find_first_not_of('_') == std::string::npos ||
             option.isInputField || option.text == "Name:" ||

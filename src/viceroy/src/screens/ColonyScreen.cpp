@@ -14,6 +14,7 @@
 #include "models/Colony.h"
 #include "rendering/TileRenderer.h"
 #include "widgets/Dialog.h"
+#include "widgets/SidePanelWidget.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -187,6 +188,8 @@ void ColonyScreen::updatePlayerColonyList() {
 }
 
 void ColonyScreen::onPopped() {
+  _mouseX = -1;
+  _mouseY = -1;
   if (_onClose) {
     auto cb = std::move(_onClose);
     _onClose = nullptr;
@@ -240,6 +243,8 @@ void ColonyScreen::selectColony(int colonyIndex) {
     _activeUnitType = ActiveUnitType::Citizen;
     _focusTarget = FocusTarget::GrassCitizen;
     _changeFlashElapsed = 0.0f;
+    _mouseX = -1;
+    _mouseY = -1;
   }
 }
 
@@ -287,6 +292,8 @@ void ColonyScreen::previousColony() {
 void ColonyScreen::onEnter() {
   Screen::onEnter();
   updatePlayerColonyList();
+  _mouseX = -1;
+  _mouseY = -1;
   _selectedDockUnitIndex = 0;
   _selectedCarrierSlot = 0;
   _selectedCitizenIndex = 0;
@@ -2711,8 +2718,8 @@ ScreenResult ColonyScreen::handleCitizenDrop(int vx, int vy, int draggedCitizen,
   for (const auto &b : bldgs) {
     if (!b.built)
       continue;
-    if (vx >= b.pos.x && vx < b.pos.x + b.w + 24 && vy >= b.pos.y &&
-        vy < b.pos.y + b.h + 8) {
+    if (vx >= b.pos.x && vx < b.pos.x + b.w && vy >= b.pos.y &&
+        vy < b.pos.y + b.h + 2) {
       if (col.occupation[draggedCitizen] != b.occupation &&
           Colony::canAssignToBuilding(col, b.occupation)) {
         Colony::assignToBuilding(col, draggedCitizen, b.occupation);
@@ -2800,8 +2807,8 @@ ScreenResult ColonyScreen::handleOutsideUnitDrop(int vx, int vy,
   for (const auto &b : bldgs) {
     if (!b.built)
       continue;
-    if (vx >= b.pos.x && vx < b.pos.x + b.w + 24 && vy >= b.pos.y &&
-        vy < b.pos.y + b.h + 8) {
+    if (vx >= b.pos.x && vx < b.pos.x + b.w && vy >= b.pos.y &&
+        vy < b.pos.y + b.h + 2) {
       if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState) &&
           Colony::canAssignToBuilding(col, b.occupation)) {
         int newIdx =
@@ -2980,28 +2987,36 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event &event) {
 
     const int vx = static_cast<int>(event.button.x / sx);
     const int vy = static_cast<int>(event.button.y / sy);
+    _mouseX = vx;
+    _mouseY = vy;
     return handleMouseDown(vx, vy, event.button.button);
   }
 
   if (event.type == SDL_MOUSEMOTION) {
-    if (_isDragging) {
-      const float sx = getScaleX();
-      const float sy = getScaleY();
-      if (sx > 0.0f && sy > 0.0f) {
-        _dragCurrentX = static_cast<int>(event.motion.x / sx);
-        _dragCurrentY = static_cast<int>(event.motion.y / sy);
+    const float sx = getScaleX();
+    const float sy = getScaleY();
+    if (sx > 0.0f && sy > 0.0f) {
+      const int vx = static_cast<int>(event.motion.x / sx);
+      const int vy = static_cast<int>(event.motion.y / sy);
+      _mouseX = vx;
+      _mouseY = vy;
+      if (_isDragging) {
+        _dragCurrentX = vx;
+        _dragCurrentY = vy;
       }
     }
     return ScreenResult::Continue;
   }
 
   if (event.type == SDL_MOUSEBUTTONUP) {
-    if (_isDragging && event.button.button == SDL_BUTTON_LEFT) {
-      const float sx = getScaleX();
-      const float sy = getScaleY();
-      if (sx > 0.0f && sy > 0.0f) {
-        const int vx = static_cast<int>(event.button.x / sx);
-        const int vy = static_cast<int>(event.button.y / sy);
+    const float sx = getScaleX();
+    const float sy = getScaleY();
+    if (sx > 0.0f && sy > 0.0f) {
+      const int vx = static_cast<int>(event.button.x / sx);
+      const int vy = static_cast<int>(event.button.y / sy);
+      _mouseX = vx;
+      _mouseY = vy;
+      if (_isDragging && event.button.button == SDL_BUTTON_LEFT) {
         int draggedCitizen = _draggedCitizenIndex;
         int draggedOutsideUnit = _draggedOutsideUnitIndex;
         int draggedCargo = _draggedCargoBin;
@@ -3046,7 +3061,9 @@ void ColonyScreen::render(SDL_Renderer *renderer) {
   _warehouseWidget.render(renderer, colony, scaleX, scaleY);
   renderDividers(renderer, scaleX, scaleY);
 
-  if (_isDragging) {
+  if (!_isDragging && !_activeDialog) {
+    renderHoverHint(renderer, colony, scaleX, scaleY);
+  } else if (_isDragging) {
     int spriteIdx = -1;
     if (_draggedCitizenIndex >= 0 &&
         _draggedCitizenIndex < static_cast<int>(colony.population)) {
@@ -3134,6 +3151,192 @@ void ColonyScreen::renderDividers(SDL_Renderer *renderer, float scaleX,
   SDL_Rect midDiv{0, static_cast<int>(std::lround(128.0f * scaleY)), screenW,
                   thickY};
   Viceroy::drawFilledRect(renderer, black, midDiv);
+}
+
+ColonyScreen::HoverHint
+ColonyScreen::getHoverHintAt(int vx, int vy,
+                             const Colonize::ColonyData &colony) const {
+  if (_isDragging || _activeDialog || !_gameState || vx < 0 || vy < 0) {
+    return {};
+  }
+
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get() : _gameState->getGameData();
+
+  // 1. Settlement lot buildings (vx in 0..198, vy in 8..127)
+  if (vx < 199 && vy >= 8 && vy < 128) {
+    const BuildingLayout layout = getColonyBuildingLayout(_colonyIndex, colony);
+    auto tierIdx = [](int base, uint8_t flags, int maxTier) -> int {
+      const int t = (flags >= 4) ? 2 : ((flags >= 2) ? 1 : 0);
+      return base + std::min(t, maxTier);
+    };
+    auto inRect = [vx, vy](const BuildingPos &pos, int w, int h) -> bool {
+      return vx >= pos.x && vx < pos.x + w && vy >= pos.y && vy < pos.y + h;
+    };
+    auto makeBldgHint = [&](int projectIdx, const BuildingPos &pos, int w,
+                            int h) -> HoverHint {
+      std::string name = Colony::getProjectName(projectIdx, gd);
+      if (name.empty() || name == "Nothing") {
+        return {};
+      }
+      return HoverHint{std::move(name), SDL_Rect{pos.x, pos.y, w, h}};
+    };
+
+    if (colony.buildings.townHall > 0 && inRect(layout.townHall, 53, 37)) {
+      return makeBldgHint(9, layout.townHall, 53, 37);
+    }
+    if (colony.buildings.weaversHouse > 0 &&
+        inRect(layout.weaversHouse, 23, 27)) {
+      return makeBldgHint(tierIdx(21, colony.buildings.weaversHouse, 2),
+                          layout.weaversHouse, 23, 27);
+    }
+    if (colony.buildings.tobacconistsHouse > 0 &&
+        inRect(layout.tobacconistsHouse, 23, 27)) {
+      return makeBldgHint(tierIdx(24, colony.buildings.tobacconistsHouse, 2),
+                          layout.tobacconistsHouse, 23, 27);
+    }
+    if (colony.buildings.rumDistillersHouse > 0 &&
+        inRect(layout.rumDistillersHouse, 23, 27)) {
+      return makeBldgHint(tierIdx(27, colony.buildings.rumDistillersHouse, 2),
+                          layout.rumDistillersHouse, 23, 27);
+    }
+    if (colony.buildings.furTradersHouse > 0 &&
+        inRect(layout.furTradersHouse, 23, 27)) {
+      return makeBldgHint(tierIdx(32, colony.buildings.furTradersHouse, 2),
+                          layout.furTradersHouse, 23, 27);
+    }
+    if (colony.buildings.carpentersShop > 0 &&
+        inRect(layout.carpentersShop, 44, 22)) {
+      return makeBldgHint(tierIdx(35, colony.buildings.carpentersShop, 1),
+                          layout.carpentersShop, 44, 22);
+    }
+    if (colony.buildings.blacksmithsHouse > 0 &&
+        inRect(layout.blacksmithsHouse, 23, 27)) {
+      return makeBldgHint(tierIdx(39, colony.buildings.blacksmithsHouse, 2),
+                          layout.blacksmithsHouse, 23, 27);
+    }
+    if (colony.buildings.church > 0 && inRect(layout.church, 53, 37)) {
+      return makeBldgHint(tierIdx(37, colony.buildings.church, 1),
+                          layout.church, 53, 37);
+    }
+    if (colony.buildings.schoolhouse > 0 && inRect(layout.schoolhouse, 44, 22)) {
+      return makeBldgHint(tierIdx(12, colony.buildings.schoolhouse, 2),
+                          layout.schoolhouse, 44, 22);
+    }
+    if (colony.buildings.armory > 0 && inRect(layout.armory, 44, 22)) {
+      return makeBldgHint(tierIdx(3, colony.buildings.armory, 2), layout.armory,
+                          44, 22);
+    }
+    if (colony.buildings.customHouse > 0 && inRect(layout.customHouse, 23, 27)) {
+      return makeBldgHint(18, layout.customHouse, 23, 27);
+    }
+    if (colony.buildings.printingPress > 0 &&
+        inRect(layout.printingPress, 23, 27)) {
+      return makeBldgHint((colony.buildings.printingPress >= 2) ? 20 : 19,
+                          layout.printingPress, 23, 27);
+    }
+
+    const int effectiveWarehouseLevel =
+        std::max<int>(colony.warehouseLevel,
+                      Colony::getBuildingTier(colony.buildings.warehouse));
+    if (effectiveWarehouseLevel > 0 || colony.buildings.stables > 0) {
+      const BuildingPos wsPos =
+          (effectiveWarehouseLevel > 0) ? layout.warehouse : layout.stables;
+      if (inRect(wsPos, 44, 22)) {
+        const std::string warehouseName =
+            (effectiveWarehouseLevel > 0)
+                ? Colony::getProjectName((effectiveWarehouseLevel >= 2) ? 16 : 15,
+                                         gd)
+                : "";
+        const std::string stablesName =
+            (colony.buildings.stables > 0) ? Colony::getProjectName(17, gd)
+                                           : "";
+        std::string combined;
+        if (!warehouseName.empty() && !stablesName.empty()) {
+          combined = warehouseName + " / " + stablesName;
+        } else {
+          combined = !warehouseName.empty() ? warehouseName : stablesName;
+        }
+        if (!combined.empty()) {
+          return HoverHint{std::move(combined),
+                           SDL_Rect{wsPos.x, wsPos.y, 44, 22}};
+        }
+      }
+    }
+
+    if (colony.buildings.stockade > 0 && inRect(layout.fortification, 73, 18)) {
+      const int fortTier = std::clamp(
+          Colony::getBuildingTier(colony.buildings.stockade) - 1, 0, 2);
+      return makeBldgHint(fortTier, layout.fortification, 73, 18);
+    }
+    if (colony.buildings.docks > 0 && inRect(layout.docks, 75, 48)) {
+      return makeBldgHint(tierIdx(6, colony.buildings.docks, 2), layout.docks,
+                          75, 48);
+    }
+  }
+
+  // 2. 3x3 Surroundings mini-map tiles (vx in 224..295, vy in 32..103)
+  if (vx >= 224 && vx < 296 && vy >= 32 && vy < 104) {
+    const int colCell = (vx - 224) / 24;
+    const int rowCell = (vy - 32) / 24;
+    const int tx = static_cast<int>(colony.x) + colCell - 1;
+    const int ty = static_cast<int>(colony.y) + rowCell - 1;
+    if (tx >= 0 && tx < _gameState->getMapWidth() && ty >= 0 &&
+        ty < _gameState->getMapHeight()) {
+      std::string terrainName =
+          SidePanelWidget::getTerrainTypeName(tx, ty, *_gameState, gd);
+      if (!terrainName.empty()) {
+        return HoverHint{
+            std::move(terrainName),
+            SDL_Rect{224 + colCell * 24, 32 + rowCell * 24, 24, 24}};
+      }
+    }
+  }
+
+  // 3. Warehouse cargo bins (vx in 0..303, vy in 179..199)
+  if (vx < 304 && vy >= 179 && vy <= 199 && gd) {
+    const int bin = std::clamp(vx / 19, 0, 15);
+    if (bin < static_cast<int>(gd->getCargos().size())) {
+      const std::string &cargoName = gd->getCargos()[static_cast<size_t>(bin)].name;
+      if (!cargoName.empty()) {
+        return HoverHint{cargoName, SDL_Rect{bin * 19, 179, 19, 20}};
+      }
+    }
+  }
+
+  return {};
+}
+
+void ColonyScreen::renderHoverHint(SDL_Renderer *renderer,
+                                   const Colonize::ColonyData &colony,
+                                   float scaleX, float scaleY) {
+  const HoverHint hint = getHoverHintAt(_mouseX, _mouseY, colony);
+  if (!hint.valid()) {
+    return;
+  }
+
+  const int textW = measureText(hint.text, FontType::Tiny);
+  const int textH = getLineHeight(FontType::Tiny);
+  if (textW <= 0 || textH <= 0) {
+    return;
+  }
+
+  constexpr int kPadX = 2;
+  constexpr int kPadY = 1;
+  const int boxW = textW + 2 * kPadX;
+  const int boxH = textH + 2 * kPadY;
+  const int boxX = std::clamp(hint.targetRect.x + hint.targetRect.w / 2 - boxW / 2,
+                              1, std::max(1, 319 - boxW));
+  const int boxY = std::max(8, hint.targetRect.y - boxH);
+
+  SDL_Rect bgRect{static_cast<int>(std::lround(boxX * scaleX)),
+                  static_cast<int>(std::lround(boxY * scaleY)),
+                  std::max(1, static_cast<int>(std::lround(boxW * scaleX))),
+                  std::max(1, static_cast<int>(std::lround(boxH * scaleY)))};
+  Viceroy::drawFilledRect(renderer, getColor(PaletteIndex::Black), bgRect);
+  drawTextVirtual(renderer, hint.text, boxX + kPadX, boxY + kPadY,
+                  getColor(PaletteIndex::White), FontType::Tiny,
+                  TextAlign::Left);
 }
 
 std::string ColonyScreen::getBuildingName(uint8_t buildingId) const {

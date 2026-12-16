@@ -658,7 +658,7 @@ void testVillageSpritesAndColony07Exclams() {
     assert(EntityRenderer::getIndianVillageSpriteIndex(9) == 10); // Apache owner byte (4+5)
 
     Colonize::GameData gameData;
-    assert(gameData.load("assets"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto res = loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY07.SAV"));
     assert(res.gameState != nullptr);
@@ -690,7 +690,7 @@ void testVillageSpritesAndColony07Exclams() {
 void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     GameState state;
     auto gameData = std::make_shared<Colonize::GameData>();
-    assert(gameData->load("assets"));
+    assert(gameData->load(ViceroyTest::getAssetsDirString()));
 
     // Add Indian village at (20, 20)
     Colonize::TribeData village{};
@@ -719,7 +719,7 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     // Check Indian Chief dialog layout
     AssetManager assetMgr;
     auto fontManager = std::make_shared<FontManager>();
-    fontManager->setAssetsPath("assets/");
+    fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
     fontManager->loadStandardFonts();
     fontManager->loadDefaultPalette();
     auto palette = fontManager->getPalette();
@@ -730,7 +730,7 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     renderer.setFontManager(fontManager);
 
     Colonize::TextParser parser;
-    auto gameText = parser.parseFile("assets/GAME.TXT");
+    auto gameText = parser.parseFile(ViceroyTest::getAssetPath("GAME.TXT"));
     DialogManager dialogManager;
     dialogManager.loadFromTextFile(gameText);
 
@@ -764,11 +764,11 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     assert(saveRes.gameState != nullptr);
 
     Viceroy::AssetManager screenAssets;
-    screenAssets.initialize(sdlRenderer, "assets/");
+    screenAssets.initialize(sdlRenderer, ViceroyTest::getAssetsDirString());
     screenAssets.setDefaultPalette(palette);
 
     Viceroy::LabelManager labelManager;
-    labelManager.loadFromFile("assets/LABELS.TXT");
+    labelManager.loadFromFile(ViceroyTest::getAssetPath("LABELS.TXT"));
 
     Viceroy::ScreenManager screenManager;
     screenManager.setRenderer(sdlRenderer);
@@ -777,7 +777,7 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
     screenManager.setLabelManager(&labelManager);
     screenManager.setGameData(gameData);
     screenManager.setPalette(palette);
-    screenManager.setAssetsPath("assets/");
+    screenManager.setAssetsPath(ViceroyTest::getAssetsDirString());
 
     auto gameScreen = std::make_unique<Viceroy::GameScreen>(std::move(saveRes.gameState));
     screenManager.pushScreen(std::move(gameScreen));
@@ -796,8 +796,11 @@ void testWagonTrainMoveAdjacentAndChiefDialogLayout() {
 
     SDL_RenderPresent(sdlRenderer);
 
-    bool saved = saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity/brain/75a4ed53-5406-4a51-98d3-790d2591d9a9/indian_chief_badcargo_fixed.png");
+    const auto tmpPath = ViceroyTest::getTempArtifactPath("viceroy_test_indian_chief_badcargo.png");
+    bool saved = saveSurfaceToPng(surface, tmpPath.string());
     assert(saved);
+    std::error_code ec;
+    std::filesystem::remove(tmpPath, ec);
 
     SDL_DestroyRenderer(sdlRenderer);
     SDL_FreeSurface(surface);
@@ -965,7 +968,7 @@ void testExecuteBuyRejectsPassengerFullShip() {
 
 void testMissionaryActionsAndSection8BadgeOffsets() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     // Bug 28: Missionary must NEVER be offered AttackVillage
     {

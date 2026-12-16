@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
 #include <SDL2/SDL.h>
+#include "AssetSetupPrompt.h"
 #include "Screen.h"
 #include "screens/MainMenuScreen.h"
 #include "screens/OpeningCinematicScreen.h"
@@ -14,6 +16,7 @@
 #include "TextCache.h"
 #include "AssetManager.h"
 #include "SoundManager.h"
+#include "game/AssetSetup.h"
 #include "game/ClientConfig.h"
 #include "game/OptionRegistry.h"
 #include "colonize/GameData.h"
@@ -23,19 +26,15 @@
 constexpr int SCREEN_WIDTH = 640;
 constexpr int SCREEN_HEIGHT = 400;
 
-// Assets path (relative to working directory)
-const std::string ASSETS_PATH = "assets/";
-
 int main(int argc, char** argv) {
     // Parse arguments for assets path, extension directories, config path, and window resolution
-    std::string assetsPath = ASSETS_PATH;
+    std::string cliAssetsPath;
     std::string vsvSavesPathOverride;
     std::string configPath;
     std::vector<std::string> userExtDirs;
     int windowWidth = SCREEN_WIDTH;
     int windowHeight = SCREEN_HEIGHT;
     bool cliResolutionOverride = false;
-    bool cliAssetsOverride = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -52,9 +51,7 @@ int main(int argc, char** argv) {
             windowHeight = 600;
             cliResolutionOverride = true;
         } else if (arg.rfind("--assets=", 0) == 0) {
-            assetsPath = arg.substr(9);
-            if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') assetsPath += '/';
-            cliAssetsOverride = true;
+            cliAssetsPath = arg.substr(9);
         } else if (arg.rfind("--saves=", 0) == 0) {
             vsvSavesPathOverride = arg.substr(8);
         } else if (arg.rfind("--ext=", 0) == 0) {
@@ -65,9 +62,7 @@ int main(int argc, char** argv) {
         } else if (arg.rfind("--config=", 0) == 0) {
             configPath = arg.substr(9);
         } else if (arg[0] != '-') {
-            assetsPath = arg;
-            if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') assetsPath += '/';
-            cliAssetsOverride = true;
+            cliAssetsPath = arg;
         }
     }
 
@@ -78,19 +73,9 @@ int main(int argc, char** argv) {
     if (!clientConfig.load(resolvedConfigPath)) {
         std::cerr << "Warning: Could not load client config from " << resolvedConfigPath << std::endl;
     }
-    if (!cliAssetsOverride && !clientConfig.getAssetsPath().empty()) {
-        std::string configuredAssets = clientConfig.getAssetsPath();
-        if (configuredAssets.back() != '/' && configuredAssets.back() != '\\') {
-            configuredAssets += '/';
-        }
-        std::error_code ec;
-        if (std::filesystem::exists(configuredAssets, ec) &&
-            std::filesystem::is_directory(configuredAssets, ec)) {
-            assetsPath = std::move(configuredAssets);
-        } else {
-            std::cerr << "Warning: Configured assets_path does not exist (" << configuredAssets
-                      << "); falling back to " << assetsPath << std::endl;
-        }
+    std::string assetsPath = clientConfig.resolveAssetsPath(cliAssetsPath);
+    if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') {
+        assetsPath += '/';
     }
     if (!cliResolutionOverride) {
         windowWidth = clientConfig.getWindowWidth();
@@ -109,6 +94,7 @@ int main(int argc, char** argv) {
                 candidates.push_back(exeDir / "extensions");
                 candidates.push_back(exeDir / ".." / "extensions");
                 candidates.push_back(exeDir / ".." / ".." / "extensions");
+                candidates.push_back(exeDir / ".." / "Resources" / "extensions");
                 candidates.push_back(exeDir / ".." / "share" / "Viceroy" / "extensions");
             }
         }
@@ -130,6 +116,61 @@ int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {
         std::cerr << "Error during SDL2 Initialization: " << SDL_GetError() << std::endl;
         return 1;
+    }
+
+    {
+        const char* envAssetsPtr = std::getenv("VICEROY_ASSETS_PATH");
+        const bool hasExplicitAssetsOverride =
+            !cliAssetsPath.empty() || (envAssetsPtr != nullptr && *envAssetsPtr != '\0');
+
+        if (hasExplicitAssetsOverride) {
+            const auto val = Viceroy::resolveSourceAssetsDirectory(assetsPath);
+            if (!val.valid) {
+                std::string missing;
+                for (size_t i = 0; i < val.missingRequiredFiles.size(); ++i) {
+                    if (i > 0) missing += ", ";
+                    missing += val.missingRequiredFiles[i];
+                }
+                const std::string msg =
+                    "Specified Colonization assets directory is invalid or missing required files:\n" +
+                    assetsPath + "\n\nMissing: " + missing;
+                std::cerr << "Error: " << msg << std::endl;
+                SDL_ShowSimpleMessageBox(
+                    SDL_MESSAGEBOX_ERROR,
+                    "Viceroy - Invalid Assets Directory",
+                    msg.c_str(),
+                    nullptr);
+                SDL_Quit();
+                return 1;
+            }
+            assetsPath = val.resolvedDir.string();
+        } else if (assetsPath.empty() || !Viceroy::validateAssetsDirectory(assetsPath).valid) {
+            std::string initialError;
+            if (!clientConfig.getAssetsPath().empty()) {
+                initialError = "Previously configured folder is invalid or missing required files.";
+            }
+            const auto setupRes = Viceroy::promptForAssetsSetup(
+                Viceroy::ClientConfig::defaultAssetsDir(),
+                resolvedConfigPath,
+                clientConfig.getAssetsPath(),
+                initialError);
+            if (!setupRes.accepted) {
+                SDL_Quit();
+                return 0;
+            }
+            if (setupRes.copiedToDefaultDir) {
+                clientConfig.setAssetsPath("");
+                clientConfig.save();
+            } else {
+                clientConfig.setAssetsPath(setupRes.resolvedAssetsPath);
+                clientConfig.save();
+            }
+            assetsPath = setupRes.resolvedAssetsPath;
+        }
+
+        if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') {
+            assetsPath += '/';
+        }
     }
 
     const char* scaleHint =
@@ -173,6 +214,7 @@ int main(int argc, char** argv) {
 
     auto failStartup = [&](const std::string& message) {
         std::cerr << "Error: " << message << std::endl;
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Viceroy Startup Error", message.c_str(), window);
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);
         SDL_Quit();

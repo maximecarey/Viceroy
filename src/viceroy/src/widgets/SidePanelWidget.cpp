@@ -1118,7 +1118,7 @@ void SidePanelWidget::renderSettlementBlock(SDL_Renderer* renderer, AssetManager
 
         if (threatNation >= 0 && threatVal > 0) {
             alarmedNation = threatNation;
-        } else if (tribe->state.artillery != 0 || tribe->hasAnyAlarm()) {
+        } else if (tribe->hasAnyAlarm()) {
             if (threatNation >= 0) {
                 alarmedNation = threatNation;
             } else {

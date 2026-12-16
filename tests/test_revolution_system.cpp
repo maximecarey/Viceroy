@@ -8,6 +8,7 @@
 #include <iostream>
 #include <cassert>
 #include <fstream>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
@@ -115,10 +116,7 @@ void testCombatPromotionDuringRevolution() {
     std::cout << "Testing combat promotion during revolution...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
     
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
@@ -183,10 +181,7 @@ void testRefScalingAndInitialization() {
     assert(state->getExpeditionaryForce(2) == 8);  // Conquistador Man-O-War
     assert(state->getExpeditionaryForce(3) == 14); // Conquistador Artillery
 
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
@@ -213,10 +208,7 @@ void testRevolutionaryCombatModifiers() {
     std::cout << "Testing revolutionary combat modifiers (Popular Support & Bombardment)...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
 
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
@@ -284,10 +276,7 @@ void testCustomHouseExportDuringRevolution() {
     std::cout << "Testing Custom House automated export and smuggling during revolution...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
 
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
@@ -331,10 +320,7 @@ void testForeignInterventionAndVictoryScoring() {
     std::cout << "Testing French Foreign Intervention, Victory and Scoring...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
 
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
@@ -417,10 +403,7 @@ void testRefAmphibiousLandingAndToryUprising() {
     std::cout << "Testing REF amphibious invasion landing waves and Tory uprisings...\n";
     auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Washington");
 
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gameData;
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");

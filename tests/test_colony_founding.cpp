@@ -16,15 +16,13 @@
 #include <vector>
 #include <string>
 #include <cstring>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
 static Colonize::GameData loadGameData() {
     Colonize::GameData gameData;
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
     return gameData;
@@ -33,10 +31,7 @@ static Colonize::GameData loadGameData() {
 static Viceroy::DialogManager loadDialogManager() {
     Viceroy::DialogManager dialogManager;
     Colonize::TextParser parser;
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     auto textFile = parser.parseFile((assets / "GAME.TXT").string());
     if (!textFile.getEntries().empty()) {
         dialogManager.loadFromTextFile(textFile);
@@ -1552,7 +1547,7 @@ void test_colony_indian_land_interaction() {
 
     GameState state;
     Colonize::GameData gameData;
-    gameData.load("assets");
+    gameData.load(ViceroyTest::getAssetsDirString());
 
     Colonize::ColonyData col{};
     std::strncpy(col.name, "New Jamestown", sizeof(col.name) - 1);
@@ -3133,7 +3128,7 @@ void test_section5_sol_default_building_and_number_mode() {
     assert(Colony::getSonsOfLibertyPercent(coastCol, *state) == 50);
 
     // Bug #18 & #19: Persistent Colony Number Mode across colonies & Building Tab hammer row badges
-    std::string assetsDir = std::filesystem::exists("assets") ? "assets" : "../assets";
+    const std::string assetsDir = ViceroyTest::getAssetsDirString();
     auto gdPtr = std::make_shared<Colonize::GameData>(gameData);
 
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA8888);
@@ -3228,6 +3223,238 @@ void test_section5_sol_default_building_and_number_mode() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+void test_adjacent_workshop_drop_zones() {
+    std::cout << "Testing adjacent workshop drop zones in ColonyScreen..." << std::endl;
+    auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+    state->setGameData(gameData.get());
+    state->getUnits().clear();
+
+    Colonize::ColonyData col{};
+    std::strncpy(col.name, "Isabella", sizeof(col.name) - 1);
+    col.nation = static_cast<uint8_t>(Colonize::Nation::English);
+    col.population = 1;
+    col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    col.occupation[0] = 10; // Tobacconist
+    for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+    col.buildings.tobacconistsHouse = 1;
+    col.buildings.rumDistillersHouse = 1;
+    col.buildings.furTradersHouse = 1;
+    state->getColonies().push_back(col);
+
+    ColonyScreen probeScreen(state.get(), 0);
+    probeScreen.setGameData(gameData);
+    bool foundAdjacentTrio = false;
+    state->getTail().colonyLayoutSeed = 1u;
+    for (uint16_t y = 1; y < 70 && !foundAdjacentTrio; ++y) {
+        for (uint16_t x = 1; x < 55; ++x) {
+            state->getColonies()[0].x = x;
+            state->getColonies()[0].y = y;
+            const BuildingLayout bl = probeScreen.getColonyBuildingLayout(0, state->getColonies()[0]);
+            if (bl.rumDistillersHouse.x >= bl.tobacconistsHouse.x + 23 &&
+                bl.rumDistillersHouse.x <= bl.tobacconistsHouse.x + 32 &&
+                std::abs(bl.rumDistillersHouse.y - bl.tobacconistsHouse.y) <= 10 &&
+                bl.furTradersHouse.x >= bl.rumDistillersHouse.x + 23 &&
+                bl.furTradersHouse.x <= bl.rumDistillersHouse.x + 32 &&
+                std::abs(bl.furTradersHouse.y - bl.rumDistillersHouse.y) <= 10) {
+                foundAdjacentTrio = true;
+                break;
+            }
+        }
+    }
+    assert(foundAdjacentTrio);
+
+    auto& colRef = state->getColonies()[0];
+    // Add an outside colonist at the colony tile (fort/gate outside unit)
+    Colonize::UnitData outside{};
+    outside.owner = colRef.nation;
+    outside.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    outside.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    outside.x = colRef.x;
+    outside.y = colRef.y;
+    outside.order = UnitActionSystem::kOrderSentry;
+    state->addUnit(outside);
+
+    ColonyScreen screen(state.get(), 0);
+    screen.setGameData(gameData);
+    auto dialogManager = loadDialogManager();
+    screen.setDialogManager(&dialogManager);
+
+    const BuildingLayout layout = screen.getColonyBuildingLayout(0, colRef);
+
+    auto dragAndDrop = [&](int fromX, int fromY, int toX, int toY) {
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = fromX;
+        down.button.y = fromY;
+        screen.handleEvent(down);
+
+        SDL_Event motion{};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.x = toX;
+        motion.motion.y = toY;
+        screen.handleEvent(motion);
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = toX;
+        up.button.y = toY;
+        screen.handleEvent(up);
+    };
+
+    // 1. Drag from Tobacconist's House onto LEFT edge of Rum Distiller's House -> becomes Distiller (9)
+    const auto spots1 = screen.getIndoorWorkerSpots(colRef);
+    assert(spots1.size() == 1);
+    dragAndDrop(spots1[0].x + 2, spots1[0].y + 8,
+                layout.rumDistillersHouse.x + 2, layout.rumDistillersHouse.y + 10);
+    assert(colRef.occupation[0] == 9);
+
+    // 2. Drag from Rum Distiller's House onto LEFT edge of Fur Trader's House -> becomes Fur Trader (12)
+    const auto spots2 = screen.getIndoorWorkerSpots(colRef);
+    assert(spots2.size() == 1);
+    dragAndDrop(spots2[0].x + 2, spots2[0].y + 8,
+                layout.furTradersHouse.x + 2, layout.furTradersHouse.y + 10);
+    assert(colRef.occupation[0] == 12);
+
+    // 3. Drag outside unit from gate onto LEFT edge of Rum Distiller's House -> joins as Distiller (9)
+    const auto gateUnits = screen.getGateUnits(colRef);
+    assert(!gateUnits.empty());
+    const SDL_Point gatePt = ColonyScreen::getGateUnitPosition(0, static_cast<int>(gateUnits.size()), layout);
+    dragAndDrop(gatePt.x + 3, gatePt.y + 8,
+                layout.rumDistillersHouse.x + 2, layout.rumDistillersHouse.y + 10);
+    assert(colRef.population == 2);
+    assert(colRef.occupation[1] == 9);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+void test_colony_hover_hints() {
+    std::cout << "Testing ColonyScreen hover hints for buildings, terrain tiles, and cargo bins..." << std::endl;
+    auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+    auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+    state->setGameData(gameData.get());
+    state->getUnits().clear();
+
+    // Paint land tiles around (10, 10) with Plains (0x02), Boreal Forest (0x08 | 0x00), Hills (0x20 | 0x02), and Ocean (0x18 | 0x01)
+    auto makeMapTile = [](uint8_t full) {
+        Colonize::MapTile t{};
+        t.full = full;
+        return t;
+    };
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            state->setTile(0, 10 + dx, 10 + dy, makeMapTile(0x02)); // Plains
+        }
+    }
+    state->setTile(0, 9, 9, makeMapTile(static_cast<uint8_t>(Colonize::TerrainFeature::LightForest | 0x00))); // Boreal Forest
+    state->setTile(0, 11, 9, makeMapTile(static_cast<uint8_t>(Colonize::TerrainFeature::Hills | 0x02)));       // Hills
+    state->setTile(0, 9, 10, makeMapTile(static_cast<uint8_t>(Colonize::TerrainFeature::Sea | 0x01)));        // Ocean
+
+    Colonize::ColonyData col{};
+    std::strncpy(col.name, "Jamestown", sizeof(col.name) - 1);
+    col.nation = static_cast<uint8_t>(Colonize::Nation::English);
+    col.x = 10;
+    col.y = 10;
+    col.population = 1;
+    col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    col.occupation[0] = 10; // Tobacconist
+    for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+    col.buildings.townHall = 1;
+    col.buildings.tobacconistsHouse = 1;
+    col.buildings.rumDistillersHouse = 2; // Rum Distillery
+    state->getColonies().push_back(col);
+
+    ColonyScreen screen(state.get(), 0);
+    screen.setGameData(gameData);
+    auto dialogManager = loadDialogManager();
+    screen.setDialogManager(&dialogManager);
+
+    const auto& colRef = state->getColonies()[0];
+    const BuildingLayout layout = screen.getColonyBuildingLayout(0, colRef);
+
+    // 1. Building hover hints resolve data-driven GameData building names and building bounds
+    {
+        const auto hintTob = screen.getHoverHintAt(layout.tobacconistsHouse.x + 5,
+                                                   layout.tobacconistsHouse.y + 5, colRef);
+        assert(hintTob.valid());
+        assert(hintTob.text == Colony::getProjectName(24, gameData.get()));
+        assert(hintTob.targetRect.x == layout.tobacconistsHouse.x);
+        assert(hintTob.targetRect.y == layout.tobacconistsHouse.y);
+
+        const auto hintRum = screen.getHoverHintAt(layout.rumDistillersHouse.x + 10,
+                                                   layout.rumDistillersHouse.y + 10, colRef);
+        assert(hintRum.valid());
+        assert(hintRum.text == Colony::getProjectName(28, gameData.get()));
+        assert(hintRum.targetRect.x == layout.rumDistillersHouse.x);
+
+        const auto hintHall = screen.getHoverHintAt(layout.townHall.x + 20,
+                                                    layout.townHall.y + 15, colRef);
+        assert(hintHall.valid());
+        assert(hintHall.text == Colony::getProjectName(9, gameData.get()));
+    }
+
+    // 2. Surroundings 3x3 mini-map tiles return data-driven terrain names and 24x24 cell rect
+    {
+        const auto hintNw = screen.getHoverHintAt(224 + 10, 32 + 10, colRef); // (9, 9) Boreal Forest
+        assert(hintNw.valid());
+        assert(hintNw.text == "Boreal Forest");
+        assert(hintNw.targetRect.x == 224 && hintNw.targetRect.y == 32);
+        assert(hintNw.targetRect.w == 24 && hintNw.targetRect.h == 24);
+
+        const auto hintNe = screen.getHoverHintAt(224 + 48 + 5, 32 + 12, colRef); // (11, 9) Hills
+        assert(hintNe.valid());
+        assert(hintNe.text == gameData->getOtherTerrain()[4].name);
+        assert(hintNe.targetRect.x == 272 && hintNe.targetRect.y == 32);
+
+        const auto hintW = screen.getHoverHintAt(224 + 12, 32 + 24 + 12, colRef); // (9, 10) Ocean
+        assert(hintW.valid());
+        assert(hintW.text == gameData->getOtherTerrain()[1].name);
+        assert(hintW.targetRect.x == 224 && hintW.targetRect.y == 56);
+
+        const auto hintCenter = screen.getHoverHintAt(224 + 24 + 12, 32 + 24 + 12, colRef); // (10, 10) Plains
+        assert(hintCenter.valid());
+        assert(hintCenter.text == gameData->getUnforestedTerrain()[2].name);
+    }
+
+    // 3. Warehouse cargo bin hover returns cargo name
+    {
+        const auto hintFood = screen.getHoverHintAt(5, 185, colRef);
+        assert(hintFood.valid());
+        assert(hintFood.text == gameData->getCargos()[0].name);
+        assert(hintFood.targetRect.x == 0 && hintFood.targetRect.w == 19);
+    }
+
+    // 4. Hover hints are suppressed while dragging a colonist, then resume on mouse release
+    {
+        const auto spots = screen.getIndoorWorkerSpots(colRef);
+        assert(spots.size() == 1);
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = spots[0].x + 2;
+        down.button.y = spots[0].y + 8;
+        screen.handleEvent(down);
+        assert(screen.getDraggedCitizenIndex() == 0);
+
+        const auto suppressed = screen.getHoverHintAt(224 + 10, 32 + 10, colRef);
+        assert(!suppressed.valid());
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = layout.tobacconistsHouse.x + 10;
+        up.button.y = layout.tobacconistsHouse.y + 10;
+        screen.handleEvent(up);
+
+        const auto resumed = screen.getHoverHintAt(224 + 10, 32 + 10, colRef);
+        assert(resumed.valid());
+    }
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -3256,6 +3483,8 @@ int main() {
     test_outside_unit_profession_dialog();
     test_building_bitmask_tiers_and_founded_sol_divisor();
     test_section5_sol_default_building_and_number_mode();
+    test_adjacent_workshop_drop_zones();
+    test_colony_hover_hints();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

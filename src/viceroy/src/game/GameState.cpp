@@ -909,6 +909,8 @@ void GameState::removeUnit(int index) {
     const int oldX = static_cast<int>(removedUnit.x);
     const int oldY = static_cast<int>(removedUnit.y);
     const bool wasOnMap = (removedUnit.type != 0xFF && !removedUnit.isInEuropeOrTransit());
+    const bool wasIndian = (removedUnit.type != 0xFF && removedUnit.owner >= Colonize::NUM_NATIONS);
+    const int homeVillageIdx = static_cast<int>(removedUnit.homeSettlementIdx);
     int16_t prevIdx = removedUnit.transportChain.prevUnitIdx;
     int16_t nextIdx = removedUnit.transportChain.nextUnitIdx;
 
@@ -924,6 +926,19 @@ void GameState::removeUnit(int index) {
     _header.unitCount = static_cast<uint16_t>(_units.size());
     if (wasOnMap) {
         updateUnitLayer1Bit(oldX, oldY);
+    }
+    if (wasIndian && homeVillageIdx >= 0 && homeVillageIdx < static_cast<int>(_tribes.size())) {
+        bool hasRemainingBrave = false;
+        for (const auto& u : _units) {
+            if (u.type != 0xFF && u.owner >= Colonize::NUM_NATIONS &&
+                static_cast<int>(u.homeSettlementIdx) == homeVillageIdx) {
+                hasRemainingBrave = true;
+                break;
+            }
+        }
+        if (!hasRemainingBrave) {
+            _tribes[homeVillageIdx].state.needsBrave = 1;
+        }
     }
 
     // 3. Shift down any transport chain references pointing past the removed index

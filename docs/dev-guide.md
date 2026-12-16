@@ -50,7 +50,6 @@ Viceroy/
 ├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)
 ├── tests/              # 16 CTest executables across 17 test source files (colonize_tests..extension_tests)
 ├── extensions/         # Built-in *.EXT companion text asset overlays (see extensions/README.md)
-├── assets/             # Original DOS game data files (not distributed with this repository)
 └── docs/               # Technical references (sound effects, music tracks, architecture notes)
 ```
 
@@ -137,6 +136,74 @@ Compiled executables are placed in `build/bin/`:
 - `build/bin/colonize_tests`, `build/bin/movement_tests`, `build/bin/turn_tests`, `build/bin/colony_founding_tests`, `build/bin/congress_tests`, `build/bin/labor_adviser_tests`, `build/bin/native_tests`, `build/bin/combat_tests`, `build/bin/revolution_tests`, `build/bin/reports_tests`, `build/bin/trade_route_tests`, `build/bin/ai_tests`, `build/bin/new_game_setup_tests`, `build/bin/map_generator_tests`, `build/bin/epic12_tests`, `build/bin/extension_tests` — Automated unit test suites
 - `build/bin/font_inspector`, `build/bin/check_font`, `build/bin/compare_sprites`, `build/bin/find_colors`, `build/bin/colony_verifier` — Diagnostic tools
 
+### Installing & Packaging
+
+Install the `viceroy` and `viewer` binaries, built-in `*.EXT` overlays, and documentation to a target prefix:
+
+```bash
+cmake --install build --prefix /usr/local
+```
+
+This installs:
+- `bin/viceroy` and `bin/viewer` (`CMAKE_INSTALL_BINDIR`, statically linked against `colonize`, `sdlutil`, and `viceroy_lib`)
+- `share/Viceroy/extensions/*.EXT` (`CMAKE_INSTALL_DATADIR`)
+- `share/doc/Viceroy/LICENSE` and `share/doc/Viceroy/README.md` (`CMAKE_INSTALL_DOCDIR`)
+- On Linux: Freedesktop `.desktop`, AppStream `.metainfo.xml`, and hicolor `viceroy.png` / `viceroy.svg` icons
+
+To build a self-contained stripped **Release** archive bundling non-system runtime shared libraries (e.g., SDL2, SDL2_mixer, codecs) and their third-party license texts (`THIRD_PARTY_LICENSES.txt` + `licenses/<pkg>/`), run:
+
+```bash
+cmake --build build --target package_release
+```
+
+Or configure and package manually with:
+
+```bash
+cmake -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DVICEROY_BUNDLE_RUNTIME_DEPS=ON
+cmake --build build-release --target viceroy viewer -j
+cpack --config build-release/CPackConfig.cmake
+```
+
+> **macOS App Bundle:** Pass `-DVICEROY_MACOS_BUNDLE=ON` to produce a `Viceroy.app` bundle instead of standalone CLI binaries (without the bundle flag, `Info.plist` metadata is still embedded in the `viceroy` executable via `__TEXT,__info_plist`).
+
+### Linux AppImage
+
+Build a Viceroy-only AppImage (the asset viewer is not included) on a Debian/Ubuntu host:
+
+```bash
+./scripts/build-appimage.sh            # output in build-appimage/
+```
+
+The script installs Viceroy into an `AppDir` (`-DCMAKE_INSTALL_PREFIX=/usr`), bundles shared libraries with `linuxdeploy` (downloaded automatically if not on `PATH`), copies each bundled library's `/usr/share/doc/<pkg>/copyright` into `usr/share/doc/Viceroy/licenses/`, and packs `Viceroy-<version>-<arch>.AppImage`. Build on the oldest distribution you want to support (CI uses Ubuntu 22.04 with GCC 13).
+
+### Automated Release Builds (GitHub Actions)
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on every pushed version tag (`X.Y.Z` / `vX.Y.Z`) or manually via *workflow_dispatch*, and builds Viceroy only (no viewer, tools, or tests):
+
+| Job | Runner | Artifact |
+| :--- | :--- | :--- |
+| Linux AppImage | `ubuntu-22.04` (GCC 13) | `Viceroy-<version>-x86_64.AppImage` |
+| macOS App | `macos-15` (Homebrew SDL2) | `Viceroy-<version>-macOS-<arch>.zip` (`Viceroy.app`, `-DVICEROY_MACOS_BUNDLE=ON`) |
+| Windows ZIP | `windows-2022` (MSVC + vcpkg `sdl2`, `sdl2-mixer[nativemidi,fluidsynth]`) | `Viceroy-<version>-Windows-x64.zip` |
+
+All bundles include their runtime shared libraries plus `LICENSE`, `README.md`, `THIRD_PARTY_LICENSES.txt`, and per-package license texts. On tag pushes, a final job publishes the artifacts and `SHA256SUMS.txt` to a GitHub Release, using the matching `CHANGELOG.md` section as release notes. On Windows, `VICEROY_RUNTIME_SEARCH_DIRS` points dependency bundling at the vcpkg `installed/<triplet>/bin` directory.
+
+> **Note:** The macOS app is ad-hoc signed (not notarized), so Gatekeeper requires right-click → *Open* on first launch; Homebrew-built dylibs require the runner's macOS version or newer.
+
+### Release Tagging & Changelog Workflow
+
+1. Record user-visible changes in [`CHANGELOG.md`](../CHANGELOG.md) under `## [Unreleased]`.
+2. Install the repository Git hooks once per clone:
+   ```bash
+   git config core.hooksPath scripts/hooks
+   ```
+   The [`pre-push`](../scripts/hooks/pre-push) hook verifies that pushed release tags match `VICEROY_FALLBACK_VERSION` in [`cmake/GitVersion.cmake`](../cmake/GitVersion.cmake) and have a matching section in `CHANGELOG.md`.
+3. Cut a new release cleanly using [`scripts/release.sh`](../scripts/release.sh):
+   ```bash
+   ./scripts/release.sh 0.9.2
+   ```
+   This updates `VICEROY_FALLBACK_VERSION`, stamps `CHANGELOG.md`, commits both files, and creates the annotated Git tag `0.9.2`.
+
 ### CMake Build Options
 
 Configure specific targets or features by passing flags to `cmake -B build`:
@@ -148,6 +215,9 @@ Configure specific targets or features by passing flags to `cmake -B build`:
 | `BUILD_VIEWER` | `ON` | Build the standalone asset inspection tool (`viewer`). |
 | `BUILD_TOOLS` | `ON` | Build diagnostic utilities in `tools/`. |
 | `BUILD_TESTS` | `ON` | Build all automated CTest executables in `tests/`. |
+| `VICEROY_BUNDLE_RUNTIME_DEPS` | `OFF` | Bundle non-system runtime shared libraries and third-party licenses on `cmake --install` / `cpack`. |
+| `VICEROY_MACOS_BUNDLE` | `OFF` | Build/install `Viceroy.app` on macOS instead of standalone `bin/viceroy`. |
+| `VICEROY_RUNTIME_SEARCH_DIRS` | *(empty)* | Extra directories searched for runtime DLLs/shared libraries when bundling (e.g., vcpkg `installed/x64-windows/bin`). |
 | `ENABLE_SANITIZERS`| `OFF` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`). |
 
 ### Sanitizer Builds (ASan / UBSan)
@@ -205,7 +275,7 @@ Alternatively, execute all 16 test suites via CMake's test driver:
 ctest --test-dir build --output-on-failure
 ```
 
-Save-game regression tests read MS-DOS reference fixtures from gitignored `tests/fixtures/COLONY00.SAV`–`COLONY09.SAV` (via `tests/TestFixturePaths.h`, falling back to `assets/` if absent), keeping active player saves in `assets/` isolated from CTest.
+Tests load original DOS assets via `ClientConfig::loadDefaultAssetsPath()` (`VICEROY_ASSETS_PATH`, `[paths] assets_path` in your user profile `viceroy.cfg`, or the default shared user assets folder). Save-game regression tests read MS-DOS reference fixtures from gitignored `tests/fixtures/COLONY00.SAV`–`COLONY09.SAV` (via `tests/TestFixturePaths.h`, falling back to your configured Colonization assets directory if absent), keeping active player saves isolated from CTest.
 
 ### Test Suite Coverage
 
@@ -213,7 +283,7 @@ The test suite in `tests/` is split across sixteen test executables (17 `.cpp` f
 - **`extension_tests` (`test_extension_framework.cpp` / `extension_framework_test`)**: Non-Destructive Text Asset & Savegame Extension Framework (Stories 14.1–14.3):
   - `@OVERRIDE`, `@INHERIT`, positional patching (`@append`, `@insert=`, `@before=`, `@after=`, `@replace=`, `@remove=`), `@checkbox` shorthand, CSV table row patching, and inline/preceding `@id=`/`@action=`/`@dialog=` metadata
   - Multi-layer overlay precedence (`extensions/` $\to$ companion `*.EXT` $\to$ `--ext=<dir>`) across `GameData::load` (`NAMES.TXT`, `GAME.TXT`, `LABELS.TXT`, `MENU.TXT`, `PEDIA.TXT`, `COLONY.TXT`, `TRIBE.TXT`, `WOODCUT.TXT`)
-  - Symbolic `actionIdFromName`/`actionIdName`, `GameMenu` `baseOrdinal` stability + `@dialog=`/`@action=`/`@id=` + post-`@PEDIA` layout, `Dialog` `@advisor=`/`@portrait=`/`@id=` lookup, and unmodified vanilla `assets/` regression checks
+  - Symbolic `actionIdFromName`/`actionIdName`, `GameMenu` `baseOrdinal` stability + `@dialog=`/`@action=`/`@id=` + post-`@PEDIA` layout, `Dialog` `@advisor=`/`@portrait=`/`@id=` lookup, and unmodified vanilla game assets regression checks
   - Shipped `extensions/MENU.TXT.EXT` & `extensions/GAME.TXT.EXT` (`GAME -> Viceroy Options` / `@VICEROYOPTIONS`, `@VICEROY_PATHS`, `@VICEROY_SAVE_LABELS`, `@VICEROY_NEWSAVE`, `@VICEROY_OVERWRITESAVE`, `@VICEROY_DELETESAVE`), `ClientConfig` round-trip (including `saves_path` and `autosave_slots`), `OptionRegistry` global vs. campaign sync, `"VCRYEXT\0"` `.SAV` trailer parity, and separated user-directory `.VSV` save enumeration, creation, overwrite confirmation, deletion, and rotating autosaves
 - **`epic12_tests` (`test_epic12.cpp` / `epic12_test`)**: End-to-End Playthrough Parity, Persistence, Settings & Polish (Epic 12):
   - Full-lifecycle simulation checks, Hall of Fame (`HALLFAME.DAT`) round-trips & validation, declaration/victory screens, settings persistence, and customizer parity

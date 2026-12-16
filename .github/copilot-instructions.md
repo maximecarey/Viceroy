@@ -832,7 +832,7 @@ Centralized asset loading with caching. Assets are converted to SDL textures at 
 ```cpp
 // Initialize (done once in main)
 AssetManager assets;
-assets.initialize(renderer, "./assets");
+assets.initialize(renderer, configuredAssetsPath);
 assets.setDefaultPalette(palette);  // For assets without embedded palette
 
 // Load and use a picture (.PIK)
@@ -869,7 +869,7 @@ Manages game fonts with automatic loading of standard font files.
 ```cpp
 // Initialize
 auto fontManager = std::make_shared<FontManager>();
-fontManager->setAssetsPath("./assets");
+fontManager->setAssetsPath(configuredAssetsPath);
 fontManager->loadStandardFonts();  // Loads FONTINTR.FF, FONTSMAL.FF, FONTTINY.FF, etc.
 
 // Get fonts by type

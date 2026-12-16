@@ -39,10 +39,7 @@ namespace {
 
 Colonize::GameData loadGameData() {
   Colonize::GameData gd;
-  std::filesystem::path assets = "assets";
-  if (!std::filesystem::exists(assets)) {
-    assets = "../assets";
-  }
+  std::filesystem::path assets = ViceroyTest::getAssetsDir();
   bool ok = gd.load(assets.string());
   assert(ok && "Failed to load Colonize GameData from assets/");
   return gd;
@@ -2633,6 +2630,72 @@ void test_section7_bugs_30_31_32(const Colonize::GameData &gd) {
   }
 }
 
+void test_village_one_brave_cap_and_needs_brave_replacement(
+    const Colonize::GameData &gd) {
+  std::cout << "[Test] Village 1-brave-per-village cap & needsBrave "
+               "replacement priority (OVL12:152E)..."
+            << std::endl;
+
+  auto state = makeTestWorld(gd, Colonize::Difficulty::Discoverer);
+  for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+    state->setPlayerControl(n, Colonize::PlayerControl::Withdrawn);
+  }
+
+  // Apache (tribe 5, L = 0 -> non-capital popCap = 3)
+  Colonize::TribeData v{};
+  v.nation = 4 + 5;
+  v.x = 18;
+  v.y = 18;
+  v.population = 3;
+  v.growthProgress = 18;
+  v.mission = -1;
+  state->getTribes().push_back(v);
+  if (auto *rel = state->getIndianRelations(5)) {
+    rel->level = 0;
+  }
+
+  auto b0 = makeUnit(4 + 5, Colonize::UnitType::Brave,
+                     Colonize::Profession::FreeColonist, 18, 18);
+  b0.homeSettlementIdx = 0;
+  const int b0Idx = state->addUnit(b0);
+  assert(b0Idx == 0);
+
+  auto countApacheBraves = [&]() {
+    int count = 0;
+    for (const auto &u : state->getUnits()) {
+      if (u.type != 0xFF && u.owner == 4 + 5 && u.homeSettlementIdx == 0) {
+        ++count;
+      }
+    }
+    return count;
+  };
+
+  AITurnManager mgr;
+  mgr.initializeDefaults(*state, gd);
+  mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(42));
+
+  // 1. Capped village with a living brave never spawns a duplicate over 25 turns
+  for (int t = 0; t < 25; ++t) {
+    mgr.executeNativeTribeTurn(*state, gd, 5);
+    assert(countApacheBraves() == 1);
+    assert(state->getTribes()[0].state.needsBrave == 0);
+  }
+
+  // 2. Killing the brave sets needsBrave == 1 and prioritizes replacement over pop growth
+  assert(state->getUnits().size() == 1);
+  state->removeUnit(0);
+  assert(countApacheBraves() == 0);
+  assert(state->getTribes()[0].state.needsBrave == 1);
+
+  state->getTribes()[0].population = 2; // < popCap (3)
+  state->getTribes()[0].growthProgress = 19;
+  mgr.executeNativeTribeTurn(*state, gd, 5);
+  assert(countApacheBraves() == 1);
+  assert(state->getTribes()[0].population == 2); // Brave replacement took priority over pop growth
+  assert(state->getTribes()[0].state.needsBrave == 0);
+  assert(state->getTribes()[0].growthProgress == 0);
+}
+
 } // namespace
 
 int main() {
@@ -2653,6 +2716,7 @@ int main() {
   test_ai_move_visibility_rules(gd);
   test_batch1_and_2_ai_regressions(gd);
   test_section7_bugs_30_31_32(gd);
+  test_village_one_brave_cap_and_needs_brave_replacement(gd);
   std::cout << "All Epic 8 AI system tests PASSED!" << std::endl;
   return 0;
 }

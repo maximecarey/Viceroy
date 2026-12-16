@@ -72,5 +72,4 @@ All development on Viceroy must adhere to three core principles:
 
 ## Additional Assets & Resources
 
-- `America-map-indexed.webp`: Visual reference map of the historical America scenario with indexed coordinates.
 - `menu-actions.txt`: Extracted menu command IDs and hotkey mappings from the original executable.

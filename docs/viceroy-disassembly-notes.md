@@ -53,10 +53,10 @@ The `.COL` files (`ASOUND.COL`, `GSOUND.COL`, `PSOUND.COL`, `RSOUND.COL`) are **
 
 | File | Internal ID Signature | Hardware Target & Technology |
 | :--- | :--- | :--- |
-| `assets/ASOUND.COL` | `ColonizatonA09-14-94NO` | AdLib / Sound Blaster OPL2 / OPL3 FM Synthesizer |
-| `assets/GSOUND.COL` | `Coloniz GMID09-12-94NO` | General MIDI / MPU-401 (Roland Sound Canvas, etc.) |
-| `assets/PSOUND.COL` | `ColonizatonP 9-13-94NO` | Standard PC Speaker (1-bit pulse-width modulation) |
-| `assets/RSOUND.COL` | `RLND Colniz 09/13/94NO` | Roland MT-32 / CM-32L / LAPC-1 Multi-Timbral Module |
+| `ASOUND.COL` | `ColonizatonA09-14-94NO` | AdLib / Sound Blaster OPL2 / OPL3 FM Synthesizer |
+| `GSOUND.COL` | `Coloniz GMID09-12-94NO` | General MIDI / MPU-401 (Roland Sound Canvas, etc.) |
+| `PSOUND.COL` | `ColonizatonP 9-13-94NO` | Standard PC Speaker (1-bit pulse-width modulation) |
+| `RSOUND.COL` | `RLND Colniz 09/13/94NO` | Roland MT-32 / CM-32L / LAPC-1 Multi-Timbral Module |
 
 ### 3.2 Loading & Binding Workflow
 1. **Filename Template Resolution:**

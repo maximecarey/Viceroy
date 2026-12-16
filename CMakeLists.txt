@@ -16,6 +16,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(GNUInstallDirs)
+if(NOT DEFINED CMAKE_INSTALL_RPATH_USE_LINK_PATH)
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
+
 # Compiler warnings
 if(MSVC)
     add_compile_options(/W4)
@@ -37,14 +42,10 @@ option(BUILD_VICEROY "Build the game executable" ON)
 option(BUILD_VIEWER "Build the asset viewer" ON)
 option(BUILD_TOOLS "Build debugging tools" ON)
 option(BUILD_TESTS "Build test suite" ON)
-
-# Copy assets
-add_custom_target(copy_assets
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${PROJECT_SOURCE_DIR}/assets
-        ${PROJECT_BINARY_DIR}/assets
-    COMMENT "Copying assets files"
-)
+option(VICEROY_BUNDLE_RUNTIME_DEPS "Bundle non-system runtime shared libraries and their licenses on install" OFF)
+option(VICEROY_MACOS_BUNDLE "Build and install Viceroy as a macOS .app bundle" OFF)
+set(VICEROY_RUNTIME_SEARCH_DIRS "" CACHE STRING
+    "Extra directories searched for runtime shared libraries when VICEROY_BUNDLE_RUNTIME_DEPS is ON (e.g. vcpkg installed bin/)")
 
 # Copy built-in *.EXT overlays alongside the build output
 add_custom_target(copy_extensions ALL
@@ -84,19 +85,122 @@ if(BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
+# Installation rules (executables are installed by src/viceroy and src/viewer)
+if(APPLE AND VICEROY_MACOS_BUNDLE AND BUILD_VICEROY)
+    install(DIRECTORY extensions/
+        DESTINATION Viceroy.app/Contents/Resources/extensions
+        FILES_MATCHING PATTERN "*.EXT"
+    )
+else()
+    install(DIRECTORY extensions/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/extensions
+        FILES_MATCHING PATTERN "*.EXT"
+    )
+endif()
+if(APPLE AND VICEROY_MACOS_BUNDLE AND BUILD_VICEROY)
+    set(VICEROY_INSTALL_DOC_DIR "Viceroy.app/Contents/Resources")
+else()
+    set(VICEROY_INSTALL_DOC_DIR "${CMAKE_INSTALL_DOCDIR}")
+endif()
+install(FILES LICENSE README.md
+    DESTINATION ${VICEROY_INSTALL_DOC_DIR}
+)
+
+# Linux desktop entry, AppStream metadata, and Freedesktop hicolor icons
+if(UNIX AND NOT APPLE)
+    string(TIMESTAMP VICEROY_ISO_DATE "%Y-%m-%d")
+    configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/io.github.maximecarey.Viceroy.desktop.in
+        ${CMAKE_CURRENT_BINARY_DIR}/packaging/io.github.maximecarey.Viceroy.desktop
+        @ONLY
+    )
+    configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/io.github.maximecarey.Viceroy.metainfo.xml.in
+        ${CMAKE_CURRENT_BINARY_DIR}/packaging/io.github.maximecarey.Viceroy.metainfo.xml
+        @ONLY
+    )
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/packaging/io.github.maximecarey.Viceroy.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/packaging/io.github.maximecarey.Viceroy.metainfo.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+    )
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/viceroy.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME io.github.maximecarey.Viceroy.png
+    )
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/viceroy.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME io.github.maximecarey.Viceroy.svg
+    )
+endif()
+
+# Bundle runtime shared dependencies and third-party license texts when requested
+if(VICEROY_BUNDLE_RUNTIME_DEPS)
+    install(CODE "
+        set(VICEROY_BIN_DIR \"${CMAKE_INSTALL_BINDIR}\")
+        set(VICEROY_LIB_DIR \"${CMAKE_INSTALL_LIBDIR}\")
+        set(VICEROY_DOC_DIR \"${VICEROY_INSTALL_DOC_DIR}\")
+        set(VICEROY_MACOS_BUNDLE \"${VICEROY_MACOS_BUNDLE}\")
+        set(VICEROY_RUNTIME_SEARCH_DIRS \"${VICEROY_RUNTIME_SEARCH_DIRS}\")
+        include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundleRuntimeDeps.cmake\")
+    ")
+endif()
+
+# Custom target: configure Release, bundle runtime libs + licenses, build, and pack archive
+add_custom_target(package_release
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -DPACKAGE_STAGING_DIR=${CMAKE_BINARY_DIR}/package-release
+        -DPACKAGE_OUTPUT_DIR=${CMAKE_BINARY_DIR}
+        -DGENERATOR=${CMAKE_GENERATOR}
+        -DMACOS_BUNDLE=${VICEROY_MACOS_BUNDLE}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageRelease.cmake
+    COMMENT "Building self-contained Release package (binaries, extensions, licenses, and runtime libraries)"
+    USES_TERMINAL
+)
+
 # Packaging configuration
-include(CPack)
+set(CPACK_PACKAGE_NAME ${PROJECT_NAME})
 set(CPACK_PROJECT_NAME ${PROJECT_NAME})
 set(CPACK_PROJECT_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${PROJECT_DESCRIPTION})
 set(CPACK_PACKAGE_VENDOR "Viceroy Contributors")
-
-# Optional: Add installation rules for assets and extensions
-install(DIRECTORY assets/
-    DESTINATION share/${PROJECT_NAME}/assets
-    FILES_MATCHING PATTERN "*"
+set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
+set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
+set(CPACK_STRIP_FILES TRUE)
+if(NOT DEFINED CPACK_GENERATOR)
+    if(WIN32)
+        set(CPACK_GENERATOR "ZIP")
+    else()
+        set(CPACK_GENERATOR "TGZ")
+    endif()
+endif()
+if(NOT DEFINED CPACK_SOURCE_GENERATOR)
+    set(CPACK_SOURCE_GENERATOR "TGZ")
+endif()
+set(CPACK_SOURCE_IGNORE_FILES
+    "/\\\\.git/"
+    "/\\\\.github/"
+    "/\\\\.vscode/"
+    "/\\\\.agents/"
+    "/\\\\.cache/"
+    "/\\\\.DS_Store$"
+    "/build/"
+    "/build-[^/]+/"
+    "/scratch/"
+    "/profiles/"
+    "/docs/"
+    "/tests/fixtures/.*\\\\.SAV$"
+    "/tests/fixtures/.*\\\\.sav$"
+    "/CODE\\\\.TXT$"
+    "/LOGCPU\\\\.TXT$"
+    "/STACK\\\\.TXT$"
+    "/VICEROY\\\\.EXE\\\\.txt$"
+    "/MEMDUMP\\\\.BIN$"
+    "/A000"
+    "/FONTTINY-font-grid\\\\.svg$"
+    "\\\\.swp$"
+    "~$"
 )
-install(DIRECTORY extensions/
-    DESTINATION share/${PROJECT_NAME}/extensions
-    FILES_MATCHING PATTERN "*"
-)
+include(CPack)

@@ -104,7 +104,6 @@ void ExplorationSystem::escalateIndianAlarm(
             int dy = static_cast<int>(tr.y) - tileY;
             if (dx * dx + dy * dy <= 144) {
                 tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);
-                tr.state.artillery = 1;
             }
         } else {
             tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);

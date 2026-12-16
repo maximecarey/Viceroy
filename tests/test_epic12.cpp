@@ -18,6 +18,7 @@
 #include <iostream>
 #include <memory>
 #include <vector>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
@@ -25,7 +26,7 @@ namespace {
 
 Colonize::GameData loadGameData() {
     Colonize::GameData gd;
-    assert(gd.load("assets"));
+    assert(gd.load(ViceroyTest::getAssetsDirString()));
     return gd;
 }
 
@@ -170,8 +171,7 @@ void test_music_scheduler_and_sound_sync() {
 // Story 12.4: Hall of Fame binary R/W, REF colony occupation defeat, calendar retirement & elimination
 void test_hall_of_fame_and_endgame() {
     std::cout << "[12.4] Testing HallOfFame & endgame triggers...\n";
-    const std::string tempPath = "scratch/test_epic12_hallfame.dat";
-    std::filesystem::create_directories("scratch");
+    const std::string tempPath = ViceroyTest::getTempArtifactPath("test_epic12_hallfame.dat").string();
 
     {
         HallOfFame hof;
@@ -234,7 +234,7 @@ void test_hall_of_fame_and_endgame() {
     }
     std::filesystem::remove(tempPath);
 
-    // Real assets/HALLFAME.DAT binary layout & Rating/Rank formulas (DOS 0x3A84A)
+    // Authentic DOS HALLFAME.DAT 210-byte binary layout & Rating/Rank formulas (DOS 0x3A84A)
     {
         assert(GameState::calculateColonizationRating(210, Colonize::Difficulty::Discoverer) == 4);
         assert(GameState::calculateEpitaphRank(210, Colonize::Difficulty::Discoverer) == 3);
@@ -243,20 +243,74 @@ void test_hall_of_fame_and_endgame() {
         assert(GameState::calculateColonizationRating(5, Colonize::Difficulty::Discoverer) == 0);
         assert(GameState::calculateEpitaphRank(5, Colonize::Difficulty::Discoverer) == -1);
 
+        // Verify exact 210-byte little-endian DOS wire layout independently of user-local HALLFAME.DAT
+        {
+            const std::string dosHofPath =
+                ViceroyTest::getTempArtifactPath("test_epic12_dos_hallfame.dat").string();
+            std::array<uint8_t, 210> raw{};
+            auto writeI16 = [&](size_t off, int16_t val) {
+                uint16_t u = static_cast<uint16_t>(val);
+                raw[off] = static_cast<uint8_t>(u & 0xFF);
+                raw[off + 1] = static_cast<uint8_t>((u >> 8) & 0xFF);
+            };
+            auto writeSlot = [&](size_t slotIdx, const char* name, int16_t nation, int16_t inRev,
+                                 int16_t won, int16_t year, int16_t season, int16_t diff,
+                                 int16_t score, int16_t rating, int16_t rank) {
+                size_t base = slotIdx * 42;
+                if (name) {
+                    std::strncpy(reinterpret_cast<char*>(&raw[base]), name, 24);
+                }
+                writeI16(base + 24, nation);
+                writeI16(base + 26, inRev);
+                writeI16(base + 28, won);
+                writeI16(base + 30, year);
+                writeI16(base + 32, season);
+                writeI16(base + 34, diff);
+                writeI16(base + 36, score);
+                writeI16(base + 38, rating);
+                writeI16(base + 40, rank);
+            };
+            writeSlot(0, "Werfu", 0, 1, 1, 1633, 0, 0, 210, 4, 3);
+            writeSlot(1, "RunnerUp", 1, 0, 0, 1620, 1, 0, 150, 3, 2);
+            writeSlot(2, "Third", 2, 0, 0, 1610, 0, 0, 88, 1, 1);
+            writeSlot(3, "Fourth", 3, 0, 0, 1590, 0, 0, 5, 0, -1);
+            writeSlot(4, nullptr, -1, 0, 0, 0, 0, -1, -1, -1, -1);
+
+            {
+                std::ofstream out(dosHofPath, std::ios::binary | std::ios::trunc);
+                assert(out.is_open());
+                out.write(reinterpret_cast<const char*>(raw.data()),
+                          static_cast<std::streamsize>(raw.size()));
+            }
+
+            HallOfFame dosHof;
+            assert(dosHof.loadFromFile(dosHofPath));
+            auto dosEntries = dosHof.getValidEntries();
+            assert(dosEntries.size() == 4);
+            assert(std::string(dosEntries[0].name) == "Werfu");
+            assert(dosEntries[0].year == 1633);
+            assert(dosEntries[0].score == 210);
+            assert(dosEntries[0].ratingPercent == 4);
+            assert(dosEntries[0].rankIndex == 3);
+            assert(dosEntries[2].score == 88);
+            assert(dosEntries[2].ratingPercent == 1);
+            assert(dosEntries[3].score == 5);
+            assert(dosEntries[3].ratingPercent == 0);
+            assert(dosEntries[3].rankIndex == -1);
+            assert(dosHof.getRawEntries()[4].nation == -1);
+
+            std::error_code ec;
+            std::filesystem::remove(dosHofPath, ec);
+        }
+
         HallOfFame realHof;
-        if (realHof.loadFromAssetsDir("assets")) {
+        if (realHof.loadFromAssetsDir(ViceroyTest::getAssetsDirString())) {
             auto realEntries = realHof.getValidEntries();
-            assert(realEntries.size() == 5);
-            assert(std::string(realEntries[0].name) == "Werfu");
-            assert(realEntries[0].year == 1633);
-            assert(realEntries[0].score == 210);
-            assert(realEntries[0].ratingPercent == 4);
-            assert(realEntries[0].rankIndex == 3);
-            assert(realEntries[2].score == 88);
-            assert(realEntries[2].ratingPercent == 1);
-            assert(realEntries[4].score == 5);
-            assert(realEntries[4].ratingPercent == 0);
-            assert(realEntries[4].rankIndex == -1);
+            assert(realEntries.size() <= HallOfFame::kMaxEntries);
+            for (const auto& e : realEntries) {
+                assert(e.nation >= 0 && e.nation < 4);
+                assert(e.name[0] != '\0');
+            }
         }
     }
 
@@ -734,8 +788,7 @@ void test_code_review_regressions() {
 
     // 1. HallOfFame: truncated file keeps unread slots invalid; 5th-place tie returns false
     {
-        const std::string truncPath = "scratch/test_epic12_trunc_hof.dat";
-        std::filesystem::create_directories("scratch");
+        const std::string truncPath = ViceroyTest::getTempArtifactPath("test_epic12_trunc_hof.dat").string();
 
         HallOfFame hof;
         for (int i = 0; i < 5; ++i) {

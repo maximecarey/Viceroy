@@ -5,6 +5,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "NativeFileDialog.h"
 
 namespace Viceroy {
 
@@ -58,6 +59,7 @@ struct TextOptionBinding {
     std::function<void(OptionContext&, const std::string&)> set;
     std::function<void(OptionContext&, const std::string&)> onChanged;
     std::function<bool(const OptionContext&)> isEnabled;
+    std::vector<NativeFileFilter> fileFilters;
 };
 
 /**

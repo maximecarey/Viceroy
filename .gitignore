@@ -9,12 +9,11 @@ install_manifest.txt
 compile_commands.json
 CTestTestfile.cmake
 _deps
-assets
-!assets/.gitkeep
 tests/fixtures/*
 !tests/fixtures/.gitkeep
 build
 build-prof
+profiles
 lib
 .DS_Store
 .cache

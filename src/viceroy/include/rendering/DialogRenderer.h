@@ -136,6 +136,11 @@ public:
     std::optional<int> getOptionIndexAtPoint(const Dialog& dialog, int screenX, int screenY) const;
 
     /**
+     * Return the option index whose "..." browse button contains the given screen coordinate, if any.
+     */
+    std::optional<int> getInputBrowseButtonOptionAtPoint(const Dialog& dialog, int screenX, int screenY) const;
+
+    /**
      * Return the dropdown popup choice index at the given screen coordinate, if a dropdown is open.
      */
     std::optional<int> getDropdownChoiceAtPoint(const Dialog& dialog, int screenX, int screenY) const;
@@ -234,6 +239,9 @@ private:
     SDL_Rect calculateDropdownBoxRect(const DialogOption& option,
                                       const SDL_Rect& optionRect,
                                       const Colonize::Font& font) const;
+    SDL_Rect calculateInputBrowseButtonRect(const DialogOption& option,
+                                            const SDL_Rect& optionRect,
+                                            const Colonize::Font& font) const;
     DropdownPopupLayout calculateDropdownPopupLayout(const Dialog& dialog,
                                                      const Colonize::Font& font,
                                                      const DialogLayout& layout) const;

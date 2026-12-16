@@ -913,7 +913,7 @@ static_assert(std::is_trivially_copyable_v<NationData>, "NationData must be triv
  * Tribe state flags.
  */
 struct TribeState {
-    uint8_t artillery : 1;            // Artillery has been nearby
+    uint8_t needsBrave : 1;           // Bit 0 (0x01): Village lacks a living brave and may spawn 1 replacement (OVL12:155B, 15FE)
     uint8_t learned : 1;              // Visited and learned skill
     uint8_t capital : 1;              // Is tribal capital
     uint8_t scouted : 1;              // Visited by scout

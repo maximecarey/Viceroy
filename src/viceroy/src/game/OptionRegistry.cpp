@@ -505,7 +505,8 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
         },
         [](const OptionContext& ctx) {
             return ctx.clientConfig && ctx.clientConfig->isUseCustomSoundFontEnabled();
-        }
+        },
+        {{"SoundFont Files", {"sf2"}}}
     });
 
     registerTextOption(TextOptionBinding{
@@ -523,6 +524,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
                 ctx.clientConfig->setAssetsPath(val);
             }
         },
+        {},
         {},
         {}
     });
@@ -551,6 +553,7 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
                     ctx.clientConfig ? ctx.clientConfig->getSavesPath() : val);
             }
         },
+        {},
         {}
     });
 
@@ -670,6 +673,9 @@ void OptionRegistry::loadDialogStates(Dialog& dialog, const OptionContext& ctx) 
             if (textBinding->get) {
                 opt.inputText = textBinding->get(ctx);
             }
+            if (!textBinding->fileFilters.empty()) {
+                opt.fileFilters = textBinding->fileFilters;
+            }
         }
     }
     refreshDialogEnabledStates(dialog, ctx);
@@ -714,6 +720,9 @@ void OptionRegistry::refreshDialogOption(Dialog& dialog,
     } else if (const auto* textBinding = findTextOption(opt.id)) {
         if (textBinding->get) {
             opt.inputText = textBinding->get(ctx);
+        }
+        if (!textBinding->fileFilters.empty()) {
+            opt.fileFilters = textBinding->fileFilters;
         }
     }
     refreshDialogEnabledStates(dialog, ctx);
@@ -774,6 +783,9 @@ void OptionRegistry::refreshDialogEnabledStates(Dialog& dialog, const OptionCont
             } else if (const auto* textBinding = findTextOption(opt.id)) {
                 if (textBinding->get) {
                     opt.inputText = textBinding->get(ctx);
+                }
+                if (!textBinding->fileFilters.empty()) {
+                    opt.fileFilters = textBinding->fileFilters;
                 }
             }
         }

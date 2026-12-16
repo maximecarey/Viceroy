@@ -37,7 +37,7 @@ In addition to full 1:1 gameplay parity with the 1994 MS-DOS release, Viceroy in
   - **Windows:** `%APPDATA%\Viceroy\viceroy.cfg`
   - **Linux:** `$XDG_CONFIG_HOME/viceroy/viceroy.cfg` or `~/.config/viceroy/viceroy.cfg`
 - **Optional Expanded Gameplay Rules:** Per-campaign toggles in `Gameplay & Engine Caps` let you uncap `Enforce Classic Limits (300/100)` (expanding limits up to `16,384` units and `4,096` colonies) or enable `Allow Naval River Navigation`.
-- **Unlimited Named `.VSV` Saves & Separated User Saves Folder:** Classic `COLONY00.SAV`–`COLONY09.SAV` slots remain in `assets/` untouched and byte-exact for MS-DOS compatibility, while Viceroy `.VSV` saves (unlimited named saves with overwrite confirmation, `Delete`/`Backspace` deletion, `[VSV]`/`[AUTO]` tags, and rotating `AUTOSAVE_01..NN.VSV` + `AUTOSAVE_DECADE.VSV`) live strictly in your platform user saves directory:
+- **Unlimited Named `.VSV` Saves & Separated User Saves Folder:** Classic `COLONY00.SAV`–`COLONY09.SAV` slots remain in your configured Colonization game directory untouched and byte-exact for MS-DOS compatibility, while Viceroy `.VSV` saves (unlimited named saves with overwrite confirmation, `Delete`/`Backspace` deletion, `[VSV]`/`[AUTO]` tags, and rotating `AUTOSAVE_01..NN.VSV` + `AUTOSAVE_DECADE.VSV`) live strictly in your platform user saves directory:
   - **macOS:** `~/Library/Application Support/Viceroy/saves`
   - **Windows:** `%APPDATA%\Viceroy\saves`
   - **Linux:** `$XDG_DATA_HOME/viceroy/saves` or `~/.local/share/viceroy/saves`
@@ -50,12 +50,22 @@ In addition to full 1:1 gameplay parity with the 1994 MS-DOS release, Viceroy in
 
 Viceroy is an engine reimplementation and does **not** include copyrighted original game assets (graphics, sound files, text scripts, or data tables).
 
-To run the game, you need a copy of the original MS-DOS version of *Sid Meier's Colonization* (for example, from GOG.com or Steam). Copy all of the original DOS game data files into the `assets/` directory at the project root (or point Viceroy to your installation folder via `--assets=<dir>` or **Game -> Viceroy Options -> Paths & Assets**):
+To run the game, you need a copy of the original MS-DOS version of *Sid Meier's Colonization* (for example, from GOG.com or Steam).
 
-```bash
-mkdir -p assets
-cp /path/to/original/colonization/* assets/
-```
+On first launch (when no assets directory is configured yet), **Viceroy** opens a setup prompt where you can type, paste, browse, or drag-and-drop your Colonization folder (including GOG/Steam parent folders containing a `COLONIZE` subfolder), with an option (enabled by default) to copy all required game files (`.SS`, `.PIK`, `.FF`, `.PAL`, `.MP`, `.MOV`, `.TXT`, `.DAT`, `.BIN`, `.COL`, plus optional `.SAV`, `.SF2`, and `.EXT`) into Viceroy's shared user assets folder—or reference your existing installation folder directly in `viceroy.cfg`.
+
+Viceroy resolves the Colonization assets directory in the following order of precedence:
+
+1. **CLI flag:** `--assets=/path/to/colonization` (or as a positional argument).
+2. **Environment variable:** `export VICEROY_ASSETS_PATH="/path/to/colonization"`.
+3. **User profile configuration (`viceroy.cfg`):** `[paths] assets_path` (also editable in-game via **Game -> Viceroy Options -> Paths & Assets**):
+   - **macOS:** `~/Library/Application Support/Viceroy/viceroy.cfg`
+   - **Windows:** `%APPDATA%\Viceroy\viceroy.cfg`
+   - **Linux:** `$XDG_CONFIG_HOME/viceroy/viceroy.cfg` or `~/.config/viceroy/viceroy.cfg`
+4. **Default shared user assets folder** (looked up automatically when populated):
+   - **macOS:** `~/Library/Application Support/Viceroy/assets`
+   - **Windows:** `%APPDATA%\Viceroy\assets`
+   - **Linux:** `$XDG_DATA_HOME/viceroy/assets` or `~/.local/share/viceroy/assets`
 
 ---
 
@@ -68,7 +78,7 @@ Ensure you have CMake 3.20+, a C++23 compiler, and SDL2 / SDL2_mixer installed.
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 
-# 2. Run the game (with original assets placed in ./assets/)
+# 2. Run the game (prompts on first launch to locate or copy your Colonization files)
 ./build/bin/viceroy
 ```
 
@@ -84,7 +94,7 @@ cmake --build build -j
 ```bash
 ./build/bin/viceroy [--native|--1x|--320x200|--2x|--3x] [--assets=<dir>] [--saves=<dir>] [--ext=<dir>] [--config=<path>] [optional_path_to_assets]
 ```
-If no assets directory is specified, `viceroy` uses `[paths] assets_path` from `viceroy.cfg` or `./assets/` by default. Supported flags:
+If no `--assets` directory is specified on the CLI, `viceroy` checks `VICEROY_ASSETS_PATH`, `[paths] assets_path` in `viceroy.cfg`, and finally the default shared user assets folder (opening the first-run setup prompt if none is valid). Supported flags:
 - `--native` / `--1x` / `--320x200`, `--2x` (default), `--3x`: Initial window scale (overriding saved `viceroy.cfg` window dimensions for the session).
 - `--assets=<dir>` or positional path: Override the Colonization DOS assets directory.
 - `--saves=<dir>`: Override the `.VSV` user saves directory (also configurable via `VICEROY_SAVES_PATH` or `Game -> Viceroy Options -> Paths & Assets`).
@@ -93,22 +103,22 @@ If no assets directory is specified, `viceroy` uses `[paths] assets_path` from `
 
 ### Asset Viewer Tool (Viewer)
 
-The `viewer` tool allows inspecting any original Colonization asset file directly:
+The `viewer` tool allows inspecting any original Colonization asset file directly (resolving filenames via `--assets <dir>`, `VICEROY_ASSETS_PATH`, or `[paths] assets_path` in `viceroy.cfg`):
 
 ```bash
 # View digital sound effects and test PCM playback
-./build/bin/viewer assets/COLDIG.BIN
+./build/bin/viewer COLDIG.BIN
 
 # Browse soundtrack tunes, play polyphonic MIDI, and export .mid files
-./build/bin/viewer assets/GSOUND.COL
+./build/bin/viewer GSOUND.COL
 
 # View map files or saved games
-./build/bin/viewer assets/AMER2.MP
-./build/bin/viewer assets/COLONY00.SAV
+./build/bin/viewer AMER2.MP
+./build/bin/viewer COLONY00.SAV
 
 # View animations and pictures
-./build/bin/viewer assets/OPENING.TXT
-./build/bin/viewer assets/OPENMENU.PIK
+./build/bin/viewer OPENING.TXT
+./build/bin/viewer OPENMENU.PIK
 ```
 
 **Soundtrack Viewer Shortcuts:**
@@ -138,10 +148,10 @@ You can override the MIDI instrument timbre to simulate vintage sound cards (suc
    export VICEROY_SOUNDFONT="/path/to/OPL-3_FM_128M.sf2"
    ./build/bin/viceroy
    ```
-3. **Via Assets Directory:**
-   Drop any General MIDI compatible `.sf2` soundfont named `soundfont.sf2` directly into your `assets/` directory:
+3. **Via Configured Assets Directory:**
+   Drop any General MIDI compatible `.sf2` soundfont named `soundfont.sf2` directly into your configured Colonization game directory (`assets_path`):
    ```bash
-   cp /path/to/SC-55.sf2 assets/soundfont.sf2
+   cp /path/to/SC-55.sf2 /path/to/colonization/soundfont.sf2
    ```
 
 When present, the engine automatically loads the SoundFont and routes playback through `SDL2_mixer` (FluidSynth).
@@ -179,9 +189,7 @@ For a complete overview and categorized index, see the **[Documentation Index](d
 
 ## Licensing
 
-The codebase for this project is currently under active development. License attribution is being finalized and will be updated here.
-
-**Important Note**: This repository contains newly authored reimplementation code, tools, and documentation. While game logic and data structures are extracted from decompilation analysis of the original binaries (assisted by AI), no copyrighted machine code, binary graphics, text strings, audio recordings, or assets belonging to MicroProse or Take-Two Interactive are hosted in or distributed with this repository.
+The Viceroy Project is published under standard GPL v3. See [LICENSE](LICENSE). You are free to fork, use or redistribute this project. However, you must credit the original authors, MicroProse and include the license text. I strongly encourage you to open pull requests to this project to share your improvements with the community. Limiting forks will help ensure this project thrives and grows as a community effort.
 
 ---
 

@@ -10,6 +10,7 @@
 #include <SDL2/SDL.h>
 #include "colonize/TextParser.h"
 #include "colonize/SaveGame.h"
+#include "NativeFileDialog.h"
 
 namespace Viceroy {
 
@@ -27,6 +28,7 @@ struct DialogOption {
     char hotkey = '\0';     // Hotkey character (from ~ marker)
     Colonize::OptionControlType controlType = Colonize::OptionControlType::Default;
     std::vector<std::string> choices;
+    std::vector<NativeFileFilter> fileFilters;
     int selectedChoiceIndex = 0;
     bool checked = false;   // For checkbox dialogs
     bool enabled = true;    // Whether this option can be selected
@@ -39,13 +41,31 @@ struct DialogOption {
         return controlType == Colonize::OptionControlType::Dropdown;
     }
 
+    bool isTypedInputControl() const {
+        return controlType == Colonize::OptionControlType::Input ||
+               controlType == Colonize::OptionControlType::DirectoryInput ||
+               controlType == Colonize::OptionControlType::FileInput;
+    }
+
+    bool isDirectoryInput() const {
+        return controlType == Colonize::OptionControlType::DirectoryInput;
+    }
+
+    bool isFileInput() const {
+        return controlType == Colonize::OptionControlType::FileInput;
+    }
+
+    bool isBrowseableInput() const {
+        return isDirectoryInput() || isFileInput();
+    }
+
     bool isInputControl() const {
-        return controlType == Colonize::OptionControlType::Input || isInputField;
+        return isTypedInputControl() || isInputField;
     }
 
     bool isCheckboxControl(bool dialogDefaultCheckbox) const {
         if (controlType == Colonize::OptionControlType::Dropdown ||
-            controlType == Colonize::OptionControlType::Input) {
+            isTypedInputControl()) {
             return false;
         }
         if (controlType == Colonize::OptionControlType::Checkbox) {
@@ -106,6 +126,7 @@ struct DialogSpec {
         std::optional<char> hotkey;
         Colonize::OptionControlType controlType = Colonize::OptionControlType::Default;
         std::vector<std::string> choices;
+        std::vector<NativeFileFilter> fileFilters;
         int selectedChoiceIndex = 0;
         bool checked = false;
         bool enabled = true;

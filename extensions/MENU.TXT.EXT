@@ -1,6 +1,6 @@
 ;
 ;       Viceroy Built-in Menu Extensions
-;       Non-destructive overlay for MENU.TXT (never modifies assets/MENU.TXT)
+;       Non-destructive overlay for MENU.TXT (never modifies original MENU.TXT)
 ;
 
 @GAME

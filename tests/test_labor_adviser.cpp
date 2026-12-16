@@ -4,15 +4,13 @@
 #include <cassert>
 #include <iostream>
 #include <filesystem>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
 static Colonize::GameData loadGameData() {
     Colonize::GameData gameData;
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
     return gameData;

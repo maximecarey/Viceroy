@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Viceroy
+GenericName=Strategy Game
+Comment=@PROJECT_DESCRIPTION@
+Exec=viceroy
+Icon=io.github.maximecarey.Viceroy
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=Colonization;Strategy;4X;Turn-Based;
+StartupWMClass=Viceroy

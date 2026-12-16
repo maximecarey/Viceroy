@@ -18,6 +18,7 @@
 #include "managers/AssetManager.h"
 #include "managers/FontManager.h"
 #include "colonize/GameData.h"
+#include "game/ClientConfig.h"
 #include "rendering/DialogRenderer.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -223,18 +224,26 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::string assetsDir = "assets";
-    if (!fs::exists(assetsDir) && fs::exists("../assets")) {
-        assetsDir = "../assets";
+    std::string assetsDir;
+    std::vector<std::string> positionalArgs;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg.rfind("--assets=", 0) == 0) {
+            assetsDir = arg.substr(9);
+        } else if (arg == "--assets" && i + 1 < argc) {
+            assetsDir = argv[++i];
+        } else {
+            positionalArgs.push_back(arg);
+        }
+    }
+    if (assetsDir.empty()) {
+        assetsDir = Viceroy::ClientConfig::loadDefaultAssetsPath();
     }
 
-    std::string mode = "--list";
-    if (argc > 1) {
-        mode = argv[1];
-    }
+    std::string mode = positionalArgs.empty() ? "--list" : positionalArgs[0];
 
     if (mode == "--help" || mode == "-h") {
-        std::cout << "Usage: colony_verifier [MODE] [OPTIONS...]\n"
+        std::cout << "Usage: colony_verifier [MODE] [--assets=<dir>] [OPTIONS...]\n"
                   << "Modes:\n"
                   << "  --list                 List all human colonies in COLONY00..07.SAV\n"
                   << "  --json                 Output colony list in JSON format\n"
@@ -242,6 +251,12 @@ int main(int argc, char* argv[]) {
                   << "  --render <save> <idx> <out_png> Render specific colony\n";
         SDL_Quit();
         return 0;
+    }
+
+    if (assetsDir.empty() || !fs::is_directory(assetsDir)) {
+        std::cerr << "Assets directory not configured or not found. Set [paths] assets_path in viceroy.cfg, VICEROY_ASSETS_PATH, or pass --assets=<dir>.\n";
+        SDL_Quit();
+        return 1;
     }
 
     if (mode == "--list" || mode == "--json") {
@@ -285,10 +300,10 @@ int main(int argc, char* argv[]) {
 
     if (mode == "--render-all") {
         std::string outDir = "scratch/comparisons";
-        if (argc > 2) {
-            outDir = argv[2];
+        if (positionalArgs.size() > 1) {
+            outDir = positionalArgs[1];
         }
-        int numbersOverride = (argc > 3) ? std::stoi(argv[3]) : -1;
+        int numbersOverride = (positionalArgs.size() > 2) ? std::stoi(positionalArgs[2]) : -1;
         fs::create_directories(outDir);
 
         int rendered = 0;
@@ -313,13 +328,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--dump") {
-        if (argc < 4) {
+        if (positionalArgs.size() < 3) {
             std::cerr << "Usage: colony_verifier --dump <save_idx> <colony_idx>\n";
             SDL_Quit();
             return 1;
         }
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
         char filename[64];
         std::snprintf(filename, sizeof(filename), "COLONY%02d.SAV", saveIdx);
         fs::path savePath = fs::path(assetsDir) / filename;
@@ -411,15 +426,15 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--render-remove-to-map") {
-        if (argc < 6) {
+        if (positionalArgs.size() < 5) {
             std::cerr << "Usage: colony_verifier --render-remove-to-map <save_idx> <colony_idx> <citizen_idx> <out_png>\n";
             SDL_Quit();
             return 1;
         }
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
-        int citizenIdx = std::stoi(argv[4]);
-        std::string outPng = argv[5];
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
+        int citizenIdx = std::stoi(positionalArgs[3]);
+        std::string outPng = positionalArgs[4];
         if (renderColony(saveIdx, colIdx, assetsDir, outPng, -1, -1, -1, -1, -1, -1, citizenIdx)) {
             std::cout << "Successfully rendered to " << outPng << "\n";
             SDL_Quit();
@@ -432,16 +447,16 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--barrier-dialog") {
-        if (argc < 6) {
+        if (positionalArgs.size() < 5) {
             std::cerr << "Usage: colony_verifier --barrier-dialog <save_idx> <colony_idx> <colonist_idx> <out_png> [move_to_carpenter]\n";
             SDL_Quit();
             return 1;
         }
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
-        int colonistIdx = std::stoi(argv[4]);
-        std::string outPng = argv[5];
-        int moveToCarpenter = (argc >= 7) ? std::stoi(argv[6]) : -1;
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
+        int colonistIdx = std::stoi(positionalArgs[3]);
+        std::string outPng = positionalArgs[4];
+        int moveToCarpenter = (positionalArgs.size() >= 6) ? std::stoi(positionalArgs[5]) : -1;
         if (renderColony(saveIdx, colIdx, assetsDir, outPng, -1, -1, -1, -1, moveToCarpenter, colonistIdx)) {
             std::cout << "Successfully rendered to " << outPng << "\n";
             SDL_Quit();
@@ -454,11 +469,16 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--render-carpenter") {
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
-        int colonistIdx = std::stoi(argv[4]);
-        std::string outPng = argv[5];
-        int numbersOverride = (argc >= 7) ? std::stoi(argv[6]) : -1;
+        if (positionalArgs.size() < 5) {
+            std::cerr << "Usage: colony_verifier --render-carpenter <save_idx> <colony_idx> <colonist_idx> <out_png> [numbers_override]\n";
+            SDL_Quit();
+            return 1;
+        }
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
+        int colonistIdx = std::stoi(positionalArgs[3]);
+        std::string outPng = positionalArgs[4];
+        int numbersOverride = (positionalArgs.size() >= 6) ? std::stoi(positionalArgs[5]) : -1;
         if (renderColony(saveIdx, colIdx, assetsDir, outPng, -1, -1, numbersOverride, -1, colonistIdx)) {
             std::cout << "Successfully rendered to " << outPng << "\n";
             SDL_Quit();
@@ -471,16 +491,16 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--render-cleartile") {
-        if (argc < 6) {
+        if (positionalArgs.size() < 5) {
             std::cerr << "Usage: colony_verifier --render-cleartile <save_idx> <colony_idx> <clear_tile_idx> <out_png> [numbers_override]\n";
             SDL_Quit();
             return 1;
         }
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
-        int clearTile = std::stoi(argv[4]);
-        std::string outPng = argv[5];
-        int numbersOverride = (argc >= 7) ? std::stoi(argv[6]) : -1;
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
+        int clearTile = std::stoi(positionalArgs[3]);
+        std::string outPng = positionalArgs[4];
+        int numbersOverride = (positionalArgs.size() >= 6) ? std::stoi(positionalArgs[5]) : -1;
         if (renderColony(saveIdx, colIdx, assetsDir, outPng, -1, -1, numbersOverride, clearTile)) {
             std::cout << "Successfully rendered to " << outPng << "\n";
             SDL_Quit();
@@ -493,17 +513,17 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "--render") {
-        if (argc < 5) {
+        if (positionalArgs.size() < 4) {
             std::cerr << "Usage: colony_verifier --render <save_idx> <colony_idx> <out_png> [layout_idx] [warehouse_idx] [numbers_override]\n";
             SDL_Quit();
             return 1;
         }
-        int saveIdx = std::stoi(argv[2]);
-        int colIdx = std::stoi(argv[3]);
-        std::string outPng = argv[4];
-        int layoutOverride = (argc >= 6) ? std::stoi(argv[5]) : -1;
-        int warehouseOverride = (argc >= 7) ? std::stoi(argv[6]) : -1;
-        int numbersOverride = (argc >= 8) ? std::stoi(argv[7]) : -1;
+        int saveIdx = std::stoi(positionalArgs[1]);
+        int colIdx = std::stoi(positionalArgs[2]);
+        std::string outPng = positionalArgs[3];
+        int layoutOverride = (positionalArgs.size() >= 5) ? std::stoi(positionalArgs[4]) : -1;
+        int warehouseOverride = (positionalArgs.size() >= 6) ? std::stoi(positionalArgs[5]) : -1;
+        int numbersOverride = (positionalArgs.size() >= 7) ? std::stoi(positionalArgs[6]) : -1;
         if (renderColony(saveIdx, colIdx, assetsDir, outPng, layoutOverride, warehouseOverride, numbersOverride)) {
             std::cout << "Successfully rendered to " << outPng << "\n";
             SDL_Quit();

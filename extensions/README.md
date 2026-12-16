@@ -1,14 +1,14 @@
 # Viceroy Text Asset Extensions (`*.EXT`)
 
-Place companion overlay files here (`GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`, `COLONY.TXT.EXT`, `TRIBE.TXT.EXT`, `WOODCUT.TXT.EXT`) to extend or override Colonization's original `.TXT` assets without modifying any files in `assets/`.
+Place companion overlay files here (`GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`, `COLONY.TXT.EXT`, `TRIBE.TXT.EXT`, `WOODCUT.TXT.EXT`) to extend or override Colonization's original `.TXT` assets without modifying any files in `<assetsPath>`.
 
 This directory is copied automatically into `build/extensions/` by CMake (`copy_extensions`), and includes the built-in `GAME -> Viceroy Options` menu entry ([MENU.TXT.EXT](MENU.TXT.EXT)), grouped `@VICEROYOPTIONS` hub ([GAME.TXT.EXT](GAME.TXT.EXT): Display & Scaling, Controls & Camera, Audio & SoundFont, Gameplay & Engine Caps, Paths & Assets), and `.VSV` save management prompts (`@VICEROY_SAVE_LABELS`, `@VICEROY_NEWSAVE`, `@VICEROY_OVERWRITESAVE`, `@VICEROY_DELETESAVE`) wired via `OptionRegistry` (`ClientConfig` and `.VSV` / `"VCRYEXT\0"` campaign saves).
 
 ## Load & Merge Precedence
 
-1. **Mandatory Base Files:** `assets/<FILE>.TXT`
+1. **Mandatory Base Files:** `<assetsPath>/<FILE>.TXT`
 2. **Built-in Extensions:** `extensions/<FILE>.TXT.EXT`
-3. **Asset Sidecar Overlays:** `assets/<FILE>.TXT.EXT`
+3. **Asset Sidecar Overlays:** `<assetsPath>/<FILE>.TXT.EXT`
 4. **User / Scenario Overlays:** `--ext=<dir>/<FILE>.TXT.EXT` (repeatable; later directories win)
 
 ## Supported Directives
@@ -31,7 +31,7 @@ This directory is copied automatically into `build/extensions/` by CMake (`copy_
 - `@id=<name>` — Symbolic identifier for options (`Dialog::findOptionById`, `GameMenu::setItemEnabled`).
 - `@action=<ActionIdOrCustomName>` — Built-in `Viceroy::ActionId` name (case-insensitive) or custom action registered via `GameScreen::registerCustomMenuAction`.
 - `@dialog=<ENTRY_NAME>` — Open a `GAME.TXT` / `GAME.TXT.EXT` dialog entry directly on menu click or option activation.
-- `@type=<default|checkbox|dropdown>` — Control widget type for an option row (allows mixing checkboxes and drop-down selectors in a single messagebox).
+- `@type=<default|checkbox|dropdown|input|dir|file>` — Control widget type for an option row (allows mixing checkboxes, drop-down selectors, text inputs, and native folder/file browser inputs with `"..."` buttons in a single messagebox).
 - `@choices=<Item1|Item2|...>` — Pipe-delimited choice list for `@type=dropdown` options (can also be populated dynamically from `OptionRegistry`).
 - `@advisor=<naval|military|economic|exploration|religious|colony|none>` — Assigns an authentic `MSS0.SS`–`MSS5.SS` advisor portrait to a dialog.
 - `@portrait=<ASSET.SS|none>` — Sets a custom portrait sprite sheet (e.g. `MYR0.SS`) or clears the portrait (`none`).

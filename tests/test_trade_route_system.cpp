@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
@@ -28,10 +29,7 @@ bool hasAlertKind(const TurnExecutionResult& res, TurnAlertKind kind, const std:
 }
 
 Colonize::GameData loadTestAssets() {
-    std::filesystem::path assets = "assets";
-    if (!std::filesystem::exists(assets)) {
-        assets = "../assets";
-    }
+    std::filesystem::path assets = ViceroyTest::getAssetsDir();
     Colonize::GameData gd;
     bool ok = gd.load(assets.string());
     assert(ok && "Failed to load assets");

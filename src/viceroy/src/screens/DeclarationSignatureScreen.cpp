@@ -35,7 +35,7 @@ void DeclarationSignatureScreen::prepareCalligraphySequence() {
     _isSquiggleFinished = false;
     _isFullySigned = false;
     
-    // In original Colonization (assets/VICEROY.EXE @ 0x3da40):
+    // In original Colonization (VICEROY.EXE @ 0x3da40):
     // Signature starting pen position on DECOIND.PIK is X = 126 (0x7e), Y = 148 (0x94).
     int curX = 126;
     int curY = 148;

@@ -14,6 +14,7 @@
 #include "game/NewGameSetupSystem.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
+#include "TestFixturePaths.h"
 
 namespace {
 
@@ -25,7 +26,7 @@ std::unique_ptr<Viceroy::GameState> createAmericaGame(
     auto state = Viceroy::GameState::createNewGame(difficulty, nation, "Tester");
     state->setGameData(&gameData);
     Colonize::Map americaMap;
-    assert(americaMap.load("assets/AMER2.MP"));
+    assert(americaMap.load(ViceroyTest::getAssetPath("AMER2.MP")));
     state->getHeader().isRandomMap = 0;
     state->setMapData(americaMap.toSaveGameMapData());
     state->recomputeTailConnectivity();
@@ -41,7 +42,7 @@ bool isValidAmer2BandTile(int x, int y) {
 
 void test_america_starting_expedition_england_discoverer() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = createAmericaGame(gameData, Colonize::Difficulty::Discoverer, Colonize::Nation::English);
     const int shipIdx = Viceroy::NewGameSetupSystem::initializeStartingExpeditions(
@@ -139,7 +140,7 @@ void test_america_starting_expedition_england_discoverer() {
 
 void test_dutch_starts_with_merchantman() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = createAmericaGame(gameData, Colonize::Difficulty::Conquistador, Colonize::Nation::Dutch);
     const int shipIdx = Viceroy::NewGameSetupSystem::initializeStartingExpeditions(
@@ -170,7 +171,7 @@ void test_dutch_starts_with_merchantman() {
 
 void test_soldier_veteran_difficulty_and_spain_rules() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto findSoldierProf = [&](Colonize::Difficulty diff, Colonize::Nation humanNation, Colonize::Nation checkNation) {
         auto state = createAmericaGame(gameData, diff, humanNation);
@@ -222,7 +223,7 @@ void test_soldier_veteran_difficulty_and_spain_rules() {
 
 void test_initial_fog_of_war_reveal() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = createAmericaGame(gameData, Colonize::Difficulty::Conquistador, Colonize::Nation::English);
     const int shipIdx = Viceroy::NewGameSetupSystem::initializeStartingExpeditions(
@@ -261,7 +262,7 @@ void test_initial_fog_of_war_reveal() {
 
 void test_ai_starting_ships_arrive_on_turn_advance() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = createAmericaGame(gameData, Colonize::Difficulty::Conquistador, Colonize::Nation::English);
     Viceroy::NewGameSetupSystem::initializeStartingExpeditions(*state, gameData, true, 555u);
@@ -305,7 +306,7 @@ void test_ai_starting_ships_arrive_on_turn_advance() {
 
 void test_random_world_middle_band_and_empty_ocean_fallback() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     for (uint32_t seed = 1; seed <= 20; ++seed) {
         // 1. Random world with eastern Sea Lanes (using AMER2.MP geometry under isAmericaMap = false)
@@ -381,7 +382,7 @@ void test_authentic_ref_and_starting_gold_by_difficulty() {
 
 void test_data_driven_euro_prices_and_market_volumes() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     for (uint32_t seed = 10; seed <= 30; ++seed) {
         auto state = createAmericaGame(gameData, Colonize::Difficulty::Conquistador, Colonize::Nation::English);
@@ -410,7 +411,7 @@ void test_data_driven_euro_prices_and_market_volumes() {
 
 void test_initial_dock_recruits_and_father_prng() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto findJobIndex = [&](const char* jobName) -> uint8_t {
         const auto& profs = gameData.getProfessions();

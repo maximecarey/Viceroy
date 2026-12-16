@@ -1,5 +1,6 @@
 #include "Screen.h"
 #include "AssetManager.h"
+#include "NativeFileDialog.h"
 #include "RenderedTextTexture.h"
 #include "game/ClientConfig.h"
 #include "game/GameState.h"
@@ -165,6 +166,45 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
         _suppressNextTextInput = false;
     }
 
+    auto triggerBrowseForOption = [&](int idx) -> bool {
+        auto& options = dialog.getOptions();
+        if (idx < 0 || idx >= static_cast<int>(options.size())) {
+            return false;
+        }
+        auto& opt = options[static_cast<size_t>(idx)];
+        if (!opt.enabled || !opt.isBrowseableInput()) {
+            return false;
+        }
+
+        std::string cleanLabel;
+        cleanLabel.reserve(opt.text.size());
+        for (char ch : opt.text) {
+            if (ch != '~') {
+                cleanLabel.push_back(ch);
+            }
+        }
+        while (!cleanLabel.empty() &&
+               (cleanLabel.back() == ':' || cleanLabel.back() == ' ' || cleanLabel.back() == '\t')) {
+            cleanLabel.pop_back();
+        }
+        const std::string prompt = cleanLabel.empty()
+            ? (opt.isDirectoryInput() ? "Select Folder" : "Select File")
+            : ("Select " + cleanLabel);
+
+        const std::optional<std::string> picked = opt.isDirectoryInput()
+            ? browseForDirectory(prompt, opt.inputText)
+            : browseForFile(prompt, opt.inputText, opt.fileFilters);
+        if (picked.has_value() && !picked->empty()) {
+            opt.inputText = *picked;
+            dialog.setSelectedIndex(idx);
+            dialog.activateOption(idx);
+            if (onActivated) {
+                onActivated(idx);
+            }
+        }
+        return true;
+    };
+
     if (!_dialogRenderer) {
         if (event.type == SDL_MOUSEWHEEL) {
             if (!dialog.isDropdownOpen() &&
@@ -223,6 +263,11 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                         }
                         SDL_free(clip);
                     }
+                    return true;
+                }
+                if (event.key.keysym.sym == SDLK_o &&
+                    (event.key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) != 0 &&
+                    triggerBrowseForOption(dialog.getSelectedIndex())) {
                     return true;
                 }
             }
@@ -331,7 +376,7 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                         dialog.getOptions()[sel].isDropdown()) {
                         dialog.openDropdown(sel);
                     } else if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
-                               dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                               dialog.getOptions()[sel].isTypedInputControl()) {
                         _suppressNextTextInput = true;
                         dialog.setSelectedIndex(sel);
                     } else {
@@ -446,6 +491,11 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 }
                 return true;
             }
+            if (event.key.keysym.sym == SDLK_o &&
+                (event.key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) != 0 &&
+                triggerBrowseForOption(dialog.getSelectedIndex())) {
+                return true;
+            }
         }
     }
 
@@ -474,12 +524,21 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             return true;
         }
 
+        if (auto browseOptIdx = _dialogRenderer->getInputBrowseButtonOptionAtPoint(
+                dialog, event.button.x, event.button.y)) {
+            if (*browseOptIdx >= 0 && *browseOptIdx < static_cast<int>(dialog.getOptions().size()) &&
+                dialog.getOptions()[*browseOptIdx].enabled) {
+                triggerBrowseForOption(*browseOptIdx);
+            }
+            return true;
+        }
+
         auto optionIndex = _dialogRenderer->getOptionIndexAtPoint(dialog, event.button.x, event.button.y);
         if (optionIndex.has_value()) {
             if (*optionIndex >= 0 && *optionIndex < static_cast<int>(dialog.getOptions().size()) &&
                 dialog.getOptions()[*optionIndex].enabled) {
                 const auto& clickedOpt = dialog.getOptions()[*optionIndex];
-                if (clickedOpt.controlType == Colonize::OptionControlType::Input) {
+                if (clickedOpt.isTypedInputControl()) {
                     dialog.setSelectedIndex(*optionIndex);
                 } else {
                     const bool wasDropdown = clickedOpt.isDropdown();
@@ -526,7 +585,7 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                     return true;
                 }
                 if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
-                    dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                    dialog.getOptions()[sel].isTypedInputControl()) {
                     dialog.activateSelectedOption();
                     if (onActivated) {
                         onActivated(sel);
@@ -594,7 +653,7 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                             dialog.getOptions()[sel].isDropdown()) {
                             dialog.openDropdown(sel);
                         } else if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
-                                   dialog.getOptions()[sel].controlType == Colonize::OptionControlType::Input) {
+                                   dialog.getOptions()[sel].isTypedInputControl()) {
                             _suppressNextTextInput = true;
                             dialog.setSelectedIndex(sel);
                         } else {

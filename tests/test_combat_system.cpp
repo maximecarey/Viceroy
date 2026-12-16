@@ -9,15 +9,13 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include "TestFixturePaths.h"
 
 using namespace Viceroy;
 
 static Colonize::GameData loadTestData() {
   Colonize::GameData gameData;
-  std::filesystem::path assets = "assets";
-  if (!std::filesystem::exists(assets)) {
-    assets = "../assets";
-  }
+  std::filesystem::path assets = ViceroyTest::getAssetsDir();
   bool ok = gameData.load(assets.string());
   assert(ok && "Failed to load game data");
   return gameData;
@@ -1508,7 +1506,7 @@ void testMultiHoldSeizureAndFatigueThreshold() {
 
 void testCombatIntentMixedNavalUnarmedAndRevolution() {
   Colonize::GameData gd;
-  assert(gd.load("assets"));
+  assert(gd.load(ViceroyTest::getAssetsDirString()));
 
   GameState state;
   state.setPlayerControl(0, Colonize::PlayerControl::Human);

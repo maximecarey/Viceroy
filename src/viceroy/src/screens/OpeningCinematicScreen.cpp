@@ -79,14 +79,10 @@ void OpeningCinematicScreen::initTimelineEvents() {
 }
 
 void OpeningCinematicScreen::loadShipPath() {
-    if (!_shipPath.empty()) return;
-    
-    std::string pathFile = _assetsPath.empty() ? "assets/PATH.DAT" : _assetsPath + "PATH.DAT";
+    if (!_shipPath.empty() || _assetsPath.empty()) return;
+
+    const std::string pathFile = (std::filesystem::path(_assetsPath) / "PATH.DAT").string();
     std::ifstream file(pathFile);
-    if (!file) {
-        file.open("assets/PATH.DAT");
-    }
-    
     if (file) {
         std::string line;
         while (std::getline(file, line)) {

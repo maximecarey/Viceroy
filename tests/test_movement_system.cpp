@@ -53,15 +53,7 @@ int gTestsPassed = 0;
 namespace {
 
 std::filesystem::path getAssetsDir() {
-    auto p = std::filesystem::current_path();
-    while (p.has_parent_path()) {
-        if (std::filesystem::exists(p / "assets" / "NAMES.TXT")) {
-            return p / "assets";
-        }
-        if (p == p.parent_path()) break;
-        p = p.parent_path();
-    }
-    return std::filesystem::current_path() / "assets";
+    return ViceroyTest::getAssetsDir();
 }
 
 Colonize::GameData loadTestGameData() {

@@ -1,6 +1,6 @@
 ;
 ;       Viceroy Built-in Dialog Extensions
-;       Non-destructive overlay for GAME.TXT (never modifies assets/GAME.TXT)
+;       Non-destructive overlay for GAME.TXT (never modifies original GAME.TXT)
 ;
 
 @BEGINMENU
@@ -59,7 +59,7 @@ M~usic Volume @id=music_volume @type=dropdown @choices=0%|25%|50%|75%|100%
 ~SFX Volume @id=sfx_volume @type=dropdown @choices=0%|25%|50%|75%|100%
 Music ~Echo (GM Reverb) @id=music_echo
 Use ~Custom SoundFont @id=use_custom_soundfont
-Sound~Font Path: @id=soundfont @type=input
+Sound~Font Path: @id=soundfont @type=file
 
 @VICEROY_GAMEPLAY
 @width=260
@@ -74,8 +74,8 @@ Allow Naval ~River Navigation @id=allow_river_navigation
 Paths & Assets
 (Assets directory changes apply on next launch.)
 @options
-Assets ~Directory: @id=assets_path @type=input
-Viceroy ~Saves Dir: @id=saves_path @type=input
+Assets ~Directory: @id=assets_path @type=dir
+Viceroy ~Saves Dir: @id=saves_path @type=dir
 
 @VICEROY_SAVE_LABELS
 New Viceroy Save...

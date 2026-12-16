@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Pre-push Git hook verifying that pushed semantic version tags match:
+#   1. VICEROY_FALLBACK_VERSION in cmake/GitVersion.cmake
+#   2. A dated section in CHANGELOG.md (## [<version>] - YYYY-MM-DD)
+#
+# Install locally with:
+#   git config core.hooksPath scripts/hooks
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+    [[ -z "${local_ref:-}" ]] && continue
+    [[ "$local_sha" == "0000000000000000000000000000000000000000" ]] && continue
+
+    if [[ "$local_ref" =~ ^refs/tags/v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.]+)?$ ]]; then
+        base_ver="${BASH_REMATCH[1]}"
+        full_ver="${local_ref#refs/tags/}"
+        full_ver="${full_ver#v}"
+
+        git_version_file="$(git show "$local_sha:cmake/GitVersion.cmake" 2>/dev/null || true)"
+        if [[ -z "$git_version_file" ]]; then
+            echo "pre-push: missing cmake/GitVersion.cmake at tag $local_ref" >&2
+            exit 1
+        fi
+
+        fallback_ver="$(printf '%s\n' "$git_version_file" | sed -n 's/.*set(VICEROY_FALLBACK_VERSION "\([^"]*\)").*/\1/p' | head -n1)"
+        if [[ "$fallback_ver" != "$base_ver" ]]; then
+            echo "pre-push error: Tag '$local_ref' has VICEROY_FALLBACK_VERSION='$fallback_ver' (expected '$base_ver')." >&2
+            echo "Run './scripts/release.sh $full_ver' to bump cmake/GitVersion.cmake, update CHANGELOG.md, commit, and tag." >&2
+            exit 1
+        fi
+
+        changelog_file="$(git show "$local_sha:CHANGELOG.md" 2>/dev/null || true)"
+        if ! printf '%s\n' "$changelog_file" | grep -Eq "^## \[$full_ver\]"; then
+            echo "pre-push error: Tag '$local_ref' is missing section '## [$full_ver]' in CHANGELOG.md." >&2
+            echo "Run './scripts/release.sh $full_ver' to finalize CHANGELOG.md before pushing the release tag." >&2
+            exit 1
+        fi
+    fi
+done
+
+exit 0

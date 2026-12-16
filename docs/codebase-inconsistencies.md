@@ -18,7 +18,7 @@ The main inconsistency themes are:
 
 ### 1. Runtime asset expectations depend on an external DOS asset bundle
 
-`viceroy` loads original game data files from the runtime asset directory (gitignored under `assets/` and not checked into source control):
+`viceroy` loads original game data files from the user-configured Colonization assets directory (not checked into source control):
 
 - `LABELS.TXT` from `src/viceroy/src/main.cpp`
 - `VICEROY.PAL` from `src/viceroy/src/managers/FontManager.cpp`
@@ -26,11 +26,11 @@ The main inconsistency themes are:
 
 Context:
 
-- `viceroy` accepts `--assets=<dir>` (or an explicit positional assets directory argument) or searches standard relative paths from the working directory / executable location (`AssetManager`).
+- `viceroy` resolves the assets directory via `--assets=<dir>` (or positional path), `VICEROY_ASSETS_PATH`, `[paths] assets_path` in `viceroy.cfg`, or the default shared user assets folder (`ClientConfig::defaultAssetsDir()`), and runs a standalone SDL2 first-run setup prompt (`AssetSetupPrompt`) to locate/copy files if none is valid.
 
 Impact:
 
-- Because original DOS assets are gitignored, running without a populated `assets/` directory (or `--assets=<dir>`) causes startup/loading errors rather than running from checked-in data files.
+- Running without original DOS assets present triggers the first-run setup prompt (or a startup error if an invalid `--assets=<dir>` / `VICEROY_ASSETS_PATH` override was passed) rather than running from checked-in data files.
 - `GameScreen` menu initialization depends on `GameData::getMenu()`, requiring `MENU.TXT` at runtime.
 
 ### 2. [RESOLVED] `viewer` and `viceroy` maintain separate texture conversion pipelines

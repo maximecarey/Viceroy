@@ -32,6 +32,7 @@
 #include "game/SaveGameLoader.h"
 #include "colonize/GameData.h"
 #include "colonize/TextParser.h"
+#include "TestFixturePaths.h"
 
 int gTestsRun = 0;
 int gTestsPassed = 0;
@@ -322,7 +323,7 @@ TEST(test_coldig_table_structure) {
 TEST(test_coldig_file_loading) {
     // Try to load actual COLDIG.BIN asset if present
     Colonize::Coldig coldig;
-    std::string path = "assets/COLDIG.BIN";
+    std::string path = ViceroyTest::getAssetPath("COLDIG.BIN");
     if (std::filesystem::exists(path)) {
         bool ok = coldig.load(path);
         assert(ok);
@@ -362,7 +363,7 @@ TEST(test_coldig_file_loading) {
 
 TEST(test_sound_manager_lifecycle_and_playback) {
     Viceroy::SoundManager soundManager;
-    bool inited = soundManager.initialize("assets/");
+    bool inited = soundManager.initialize(ViceroyTest::getAssetsDirString());
     assert(inited);
     assert(soundManager.isInitialized());
 
@@ -434,8 +435,8 @@ TEST(test_gsound_parser_and_midi_generation) {
     assert(!Colonize::getMusicDescription(Colonize::MusicId::BirdSong).empty());
 
     // 2. Load GSOUND.COL and verify track count
-    if (std::filesystem::exists("assets/GSOUND.COL")) {
-        Colonize::Gsound gsound("assets/GSOUND.COL");
+    if (std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
+        Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
         assert(gsound.isLoaded());
         assert(gsound.getTrackCount() == 38);
 
@@ -518,7 +519,7 @@ TEST(test_gsound_parser_and_midi_generation) {
 
         // 7. Test SoundManager::loadGsound
         Viceroy::SoundManager sm;
-        assert(sm.loadGsound("assets/GSOUND.COL"));
+        assert(sm.loadGsound(ViceroyTest::getAssetPath("GSOUND.COL")));
         assert(sm.getGsound().getTrackCount() >= 35);
     }
 }
@@ -682,11 +683,11 @@ TEST(test_gsound_chord_and_loop_decoding) {
 }
 
 TEST(test_gsound_all_game_tracks_decoding) {
-    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+    if (!std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
         return;
     }
 
-    Colonize::Gsound gsound("assets/GSOUND.COL");
+    Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
     assert(gsound.isLoaded());
 
     const auto& tracks = gsound.getTracks();
@@ -713,11 +714,11 @@ TEST(test_gsound_all_game_tracks_decoding) {
 }
 
 TEST(test_gsound_drum_channel_mapping_and_tempo) {
-    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+    if (!std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
         return;
     }
 
-    Colonize::Gsound gsound("assets/GSOUND.COL");
+    Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
     assert(gsound.isLoaded());
 
     // 1. Verify ToArms track info has voice 4 assigned to channel 9 (GM Drums)
@@ -767,7 +768,7 @@ TEST(test_gsound_drum_channel_mapping_and_tempo) {
 
 TEST(test_file_extension_handling) {
     // Tests behavior of std::filesystem::path::extension() vs old .find_last_of('.') bug
-    std::string pathWithExt = "assets/COLONY00.SAV";
+    std::string pathWithExt = ViceroyTest::getAssetPath("COLONY00.SAV");
     std::string pathNoExt = "COLONY00";
     std::string pathDotInDir = "my.dir/savegame";
     std::string pathHidden = ".hiddenfile";
@@ -779,10 +780,7 @@ TEST(test_file_extension_handling) {
 }
 
 TEST(test_font_cached_glyphs) {
-    std::string fontPath = "assets/FONTTINY.FF";
-    if (!std::filesystem::exists(fontPath)) {
-        fontPath = "../assets/FONTTINY.FF";
-    }
+    std::string fontPath = ViceroyTest::getAssetPath("FONTTINY.FF");
     if (std::filesystem::exists(fontPath)) {
         std::ifstream file(fontPath, std::ios::binary);
         assert(file.is_open());
@@ -1106,50 +1104,50 @@ TEST(test_widget_hierarchy_and_dynamic_parent_binding) {
 TEST(test_advisor_sprite_headers) {
     // 1. Verify exact layout metadata loaded from asset headers (data-driven)
     {
-        Colonize::MadsPack pack0("assets/MSS0.SS");
+        Colonize::MadsPack pack0(ViceroyTest::getAssetPath("MSS0.SS").c_str());
         Colonize::SpriteSheet sheet0(pack0);
         assert(sheet0.getAlignment() == 0); // Naval: Left
         assert(sheet0.getOverlapY() == 20);
         assert(sheet0.getOverlapX() == 71);
 
-        Colonize::MadsPack pack1("assets/MSS1.SS");
+        Colonize::MadsPack pack1(ViceroyTest::getAssetPath("MSS1.SS").c_str());
         Colonize::SpriteSheet sheet1(pack1);
         assert(sheet1.getAlignment() == 2); // Military: Right
         assert(sheet1.getOverlapY() == 62);
         assert(sheet1.getOverlapX() == 55);
 
-        Colonize::MadsPack pack2("assets/MSS2.SS");
+        Colonize::MadsPack pack2(ViceroyTest::getAssetPath("MSS2.SS").c_str());
         Colonize::SpriteSheet sheet2(pack2);
         assert(sheet2.getAlignment() == 1); // Foreign: Center
         assert(sheet2.getOverlapY() == 6);
         assert(sheet2.getOverlapX() == 0);
 
-        Colonize::MadsPack pack3("assets/MSS3.SS");
+        Colonize::MadsPack pack3(ViceroyTest::getAssetPath("MSS3.SS").c_str());
         Colonize::SpriteSheet sheet3(pack3);
         assert(sheet3.getAlignment() == 1); // Exploration: Center
         assert(sheet3.getOverlapY() == 8);
         assert(sheet3.getOverlapX() == 0);
 
-        Colonize::MadsPack pack4("assets/MSS4.SS");
+        Colonize::MadsPack pack4(ViceroyTest::getAssetPath("MSS4.SS").c_str());
         Colonize::SpriteSheet sheet4(pack4);
         assert(sheet4.getAlignment() == 1); // Religious: Center
         assert(sheet4.getOverlapY() == 7);
         assert(sheet4.getOverlapX() == 0);
 
-        Colonize::MadsPack pack5("assets/MSS5.SS");
+        Colonize::MadsPack pack5(ViceroyTest::getAssetPath("MSS5.SS").c_str());
         Colonize::SpriteSheet sheet5(pack5);
         assert(sheet5.getAlignment() == 1); // Colony: Center
         assert(sheet5.getOverlapY() == 6);
         assert(sheet5.getOverlapX() == 0);
 
         // Mayors
-        Colonize::MadsPack myr0("assets/MYR0.SS");
+        Colonize::MadsPack myr0(ViceroyTest::getAssetPath("MYR0.SS").c_str());
         Colonize::SpriteSheet smyr0(myr0);
         assert(smyr0.getAlignment() == 2); // English Mayor: Right
         assert(smyr0.getOverlapY() == 36);
         assert(smyr0.getOverlapX() == 87);
 
-        Colonize::MadsPack myr1("assets/MYR1.SS");
+        Colonize::MadsPack myr1(ViceroyTest::getAssetPath("MYR1.SS").c_str());
         Colonize::SpriteSheet smyr1(myr1);
         assert(smyr1.getAlignment() == 1); // French Mayor: Center
         assert(smyr1.getOverlapY() == 7);
@@ -1179,12 +1177,12 @@ TEST(test_dialog_layout_positioning) {
     assert(renderer != nullptr);
 
     auto fontManager = std::make_shared<Viceroy::FontManager>();
-    fontManager->setAssetsPath("assets/");
+    fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
     fontManager->loadDefaultPalette();
     fontManager->loadStandardFonts();
 
     Viceroy::AssetManager assetManager;
-    assetManager.initialize(renderer, "assets/");
+    assetManager.initialize(renderer, ViceroyTest::getAssetsDirString());
     assetManager.setDefaultPalette(fontManager->getPalette());
 
     Viceroy::DialogRenderer dialogRenderer(renderer, 640, 400);
@@ -1193,7 +1191,7 @@ TEST(test_dialog_layout_positioning) {
     dialogRenderer.setAssetManager(&assetManager);
 
     Colonize::TextParser parser;
-    auto gameText = parser.parseFile("assets/GAME.TXT");
+    auto gameText = parser.parseFile(ViceroyTest::getAssetPath("GAME.TXT"));
     Viceroy::DialogManager dialogManager;
     dialogManager.loadFromTextFile(gameText);
 
@@ -1412,7 +1410,7 @@ TEST(test_advisor_dialog_association_table) {
 
     // 5. Test automatic portrait assignment through DialogManager
     Colonize::TextParser parser;
-    auto gameText = parser.parseFile("assets/GAME.TXT");
+    auto gameText = parser.parseFile(ViceroyTest::getAssetPath("GAME.TXT"));
     Viceroy::DialogManager dialogManager;
     dialogManager.loadFromTextFile(gameText);
 
@@ -1444,7 +1442,7 @@ TEST(test_advisor_dialog_association_table) {
 
 TEST(test_scenario_parsing) {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
     const auto& scenarios = gameData.getScenarios();
     assert(scenarios.size() >= 2);
 
@@ -1477,7 +1475,7 @@ TEST(test_batch1_parsers_gsound_dialog_wrap_regressions) {
 
     // 2. GameData orders, civ levels, and FoundingFather::effect parsing
     Colonize::GameData gd;
-    assert(gd.load("assets"));
+    assert(gd.load(ViceroyTest::getAssetsDirString()));
     assert(!gd.getOrders().empty());
     assert(!gd.getCivLevels().empty());
     const auto& fathers = gd.getFoundingFathers();
@@ -1488,8 +1486,8 @@ TEST(test_batch1_parsers_gsound_dialog_wrap_regressions) {
     }
 
     // 3. Gsound track table fixes (JineTheCavalry, Hornpipe, TheFriarAndTheNun)
-    if (std::filesystem::exists("assets/GSOUND.COL")) {
-        Colonize::Gsound gsound("assets/GSOUND.COL");
+    if (std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
+        Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
         assert(gsound.isLoaded());
         for (auto mid : {Colonize::MusicId::JineTheCavalry,
                          Colonize::MusicId::Hornpipe,
@@ -1503,7 +1501,7 @@ TEST(test_batch1_parsers_gsound_dialog_wrap_regressions) {
 
     // 4. DialogRenderer::wrapFormattedLines terminates cleanly on oversized centered line
     auto fontManager = std::make_shared<Viceroy::FontManager>();
-    fontManager->setAssetsPath("assets/");
+    fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
     fontManager->loadDefaultPalette();
     fontManager->loadStandardFonts();
     const Colonize::Font* normalFont = fontManager->getNormalFont();
@@ -1619,11 +1617,11 @@ TEST(test_batch4_cache_dialog_map_regressions) {
     }
 
     // 5. GameMenu positional mapping handles @ORDERS duplicate Fortify & item 12 (Pillage)
-    if (std::filesystem::exists("assets/MENU.TXT")) {
+    if (std::filesystem::exists(ViceroyTest::getAssetPath("MENU.TXT"))) {
         MockTestScreen mockScreen;
         Viceroy::GameMenu menu(mockScreen);
         Colonize::TextParser parser;
-        auto menuTf = parser.parseFile("assets/MENU.TXT");
+        auto menuTf = parser.parseFile(ViceroyTest::getAssetPath("MENU.TXT"));
         menu.initialize(menuTf);
 
         SDL_Event altO{};
@@ -1648,11 +1646,11 @@ TEST(test_batch4_cache_dialog_map_regressions) {
 }
 
 TEST(test_gsound_multivoice_vm_harmony_sync) {
-    if (!std::filesystem::exists("assets/GSOUND.COL")) {
+    if (!std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
         return;
     }
 
-    Colonize::Gsound gsound("assets/GSOUND.COL");
+    Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
     assert(gsound.isLoaded());
 
     // Helper to parse total ticks of each MTrk chunk in an SMF file.

@@ -8,7 +8,7 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(colonize
+add_library(colonize STATIC
     src/FabDecompressor.cpp
     src/MadsPack.cpp
     src/Palette.cpp

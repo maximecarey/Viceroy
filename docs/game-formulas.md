@@ -1085,7 +1085,7 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
   - When a Privateer attacks, damages, or sinks another vessel (or is itself sunk, damaged, or fired upon by coastal batteries), its nation token is kept blank (`""`), ensuring the sponsoring country is never disclosed.
   - Resulting dialogs authentically render without country prefixes: `"English cargo of 100 Silver captured by Privateer!"`, `"English Merchantman sunk by Privateer!"`, `"Privateer sunk by English Frigate!"`, and `"Fortress at Portsmouth opens fire on Privateer!"`.
   - On the map and in the side panel, foreign Privateers display a black pirate badge with an `'X'` glyph and the title `"Privateer"` without a nationality prefix.
-- **Cargo Seizure & Selection Hierarchy (Manual p. 86; `assets/GAME.TXT` `@PICKACARGO` & `@CARGOCAPTURE`):**
+- **Cargo Seizure & Selection Hierarchy (Manual p. 86; `GAME.TXT` `@PICKACARGO` & `@CARGOCAPTURE`):**
   - All armed warships (Privateer, Frigate, Man-O-War) that defeat an enemy vessel carrying cargo can plunder commodities into their available empty cargo holds (`CombatSystem::getAvailableCargoHolds`).
   - **Player Cargo Selection (`@PICKACARGO`):** If the defeated ship is carrying more cargo holds than the victorious human player's vessel has empty holds, a modal selection dialog appears:
     - Title: `"Which cargo shall we capture?"` (from `GAME.TXT @PICKACARGO`).
@@ -1105,21 +1105,21 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
     - **Inhabitants & Specialists Preserved:** All colonists, specialists, outdoor workers, indoor craftsmen, and farmers (`col.population`, `col.occupation[32]`, `col.profession[32]`, `col.tiles[8]`) remain in their jobs, switch their allegiance to the conqueror, and continue working diligently.
     - **Stationed Non-Combat Units:** Any friendly non-combat land units stationed on the colony tile (such as Wagon Trains and their loaded cargoes) transfer ownership to the conqueror (`u->owner = conquerorNation`).
     - **Territory Control:** All surrounding land tiles belonging to the victim colony (`layer 2`) are updated to the conqueror's national allegiance.
-- **Ground-Truth Treasury Plunder Formula (Reverse-Engineered from `assets/VICEROY.EXE` offsets `0x5da20`–`0x5dab0`):**
+- **Ground-Truth Treasury Plunder Formula (Reverse-Engineered from `VICEROY.EXE` offsets `0x5da20`–`0x5dab0`):**
   $$\text{Plundered Gold} = \left\lfloor \frac{\text{Victim Nation Treasury} \times \text{Captured Colony Population}}{\text{Victim Total Empire Population}} \right\rfloor$$
   - `Captured Colony Population`: `col.population` of the captured settlement.
   - `Victim Total Empire Population`: The sum of `c.population` across **all** colonies owned by the victim nation immediately prior to the conquest.
   - **Single Colony Case:** If the victim nation possesses only 1 colony ($100\%$ population share), the conqueror plunders $100\%$ of the victim's national treasury!
   - **Multiple Colonies Case:** The conqueror plunders a strictly proportional population share of the victim's national treasury.
   - Deducts plundered gold from the victim's treasury and credits it to the conqueror's treasury.
-- **Dialog & Token Sequence (`assets/GAME.TXT` `@CAPTURED`):**
+- **Dialog & Token Sequence (`GAME.TXT` `@CAPTURED`):**
   - Triggers `@CAPTURED` dialog:
     `{%STRING0} march into {%STRING2}!  {%NUMBER0$} plundered!`
   - Tokens:
     - `%STRING0`: Nationality of conqueror (e.g. `"English"`).
     - `%STRING2`: Name of the captured colony (e.g. `"New Amsterdam"`).
     - `%NUMBER0$`: Plundered gold amount.
-- **Native Raids & Colony Burning Policy (Manual pp. 38, 86; `assets/GAME.TXT` `@INDIANBURNCOLONY` & `@INDIANSURPRISE`):**
+- **Native Raids & Colony Burning Policy (Manual pp. 38, 86; `GAME.TXT` `@INDIANBURNCOLONY` & `@INDIANSURPRISE`):**
   - Native American tribes never take ownership of European colonies.
   - When native war parties defeat all defenders stationed at a European settlement:
     - **Single-Colonist Settlement ($\text{Population} \le 1$):** Colony is burned to the ground (`@INDIANBURNCOLONY`: `{%STRING0} massacre {%STRING1} colonists at {%STRING3}! Colony burned to the ground! King demands explanation!`).
@@ -1292,7 +1292,7 @@ Individual village threat and exclamation markers follow the original `VICEROY.E
 4. **Side Panel Village Alarm Status (`Alarmed by {Nation}`)**:
    - When inspecting an Indian village, the side panel displays an alarmed banner (`@MISC` line 39: `Alarmed by {Nation}`).
    - The alarmed nation is determined directly by `NativeSystem::calculateVillageThreat` (`threatNation >= 0` with `threatVal > 0`), reflecting local military unit proximity and colony pressure against that specific village (e.g. English pressure on the Iroquois village at `(41, 37)`).
-   - If no localized colony/unit threat exists but the village is alarmed due to artillery (`state.artillery != 0`) or `hasAnyAlarm()`, it falls back to the nation with the highest per-nation `alarm[nation]` (or global `aggr` tension in `IndianRelations`).
+   - If no localized colony/unit threat exists but the village has `hasAnyAlarm()`, it falls back to the nation with the highest per-nation `alarm[nation]` (or global `aggr` tension in `IndianRelations`).
 
 ---
 
@@ -1320,7 +1320,7 @@ When a unit of type `Treasure` moves into a coastal European colony:
   - If $\text{Nation SoL \%} \ge 50\%$, player is prompted with `@DECLARE` confirmation dialog.
   - If independence is already declared, attempts to declare again display `@ALREADYREVOLUTION`.
 - **Ceremony & Signature Screen:**
-  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK` (320x200), drawing the player's name in Title Case using animated calligraphic cursive strokes (`DEC-UPP*.SS` and `DEC-LOW*.SS` with palette index 255 transparent mask, starting at pen position $X=126, Y=148$, ascending with each stroke), followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`).
+  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `DECOIND.PIK` (320x200), drawing the player's name in Title Case using animated calligraphic cursive strokes (`DEC-UPP*.SS` and `DEC-LOW*.SS` with palette index 255 transparent mask, starting at pen position $X=126, Y=148$, ascending with each stroke), followed by the signature flourish squiggle underline (`DEC-SQIG.SS`).
 - **Post-Declaration Repercussions:**
   - Sons of Liberty sentiment surges across all colonies.
   - European home ports are closed; transatlantic voyages are permanently blocked.
@@ -1497,7 +1497,7 @@ In `GameState::calculateColonizationRating` and `GameState::calculateEpitaphRank
 3. **Epitaph Rank Index (`rankIndex`, `-1..23`):**
    Largest $i - 1$ for $i \in \{1..24\}$ such that $\left\lfloor \frac{i^2}{3} \right\rfloor < \text{doubled}$ (or `-1` if $\text{doubled} \le 0$).
    - Maps to line `rankIndex` of `GAME.TXT @SCORE` (split on `,` into the bottom-right rank ladder label and the `%STRING0` dedication caption under `SCORE%02d.SS`), where index `0` is `An Infectious Disease` (`SCORE01.SS`) through index `23` (`A CONTINENT!`, `SCORE24.SS`).
-   - Verified against DOS `assets/HALLFAME.DAT` & screenshots: Discoverer (`M=4`), score `210` $\implies$ `doubled=8`, `rating=4%`, $i=4$ ($\lfloor 16/3 \rfloor = 5 < 8$) $\implies$ `rankIndex=3` (`A Venomous Snake`, `SCORE04.SS`); score `88` $\implies$ `1%`, `rankIndex=1`; score `5` $\implies$ `0%`, `rankIndex=-1`.
+   - Verified against DOS `HALLFAME.DAT` & screenshots: Discoverer (`M=4`), score `210` $\implies$ `doubled=8`, `rating=4%`, $i=4$ ($\lfloor 16/3 \rfloor = 5 < 8$) $\implies$ `rankIndex=3` (`A Venomous Snake`, `SCORE04.SS`); score `88` $\implies$ `1%`, `rankIndex=1`; score `5` $\implies$ `0%`, `rankIndex=-1`.
 
 #### Pre-Revolution Total Elimination (`@LOSENOCOLONIES`, `VICEROY.EXE 0x2F2CF`)
 When `year >= 1600`, `!isRevolution()`, and human colony count equals `0`, triggers `@LOSENOCOLONIES` campaign defeat (regardless of remaining units).
@@ -1685,7 +1685,7 @@ When the user selects a track directly from the **Pick Music** menu:
 
 Original MS-DOS `VICEROY.EXE` (`0x77ad7..0x77b0f`, `19ee:000a..01a8`) animates water features continuously on the world map and colony mini-map via VGA DAC palette cycling:
 
-1. **Binary File Structure (`assets/CYCLE.DAT`, 34 bytes):**
+1. **Binary File Structure (`CYCLE.DAT`, 34 bytes):**
    - `uint16_t count` (`1` in stock `CYCLE.DAT`) followed by up to 8 `ColorCycleEntry` records (`length`, `position`, `startIndex`, `delayTicks`).
    - Active stock band: `startIndex = 120` (`0x78`), `length = 8` (palette indices `120..127`), `delayTicks = 35` (`0x23`).
 

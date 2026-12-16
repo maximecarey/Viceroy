@@ -2,7 +2,7 @@
 # Intended for inclusion from CMakeLists.txt and cmake -P script invocations.
 
 function(viceroy_resolve_git_version SOURCE_DIR)
-    set(VICEROY_FALLBACK_VERSION "0.6.0")
+    set(VICEROY_FALLBACK_VERSION "0.9.2")
 
     if(NOT GIT_EXECUTABLE)
         find_program(GIT_EXECUTABLE NAMES git)

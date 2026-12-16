@@ -1,4 +1,5 @@
 #include "game/ClientConfig.h"
+#include "game/AssetSetup.h"
 
 #include <algorithm>
 #include <cctype>
@@ -206,6 +207,62 @@ std::string ClientConfig::defaultSavesDir() {
 #endif
 
     return "saves";
+}
+
+std::string ClientConfig::defaultAssetsDir() {
+#if defined(__APPLE__)
+    if (const char* home = std::getenv("HOME")) {
+        if (*home != '\0') {
+            return (std::filesystem::path(home) / "Library" / "Application Support" / "Viceroy" / "assets").string();
+        }
+    }
+#elif defined(_WIN32)
+    if (const char* appData = std::getenv("APPDATA")) {
+        if (*appData != '\0') {
+            return (std::filesystem::path(appData) / "Viceroy" / "assets").string();
+        }
+    }
+#else
+    if (const char* dataHome = std::getenv("XDG_DATA_HOME")) {
+        if (*dataHome != '\0') {
+            return (std::filesystem::path(dataHome) / "viceroy" / "assets").string();
+        }
+    }
+    if (const char* home = std::getenv("HOME")) {
+        if (*home != '\0') {
+            return (std::filesystem::path(home) / ".local" / "share" / "viceroy" / "assets").string();
+        }
+    }
+#endif
+
+    return "assets";
+}
+
+std::string ClientConfig::resolveAssetsPath(const std::string& cliOverride,
+                                            const std::string& defaultDirOverride) const {
+    if (!cliOverride.empty()) {
+        return cliOverride;
+    }
+    if (const char* envPath = std::getenv("VICEROY_ASSETS_PATH")) {
+        if (*envPath != '\0') {
+            return std::string(envPath);
+        }
+    }
+    if (!_assetsPath.empty()) {
+        return _assetsPath;
+    }
+    const std::string candidate =
+        defaultDirOverride.empty() ? defaultAssetsDir() : defaultDirOverride;
+    if (!candidate.empty() && validateAssetsDirectory(candidate).valid) {
+        return candidate;
+    }
+    return "";
+}
+
+std::string ClientConfig::loadDefaultAssetsPath() {
+    ClientConfig cfg;
+    cfg.load(defaultConfigPath());
+    return cfg.resolveAssetsPath();
 }
 
 bool ClientConfig::load(const std::string& path) {

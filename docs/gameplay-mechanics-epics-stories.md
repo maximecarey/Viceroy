@@ -71,7 +71,7 @@ The Viceroy engine has achieved high visual and architectural fidelity across fo
   - Mercenary combined arms packages offered to wealthy players ($\ge 5000$ gold).
 - **Declaration of Independence & The Revolutionary War (Epic 7 — `[COMPLETED]`):**
   - Sons of Liberty prerequisites ($\ge 50\%$; `@TOOTORY` check, `@DECLARE` confirmation, `@ALREADYREVOLUTION`).
-  - Declaration of Independence signature ceremony (`DeclarationSignatureScreen`) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `DEC-UPP*.SS` and `DEC-LOW*.SS`, and signature flourish squiggle (`DEC-SQIG.SS`).
+  - Declaration of Independence signature ceremony (`DeclarationSignatureScreen`) rendering `DECOIND.PIK`, animated calligraphic cursive player signature from `DEC-UPP*.SS` and `DEC-LOW*.SS`, and signature flourish squiggle (`DEC-SQIG.SS`).
   - Post-declaration sentiment surge, dock closures, European docks and high-seas vessel/unit seizures (`@SEIZURELAND`, `@SEIZURESEA`), and wilderness ambush advice (`@AMBUSHHINT`).
   - King's Royal Expeditionary Force (REF) baseline initialization by difficulty and dynamic pre-revolution scaling (+1 unit per 100 liberty bells via `@KINGBUY`).
   - Popular Support ($+\text{SoL}\%$) and Tory Support ($+(100-\text{SoL})\%$) combat modifiers, $+50\%$ REF Bombardment bonus, $+50\%$ Allied Bombardment bonus, and Continental promotions (`ContinentalArmy` unit type 9, `ContinentalCavalry` unit type 7 with $+50\%$ wilderness ambush bonus). Defeated Tory Regulars permanently eliminated; Tory Cavalry demotes to Tory Regular.
@@ -1089,7 +1089,7 @@ flowchart TD
     - All warehouse commodities (`col.stock[16]`) remain intact and are claimed by the victor.
     - All colonists and workers (`col.population`, `col.occupation`, `col.profession`, `col.tiles`) swear allegiance to the conqueror and continue working in their roles.
     - Stationed friendly non-combat land units (such as Wagon Trains and loaded cargo) switch allegiance to the conqueror (`u->owner = conquerorNation`).
-    - Plunders a proportional population share of the victim nation's treasury according to the ground-truth formula reverse-engineered from `assets/VICEROY.EXE` (`0x5da20`–`0x5dab0`):
+    - Plunders a proportional population share of the victim nation's treasury according to the ground-truth formula reverse-engineered from `VICEROY.EXE` (`0x5da20`–`0x5dab0`):
       $$\text{Plundered Gold} = \left\lfloor \frac{\text{Victim Treasury} \times \text{Captured Colony Population}}{\text{Victim Total Empire Population}} \right\rfloor$$
     - Displays authentic `@CAPTURED` dialog: `{%STRING0} march into {%STRING2}!  {%NUMBER0$} plundered!`.
   - **Native Raids & Colony Burning Policy (`@INDIANBURNCOLONY` & `@INDIANSURPRISE`):** `[DONE - CombatSystem::resolveCombat]`
@@ -1142,7 +1142,7 @@ flowchart TD
 - **So that** I can trigger the climactic War of Independence.
 - **Acceptance Criteria:**
   - Sons of Liberty prerequisite check: Enabled when nationwide population-weighted SoL $\ge 50\%$ (`@DECLARE` confirmation); blocked if $< 50\%$ with `@TOOTORY` ("The Continental Congress has considered your proposal for a Declaration of Independence, but has rejected it..."). If already declared, prompts `@ALREADYREVOLUTION`. `[DONE - GameScreenDialogs]`
-  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `assets/DECOIND.PIK`, animated calligraphic cursive player signature from `assets/DEC-UPP*.SS` and `assets/DEC-LOW*.SS` using palette index 255 transparent masking and coordinate ascent, followed by the signature flourish squiggle underline (`assets/DEC-SQIG.SS`). `[DONE - DeclarationSignatureScreen]`
+  - Triggers [`DeclarationSignatureScreen`](../src/viceroy/include/screens/DeclarationSignatureScreen.h) rendering `DECOIND.PIK`, animated calligraphic cursive player signature from `DEC-UPP*.SS` and `DEC-LOW*.SS` using palette index 255 transparent masking and coordinate ascent, followed by the signature flourish squiggle underline (`DEC-SQIG.SS`). `[DONE - DeclarationSignatureScreen]`
   - Upon signing:
     - Post-declaration sentiment surge, European home port closure, and transatlantic transit cut off. `[DONE - GameState & GameScreen]`
     - Units and ships on European docks or the high seas are seized by royal authorities with authentic dialogs (`@SEIZURELAND`, `@SEIZURESEA`). `[DONE - GameScreenDialogs]`
@@ -1533,7 +1533,7 @@ flowchart TD
 - **I want** `TextParser` and `GameData` to load companion extension files (e.g., `GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`, `COLONY.TXT.EXT`, `TRIBE.TXT.EXT`, `WOODCUT.TXT.EXT`) using `@OVERRIDE` and `@INHERIT` directives,
 - **So that** Viceroy can add new UI options, menus, messageboxes, labels, and tables without altering original DOS asset files.
 - **Acceptance Criteria:**
-  - Base game assets remain unmodified on disk; `.EXT` layers (`extensions/*.TXT.EXT` $\to$ `assets/*.TXT.EXT` $\to$ `--ext=<dir>/*.TXT.EXT`) merge seamlessly after mandatory base loads. `[DONE - TextParser & GameData::ExtensionLoadOptions]`
+  - Base game assets remain unmodified on disk; `.EXT` layers (`extensions/*.TXT.EXT` $\to$ `<assetsPath>/*.TXT.EXT` $\to$ `--ext=<dir>/*.TXT.EXT`) merge seamlessly after mandatory base loads. `[DONE - TextParser & GameData::ExtensionLoadOptions]`
   - `@OVERRIDE` replaces a matching base `@ENTRY` in place; `@INHERIT` preserves and augments the base entry (including positional `@append`/`@insert=`/`@before=`/`@after=`/`@replace=`/`@remove=` and CSV row patching); unmatched entries register cleanly via `TextFile::addEntry`. `[DONE - TextParser & TextFile::mergeFrom]`
   - Classic positional option/menu indices remain stable (`TextOption::baseOrdinal`) alongside extended options cleanly bound via `@id=`, `@action=`, `@dialog=`, `@advisor=`, and `@portrait=` across `GameAction`, `GameMenu`, `Dialog`/`DialogManager`, and `GameScreen`. `[DONE - GameMenu, Dialog, GameAction, GameScreen & extension_tests]`
 
@@ -1550,10 +1550,10 @@ flowchart TD
 ##### Story 14.3: Unlimited / Paginated Save Slots (Beyond Classic 10-Slot Limit) `[COMPLETED]`
 - **As a** Player,
 - **I want** to create, name, browse, delete, and overwrite more than 10 campaign saves in my user saves folder,
-- **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap while keeping the MS-DOS `assets/` directory untouched by Viceroy `.VSV` saves.
+- **So that** I am not restricted to the classic `COLONY00.SAV`–`COLONY09.SAV` 10-slot cap while keeping the MS-DOS Colonization game directory untouched by Viceroy `.VSV` saves.
 - **Acceptance Criteria:**
   - Upgrade the Load and Save dialogs (`GameScreenDialogs`, `LoadGameScreen`, `SaveSlotEnumerator`, `SaveGameLoader`, and `extensions/GAME.TXT.EXT`) to support scrollable save lists beyond the 10 `COLONY00.SAV`–`COLONY09.SAV` slots, custom named `.VSV` creation (`New Viceroy Save...` -> `@VICEROY_NEWSAVE` with `sanitizeVsvSaveStem` / `buildDefaultVsvSaveStem`), overwrite confirmation (`@VICEROY_OVERWRITESAVE`), `.VSV` deletion via `Delete`/`Backspace` (`@VICEROY_DELETESAVE`, refusing `.SAV`), and rotating `.VSV` autosaves (`AUTOSAVE_01..NN.VSV` via `[saves] autosave_slots` default `5`, plus `AUTOSAVE_DECADE.VSV`). `[DONE]`
-  - Store all `.VSV` manual and autosave files exclusively in the platform user saves directory (`ClientConfig::defaultSavesDir()`, configurable via `[paths] saves_path` in `@VICEROY_PATHS`, `VICEROY_SAVES_PATH`, or `--saves=<dir>`), while continuing to discover, display, and overwrite classic `COLONY00.SAV`–`COLONY09.SAV` slots inside `assets/` when compatible. `[DONE]`
+  - Store all `.VSV` manual and autosave files exclusively in the platform user saves directory (`ClientConfig::defaultSavesDir()`, configurable via `[paths] saves_path` in `@VICEROY_PATHS`, `VICEROY_SAVES_PATH`, or `--saves=<dir>`), while continuing to discover, display, and overwrite classic `COLONY00.SAV`–`COLONY09.SAV` slots inside `<assetsPath>` when compatible. `[DONE]`
 
 ---
 

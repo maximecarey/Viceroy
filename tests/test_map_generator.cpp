@@ -26,6 +26,7 @@
 #include "game/mapgen/TribePlacementSystem.h"
 #include "models/Colony.h"
 #include "rendering/TileRenderer.h"
+#include "TestFixturePaths.h"
 
 namespace {
 
@@ -463,7 +464,7 @@ void testNewWorldRandomParams() {
 void testCustomWorldDimensions() {
     Viceroy::ClassicDosMapGenerator generator;
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     struct DimCase {
         int w;
@@ -605,7 +606,7 @@ void testRegistryAndCustomGeneratorPlugin() {
     assert(descriptors.size() == 2);
 
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     // Run shared engine-contract invariant suite across EVERY registered generator
     for (const auto& desc : descriptors) {
@@ -735,7 +736,7 @@ void verifyTribePlacementInvariants(
 
 void testTribePlacementRandomWorld() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     Viceroy::ClassicDosMapGenerator generator;
     Viceroy::MapGenParams params;
@@ -823,11 +824,11 @@ void testTribePlacementRandomWorld() {
 
 void testTribePlacementAmericaMap() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
     assert(!gameData.getTribeDispersal(0).empty()); // TRIBE.TXT @INCA loaded
 
     Colonize::Map americaMap;
-    assert(americaMap.load("assets/AMER2.MP"));
+    assert(americaMap.load(ViceroyTest::getAssetPath("AMER2.MP")));
 
     auto state = Viceroy::GameState::createNewGame(
         Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus",
@@ -854,7 +855,7 @@ void testTribePlacementAmericaMap() {
 
 void testTribePlacementCustomWorldSize() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     Viceroy::ClassicDosMapGenerator generator;
     for (const auto& [w, h, seed] : std::array<std::tuple<int, int, uint32_t>, 2>{{{36, 44, 222u}, {100, 120, 444u}}}) {
@@ -890,7 +891,7 @@ void testTribePlacementCustomWorldSize() {
 
 void testArcticPassabilityAndDoubleInit() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     // Verify initializeEmptyMap = false + ClassicDosMapGenerator produces identical world to true
     auto sFast = Viceroy::GameState::createNewGame(
@@ -949,7 +950,7 @@ void testArcticPassabilityAndDoubleInit() {
 
 void testBraveMovementLandClaimingAndLayer1Sync() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = Viceroy::GameState::createNewGame(
         Colonize::Difficulty::Discoverer, Colonize::Nation::English, "BraveClaim");
@@ -1016,7 +1017,7 @@ void testBraveMovementLandClaimingAndLayer1Sync() {
 
 void testNonBorderArcticInColonyAndCombat() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = Viceroy::GameState::createNewGame(
         Colonize::Difficulty::Viceroy, Colonize::Nation::English, "ArcticCheck");
@@ -1102,7 +1103,7 @@ void testNonBorderArcticInColonyAndCombat() {
 
 void testTribePlacementIdempotency() {
     Colonize::GameData gameData;
-    assert(gameData.load("assets/"));
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
     auto state = Viceroy::GameState::createNewGame(
         Colonize::Difficulty::Explorer, Colonize::Nation::English, "Idempotent",

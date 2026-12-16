@@ -673,7 +673,7 @@ Each village tracks population and relations.
 
 | Flag | Description |
 |------|-------------|
-| `artillery` | Artillery has been nearby |
+| `needsBrave` | Bit `0` (`0x01`): Village lacks a living brave (`1` = eligible to spawn 1 replacement; `0` = brave alive) |
 | `learned` | Skill has been learned from village |
 | `capital` | Is tribal capital |
 | `scouted` | Visited by scout |

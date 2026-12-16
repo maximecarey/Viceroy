@@ -23,15 +23,6 @@
 #include "screens/WoodcutScreen.h"
 #include "game/CongressSystem.h"
 #include "TestFixturePaths.h"
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#endif
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../src/viewer/src/stb_image_write.h"
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 
 #include <cassert>
 #include <filesystem>
@@ -42,28 +33,9 @@
 
 using namespace Viceroy;
 
-static bool saveSurfaceToPng(SDL_Surface *surface, const std::string &path) {
-  if (!surface)
-    return false;
-  SDL_Surface *converted =
-      SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
-  if (!converted)
-    return false;
-  std::error_code ec;
-  std::filesystem::create_directories(std::filesystem::path(path).parent_path(),
-                                      ec);
-  int res = stbi_write_png(path.c_str(), converted->w, converted->h, 4,
-                           converted->pixels, converted->pitch);
-  SDL_FreeSurface(converted);
-  return res != 0;
-}
-
 static Colonize::GameData loadGameData() {
   Colonize::GameData gameData;
-  std::filesystem::path assets = "assets";
-  if (!std::filesystem::exists(assets)) {
-    assets = "../assets";
-  }
+  std::filesystem::path assets = ViceroyTest::getAssetsDir();
   bool ok = gameData.load(assets.string());
   assert(ok && "Failed to load game data");
   return gameData;
@@ -272,19 +244,19 @@ void test_woodcut_event_engine() {
     WoodcutScreen screen(WoodcutEvent::PacificOcean);
     assert(screen.isOverlay());
 
-    Colonize::MadsPack pack("assets/WOODFRAM.SS");
+    Colonize::MadsPack pack(ViceroyTest::getAssetPath("WOODFRAM.SS").c_str());
     Colonize::SpriteSheet ss(pack);
     assert(ss.getSpriteCount() > 0);
     assert(ss.getSprite(0).getWidth() == 274);
     assert(ss.getSprite(0).getHeight() == 170);
 
-    Colonize::MadsPack wcPack("assets/WDCUT07.SS");
+    Colonize::MadsPack wcPack(ViceroyTest::getAssetPath("WDCUT07.SS").c_str());
     Colonize::SpriteSheet wcSS(wcPack);
     assert(wcSS.getSpriteCount() > 0);
     assert(wcSS.getSprite(0).getWidth() == 192);
     assert(wcSS.getSprite(0).getHeight() == 115);
 
-    Colonize::MadsPack npPack("assets/NAMEPLAT.SS");
+    Colonize::MadsPack npPack(ViceroyTest::getAssetPath("NAMEPLAT.SS").c_str());
     Colonize::SpriteSheet npSS(npPack);
     std::cout << "NAMEPLAT sprites: " << npSS.getSpriteCount() << std::endl;
     for (size_t s = 0; s < npSS.getSpriteCount(); ++s) {
@@ -305,7 +277,7 @@ void test_woodcut_event_engine() {
     }
 
     auto fontMgr = std::make_shared<Viceroy::FontManager>();
-    fontMgr->setAssetsPath("assets");
+    fontMgr->setAssetsPath(ViceroyTest::getAssetsDirString());
     fontMgr->loadDefaultPalette();
     fontMgr->loadStandardFonts();
     auto fontNP = fontMgr->getFont(FontType::NoPalette);
@@ -824,7 +796,7 @@ void test_warehouse_capacities_and_spoilage() {
       << "--- Testing Warehouse Capacities (100 / 200 / 300) & Spoilage ---"
       << std::endl;
   Colonize::GameData gameData;
-  assert(gameData.load("assets"));
+  assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
   // 1. No warehouse (capacity 100)
   {
@@ -1019,7 +991,7 @@ static void test_transatlantic_voyage_and_immigration() {
             << std::endl;
 
   Colonize::GameData gameData;
-  assert(gameData.load("assets"));
+  assert(gameData.load(ViceroyTest::getAssetsDirString()));
 
   auto statePtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
                                            Colonize::Nation::English, "Tester");
@@ -1273,10 +1245,7 @@ static void test_dock_recruitment_and_purchases() {
   auto &state = *statePtr;
   state.setGold(Colonize::Nation::English, 10000);
 
-  std::string assetsDir = "assets";
-  if (!std::filesystem::exists(assetsDir + "/NAMES.TXT")) {
-    assetsDir = "../assets";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
   auto gameData = std::make_shared<Colonize::GameData>();
   gameData->load(assetsDir);
   state.setGameData(gameData.get());
@@ -1461,10 +1430,7 @@ static void test_render_europe_screen_and_dialogs() {
                "Request)..."
             << std::endl;
 
-  std::string assetsDir = "assets/";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets/";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(res.gameState != nullptr);
@@ -1514,15 +1480,11 @@ static void test_render_europe_screen_and_dialogs() {
   screen.setAssetsPath(assetsDir);
   screen.onEnter();
 
-  std::string artifactDir = "/Users/maxime/.gemini/antigravity/brain/"
-                            "70ac646d-2f97-4684-9b31-dddd5452b808/";
-
   // 1. Render EuropeScreen without dialogs
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
   screen.render(renderer);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(surface, artifactDir + "europe_test.png");
 
   // 2. Open Recruit Dialog
   screen.openRecruitDialog();
@@ -1546,7 +1508,6 @@ static void test_render_europe_screen_and_dialogs() {
   screen.render(renderer);
   dialogRenderer.renderDialog(*recruitDlg, true);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(surface, artifactDir + "europe_recruit.png");
 
   // Cancel out
   recruitDlg->activateOption(0);
@@ -1573,7 +1534,6 @@ static void test_render_europe_screen_and_dialogs() {
   screen.render(renderer);
   dialogRenderer.renderDialog(*purchaseDlg, true);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(surface, artifactDir + "europe_purchase.png");
 
   // Dismiss out via None (option 0)
   purchaseDlg->activateOption(0);
@@ -1598,7 +1558,6 @@ static void test_render_europe_screen_and_dialogs() {
   screen.render(renderer);
   dialogRenderer.renderDialog(*trainDlg, true);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(surface, artifactDir + "europe_train.png");
 
   // Cancel out
   trainDlg->activateOption(static_cast<int>(trainDlg->getOptions().size()) - 1);
@@ -1656,7 +1615,7 @@ static void test_render_europe_screen_and_dialogs() {
   screen.handleEvent(mouseUp);
   assert(!screen.isDragging());
 
-  // Test rendering docked ship harbor view matching user's reference
+  // Test rendering docked ship harbor view
   state->getUnit(shipIdx)->setEuropeTransitState(
       Colonize::EuropeTransitState::InPort, state->getHumanPlayerIndex());
   screen.update(0.0f);
@@ -1664,7 +1623,6 @@ static void test_render_europe_screen_and_dialogs() {
   SDL_RenderClear(renderer);
   screen.render(renderer);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(surface, artifactDir + "europe_docked_ship.png");
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -1675,10 +1633,7 @@ static void test_europe_arm_options_dialog() {
   std::cout << "Testing Europe Arm Colonist Dialog & Exclusive Options..."
             << std::endl;
 
-  std::string assetsDir = "assets/";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets/";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   auto res = Viceroy::loadSaveGameFromFile(ViceroyTest::getSaveFixturePath("COLONY04.SAV"));
   assert(res.gameState != nullptr);
@@ -1928,23 +1883,13 @@ static void test_europe_arm_options_dialog() {
   assert(!dlg->getOptions()[toolIdx].enabled); // Grayed out!
   dlg->activateOption(findOption(dlg, "No changes"));
 
-  // 8. Render visual capture with dialog open matching user's screenshot
+  // 8. Render with dialog open
   state->setGold(nation, 2354);
   screen.openArmColonistDialog(unitIdx);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
   screen.render(renderer);
   SDL_RenderPresent(renderer);
-
-  std::string artifactDir = "/Users/maxime/.gemini/antigravity/brain/"
-                            "70ac646d-2f97-4684-9b31-dddd5452b808";
-  if (std::filesystem::exists(artifactDir)) {
-    std::vector<uint32_t> pixels(640 * 400);
-    SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_RGBA32,
-                         pixels.data(), 640 * sizeof(uint32_t));
-    stbi_write_png((artifactDir + "/europe_arm_options.png").c_str(), 640, 400,
-                   4, pixels.data(), 640 * 4);
-  }
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -1956,10 +1901,7 @@ static void test_save07_europe_galleon_and_ore_miner() {
                "Miner Docks..."
             << std::endl;
 
-  std::string assetsDir = "assets/";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets/";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   auto gameData = std::make_shared<Colonize::GameData>();
   assert(gameData->load(assetsDir));
@@ -2283,10 +2225,7 @@ static void test_building_completed_colony_flow() {
                "Tab 2 CHANGE Flash, & Idle Hammers..."
             << std::endl;
 
-  std::string assetsDir = "assets/";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets/";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   auto gameData = std::make_shared<Colonize::GameData>();
   assert(gameData->load(assetsDir));
@@ -2561,10 +2500,7 @@ void test_spacebar_skip_and_end_of_turn_option() {
       << std::endl;
 
   auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
-  std::string assetsDir = "assets";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   SDL_Surface *surface =
       SDL_CreateRGBSurfaceWithFormat(0, 640, 400, 32, SDL_PIXELFORMAT_RGBA32);
@@ -2988,7 +2924,7 @@ void test_native_contact_on_land_and_brave_move() {
   {
     auto state = makeLandState();
     Colonize::MapTile waterTile{};
-    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea | 0x01);
     state->setTile(0, 10, 10, waterTile);
 
     Colonize::TribeData arawakVillage{};
@@ -3046,7 +2982,7 @@ void test_native_contact_on_land_and_brave_move() {
   {
     auto state = makeLandState();
     Colonize::MapTile waterTile{};
-    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    waterTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea | 0x01);
     state->setTile(0, 10, 10, waterTile);
 
     Colonize::UnitData ship{};
@@ -3103,7 +3039,7 @@ void test_native_contact_on_land_and_brave_move() {
     // Block all neighbors of (20,20) except (19,20) with water so the brave
     // deterministically steps onto (19,20), adjacent to the soldier at (18,20).
     Colonize::MapTile water{};
-    water.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea);
+    water.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea | 0x01);
     for (int dy = -1; dy <= 1; ++dy) {
       for (int dx = -1; dx <= 1; ++dx) {
         if ((dx == 0 && dy == 0) || (dx == -1 && dy == 0)) {
@@ -3147,10 +3083,7 @@ void test_native_contact_on_land_and_brave_move() {
 void test_building_colony_woodcut_before_colony_screen() {
   std::cout << "Testing BuildingAColony woodcut displays BEFORE ColonyScreen..."
             << std::endl;
-  std::string assetsDir = "assets/";
-  if (!std::filesystem::exists(assetsDir)) {
-    assetsDir = "../assets/";
-  }
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
   auto gameData = std::make_shared<Colonize::GameData>();
   assert(gameData->load(assetsDir));
 
@@ -3313,8 +3246,7 @@ void test_section1_dialog_and_placeholder_fixes() {
   assert(renderer != nullptr);
 
   auto fontManager = std::make_shared<Viceroy::FontManager>();
-  std::string assetsDir =
-      std::filesystem::exists("assets") ? "assets" : "../assets";
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
   fontManager->setAssetsPath(assetsDir);
   fontManager->loadDefaultPalette();
   fontManager->loadStandardFonts();
@@ -3744,8 +3676,7 @@ void test_section2_audio_and_music_fixes() {
   std::cout << "Testing Section 2 Audio & Music Fixes..." << std::endl;
 
   auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
-  std::string assetsDir =
-      std::filesystem::exists("assets") ? "assets" : "../assets";
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   // 1. SoundManager::disableMidiReverbInBuffer zeroes all CC 91 (Reverb) while preserving SMF structure
   {
@@ -4002,8 +3933,7 @@ static void test_section6_europe_voyage_and_ui_fixes() {
             << std::endl;
 
   auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
-  std::string assetsDir =
-      std::filesystem::exists("assets") ? "assets" : "../assets";
+  const std::string assetsDir = ViceroyTest::getAssetsDirString();
 
   SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
       0, 320, 200, 32, SDL_PIXELFORMAT_ARGB8888);
@@ -4479,7 +4409,7 @@ void test_section7_first_contact_and_dock_unit_types() {
 
     // Brave moving next to human colony/unit establishes first contact with Cherokee (tribe 4)
     Colonize::GameData gd;
-    assert(gd.load("assets"));
+    assert(gd.load(ViceroyTest::getAssetsDirString()));
     Colonize::UnitData humanSoldier{};
     humanSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
     humanSoldier.owner = 0;
@@ -4538,7 +4468,7 @@ void test_code_review_regressions() {
   std::cout << "Testing Code Review Regressions (Immigration, Bolivar SoL, MainMenu input)..."
             << std::endl;
   Colonize::GameData gd;
-  assert(gd.load("assets"));
+  assert(gd.load(ViceroyTest::getAssetsDirString()));
 
   // 1. Withdrawn nations & rebel human nation during Revolution do not spawn dock immigrants
   {
@@ -4580,8 +4510,7 @@ void test_code_review_regressions() {
 
   // 3. MainMenuScreen ignores stray SDL_MOUSEBUTTONUP without prior SDL_MOUSEBUTTONDOWN
   {
-    const std::string assetsDir =
-        std::filesystem::exists("assets") ? "assets/" : "../assets/";
+    const std::string assetsDir = ViceroyTest::getAssetsDirString();
     auto gameData = std::make_shared<Colonize::GameData>(gd);
     SDL_Surface *surf = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);
     assert(surf != nullptr);
@@ -4655,10 +4584,7 @@ void test_code_review_regressions() {
     auto stPtr = GameState::createNewGame(Colonize::Difficulty::Discoverer,
                                           Colonize::Nation::English, "TaxGuard");
     auto &st = *stPtr;
-    std::string assetsDir = "assets";
-    if (!std::filesystem::exists(assetsDir + "/NAMES.TXT")) {
-      assetsDir = "../assets";
-    }
+    std::string assetsDir = ViceroyTest::getAssetsDirString();
     Colonize::GameData gd;
     gd.load(assetsDir);
     st.setTaxRate(Colonize::Nation::English, 5);
@@ -4747,10 +4673,7 @@ void test_code_review_regressions() {
   // Pass-3 #6 & #20: ScreenManager::SetRoot / destructor do NOT run EuropeScreen _onClose
   // (only Pop invokes onPopped), and EuropeScreen Move-to-front clears transportChain links.
   {
-    std::string assetsDir = "assets";
-    if (!std::filesystem::exists(assetsDir + "/NAMES.TXT")) {
-      assetsDir = "../assets";
-    }
+    std::string assetsDir = ViceroyTest::getAssetsDirString();
     auto gameData = std::make_shared<Colonize::GameData>();
     assert(gameData->load(assetsDir));
     SDL_Surface *surf = SDL_CreateRGBSurface(0, 640, 400, 32, 0, 0, 0, 0);

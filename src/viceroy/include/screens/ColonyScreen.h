@@ -208,6 +208,13 @@ public:
     bool hasActiveDialog() const { return _activeDialog != nullptr; }
     void closeActiveDialog();
 
+    struct HoverHint {
+        std::string text;
+        SDL_Rect targetRect{0, 0, 0, 0};
+        bool valid() const { return !text.empty() && targetRect.w > 0 && targetRect.h > 0; }
+    };
+    HoverHint getHoverHintAt(int vx, int vy, const Colonize::ColonyData& colony) const;
+
     // Child widget accessors
     ColonyTopBarWidget& getTopBarWidget() { return _topBarWidget; }
     const ColonyTopBarWidget& getTopBarWidget() const { return _topBarWidget; }
@@ -234,6 +241,7 @@ private:
     void renderMiddleSection(SDL_Renderer* renderer, const Colonize::ColonyData& colony, const Colony& colonyModel, float scaleX, float scaleY);
     void renderWarehouseBar(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
     void renderDividers(SDL_Renderer* renderer, float scaleX, float scaleY);
+    void renderHoverHint(SDL_Renderer* renderer, const Colonize::ColonyData& colony, float scaleX, float scaleY);
 
     std::string getBuildingName(uint8_t buildingId) const;
     std::string getProfessionName(uint8_t professionId) const;
@@ -308,6 +316,8 @@ private:
     int _dragStartY = 0;
     int _dragCurrentX = 0;
     int _dragCurrentY = 0;
+    int _mouseX = -1;
+    int _mouseY = -1;
     bool _pendingPopScreen = false;
     std::function<void()> _onClose;
 };

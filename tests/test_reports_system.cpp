@@ -13,15 +13,6 @@
 #include "game/SaveGameLoader.h"
 #include "widgets/Dialog.h"
 #include "TestFixturePaths.h"
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#endif
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../src/viewer/src/stb_image_write.h"
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 
 #include <cassert>
 #include <filesystem>
@@ -31,10 +22,7 @@ using namespace Viceroy;
 
 static Colonize::GameData loadTestData() {
   Colonize::GameData gameData;
-  std::filesystem::path assets = "assets";
-  if (!std::filesystem::exists(assets)) {
-    assets = "../assets";
-  }
+  std::filesystem::path assets = ViceroyTest::getAssetsDir();
   bool ok = gameData.load(assets.string());
   assert(ok && "Failed to load game data");
   return gameData;
@@ -106,10 +94,10 @@ void testTerrainInfoScreen() {
             SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
 
             AssetManager assetManager;
-            assetManager.initialize(renderer, "assets");
+            assetManager.initialize(renderer, ViceroyTest::getAssetsDirString());
 
             auto fontManager = std::make_shared<FontManager>();
-            fontManager->setAssetsPath("assets");
+            fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
             fontManager->loadDefaultPalette();
             fontManager->loadStandardFonts();
 
@@ -123,7 +111,7 @@ void testTerrainInfoScreen() {
             screenManager.setLabelManager(&labelManager);
             screenManager.setGameData(std::make_shared<Colonize::GameData>(gameData));
             screenManager.setPalette(fontManager->getPalette());
-            screenManager.setAssetsPath("assets");
+            screenManager.setAssetsPath(ViceroyTest::getAssetsDirString());
 
             auto infoScreen = std::make_unique<TerrainInfoScreen>(*res.gameState, &gameData, 38, 38);
             screenManager.pushScreen(std::move(infoScreen));
@@ -133,10 +121,6 @@ void testTerrainInfoScreen() {
             SDL_RenderClear(renderer);
             screenManager.render(renderer);
             SDL_RenderPresent(renderer);
-
-            std::string outPath = "/Users/maxime/.gemini/antigravity/brain/75a4ed53-5406-4a51-98d3-790d2591d9a9/viceroy_terrain_fixed.png";
-            stbi_write_png(outPath.c_str(), surface->w, surface->h, 4, surface->pixels, surface->pitch);
-            std::cout << "  Rendered TerrainInfoScreen to " << outPath << "\n";
 
             SDL_DestroyRenderer(renderer);
             SDL_FreeSurface(surface);
@@ -237,10 +221,10 @@ void testReligiousAdviserScreen() {
   SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
 
   AssetManager assetManager;
-  assetManager.initialize(renderer, "assets");
+  assetManager.initialize(renderer, ViceroyTest::getAssetsDirString());
 
   auto fontManager = std::make_shared<FontManager>();
-  fontManager->setAssetsPath("assets");
+  fontManager->setAssetsPath(ViceroyTest::getAssetsDirString());
   fontManager->loadDefaultPalette();
   fontManager->loadStandardFonts();
 
@@ -254,7 +238,7 @@ void testReligiousAdviserScreen() {
   screenManager.setLabelManager(&labelManager);
   screenManager.setGameData(std::make_shared<Colonize::GameData>(gameData));
   screenManager.setPalette(fontManager->getPalette());
-  screenManager.setAssetsPath("assets");
+  screenManager.setAssetsPath(ViceroyTest::getAssetsDirString());
 
   auto relScreen = std::make_unique<ReligiousAdviserScreen>(state, &gameData);
   screenManager.pushScreen(std::move(relScreen));
@@ -264,10 +248,6 @@ void testReligiousAdviserScreen() {
   SDL_RenderClear(renderer);
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
-
-  std::string outPath = "/Users/maxime/.gemini/antigravity/brain/75a4ed53-5406-4a51-98d3-790d2591d9a9/viceroy_religious_fixed.png";
-  stbi_write_png(outPath.c_str(), surface->w, surface->h, 4, surface->pixels, surface->pitch);
-  std::cout << "  Rendered ReligiousAdviserScreen to " << outPath << "\n";
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);

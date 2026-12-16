@@ -91,6 +91,12 @@ std::optional<OptionControlType> parseOptionControlType(std::string_view raw) {
     if (lower == "input" || lower == "text") {
         return OptionControlType::Input;
     }
+    if (lower == "dir" || lower == "directory") {
+        return OptionControlType::DirectoryInput;
+    }
+    if (lower == "file") {
+        return OptionControlType::FileInput;
+    }
     if (lower == "default" || lower == "button" || lower == "normal") {
         return OptionControlType::Default;
     }

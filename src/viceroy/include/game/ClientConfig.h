@@ -35,7 +35,7 @@ enum class UnitAnimationSpeed {
 };
 
 /**
- * Persistent global client preferences stored outside .SAV and assets/
+ * Persistent global client preferences stored outside .SAV and the Colonization game directory
  * (UI scale, display presentation, controls, audio volumes/SoundFont, and custom flags).
  */
 class ClientConfig {
@@ -44,6 +44,11 @@ public:
 
     static std::string defaultConfigPath();
     static std::string defaultSavesDir();
+    static std::string defaultAssetsDir();
+    static std::string loadDefaultAssetsPath();
+
+    std::string resolveAssetsPath(const std::string& cliOverride = "",
+                                  const std::string& defaultDirOverride = "") const;
 
     bool load(const std::string& path);
     bool save() const;

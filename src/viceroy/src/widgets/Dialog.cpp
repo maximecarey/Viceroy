@@ -411,8 +411,8 @@ void Dialog::parseFromEntry(const Colonize::TextEntry &entry) {
     opt.selectedChoiceIndex = 0;
     opt.text = extractHotkeyText(optText.text.getFormattedText(), opt.hotkey);
 
-    // Check if this is an input field (@type=input, underscores, or ends with :)
-    if (opt.controlType == Colonize::OptionControlType::Input ||
+    // Check if this is an input field (@type=input|dir|file, underscores, or ends with :)
+    if (opt.isTypedInputControl() ||
         optText.rawText.find("______") != std::string::npos ||
         optText.rawText == "Name:" ||
         (!optText.rawText.empty() && optText.rawText.back() == ':')) {
@@ -505,12 +505,13 @@ void Dialog::parseFromSpec(const DialogSpec &spec) {
     opt.inputText = optSpec.inputText;
     opt.controlType = optSpec.controlType;
     opt.choices = optSpec.choices;
+    opt.fileFilters = optSpec.fileFilters;
     opt.selectedChoiceIndex = opt.choices.empty()
         ? 0
         : std::clamp(optSpec.selectedChoiceIndex, 0, static_cast<int>(opt.choices.size()) - 1);
     opt.checked = optSpec.checked;
     opt.enabled = optSpec.enabled;
-    opt.isInputField = (optSpec.controlType == Colonize::OptionControlType::Input) ||
+    opt.isInputField = opt.isTypedInputControl() ||
                        optSpec.isInputField || optSpec.text == "Name:" ||
                        (!optSpec.text.empty() && optSpec.text.back() == ':');
     if (opt.isInputField) {
@@ -879,7 +880,7 @@ bool Dialog::hasDropdownOptions() const {
 
 bool Dialog::hasTypedInputOptions() const {
   for (const auto &opt : _options) {
-    if (opt.controlType == Colonize::OptionControlType::Input) {
+    if (opt.isTypedInputControl()) {
       return true;
     }
   }
@@ -1098,7 +1099,7 @@ void Dialog::appendInputChar(char c) {
   }
   if (_selectedIndex >= 0 &&
       _selectedIndex < static_cast<int>(_options.size()) &&
-      _options[_selectedIndex].controlType == Colonize::OptionControlType::Input) {
+      _options[_selectedIndex].isTypedInputControl()) {
     if (_options[_selectedIndex].enabled) {
       _options[_selectedIndex].inputText += c;
     }
@@ -1112,7 +1113,7 @@ void Dialog::appendInputChar(char c) {
 void Dialog::backspaceInput() {
   if (_selectedIndex >= 0 &&
       _selectedIndex < static_cast<int>(_options.size()) &&
-      _options[_selectedIndex].controlType == Colonize::OptionControlType::Input) {
+      _options[_selectedIndex].isTypedInputControl()) {
     if (_options[_selectedIndex].enabled &&
         !_options[_selectedIndex].inputText.empty()) {
       _options[_selectedIndex].inputText.pop_back();

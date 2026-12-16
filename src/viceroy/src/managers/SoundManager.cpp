@@ -106,7 +106,7 @@ bool SoundManager::initialize(const std::string& assetsPath) {
         loadGsound(gsoundFile);
     }
 
-    // 5. Check for optional SoundFont override (VICEROY_SOUNDFONT env or assets/soundfont.sf2)
+    // 5. Check for optional SoundFont override (VICEROY_SOUNDFONT env or <assets_path>/soundfont.sf2)
     _defaultSoundFontPath.clear();
     std::error_code ec;
     const char* envSf2 = std::getenv("VICEROY_SOUNDFONT");

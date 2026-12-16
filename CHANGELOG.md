@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to Viceroy are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- GitHub Actions release workflow (`.github/workflows/release.yml`) building a Linux AppImage (Viceroy only), a self-contained macOS `Viceroy.app` (zipped), and a Windows x64 ZIP bundle on every version tag, then publishing them with SHA-256 checksums to a GitHub Release.
+- `scripts/build-appimage.sh` for building the Viceroy Linux AppImage locally (bundles shared libraries via `linuxdeploy` plus their Debian copyright files).
+- Original application icons (`SVG`, `PNG`, `ICO`, `ICNS`) and platform metadata for macOS (`Info.plist`), Windows (`viceroy.rc` / `viewer.rc` / High-DPI manifest), and Linux (`.desktop` and AppStream `.metainfo.xml`).
+- Release packaging pipeline (`package_release` CMake target + `VICEROY_BUNDLE_RUNTIME_DEPS`) bundling required runtime shared libraries and third-party license texts alongside stripped Release binaries.
+- Release helper (`scripts/release.sh`) and tag validation hook (`scripts/hooks/pre-push`) to keep `cmake/GitVersion.cmake` and `CHANGELOG.md` synchronized on releases.
+
+## [0.9.2] - Unreleased
+
+### Added
+- GNU General Public License v3 (`LICENSE`) for clean-room distribution.
+- First-launch SDL2 asset setup prompt (`AssetSetup` / `AssetSetupPrompt`) allowing players to type, paste, browse, or drag-and-drop an existing Colonization installation folder and optionally copy required DOS files into Viceroy's shared user assets directory.
+- Reusable cross-platform native OS file and directory picker helper (`NativeFileDialog`) wired into both the first-launch setup prompt and in-game `@type=dir` / `@type=file` configuration dialogs (`...` button and `Ctrl/Cmd+O`).
+- CMake installation targets for `viceroy`, `viewer`, built-in `extensions/` (`*.EXT`), and `LICENSE` / `README.md`, plus CPack metadata and `GNUInstallDirs` support.
+
+### Changed
+- Removed bundled repo-local `assets/` directory assumptions and personal filesystem paths across code, tests, build files, and documentation; asset resolution now uses `ClientConfig::resolveAssetsPath()` (`--assets`, `VICEROY_ASSETS_PATH`, user `viceroy.cfg`, and shared user data directory).
+- Updated `VICEROY_PATHS` and `VICEROY_AUDIO` dialog options in `extensions/GAME.TXT.EXT` to declarative `@type=dir` and `@type=file` fields with SoundFont `.sf2` filtering.
+
+### Removed
+- Removed repo-local `copy_assets` build/install rules and non-essential map preview image from `docs/`.
+
+## [0.9.1] - 2026-12-15
+
+### Fixed
+- Fixed gameplay playthrough bugs across Sections 1–8 and hardened codebase across three review passes with updated engine documentation.
+
+## [0.9.0] - 2026-12-10
+
+### Added
+- Epics 13–14: multi-scale display scaling, windowed sub-screens, `*.EXT` data/UI overlay framework, Viceroy Options (`OptionRegistry` + `ClientConfig`), and native `.VSV` user save format.
+
+## [0.8.1] - 2026-12-07
+
+### Fixed
+- Code and documentation audit fixes, data-driven policy cleanup, and compiler warning elimination.
+
+## [0.8.0] - 2026-12-04
+
+### Added
+- Completed Epic 12 for 1:1 MS-DOS gameplay parity.
+
+## [0.7.1] - 2026-12-03
+
+### Fixed
+- Fixed MS-DOS `.SAV` unit/colony flags, Layer 2 owners, and tile chains.
+
+## [0.7.0] - 2026-12-03
+
+### Added
+- Modular map generator, native tribe placement, and authentic Turn-0 setup.
+
+## [0.6.0] - 2026-12-01
+
+### Added
+- Epic 8 AI engines, DOS save parity, dynamic maps, and new-game expeditions.
+
+## [0.5.0] - 2026-11-23
+
+### Fixed
+- Proper end-of-turn handling and turn progression fixes.
+
+## [0.4.0] - 2026-11-20
+
+### Added
+- Water color cycling and additional bug fixes.
+
+## [0.3.0] - 2026-11-17
+
+### Changed
+- Version bump to 0.3.0.
+
+## [0.2.0] - 2026-11-09
+
+### Changed
+- Initial tagged milestone 0.2.0.

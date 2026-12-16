@@ -100,7 +100,9 @@ enum class OptionControlType {
     Default,
     Checkbox,
     Dropdown,
-    Input
+    Input,
+    DirectoryInput,
+    FileInput
 };
 
 struct TextOption {
@@ -110,7 +112,7 @@ struct TextOption {
     std::string id;                       // @id=...
     std::string action;                   // @action=...
     std::string dialog;                   // @dialog=...
-    OptionControlType controlType = OptionControlType::Default; // @type=default|checkbox|dropdown
+    OptionControlType controlType = OptionControlType::Default; // @type=default|checkbox|dropdown|input|dir|file
     std::vector<std::string> choices;     // @choices=A|B|C (for dropdown options)
     std::optional<size_t> baseOrdinal;    // Preserves classic positional index across @INHERIT
 

@@ -1,6 +1,7 @@
 #include "SDLViewer.h"
 #include "RenderedTextTexture.h"
 #include "TextureUtils.h"
+#include "game/ClientConfig.h"
 
 #include <stdexcept>
 #include <iostream>
@@ -18,9 +19,12 @@ std::string SDLViewer::resolveAssetPath(const std::string& filename) const {
     if (std::filesystem::exists(filename)) {
         return filename;
     }
-    std::filesystem::path assetsSubdir = std::filesystem::path("assets") / filename;
-    if (std::filesystem::exists(assetsSubdir)) {
-        return assetsSubdir.string();
+    const std::string configuredAssets = Viceroy::ClientConfig::loadDefaultAssetsPath();
+    if (!configuredAssets.empty()) {
+        std::filesystem::path configuredFile = std::filesystem::path(configuredAssets) / filename;
+        if (std::filesystem::exists(configuredFile)) {
+            return configuredFile.string();
+        }
     }
     return filename;
 }

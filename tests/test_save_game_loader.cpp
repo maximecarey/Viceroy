@@ -100,15 +100,7 @@ extern int gTestsPassed;
 namespace {
 
 std::string getTestAssetsPath() {
-  const std::vector<std::string> candidates = {
-      "assets/", "../assets/", "../../assets/", "build/assets/"};
-  for (const auto &candidate : candidates) {
-    std::ifstream test(candidate + "NAMES.TXT");
-    if (test.is_open()) {
-      return candidate;
-    }
-  }
-  return "assets/";
+  return ViceroyTest::getAssetsDirString();
 }
 
 } // namespace
@@ -2157,7 +2149,7 @@ TEST(test_game_state_remove_unit_active_unit_and_transport_chain) {
 }
 
 TEST(test_music_picker_dialog_mappings_and_subdialogs) {
-  std::string assetsDir = "assets/";
+  std::string assetsDir = ViceroyTest::getAssetsDirString();
   if (!std::filesystem::exists(assetsDir + "GAME.TXT")) {
     return;
   }
@@ -3371,15 +3363,6 @@ TEST(test_recife_colony_screen) {
   screenManager.getCurrentScreen()->render(renderer);
   SDL_RenderPresent(renderer);
 
-  std::string artifactPath = "/Users/maxime/.gemini/antigravity-ide/brain/"
-                             "eb32ed38-436d-4faf-86ea-57f46c06dd7a/"
-                             ".tempmediaStorage/recife_screen.png";
-  saveSurfaceToPng(surface, artifactPath);
-  saveSurfaceToPng(
-      surface,
-      "/Users/maxime/.gemini/antigravity/brain/"
-      "7900b626-ff11-46af-a8e9-7142027e8201/recife_screen_free_colonist.png");
-
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
 }
@@ -3450,11 +3433,6 @@ TEST(test_recife_master_carpenter_and_food_deficit) {
   SDL_RenderClear(renderer);
   screenManager.getCurrentScreen()->render(renderer);
   SDL_RenderPresent(renderer);
-
-  saveSurfaceToPng(surface, "scratch/recife_master_carpenter.png");
-  saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity/brain/"
-                            "7900b626-ff11-46af-a8e9-7142027e8201/"
-                            "recife_screen_master_carpenter.png");
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -3546,10 +3524,6 @@ TEST(test_bahia_fort_and_always_show_numbers_mode) {
   SDL_RenderClear(renderer);
   screenManager.getCurrentScreen()->render(renderer);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(
-      surface,
-      "/Users/maxime/.gemini/antigravity/brain/"
-      "7900b626-ff11-46af-a8e9-7142027e8201/recife_screen_town_hall_bells.png");
 
   auto getPixelColor = [surface](int x, int y) {
     const uint32_t *pixels = static_cast<const uint32_t *>(surface->pixels);
@@ -3571,16 +3545,12 @@ TEST(test_bahia_fort_and_always_show_numbers_mode) {
   SDL_Color cOffTownHall = getPixelColor(thBadgeX, thBadgeY);
   assert(cOffTownHall.r != 0 || cOffTownHall.g != 0 || cOffTownHall.b != 0);
 
-  // Toggle 'N' on and render to recife_screen_always_numbers.png
+  // Toggle 'N' on and render
   screenManager.getCurrentScreen()->handleEvent(nEvent);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
   screenManager.getCurrentScreen()->render(renderer);
   SDL_RenderPresent(renderer);
-  saveSurfaceToPng(
-      surface,
-      "/Users/maxime/.gemini/antigravity/brain/"
-      "7900b626-ff11-46af-a8e9-7142027e8201/recife_screen_always_numbers.png");
 
   // When number mode is ON:
   // Uncompacted quantity (Carpenter's 1 hammer) now DOES have black badge
@@ -3772,9 +3742,6 @@ TEST(test_render_load_and_message_boxes_to_png) {
     SDL_RenderClear(renderer);
     loadScreen->render(renderer);
     SDL_RenderPresent(renderer);
-    saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/"
-                              "eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/"
-                              "test_loadgame_screen.png");
   }
 
   // 2. Render GameScreen with rumor dialog
@@ -3804,10 +3771,6 @@ TEST(test_render_load_and_message_boxes_to_png) {
     gameScreen->render(renderer);
     dialogRenderer.renderDialog(*dialog, true);
     SDL_RenderPresent(renderer);
-    saveSurfaceToPng(
-        surface,
-        "/Users/maxime/.gemini/antigravity-ide/brain/"
-        "eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_rumor_screen.png");
   }
 
   // 3. Render GameScreen with Tile Unit Selection dialog
@@ -3861,9 +3824,6 @@ TEST(test_render_load_and_message_boxes_to_png) {
     gameScreen->render(renderer);
     dialogRenderer.renderDialog(*dialog, true);
     SDL_RenderPresent(renderer);
-    saveSurfaceToPng(surface, "/Users/maxime/.gemini/antigravity-ide/brain/"
-                              "eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/"
-                              "test_unit_selection_dialog.png");
   }
 
   // 4. Render GameScreen with WoodcutScreen overlay
@@ -3893,11 +3853,6 @@ TEST(test_render_load_and_message_boxes_to_png) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     screenManager.render(renderer);
-    saveSurfaceToPng(
-        surface,
-        "/Users/maxime/.gemini/antigravity-ide/brain/"
-        "eb32ed38-436d-4faf-86ea-57f46c06dd7a/scratch/test_woodcut_screen.png");
-    saveSurfaceToPng(surface, "scratch/test_woodcut_screen.png");
   }
 
   SDL_DestroyRenderer(renderer);
@@ -4273,8 +4228,6 @@ TEST(test_trois_rivieres_layout_and_yields) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  saveSurfaceToPng(surface, "scratch/trois_rivieres_fixed.png");
-
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
 }
@@ -4474,8 +4427,6 @@ TEST(test_vlissingen_colony03) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  saveSurfaceToPng(surface, "scratch/vlissingen_fixed.png");
-
   // Also test Tab 1 (Units Present)
   if (auto *cs = dynamic_cast<Viceroy::ColonyScreen *>(
           screenManager.getCurrentScreen())) {
@@ -4485,8 +4436,6 @@ TEST(test_vlissingen_colony03) {
   SDL_RenderClear(renderer);
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
-
-  saveSurfaceToPng(surface, "scratch/vlissingen_tab1.png");
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -4573,7 +4522,7 @@ TEST(test_new_amsterdam_colony03) {
   assert(naColony.calculateHammerProductionCapacity() == 12);
   assert(naColony.calculateCrossProduction() == 2);
 
-  // Render New Amsterdam to scratch/new_amsterdam_fixed.png
+  // Render New Amsterdam
   auto fontManager = std::make_shared<Viceroy::FontManager>();
   fontManager->setAssetsPath(assetsDir);
   fontManager->loadDefaultPalette();
@@ -4605,8 +4554,6 @@ TEST(test_new_amsterdam_colony03) {
   SDL_RenderClear(renderer);
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
-
-  saveSurfaceToPng(surface, "scratch/new_amsterdam_fixed.png");
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -4660,10 +4607,11 @@ TEST(test_colony07_indian_villages_render) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  bool saved = saveSurfaceToPng(
-      surface, "/Users/maxime/.gemini/antigravity/brain/"
-               "70ac646d-2f97-4684-9b31-dddd5452b808/colony07_village_fix.png");
+  const std::string outPng = getTestArtifactPath("colony07_village_fix.png");
+  bool saved = saveSurfaceToPng(surface, outPng);
   assert(saved);
+  std::error_code ec;
+  std::filesystem::remove(outPng, ec);
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -4792,9 +4740,8 @@ TEST(test_jamestown_colony07) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  bool savedNoNum = saveSurfaceToPng(
-      surface, "/Users/maxime/.gemini/antigravity/brain/"
-               "eca20a14-0608-4764-82e6-49b48aa610a0/jamestown_nonum.png");
+  const std::string noNumPng = getTestArtifactPath("jamestown_nonum.png");
+  bool savedNoNum = saveSurfaceToPng(surface, noNumPng);
   assert(savedNoNum);
 
   colonyScreenPtr->setAlwaysShowNumbers(true);
@@ -4802,10 +4749,12 @@ TEST(test_jamestown_colony07) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  bool saved = saveSurfaceToPng(
-      surface, "/Users/maxime/.gemini/antigravity/brain/"
-               "eca20a14-0608-4764-82e6-49b48aa610a0/jamestown_fixed.png");
+  const std::string fixedPng = getTestArtifactPath("jamestown_fixed.png");
+  bool saved = saveSurfaceToPng(surface, fixedPng);
   assert(saved);
+  std::error_code ec;
+  std::filesystem::remove(noNumPng, ec);
+  std::filesystem::remove(fixedPng, ec);
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -4914,10 +4863,11 @@ TEST(test_plymouth_colony07) {
   screenManager.render(renderer);
   SDL_RenderPresent(renderer);
 
-  bool saved = saveSurfaceToPng(
-      surface, "/Users/maxime/.gemini/antigravity/brain/"
-               "eca20a14-0608-4764-82e6-49b48aa610a0/plymouth_nw_fixed.png");
+  const std::string outPng = getTestArtifactPath("plymouth_nw_fixed.png");
+  bool saved = saveSurfaceToPng(surface, outPng);
   assert(saved);
+  std::error_code ec;
+  std::filesystem::remove(outPng, ec);
 
   SDL_DestroyRenderer(renderer);
   SDL_FreeSurface(surface);
@@ -6196,8 +6146,6 @@ TEST(test_side_panel_ship_passengers_and_unit_list_labels) {
   sidePanel.render(renderer);
   SDL_RenderPresent(renderer);
 
-  saveSurfaceToPng(surface, "scratch/ship_sidepanel_verify.png");
-
   // No green "With:" label where "With:" used to be drawn (localY 103..110)
   assert(countColorInLocalRect(greenRgb, 2, 19, 103, 110) == 0);
   // Row 1 (Veteran Soldier): icon in localX 2..18, localY 103..119; gold text in localX 20..52, localY 103..119
@@ -6270,8 +6218,6 @@ TEST(test_woodcut_plaque_font_colors_and_render) {
   SDL_RenderClear(renderer);
   woodcutScreen.render(renderer);
   SDL_RenderPresent(renderer);
-
-  saveSurfaceToPng(surface, "scratch/woodcut_plaque_verify.png");
 
   auto countColorInVirtualRect = [&](uint8_t r, uint8_t g, uint8_t b, int vx0, int vx1, int vy0, int vy1) {
     SDL_LockSurface(surface);
