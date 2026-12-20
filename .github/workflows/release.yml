@@ -81,29 +81,49 @@ jobs:
     name: Windows ZIP
     runs-on: windows-2022
     env:
-      VCPKG_TRIPLET: x64-windows
+      SDL2_VERSION: "2.32.10"
+      SDL2_SHA256: "af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e"
+      SDL2_MIXER_VERSION: "2.8.1"
+      SDL2_MIXER_SHA256: "12dc2bb724afaf19bcc23fdd7e6fcdcf40274edf13b8c6ec3723089a72537832"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install dependencies (vcpkg)
+      # Official prebuilt MSVC development packages from libsdl.org (no compilation needed).
+      - name: Download SDL2 and SDL2_mixer
         shell: pwsh
         run: |
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install `
-            "sdl2:$env:VCPKG_TRIPLET" `
-            "sdl2-mixer[nativemidi,fluidsynth]:$env:VCPKG_TRIPLET"
+          $sdl = "$env:RUNNER_TEMP\sdl"
+          New-Item -ItemType Directory -Force $sdl | Out-Null
+          $pkgs = @(
+            @{ Url = "https://github.com/libsdl-org/SDL/releases/download/release-$env:SDL2_VERSION/SDL2-devel-$env:SDL2_VERSION-VC.zip"; Sha = $env:SDL2_SHA256 },
+            @{ Url = "https://github.com/libsdl-org/SDL_mixer/releases/download/release-$env:SDL2_MIXER_VERSION/SDL2_mixer-devel-$env:SDL2_MIXER_VERSION-VC.zip"; Sha = $env:SDL2_MIXER_SHA256 }
+          )
+          foreach ($p in $pkgs) {
+            $zip = Join-Path $sdl (Split-Path $p.Url -Leaf)
+            Invoke-WebRequest -Uri $p.Url -OutFile $zip
+            $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $p.Sha) { throw "SHA-256 mismatch for $zip (got $actual)" }
+            Expand-Archive $zip -DestinationPath $sdl
+          }
+          # The code includes <SDL2/SDL.h> and <SDL2/SDL_mixer.h>, but the official
+          # packages ship flat headers: mirror them into include/SDL2/.
+          $inc = "$sdl\SDL2-$env:SDL2_VERSION\include"
+          New-Item -ItemType Directory -Force "$inc\SDL2" | Out-Null
+          Copy-Item "$inc\*.h" "$inc\SDL2\"
+          Copy-Item "$sdl\SDL2_mixer-$env:SDL2_MIXER_VERSION\include\SDL_mixer.h" "$inc\SDL2\"
+          "SDL_ROOT=$sdl" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Configure
         shell: pwsh
         run: |
-          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT -replace '\\','/'
+          $sdl = $env:SDL_ROOT -replace '\\','/'
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-            "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
-            "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TRIPLET" `
+            "-DSDL2_DIR=$sdl/SDL2-$env:SDL2_VERSION/cmake" `
+            "-DSDL2_mixer_DIR=$sdl/SDL2_mixer-$env:SDL2_MIXER_VERSION/cmake" `
             -DBUILD_VIEWER=OFF -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF `
-            -DVICEROY_BUNDLE_RUNTIME_DEPS=ON `
-            "-DVICEROY_RUNTIME_SEARCH_DIRS=$vcpkgRoot/installed/$env:VCPKG_TRIPLET/bin"
+            -DVICEROY_BUNDLE_RUNTIME_DEPS=ON
 
       - name: Build
         shell: pwsh

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.9.3] - 2026-12-16
 
+### Added
+- Windows release builds use the official prebuilt SDL2 / SDL2_mixer packages (SHA-256 pinned) instead of compiling dependencies with vcpkg. Note: the official SDL2_mixer Windows build has no FluidSynth, so custom SoundFonts are not supported in the prebuilt Windows release (it uses the Windows built-in MIDI synthesizer); they are still honored on Linux and macOS, and on Windows when building from source against an SDL2_mixer with FluidSynth.
+
 ### Changed
 - Updated documentation and metadata files in regards to the project's copyright.
 
@@ -15,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - GitHub Actions release workflow (`.github/workflows/release.yml`) building a Linux AppImage (Viceroy only), a self-contained macOS `Viceroy.app` (zipped), and a Windows x64 ZIP bundle on every version tag, then publishing them with SHA-256 checksums to a GitHub Release.
+- Windows release builds use the official prebuilt SDL2 / SDL2_mixer packages (SHA-256 pinned) instead of compiling dependencies with vcpkg. Note: the official SDL2_mixer Windows build has no FluidSynth, so custom SoundFonts are not supported in the prebuilt Windows release (it uses the Windows built-in MIDI synthesizer); they are still honored on Linux and macOS, and on Windows when building from source against an SDL2_mixer with FluidSynth.
 - `scripts/build-appimage.sh` for building the Viceroy Linux AppImage locally (bundles shared libraries via `linuxdeploy` plus their Debian copyright files).
 - Original application icons (`SVG`, `PNG`, `ICO`, `ICNS`) and platform metadata for macOS (`Info.plist`), Windows (`viceroy.rc` / `viewer.rc` / High-DPI manifest), and Linux (`.desktop` and AppStream `.metainfo.xml`).
 - Release packaging pipeline (`package_release` CMake target + `VICEROY_BUNDLE_RUNTIME_DEPS`) bundling required runtime shared libraries and third-party license texts alongside stripped Release binaries.

@@ -6,6 +6,7 @@
 #   VICEROY_LIB_DIR
 #   VICEROY_DOC_DIR
 #   VICEROY_MACOS_BUNDLE
+#   VICEROY_WIN_RUNTIME_DLLS (Windows only)
 
 function(_viceroy_resolve_install_path out_var raw_path)
     if(IS_ABSOLUTE "${raw_path}")
@@ -386,31 +387,18 @@ if(APPLE)
         list(APPEND _all_bundled_reals ${_app_reals})
     endif()
 elseif(WIN32)
-    set(_win_exes "")
-    foreach(_candidate "${_dest_bin}/viceroy.exe" "${_dest_bin}/viewer.exe")
-        if(EXISTS "${_candidate}")
-            list(APPEND _win_exes "${_candidate}")
+    # VICEROY_WIN_RUNTIME_DLLS is $<TARGET_RUNTIME_DLLS:viceroy>, i.e. the DLLs of the
+    # imported shared libraries (SDL2, SDL2_mixer) that viceroy links against.
+    file(MAKE_DIRECTORY "${_dest_bin}")
+    foreach(_dll IN LISTS VICEROY_WIN_RUNTIME_DLLS)
+        if(EXISTS "${_dll}")
+            file(REAL_PATH "${_dll}" _real)
+            file(COPY "${_real}" DESTINATION "${_dest_bin}")
+            list(APPEND _all_bundled_reals "${_real}")
+        else()
+            message(WARNING "BundleRuntimeDeps: runtime DLL not found: ${_dll}")
         endif()
     endforeach()
-    if(_win_exes)
-        file(GET_RUNTIME_DEPENDENCIES
-            EXECUTABLES ${_win_exes}
-            DIRECTORIES ${VICEROY_RUNTIME_SEARCH_DIRS}
-            RESOLVED_DEPENDENCIES_VAR _resolved
-            UNRESOLVED_DEPENDENCIES_VAR _unresolved
-            PRE_EXCLUDE_REGEXES
-                "api-ms-.*"
-                "ext-ms-.*"
-            POST_EXCLUDE_REGEXES
-                ".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\].*"
-                ".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\][Ww][Ii][Nn][Ss][Xx][Ss][/\\\\].*"
-        )
-        foreach(_dep IN LISTS _resolved)
-            file(REAL_PATH "${_dep}" _real)
-            file(INSTALL DESTINATION "${_dest_bin}" TYPE SHARED_LIBRARY FILES "${_real}")
-            list(APPEND _all_bundled_reals "${_real}")
-        endforeach()
-    endif()
 elseif(UNIX)
     set(_lin_exes "")
     foreach(_candidate "${_dest_bin}/viceroy" "${_dest_bin}/viewer")

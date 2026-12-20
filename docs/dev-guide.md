@@ -184,9 +184,11 @@ The script installs Viceroy into an `AppDir` (`-DCMAKE_INSTALL_PREFIX=/usr`), bu
 | :--- | :--- | :--- |
 | Linux AppImage | `ubuntu-22.04` (GCC 13) | `Viceroy-<version>-x86_64.AppImage` |
 | macOS App | `macos-15` (Homebrew SDL2) | `Viceroy-<version>-macOS-<arch>.zip` (`Viceroy.app`, `-DVICEROY_MACOS_BUNDLE=ON`) |
-| Windows ZIP | `windows-2022` (MSVC + vcpkg `sdl2`, `sdl2-mixer[nativemidi,fluidsynth]`) | `Viceroy-<version>-Windows-x64.zip` |
+| Windows ZIP | `windows-2022` (MSVC + official prebuilt SDL2 / SDL2_mixer `-VC` packages) | `Viceroy-<version>-Windows-x64.zip` |
 
-All bundles include their runtime shared libraries plus `LICENSE`, `README.md`, `THIRD_PARTY_LICENSES.txt`, and per-package license texts. On tag pushes, a final job publishes the artifacts and `SHA256SUMS.txt` to a GitHub Release, using the matching `CHANGELOG.md` section as release notes. On Windows, `VICEROY_RUNTIME_SEARCH_DIRS` points dependency bundling at the vcpkg `installed/<triplet>/bin` directory.
+All bundles include their runtime shared libraries plus `LICENSE`, `README.md`, `THIRD_PARTY_LICENSES.txt`, and per-package license texts. On tag pushes, a final job publishes the artifacts and `SHA256SUMS.txt` to a GitHub Release, using the matching `CHANGELOG.md` section as release notes. On Windows, nothing is compiled for dependencies: the job downloads the official `SDL2-devel-<ver>-VC.zip` and `SDL2_mixer-devel-<ver>-VC.zip` from the libsdl-org GitHub releases (versions and SHA-256 pinned in the workflow's `env:`), mirrors their flat headers into `include/SDL2/` (the code includes `<SDL2/SDL.h>`), and configures with `-DSDL2_DIR` / `-DSDL2_mixer_DIR`. The install step copies the DLLs of the imported shared targets (`$<TARGET_RUNTIME_DLLS:viceroy>`: `SDL2.dll`, `SDL2_mixer.dll`) next to `viceroy.exe` and harvests their `LICENSE.txt`. The optional codec DLLs are intentionally not bundled: Viceroy only plays MIDI and WAV, which SDL2_mixer handles internally.
+
+> **Windows SoundFont limitation:** the official SDL2_mixer Windows build includes native Windows MIDI (WinMM) and Timidity but **not FluidSynth**, so the *Use Custom SoundFont* option has no effect on Windows; music plays through the Windows built-in MIDI synthesizer. Linux and macOS builds bundle FluidSynth and honor custom `.sf2` files. To get SoundFont support on Windows, build from source against an SDL2_mixer that includes FluidSynth (e.g. vcpkg `sdl2-mixer[fluidsynth]` with the vcpkg toolchain file) instead of the official prebuilt package.
 
 > **Note:** The macOS app is ad-hoc signed (not notarized), so Gatekeeper requires right-click → *Open* on first launch; Homebrew-built dylibs require the runner's macOS version or newer.
 
@@ -217,7 +219,7 @@ Configure specific targets or features by passing flags to `cmake -B build`:
 | `BUILD_TESTS` | `ON` | Build all automated CTest executables in `tests/`. |
 | `VICEROY_BUNDLE_RUNTIME_DEPS` | `OFF` | Bundle non-system runtime shared libraries and third-party licenses on `cmake --install` / `cpack`. |
 | `VICEROY_MACOS_BUNDLE` | `OFF` | Build/install `Viceroy.app` on macOS instead of standalone `bin/viceroy`. |
-| `VICEROY_RUNTIME_SEARCH_DIRS` | *(empty)* | Extra directories searched for runtime DLLs/shared libraries when bundling (e.g., vcpkg `installed/x64-windows/bin`). |
+| `VICEROY_RUNTIME_SEARCH_DIRS` | *(empty)* | Extra directories searched for runtime DLLs/shared libraries when bundling (Linux bundling only). |
 | `ENABLE_SANITIZERS`| `OFF` | Enable AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`). |
 
 ### Sanitizer Builds (ASan / UBSan)

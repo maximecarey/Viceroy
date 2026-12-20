@@ -169,6 +169,8 @@ You can override the MIDI instrument timbre to simulate vintage sound cards (suc
 
 When present, the engine automatically loads the SoundFont and routes playback through `SDL2_mixer` (FluidSynth).
 
+> **Windows note:** the prebuilt Windows release bundles the official `SDL2_mixer`, which has no FluidSynth support, so **custom SoundFonts are not supported in the Windows release for now** — music plays through the built-in Windows GS Wavetable Synth and the `Use Custom SoundFont` option, `VICEROY_SOUNDFONT`, and `soundfont.sf2` are accepted but have no audible effect. To use a custom SoundFont on Windows, build Viceroy from source against an `SDL2_mixer` build that includes FluidSynth (for example vcpkg's `sdl2-mixer[fluidsynth]`). The Linux AppImage and macOS app release builds support custom SoundFonts. On Windows you can still try changing the instruments system-wide: install a virtual MIDI synthesizer that loads `.sf2` files (such as CoolSoft VirtualMIDISynth) and set it as the default Windows MIDI output, or use the SoundFont loader in your sound card's control panel if it has one (older Creative cards did). This relies on Windows' standard MIDI output and has not been verified with Viceroy.
+
 ---
 
 ## Future improvements

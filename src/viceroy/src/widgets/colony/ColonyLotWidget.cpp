@@ -177,12 +177,12 @@ void ColonyLotWidget::render(SDL_Renderer *renderer,
   };
 
   const WorkshopRenderDef workshops[] = {
-      {colony.buildings.weaversHouse, layout.weaversHouse, 21, 11, 33},
-      {colony.buildings.furTradersHouse, layout.furTradersHouse, 32, 12, 34},
-      {colony.buildings.blacksmithsHouse, layout.blacksmithsHouse, 39, 14, 36},
-      {colony.buildings.rumDistillersHouse, layout.rumDistillersHouse, 27, 9,
+      {static_cast<uint8_t>(colony.buildings.weaversHouse), layout.weaversHouse, 21, 11, 33},
+      {static_cast<uint8_t>(colony.buildings.furTradersHouse), layout.furTradersHouse, 32, 12, 34},
+      {static_cast<uint8_t>(colony.buildings.blacksmithsHouse), layout.blacksmithsHouse, 39, 14, 36},
+       {static_cast<uint8_t>(colony.buildings.rumDistillersHouse), layout.rumDistillersHouse, 27, 9,
        31},
-      {colony.buildings.tobacconistsHouse, layout.tobacconistsHouse, 24, 10,
+       {static_cast<uint8_t>(colony.buildings.tobacconistsHouse), layout.tobacconistsHouse, 24, 10,
        32}};
 
   for (const auto &ws : workshops) {

@@ -137,12 +137,18 @@ endif()
 
 # Bundle runtime shared dependencies and third-party license texts when requested
 if(VICEROY_BUNDLE_RUNTIME_DEPS)
+    # On Windows, bundle the DLLs of the imported shared libraries viceroy links against.
+    set(_viceroy_win_dlls_code "")
+    if(WIN32 AND BUILD_VICEROY)
+        set(_viceroy_win_dlls_code "set(VICEROY_WIN_RUNTIME_DLLS \"$<TARGET_RUNTIME_DLLS:viceroy>\")")
+    endif()
     install(CODE "
         set(VICEROY_BIN_DIR \"${CMAKE_INSTALL_BINDIR}\")
         set(VICEROY_LIB_DIR \"${CMAKE_INSTALL_LIBDIR}\")
         set(VICEROY_DOC_DIR \"${VICEROY_INSTALL_DOC_DIR}\")
         set(VICEROY_MACOS_BUNDLE \"${VICEROY_MACOS_BUNDLE}\")
         set(VICEROY_RUNTIME_SEARCH_DIRS \"${VICEROY_RUNTIME_SEARCH_DIRS}\")
+        ${_viceroy_win_dlls_code}
         include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundleRuntimeDeps.cmake\")
     ")
 endif()

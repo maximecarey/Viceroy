@@ -4,6 +4,7 @@
 #include "game/MovementSystem.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace Viceroy {
 
