@@ -8,6 +8,7 @@
 #include "../TurnSystem.h"
 #include "../UnitActionSystem.h"
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <vector>
 

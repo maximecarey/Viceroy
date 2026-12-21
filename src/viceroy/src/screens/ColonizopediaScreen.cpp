@@ -376,7 +376,7 @@ void ColonizopediaScreen::appendTopicsForCategory(ColonizopediaCategory cat) {
                 t.sourceCategory = ColonizopediaCategory::FoundingFathers;
                 t.title = fathers[i].name;
                 t.entryTag = "FATHER" + std::to_string(i);
-                char sheetBuf[16];
+                char sheetBuf[32];
                 std::snprintf(sheetBuf, sizeof(sheetBuf), "CC-%02d.SS", i);
                 t.spriteSheet = sheetBuf;
                 t.spriteIndex = 0;

@@ -12,14 +12,7 @@ HallOfFame::HallOfFame() {
 }
 
 void HallOfFame::clear() {
-    for (auto& e : _entries) {
-        std::memset(&e, 0, sizeof(e));
-        e.nation = -1;
-        e.difficulty = -1;
-        e.score = -1;
-        e.ratingPercent = -1;
-        e.rankIndex = -1;
-    }
+    _entries.fill(HallOfFameEntry{});
 }
 
 std::string HallOfFame::resolveFilePath(const std::string& assetsPath) {
@@ -43,14 +36,7 @@ bool HallOfFame::loadFromFile(const std::string& filepath) {
     }
 
     std::array<HallOfFameEntry, kMaxEntries> buf{};
-    for (auto& e : buf) {
-        std::memset(&e, 0, sizeof(e));
-        e.nation = -1;
-        e.difficulty = -1;
-        e.score = -1;
-        e.ratingPercent = -1;
-        e.rankIndex = -1;
-    }
+    buf.fill(HallOfFameEntry{});
     in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(kFileSize));
     const std::streamsize bytesRead = in.gcount();
     if (bytesRead < static_cast<std::streamsize>(sizeof(HallOfFameEntry)) ||

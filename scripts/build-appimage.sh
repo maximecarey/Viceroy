@@ -81,12 +81,20 @@ for lib in "$APPDIR"/usr/lib/*.so*; do
     fi
 done
 
-# 3. Pack the AppImage
+# 3. Ensure top-level AppDir icon (.DirIcon) and legacy AppStream alias exist for appimagetool
+cp "$ICON_FILE" "$APPDIR/io.github.maximecarey.Viceroy.png"
+ln -sf "io.github.maximecarey.Viceroy.png" "$APPDIR/.DirIcon"
+if [[ -f "$APPDIR/usr/share/metainfo/io.github.maximecarey.Viceroy.metainfo.xml" ]]; then
+    ln -sf "io.github.maximecarey.Viceroy.metainfo.xml" \
+        "$APPDIR/usr/share/metainfo/io.github.maximecarey.Viceroy.appdata.xml"
+fi
+
+# 4. Pack the AppImage
 VERSION="$(sed -n 's/.*constexpr const char\* VERSION = "\(.*\)";.*/\1/p' "$BUILD_DIR/src/viceroy/include/Version.h" | head -n1)"
 if [[ -z "$VERSION" ]]; then
     VERSION="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null || echo dev)"
 fi
-export VERSION
+export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 (
     cd "$OUT_DIR"
     "$LINUXDEPLOY" --appdir "$APPDIR" --output appimage

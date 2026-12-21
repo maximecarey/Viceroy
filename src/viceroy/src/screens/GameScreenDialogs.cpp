@@ -1246,7 +1246,7 @@ void GameScreen::handleUnloadCargoAction() {
     if (colIdx < 0) return;
 
     const int bestSlot = TradeRouteSystem::findBestHoldToUnloadAtColony(gameState(), *getGameData(), active);
-    if (bestSlot < 0) return;
+    if (bestSlot < 0 || bestSlot >= 6) return;
 
     auto* col = gameState().getColony(colIdx);
     if (!col) return;

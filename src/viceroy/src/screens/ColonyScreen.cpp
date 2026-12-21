@@ -20,6 +20,7 @@
 #include <iomanip>
 #include <sstream>
 #include <unordered_set>
+#include <cstring>
 
 namespace Viceroy {
 
@@ -3387,7 +3388,7 @@ std::string ColonyScreen::getTerrainName(uint8_t terrainByte) const {
     if (base < 8 && base < gd->getUnforestedTerrain().size()) {
       return gd->getUnforestedTerrain()[base].name;
     }
-    if (base >= 8 && (base - 8) < gd->getOtherTerrain().size()) {
+    if (base >= 8 && static_cast<size_t>(base - 8) < gd->getOtherTerrain().size()) {
       return gd->getOtherTerrain()[base - 8].name;
     }
   }

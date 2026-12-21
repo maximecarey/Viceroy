@@ -2479,6 +2479,9 @@ bool Colony::transferCargoToCarrier(Colonize::ColonyData &colony,
     if (appending) {
       writeSlot = commodityHolds;
     }
+    if (writeSlot < 0 || writeSlot >= 6) {
+      return false;
+    }
     int moveAmt = std::min(100, availableStock);
     if (customAmount > 0)
       moveAmt = std::min(moveAmt, customAmount);

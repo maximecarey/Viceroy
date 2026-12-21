@@ -630,6 +630,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
   // Row 2 (y = 150): Horses (Cargo 8) and manufactured goods (Rum, Cigars,
   // Cloth, Coats, Tools, Muskets)
   std::vector<ProductionGroup> activeRow2;
+  activeRow2.reserve(16);
 
   // 1. Horses
   int horseCap = 0;
@@ -754,6 +755,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     bool isHammer = false;
   };
   std::vector<Row3Item> activeRow3;
+  activeRow3.reserve(8);
   int lumberIdx = static_cast<int>(Colonize::CargoType::Lumber);
   int lumberProd = tileProd[lumberIdx];
   int hammerCapacity = colonyModel.calculateHammerProductionCapacity();
