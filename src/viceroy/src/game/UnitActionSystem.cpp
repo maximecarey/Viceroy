@@ -348,7 +348,7 @@ void UnitActionSystem::advanceTurnUnits(
 
         // 3. Advance Pioneer terrain improvements
         const bool isHardy = (u.profession == static_cast<uint8_t>(Colonize::Profession::HardyPioneer));
-        const int turnIncrement = isHardy ? 2 : 1;
+        const uint8_t turnIncrement = isHardy ? 2 : 1;
 
         if (u.order == kOrderBuildRoad) {
             u.turnsWorked += turnIncrement;
@@ -441,7 +441,7 @@ void UnitActionSystem::advanceTurnUnits(
                     size_t stepIdx = 0;
                     bool unitRemoved = false;
                     while (stepIdx < path.size()) {
-                        const auto* curUnit = state.getUnit(i);
+                        const auto* curUnit = state.getUnit(static_cast<int>(i));
                         if (!curUnit || curUnit->type == 0xFF ||
                             !MovementSystem::hasMovesRemaining(gameData, *curUnit, state)) {
                             break;
@@ -455,7 +455,7 @@ void UnitActionSystem::advanceTurnUnits(
                             unitRemoved = true;
                             break;
                         }
-                        auto* postUnit = state.getUnit(i);
+                        auto* postUnit = state.getUnit(static_cast<int>(i));
                         if (!postUnit || postUnit->type == 0xFF) {
                             unitRemoved = true;
                             break;
@@ -493,7 +493,7 @@ void UnitActionSystem::advanceTurnUnits(
                         // Index i now points to the shifted next unit; re-process i without incrementing
                         continue;
                     }
-                    auto* endUnit = state.getUnit(i);
+                    auto* endUnit = state.getUnit(static_cast<int>(i));
                     if (endUnit && endUnit->type != 0xFF) {
                         if (endUnit->x == targetX && endUnit->y == targetY) {
                             endUnit->setGoToEurope(false);
@@ -512,11 +512,11 @@ void UnitActionSystem::advanceTurnUnits(
     }
 
     // 5. Units on boats on the map without orders automatically switch to sentry at the end of the turn
-    for (size_t i = 0; i < units.size(); ++i) {
-        auto& u = units[i];
+    for (size_t uIdx = 0; uIdx < units.size(); ++uIdx) {
+        auto& u = units[uIdx];
         if (u.type == 0xFF || u.isInEuropeOrTransit()) continue;
         if (u.order == kOrderNone) {
-            if (MovementSystem::getCarrierUnitIndex(state, gameData, static_cast<int>(i)) >= 0) {
+            if (MovementSystem::getCarrierUnitIndex(state, gameData, static_cast<int>(uIdx)) >= 0) {
                 u.order = kOrderSentry;
             }
         }
@@ -525,8 +525,8 @@ void UnitActionSystem::advanceTurnUnits(
 
 bool UnitActionSystem::isCoastalTile(const GameState& state, int x, int y) {
     Colonize::ColonyData col{};
-    col.x = x;
-    col.y = y;
+    col.x = static_cast<uint16_t>(x);
+    col.y = static_cast<uint16_t>(y);
     return Colony::isCoastal(col, state);
 }
 

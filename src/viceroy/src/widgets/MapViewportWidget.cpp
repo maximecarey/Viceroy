@@ -1493,7 +1493,7 @@ void MapViewportWidget::syncViewportState() {
     const int maxY = std::max(0, static_cast<int>(gameState().getMapHeight()) - 1);
     const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, maxX);
     const int centerTileY = std::clamp(static_cast<int>(std::round(_camera.getScrollTileY() + halfVisibleTilesY)), 0, maxY);
-    gameState().setViewport(centerTileX, centerTileY);
+    gameState().setViewport(static_cast<uint16_t>(centerTileX), static_cast<uint16_t>(centerTileY));
     gameState().setActiveUnitMapPosition(_camera.getSelectedTileX(), _camera.getSelectedTileY());
 }
 

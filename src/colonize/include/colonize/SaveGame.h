@@ -1048,6 +1048,10 @@ static_assert(offsetof(StuffData, viewportX) == 0x2D3, "StuffData::viewportX mus
 /**
  * Map tile data.
  */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201)
+#endif
 union MapTile {
 #if defined(__GNUC__) || defined(__clang__)
     __extension__
@@ -1060,6 +1064,9 @@ union MapTile {
     };
     uint8_t full;
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 static_assert(sizeof(MapTile) == 1, "MapTile must be 1 byte");
 
 /**

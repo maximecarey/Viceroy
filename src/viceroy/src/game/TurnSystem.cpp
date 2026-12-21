@@ -332,8 +332,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
         int bells = Colony::calculateBellProduction(col, state, &gameData);
         if (col.nation < 4) {
             auto nat = static_cast<Colonize::Nation>(col.nation);
-            state.setLibertyBellsTotal(nat, state.getLibertyBellsTotal(nat) + bells);
-            state.setLibertyBellsLastTurn(nat, state.getLibertyBellsLastTurn(nat) + bells);
+            state.setLibertyBellsTotal(nat, static_cast<uint16_t>(state.getLibertyBellsTotal(nat) + bells));
+            state.setLibertyBellsLastTurn(nat, static_cast<uint16_t>(state.getLibertyBellsLastTurn(nat) + bells));
         }
 
         // Sieur de La Salle (Story 4.3): All new/growing colonies automatically receive a stockade when population reaches 3
@@ -623,7 +623,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             for (int os = 0; os < schoolCap; ++os) {
                                 if (os != slot && Colony::getSchoolSlot(col, os).teacherIdx == i) { paired = true; break; }
                             }
-                            if (!paired) { s.teacherIdx = i; break; }
+                            if (!paired) { s.teacherIdx = static_cast<uint8_t>(i); break; }
                         }
                     }
                 }
@@ -639,9 +639,9 @@ TurnExecutionResult TurnSystem::advanceTurn(
                                         if (os != slot && Colony::getSchoolSlot(col, os).studentIdx == i) { studying = true; break; }
                                     }
                                     if (!studying) {
-                                        s.studentIdx = i;
+                                        s.studentIdx = static_cast<uint8_t>(i);
                                         s.turnsWorked = 0;
-                                        s.turnsRequired = Colony::getTurnsRequiredForEducation(col.profession[i], col.profession[s.teacherIdx], &gameData);
+                                        s.turnsRequired = static_cast<uint8_t>(Colony::getTurnsRequiredForEducation(col.profession[i], col.profession[s.teacherIdx], &gameData));
                                         break;
                                     }
                                 }
@@ -1453,8 +1453,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         Colonize::UnitData mow{};
                         mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
                         mow.owner = humanNation;
-                        mow.x = seaSpawnX;
-                        mow.y = seaSpawnY;
+                        mow.x = static_cast<uint16_t>(seaSpawnX);
+                        mow.y = static_cast<uint16_t>(seaSpawnY);
                         if (state.addUnit(mow) >= 0) {
                             ++addedMow;
                         }
@@ -1464,8 +1464,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         ca.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
                         ca.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
                         ca.owner = humanNation;
-                        ca.x = spawnX;
-                        ca.y = spawnY;
+                        ca.x = static_cast<uint16_t>(spawnX);
+                        ca.y = static_cast<uint16_t>(spawnY);
                         if (state.addUnit(ca) >= 0) {
                             ++addedArmy;
                         }
@@ -1474,15 +1474,15 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         cc.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
                         cc.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
                         cc.owner = humanNation;
-                        cc.x = spawnX;
-                        cc.y = spawnY;
+                        cc.x = static_cast<uint16_t>(spawnX);
+                        cc.y = static_cast<uint16_t>(spawnY);
                         if (state.addUnit(cc) >= 0) {
                             ++addedCav;
                         }
                     }
-                    state.setInterventionForce(0, state.getInterventionForce(0) + addedArmy);
-                    state.setInterventionForce(1, state.getInterventionForce(1) + addedCav);
-                    state.setInterventionForce(2, state.getInterventionForce(2) + addedMow);
+                    state.setInterventionForce(0, static_cast<uint16_t>(state.getInterventionForce(0) + addedArmy));
+                    state.setInterventionForce(1, static_cast<uint16_t>(state.getInterventionForce(1) + addedCav));
+                    state.setInterventionForce(2, static_cast<uint16_t>(state.getInterventionForce(2) + addedMow));
                 }
             } else {
                 // Post-intervention bells score +1 point each
@@ -1585,8 +1585,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
                         mow.owner = humanNation;
                         mow.royalFlags = 0xF;
-                        mow.x = waterX;
-                        mow.y = waterY;
+                        mow.x = static_cast<uint16_t>(waterX);
+                        mow.y = static_cast<uint16_t>(waterY);
                         if (state.addUnit(mow) >= 0) {
                             ++landedMoW;
                         }
@@ -1598,8 +1598,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         reg.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
                         reg.owner = humanNation;
                         reg.royalFlags = 0xF;
-                        reg.x = landX;
-                        reg.y = landY;
+                        reg.x = static_cast<uint16_t>(landX);
+                        reg.y = static_cast<uint16_t>(landY);
                         if (state.addUnit(reg) >= 0) {
                             ++landedRegulars;
                         }
@@ -1610,8 +1610,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         cav.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
                         cav.owner = humanNation;
                         cav.royalFlags = 0xF;
-                        cav.x = landX;
-                        cav.y = landY;
+                        cav.x = static_cast<uint16_t>(landX);
+                        cav.y = static_cast<uint16_t>(landY);
                         if (state.addUnit(cav) >= 0) {
                             ++landedCavalry;
                         }
@@ -1621,17 +1621,17 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
                         art.owner = humanNation;
                         art.royalFlags = 0xF;
-                        art.x = landX;
-                        art.y = landY;
+                        art.x = static_cast<uint16_t>(landX);
+                        art.y = static_cast<uint16_t>(landY);
                         if (state.addUnit(art) >= 0) {
                             ++landedArtillery;
                         }
                     }
 
-                    state.setExpeditionaryForce(0, state.getExpeditionaryForce(0) - landedRegulars);
-                    state.setExpeditionaryForce(1, state.getExpeditionaryForce(1) - landedCavalry);
-                    state.setExpeditionaryForce(2, state.getExpeditionaryForce(2) - landedMoW);
-                    state.setExpeditionaryForce(3, state.getExpeditionaryForce(3) - landedArtillery);
+                    state.setExpeditionaryForce(0, static_cast<uint16_t>(state.getExpeditionaryForce(0) - landedRegulars));
+                    state.setExpeditionaryForce(1, static_cast<uint16_t>(state.getExpeditionaryForce(1) - landedCavalry));
+                    state.setExpeditionaryForce(2, static_cast<uint16_t>(state.getExpeditionaryForce(2) - landedMoW));
+                    state.setExpeditionaryForce(3, static_cast<uint16_t>(state.getExpeditionaryForce(3) - landedArtillery));
 
                     if (landedRegulars + landedCavalry + landedMoW + landedArtillery > 0) {
                         TurnAlert alertInvasion;
@@ -1678,8 +1678,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
                                 static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
                             militia.owner = humanNation;
                             militia.royalFlags = 0xF;
-                            militia.x = landX;
-                            militia.y = landY;
+                            militia.x = static_cast<uint16_t>(landX);
+                            militia.y = static_cast<uint16_t>(landY);
                             state.addUnit(militia);
                         }
 

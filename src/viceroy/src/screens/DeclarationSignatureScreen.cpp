@@ -238,7 +238,6 @@ void DeclarationSignatureScreen::render(SDL_Renderer* renderer) {
     
     // 4. Render nation name heading on parchment if available
     if (!_countryName.empty()) {
-        const SDL_Color black = Screen::getColor(PaletteIndex::Black);
         drawText(renderer, _countryName, originX + static_cast<int>(160 * scale), originY + static_cast<int>(52 * scale), black, FontType::Normal, TextAlign::Center);
     }
     

@@ -1014,7 +1014,7 @@ void NativeSystem::processMissionConvertsTurn(
         if (owner >= 4) continue;
         int chance = 5; // Base 5% chance per turn
 
-        if (state.hasFoundingFather(owner, Colonize::FoundingFatherId::JuanDeSepulveda)) {
+        if (state.hasFoundingFather(static_cast<uint8_t>(owner), Colonize::FoundingFatherId::JuanDeSepulveda)) {
             chance *= 2; // +100% Sepulveda bonus
         }
 
@@ -1174,11 +1174,11 @@ bool NativeSystem::executeTrade(
         static constexpr uint8_t kHorses = static_cast<uint8_t>(Colonize::CargoType::Horses);
         if (cargoType == kMuskets && amount >= 50) {
             if (auto* rel = state.getIndianRelations(indNorm)) {
-                rel->armedBraves += (amount / 50);
+                rel->armedBraves += static_cast<uint8_t>(amount / 50);
             }
         } else if (cargoType == kHorses && amount >= 50) {
             if (auto* rel = state.getIndianRelations(indNorm)) {
-                rel->horseHerds += (amount / 50);
+                rel->horseHerds += static_cast<uint8_t>(amount / 50);
             }
         }
     }

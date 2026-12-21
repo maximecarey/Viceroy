@@ -407,7 +407,7 @@ bool EuropeScreen::sellCommodity(int holdSlot, int amount) {
   nationData.kingRefTaxPool += tax;
   nationData.netTradeRevenue += net;
 
-  ship->cargoHold[holdSlot] -= sellQty;
+  ship->cargoHold[holdSlot] -= static_cast<uint8_t>(sellQty);
   if (ship->cargoHold[holdSlot] == 0) {
     ship->removeCommodityHoldSlot(holdSlot);
   }

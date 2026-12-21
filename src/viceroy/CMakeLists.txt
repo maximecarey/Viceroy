@@ -231,6 +231,14 @@ if(APPLE)
 elseif(WIN32)
     set(VICEROY_WIN_ICON_PATH "${VICEROY_REPO_ROOT}/packaging/icons/viceroy.ico")
     set(VICEROY_WIN_MANIFEST_PATH "${VICEROY_REPO_ROOT}/packaging/windows/viceroy.manifest")
+    if(MSVC)
+        # MSVC merges .manifest files added to target_sources automatically;
+        # embedding a second RT_MANIFEST in .rc causes CVTRES CVT1100.
+        set(VICEROY_WIN_RC_MANIFEST_LINE "")
+        target_sources(viceroy PRIVATE "${VICEROY_WIN_MANIFEST_PATH}")
+    else()
+        set(VICEROY_WIN_RC_MANIFEST_LINE "1 24 \"${VICEROY_WIN_MANIFEST_PATH}\"")
+    endif()
     configure_file(
         ${VICEROY_REPO_ROOT}/packaging/windows/viceroy.rc.in
         ${CMAKE_CURRENT_BINARY_DIR}/viceroy.rc

@@ -1791,7 +1791,7 @@ bool CombatSystem::transferSeizedCargo(
         const int cargo = defeated->getCargoItem(defeatedHoldIndex);
         const int amount = defeated->cargoHold[defeatedHoldIndex];
 
-        victor->setCargoItem(targetVh, cargo);
+        victor->setCargoItem(targetVh, static_cast<uint8_t>(cargo));
         victor->cargoHold[targetVh] = static_cast<uint8_t>(amount);
         if (appending) {
             victor->holdsOccupied = static_cast<uint8_t>(targetVh + 1);

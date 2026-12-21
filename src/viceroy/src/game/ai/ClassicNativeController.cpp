@@ -806,7 +806,7 @@ void ClassicNativeController::executeTribalBraves(
           p.tribeId = metTribeId;
           p.targetNation = ctx.state.getHumanPlayerIndex();
           p.advisorAsset = NativeSystem::getPortraitAssetForTribe(
-              ctx.state, metTribeId,
+              ctx.state, static_cast<uint8_t>(metTribeId),
               static_cast<uint8_t>(ctx.state.getHumanPlayerIndex()));
           p.afterMoveIndex = static_cast<int>(ctx.report.visibleMoves.size());
           ctx.report.prompts.push_back(p);

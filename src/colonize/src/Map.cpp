@@ -59,8 +59,8 @@ void Map::create(int width, int height) {
     contiguousBody_.resize(mapSize);
 
     // Fill with ocean by default (Sea flag 0x18 + Sea type 0x01)
-    std::fill(tiles_.begin(), tiles_.end(), TerrainFeature::Sea | 0x01);
-    std::fill(contiguousBody_.begin(), contiguousBody_.end(), 0);
+    std::fill(tiles_.begin(), tiles_.end(), static_cast<uint8_t>(TerrainFeature::Sea | 0x01));
+    std::fill(contiguousBody_.begin(), contiguousBody_.end(), uint8_t{0});
 }
 
 bool Map::load(const std::string& path) {

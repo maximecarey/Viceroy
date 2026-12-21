@@ -690,7 +690,7 @@ void GameScreen::openSailToPortDialog() {
                 int slX = gameState().getLastSeaLaneX(nat);
                 int slY = gameState().getLastSeaLaneY(nat);
                 if (!MovementSystem::isSeaLane(gameState(), slX, slY)) {
-                    int bestDist = 1e9;
+                    int bestDist = 1000000000;
                     const int mw = gameState().getMapWidth();
                     const int mh = gameState().getMapHeight();
                     for (int y = 1; y < mh - 1; ++y) {

@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Removed invalid `$<COMPILE_LANGUAGE:CXX>` `filesystem` link library rule in `src/viceroy/CMakeLists.txt` that broke Windows/MSVC CMake generation.
+- Fixed Windows MSVC `CVT1100` duplicate manifest resource error by passing `viceroy.manifest` directly to `target_sources` on MSVC instead of embedding a second `RT_MANIFEST` in `viceroy.rc`.
+- Resolved MSVC `/W4` narrowing conversion (`C4244`/`C4267`), local shadowing (`C4456`), nameless-struct (`C4201`), and CRT deprecation (`C4996`) warnings across `colonize` and `viceroy`.
 - Added missing standard library headers for GCC 13 and MSVC builds (`<cstring>` in `ColonyScreen.cpp`, `<limits>` in `MovementSystem.cpp`, `<array>` in `ClassicNativeController.cpp`, and `<filesystem>` in `src/viewer/src/main.cpp`).
 - Resolved GCC 13 compiler warnings and tightened cargo-hold bounds checks across `HallOfFame.cpp`, `GameScreenDialogs.cpp`, `Colony.cpp`, `ColonizopediaScreen.cpp`, `ColonyScreen.cpp`, and `ColonyMiddleSectionWidget.cpp`.
 - Updated `scripts/build-appimage.sh` to populate top-level `AppDir/.DirIcon`, provide the `appdata.xml` AppStream alias, and use `LINUXDEPLOY_OUTPUT_VERSION` instead of deprecated `VERSION`.

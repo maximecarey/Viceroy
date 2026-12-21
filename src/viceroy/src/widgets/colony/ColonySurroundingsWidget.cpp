@@ -95,7 +95,8 @@ void ColonySurroundingsWidget::render(SDL_Renderer *renderer,
       opts.centerOverCell = true;
       opts.cellW = 24;
       opts.cellH = 24;
-      SettlementRenderer::renderColony(renderer, *iconsSS, stockadeLevel,
+      SettlementRenderer::renderColony(renderer, *iconsSS,
+                                       static_cast<uint8_t>(stockadeLevel),
                                        colony.nation, px, py, opts);
     }
 

@@ -2545,10 +2545,10 @@ ScreenResult ColonyScreen::handleMouseDown(int vx, int vy, uint8_t button) {
       if (vx >= kCargoSlotStartX &&
           vx < kCargoSlotStartX + 6 * kCargoSlotSpacing && vy >= kCargoSlotY &&
           vy <= kCargoSlotY + 14) {
-        auto dockUnits = getColonyDockUnitIndices(col);
-        if (!dockUnits.empty() && _selectedDockUnitIndex >= 0 &&
-            _selectedDockUnitIndex < static_cast<int>(dockUnits.size())) {
-          int shipIdx = dockUnits[_selectedDockUnitIndex];
+        auto pierDockUnits = getColonyDockUnitIndices(col);
+        if (!pierDockUnits.empty() && _selectedDockUnitIndex >= 0 &&
+            _selectedDockUnitIndex < static_cast<int>(pierDockUnits.size())) {
+          int shipIdx = pierDockUnits[_selectedDockUnitIndex];
           int slot = (vx - kCargoSlotStartX) / kCargoSlotSpacing;
           if (slot >= 0 && slot < 6) {
             _selectedCarrierSlot = slot;

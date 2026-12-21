@@ -64,7 +64,7 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
                     // Write 'cmd' pixels of value 'v' (0xFD becomes 0xFF)
                     while (cmd-- > 0) {
                         if (x < width) {
-                            output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : v;
+                            output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : static_cast<uint8_t>(v);
                         }
                         x++;
                     }
@@ -95,14 +95,14 @@ std::vector<uint8_t> RleDecoder::decode(const std::vector<uint8_t>& input,
                         int v = input[inPos++];
                         while (count-- > 0) {
                             if (x < width) {
-                                output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : v;
+                                output[outPos + x] = (v == CMD_SPECIAL) ? CMD_LINE_END : static_cast<uint8_t>(v);
                             }
                             x++;
                         }
                     }
                     else {
                         // Single literal pixel (0xFD becomes 0xFF)
-                        output[outPos + x] = (cmd == CMD_SPECIAL) ? CMD_LINE_END : cmd;
+                        output[outPos + x] = (cmd == CMD_SPECIAL) ? CMD_LINE_END : static_cast<uint8_t>(cmd);
                         x++;
                     }
                 }

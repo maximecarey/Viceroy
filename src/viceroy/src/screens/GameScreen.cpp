@@ -2357,16 +2357,16 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
         if (res.status == MoveResultStatus::EnteredIndianVillage) {
           _moveAnim.pendingVillageIndex = res.villageIndex;
           _moveAnim.villageUnitIndex = _moveAnim.unitIndex;
-          const auto *u = gameState().getUnit(_moveAnim.unitIndex);
-          if (u) {
+          const auto *villageUnit = gameState().getUnit(_moveAnim.unitIndex);
+          if (villageUnit) {
             _moveAnim.pendingVillagePreEntryMoves =
-                std::max(0, static_cast<int>(u->moves) - res.subPointsConsumed);
-            _moveAnim.toX = u->x;
-            _moveAnim.toY = u->y;
-            _mapViewport.setSelectedTile(u->x, u->y);
+                std::max(0, static_cast<int>(villageUnit->moves) - res.subPointsConsumed);
+            _moveAnim.toX = villageUnit->x;
+            _moveAnim.toY = villageUnit->y;
+            _mapViewport.setSelectedTile(villageUnit->x, villageUnit->y);
             _mapViewport.setAnimatingUnit(_moveAnim.unitIndex,
-                                          static_cast<float>(u->x),
-                                          static_cast<float>(u->y));
+                                          static_cast<float>(villageUnit->x),
+                                          static_cast<float>(villageUnit->y));
           }
         }
         if (res.status == MoveResultStatus::LostCityDiscovered) {

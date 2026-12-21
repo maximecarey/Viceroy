@@ -557,7 +557,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
     else if (c == static_cast<int>(Colonize::CargoType::Ore))
       occ = 14;
 
-    int workshopCap = (occ >= 0) ? colonyModel.getBuildingProduction(occ) : 0;
+    int workshopCap = (occ >= 0) ? colonyModel.getBuildingProduction(static_cast<uint8_t>(occ)) : 0;
     int rawNeeded = workshopCap;
     if (occ == 14 && colony.buildings.blacksmithsHouse >= 4) {
       rawNeeded =
@@ -661,7 +661,7 @@ void ColonyMiddleSectionWidget::renderResourceOutputTab(
 
   int toolsProduced = 0;
   for (const auto &w : row2Workshops) {
-    int workshopCap = colonyModel.getBuildingProduction(w.occ);
+    int workshopCap = colonyModel.getBuildingProduction(static_cast<uint8_t>(w.occ));
     if (workshopCap <= 0)
       continue;
     int rawIdx = static_cast<int>(w.rawCargo);
