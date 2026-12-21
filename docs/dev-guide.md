@@ -183,7 +183,7 @@ The script installs Viceroy into an `AppDir` (`-DCMAKE_INSTALL_PREFIX=/usr`), bu
 | Job | Runner | Artifact |
 | :--- | :--- | :--- |
 | Linux AppImage | `ubuntu-22.04` (GCC 13) | `Viceroy-<version>-x86_64.AppImage` |
-| macOS App | `macos-15` (Homebrew SDL2) | `Viceroy-<version>-macOS-<arch>.zip` (`Viceroy.app`, `-DVICEROY_MACOS_BUNDLE=ON`) |
+| macOS App (Apple Silicon & Intel) | `macos-15` (`arm64`), `macos-15-intel` (`x86_64`) | `Viceroy-<version>-macOS-arm64.zip`, `Viceroy-<version>-macOS-x86_64.zip` (`Viceroy.app`, `-DVICEROY_MACOS_BUNDLE=ON`) |
 | Windows ZIP | `windows-2022` (MSVC + official prebuilt SDL2 / SDL2_mixer `-VC` packages) | `Viceroy-<version>-Windows-x64.zip` |
 
 All bundles include their runtime shared libraries plus `LICENSE`, `README.md`, `THIRD_PARTY_LICENSES.txt`, and per-package license texts. On tag pushes, a final job publishes the artifacts and `SHA256SUMS.txt` to a GitHub Release, using the matching `CHANGELOG.md` section as release notes. On Windows, nothing is compiled for dependencies: the job downloads the official `SDL2-devel-<ver>-VC.zip` and `SDL2_mixer-devel-<ver>-VC.zip` from the libsdl-org GitHub releases (versions and SHA-256 pinned in the workflow's `env:`), mirrors their flat headers into `include/SDL2/` (the code includes `<SDL2/SDL.h>`), and configures with `-DSDL2_DIR` / `-DSDL2_mixer_DIR`. The install step copies the DLLs of the imported shared targets (`$<TARGET_RUNTIME_DLLS:viceroy>`: `SDL2.dll`, `SDL2_mixer.dll`) next to `viceroy.exe` and harvests their `LICENSE.txt`. The optional codec DLLs are intentionally not bundled: Viceroy only plays MIDI and WAV, which SDL2_mixer handles internally.
