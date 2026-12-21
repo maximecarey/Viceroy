@@ -8,6 +8,8 @@
 #   VICEROY_MACOS_BUNDLE
 #   VICEROY_WIN_RUNTIME_DLLS (Windows only)
 
+cmake_policy(VERSION 3.20)
+
 function(_viceroy_resolve_install_path out_var raw_path)
     if(IS_ABSOLUTE "${raw_path}")
         set(${out_var} "$ENV{DESTDIR}${raw_path}" PARENT_SCOPE)

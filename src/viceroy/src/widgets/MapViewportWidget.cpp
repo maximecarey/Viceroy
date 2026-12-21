@@ -1494,7 +1494,7 @@ void MapViewportWidget::syncViewportState() {
     const int centerTileX = std::clamp(static_cast<int>(std::round(_camera.getScrollTileX() + halfVisibleTilesX)), 0, maxX);
     const int centerTileY = std::clamp(static_cast<int>(std::round(_camera.getScrollTileY() + halfVisibleTilesY)), 0, maxY);
     gameState().setViewport(static_cast<uint16_t>(centerTileX), static_cast<uint16_t>(centerTileY));
-    gameState().setActiveUnitMapPosition(_camera.getSelectedTileX(), _camera.getSelectedTileY());
+    gameState().setActiveUnitMapPosition(static_cast<uint16_t>(_camera.getSelectedTileX()), static_cast<uint16_t>(_camera.getSelectedTileY()));
 }
 
 bool MapViewportWidget::screenPointToMapTile(int screenX, int screenY, int& tileX, int& tileY) const {
