@@ -173,6 +173,11 @@ elseif(WIN32)
     target_link_libraries(viceroy_lib PUBLIC ole32 shell32)
 endif()
 
+# MSVC requires explicit linking of filesystem.lib for C++20+ std::filesystem
+if(WIN32 AND CMAKE_CXX_STANDARD GREATER_EQUAL 20)
+    target_link_libraries(viceroy_lib PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:filesystem>")
+endif()
+
 add_executable(viceroy 
     src/main.cpp
     src/AssetSetupPrompt.cpp

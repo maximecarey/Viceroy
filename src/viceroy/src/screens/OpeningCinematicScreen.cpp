@@ -5,6 +5,7 @@
 #include <sstream>
 #include <algorithm>
 #include <cassert>
+#include <filesystem>
 
 namespace Viceroy {
 
