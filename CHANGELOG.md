@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-21
+
 ### Added
 - Added `macos-15-intel` (`x86_64`) runner to the `.github/workflows/release.yml` macOS matrix so releases build both Apple Silicon (`arm64`) and Intel (`x86_64`) macOS app bundles.
 
