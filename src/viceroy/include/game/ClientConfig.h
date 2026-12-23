@@ -91,6 +91,12 @@ public:
     UnitAnimationSpeed getUnitAnimationSpeed() const { return _animationSpeed; }
     void setUnitAnimationSpeed(UnitAnimationSpeed speed) { _animationSpeed = speed; }
 
+    int getUnitMoveSpeedMs() const { return _unitMoveSpeedMs; }
+    void setUnitMoveSpeedMs(int ms);
+
+    int getUnitFastMoveSpeedMs() const { return _unitFastMoveSpeedMs; }
+    void setUnitFastMoveSpeedMs(int ms);
+
     bool isSkipOpeningCinematicEnabled() const { return _skipOpeningCinematic; }
     void setSkipOpeningCinematicEnabled(bool enabled) { _skipOpeningCinematic = enabled; }
 
@@ -152,6 +158,8 @@ private:
     EdgeScrollMode _edgeScrollMode = EdgeScrollMode::Always;
     EdgeScrollSpeed _edgeScrollSpeed = EdgeScrollSpeed::Normal;
     UnitAnimationSpeed _animationSpeed = UnitAnimationSpeed::Classic;
+    int _unitMoveSpeedMs = 500;
+    int _unitFastMoveSpeedMs = 250;
     bool _skipOpeningCinematic = false;
     bool _smoothMouseWheelZoom = false;
     bool _windowedSubScreens = false;

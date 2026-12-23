@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,7 +13,6 @@ struct AssetValidationResult {
     bool valid = false;
     std::filesystem::path resolvedDir;
     std::vector<std::string> missingRequiredFiles;
-    std::vector<std::string> missingOptionalAudioFiles;
 };
 
 struct AssetCopyResult {
@@ -31,9 +31,9 @@ struct AssetCopyResult {
 bool isCopyableAssetExtension(std::string_view ext);
 
 /**
- * Validate that a directory contains the mandatory base Colonization assets
- * (VICEROY.PAL, FONTINTR.FF, FONTSMAL.FF, NAMES.TXT, GAME.TXT, LABELS.TXT, MENU.TXT)
- * using case-insensitive filename matching.
+ * Validate that a directory contains all mandatory base Colonization assets
+ * (VICEROY.PAL, FONTINTR.FF, FONTSMAL.FF, NAMES.TXT, GAME.TXT, LABELS.TXT,
+ * MENU.TXT, COLDIG.BIN, GSOUND.COL) using case-insensitive filename matching.
  */
 AssetValidationResult validateAssetsDirectory(const std::filesystem::path& dir);
 
@@ -42,6 +42,21 @@ AssetValidationResult validateAssetsDirectory(const std::filesystem::path& dir);
  * (COLONIZE, colonize, MPS/COLONIZE, mps/colonize, game) for valid assets.
  */
 AssetValidationResult resolveSourceAssetsDirectory(const std::filesystem::path& dir);
+
+/**
+ * Parse Steam's libraryfolders.vdf and return all configured Steam library root paths.
+ */
+std::vector<std::filesystem::path> parseSteamLibraryFoldersVdf(
+    const std::filesystem::path& vdfPath);
+
+/**
+ * Attempt to auto-detect an existing Sid Meier's Colonization installation from
+ * Steam libraries (via default Steam roots + libraryfolders.vdf) and common GOG
+ * install directories on Windows, macOS, and Linux.
+ * Returns the resolved directory containing the Colonization data files if found.
+ */
+std::optional<std::filesystem::path> detectInstalledAssetsDirectory(
+    const std::vector<std::filesystem::path>& extraSteamRoots = {});
 
 /**
  * Copy all required and optional Colonization asset files from sourceDir (resolved

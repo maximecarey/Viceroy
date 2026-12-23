@@ -43,6 +43,7 @@ public:
     void render(SDL_Renderer* renderer) override;
 
     bool isResponsiveFullWindow() const override { return true; }
+    bool wantsTextInput() const override { return _activeOptionsDialog && _activeOptionsDialog->hasFocusedTextInput(); }
 
     static SDL_Rect computeCoverBackgroundRect(
         int screenW,

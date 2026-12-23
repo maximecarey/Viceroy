@@ -1086,6 +1086,104 @@ void testMissionaryActionsAndSection8BadgeOffsets() {
     std::cout << "[PASS] testMissionaryActionsAndSection8BadgeOffsets\n";
 }
 
+void testDosNativeTradePricingAlgorithm() {
+    Colonize::GameData gd;
+    assert(gd.load(ViceroyTest::getAssetsDirString()));
+
+    auto statePtr = GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Trader");
+    GameState& state = *statePtr;
+    state.getUnits().clear();
+    state.getTribes().clear();
+
+    // Paint 5x5 forested terrain around (20, 20)
+    for (int y = 17; y <= 23; ++y) {
+        for (int x = 17; x <= 23; ++x) {
+            Colonize::MapTile t0{};
+            t0.full = 0x0A; // Mixed Forest (0x08 | Plains 2)
+            state.setTile(0, x, y, t0);
+        }
+    }
+
+    Colonize::TribeData village{};
+    village.x = 20;
+    village.y = 20;
+    village.nation = 4 + 3; // Iroquois (civLevel 1)
+    village.population = 4;
+    village.state.capital = 0;
+    village.lastCargoBought = -1;
+    state.getTribes().push_back(village);
+
+    Colonize::UnitData wagon{};
+    wagon.type = static_cast<uint8_t>(Colonize::UnitType::WagonTrain);
+    wagon.owner = 0; // English
+    wagon.x = 19;
+    wagon.y = 20;
+    wagon.holdsOccupied = 1;
+    wagon.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Tools));
+    wagon.cargoHold[0] = 100;
+    state.addUnit(wagon);
+
+    const uint8_t kFurs = static_cast<uint8_t>(Colonize::CargoType::Furs);
+    const uint8_t kSilver = static_cast<uint8_t>(Colonize::CargoType::Silver);
+    const uint8_t kTools = static_cast<uint8_t>(Colonize::CargoType::Tools);
+    const uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
+
+    // 1. Selling price is independent of European prices
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Tools, 2);
+    auto sellLowEuro = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Tools, 19);
+    auto sellHighEuro = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    assert(sellLowEuro.accepted && sellHighEuro.accepted);
+    assert(sellLowEuro.initialOffer == sellHighEuro.initialOffer);
+    assert(sellLowEuro.counterOffer > sellLowEuro.initialOffer);
+
+    // 2. Capital bonus increases Tools/Muskets offer
+    state.getTribes()[0].state.capital = 1;
+    auto sellCapital = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    assert(sellCapital.initialOffer > sellLowEuro.initialOffer);
+    state.getTribes()[0].state.capital = 0;
+
+    // 3. Selling Muskets to an unarmed tribe pays more than to an already-armed tribe
+    auto* rel = state.getIndianRelations(3);
+    assert(rel != nullptr);
+    rel->armedBraves = 0;
+    auto musketUnarmed = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kMuskets, 100);
+    rel->armedBraves = 6;
+    auto musketArmed = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kMuskets, 100);
+    assert(musketUnarmed.initialOffer > musketArmed.initialOffer);
+    rel->armedBraves = 0;
+
+    // 4. Trade saturation: positive IndianRelationsData::stock[] reduces subsequent offer
+    rel->stock[kTools] = 0;
+    auto beforeSat = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    rel->stock[kTools] = 600;
+    auto afterSat = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    assert(afterSat.initialOffer < beforeSat.initialOffer);
+    rel->stock[kTools] = 0;
+
+    // 5. Buying raw crops/furs (< 7) is independent of European prices; Silver (7) scales with European price
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Furs, 2);
+    int fursBuyLow = NativeSystem::calculateBuyPrice(state, gd, 0, kFurs, 100, false, 0);
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Furs, 18);
+    int fursBuyHigh = NativeSystem::calculateBuyPrice(state, gd, 0, kFurs, 100, false, 0);
+    assert(fursBuyLow == fursBuyHigh);
+    assert(fursBuyLow >= 50);
+
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Silver, 8);
+    int silverBuyLow = NativeSystem::calculateBuyPrice(state, gd, 0, kSilver, 100, false, 0);
+    state.setEuroPrice(Colonize::Nation::English, Colonize::CargoType::Silver, 20);
+    int silverBuyHigh = NativeSystem::calculateBuyPrice(state, gd, 0, kSilver, 100, false, 0);
+    assert(silverBuyHigh > silverBuyLow);
+
+    // 6. Haggle reduces buying price by ~25%
+    int silverHaggle = NativeSystem::calculateBuyPrice(state, gd, 0, kSilver, 100, true, 0);
+    assert(silverHaggle < silverBuyHigh);
+    assert(silverHaggle >= std::max(10, silverBuyHigh / 2));
+
+    std::cout << "[PASS] testDosNativeTradePricingAlgorithm\n";
+}
+
 int main() {
     std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
     testTribalAttitudeAndPortraits();
@@ -1103,6 +1201,7 @@ int main() {
     testIndianLandClaimAndTotemFormula();
     testExecuteBuyRejectsPassengerFullShip();
     testMissionaryActionsAndSection8BadgeOffsets();
+    testDosNativeTradePricingAlgorithm();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

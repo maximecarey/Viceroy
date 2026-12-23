@@ -1067,6 +1067,189 @@ void NativeSystem::applyLasCasas(GameState& state) {
 // 7. Tribal Bartering & Trading
 // =============================================================================
 
+namespace {
+
+uint32_t tradeDeterministicHash(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    uint32_t h = 2166136261u;
+    auto mix = [&](uint32_t v) {
+        h ^= v;
+        h *= 16777619u;
+    };
+    mix(a);
+    mix(b);
+    mix(c);
+    mix(d);
+    h ^= (h >> 16);
+    h *= 0x85ebca6bu;
+    h ^= (h >> 13);
+    return h;
+}
+
+} // namespace
+
+VillageMarketProfile NativeSystem::computeVillageMarket(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    int villageIndex
+) {
+    VillageMarketProfile market{};
+    const auto& tribes = state.getTribes();
+    if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) {
+        return market;
+    }
+
+    const auto& v = tribes[villageIndex];
+    const uint8_t indNorm = getNormalizedNation(v.nation);
+    const auto* rel = state.getIndianRelations(indNorm);
+    const auto* tribeInfo = gameData.getTribeByIndex(indNorm);
+
+    const int pop = std::max(1, static_cast<int>(v.population) + 1);
+    const int popSq = pop * pop;
+    const int civLevel = std::clamp(
+        rel ? static_cast<int>(rel->level) : (tribeInfo ? tribeInfo->techLevel : 0),
+        0, 3);
+    const int armedBraves = rel ? static_cast<int>(rel->armedBraves) : 0;
+    const int horseHerds = rel ? static_cast<int>(rel->horseHerds) : 0;
+
+    // Count living villages of this tribe for dividing tribal pools
+    int tribeVillageCount = 0;
+    for (const auto& tr : tribes) {
+        if (getNormalizedNation(tr.nation) == indNorm) {
+            ++tribeVillageCount;
+        }
+    }
+    tribeVillageCount = std::max(1, tribeVillageCount);
+
+    // Scan 5x5 neighborhood around the village using dynamic terrain yields from NAMES.TXT
+    int rawYields[8]{};
+    int forestCount = 0;
+    int mountainCount = 0;
+    const int mapW = state.getMapWidth();
+    const int mapH = state.getMapHeight();
+    const auto& unforested = gameData.getUnforestedTerrain();
+    const auto& forested = gameData.getForestedTerrain();
+
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int tx = static_cast<int>(v.x) + dx;
+            const int ty = static_cast<int>(v.y) + dy;
+            if (tx < 0 || tx >= mapW || ty < 0 || ty >= mapH) {
+                continue;
+            }
+            const auto t0 = state.getTile(0, tx, ty);
+            const uint8_t raw = t0.full;
+            if (Colonize::isWaterTile(raw) || Colonize::isArcticTile(raw)) {
+                continue;
+            }
+            const bool isForested = (raw & 0x08) != 0;
+            const bool isMountain = (raw & 0xC0) == 0x80;
+            if (isForested) {
+                ++forestCount;
+            }
+            if (isMountain) {
+                ++mountainCount;
+            }
+            const size_t baseIdx = static_cast<size_t>(raw & 0x07);
+            const auto& table = isForested ? forested : unforested;
+            if (baseIdx < table.size()) {
+                const auto& t = table[baseIdx];
+                rawYields[0] += t.yield.farmer;
+                rawYields[1] += t.yield.sugarPlanter;
+                rawYields[2] += t.yield.tobaccoPlanter;
+                rawYields[3] += t.yield.cottonPlanter;
+                rawYields[4] += t.yield.furTrapper;
+                rawYields[5] += t.yield.lumberjack;
+                rawYields[6] += t.yield.oreMiner;
+                rawYields[7] += t.yield.silverMiner;
+            }
+        }
+    }
+
+    // Populate village supply & demand from local yields, population, and civ level
+    const int foodDiv = std::max(1, 7 - civLevel);
+    market.supply[0] = ((civLevel + pop) * rawYields[0]) / foodDiv;
+    market.demand[0] = (popSq * 4) >> ((civLevel > 1) ? 1 : 0);
+
+    market.supply[1] = rawYields[1]; // Sugar
+    market.supply[2] = rawYields[2]; // Tobacco
+    market.supply[3] = rawYields[3]; // Cotton
+    market.supply[4] = (rawYields[4] * 2 + forestCount / 2) / (civLevel + 1); // Furs
+    market.supply[5] = rawYields[5]; // Lumber
+    if (civLevel >= 1) {
+        market.supply[6] = rawYields[6] + mountainCount * 2; // Ore
+    }
+    if (civLevel >= 2) {
+        const int treasuryShare = rel ? (static_cast<int>(rel->tribalGoldTreasury) / tribeVillageCount) : 0;
+        const int silverBonus = (rawYields[7] * 4) << ((civLevel > 2) ? 1 : 0);
+        market.supply[7] = std::max(0, treasuryShare + silverBonus);
+    }
+
+    // Horses (8): supply from tribal horsePool, demand from horseHerds deficiency
+    if (rel) {
+        market.supply[8] = std::max(0, static_cast<int>(rel->horsePool) / (tribeVillageCount / 2 + 1));
+    }
+    market.demand[8] = ((9 - horseHerds) - civLevel) * 4;
+
+    // Manufactured & trade goods demands (9..15)
+    market.demand[9]  = (civLevel + pop) * pop + market.supply[1] / 2 + forestCount; // Rum
+    market.demand[10] = ((civLevel * 2 + pop) * 2 + market.supply[2]) * 2;           // Cigars
+    market.demand[11] = (pop * 2 - civLevel + 7) * 2;                                // Cloth
+    market.demand[12] = forestCount * 8 + market.supply[4];                          // Coats
+    market.demand[13] = (civLevel + 2) * (pop + 3) + 8;                              // Trade Goods
+    market.demand[14] = (civLevel + 1) * pop * (forestCount / 2 + 2);                // Tools
+    market.demand[15] = ((7 - armedBraves) - civLevel) * 4;                          // Muskets
+
+    // Raw goods baseline demand (1..7)
+    market.demand[1] = std::max(0, (6 - civLevel) * pop + 5);
+    market.demand[2] = std::max(0, (5 - civLevel) * pop + 3);
+    market.demand[3] = std::max(0, (6 - civLevel) * pop + forestCount * 2 + 5);
+    market.demand[4] = std::max(0, market.supply[4] / 2 + forestCount);
+    market.demand[5] = std::max(0, (4 - civLevel) * pop);
+    market.demand[6] = std::max(0, civLevel * pop * 2);
+    market.demand[7] = std::max(0, civLevel * pop * 2);
+
+    // Clamp demand[0..15] to [0, 50]
+    for (int c = 0; c < 16; ++c) {
+        market.demand[c] = std::clamp(market.demand[c], 0, 50);
+        market.supply[c] = std::max(0, market.supply[c]);
+    }
+
+    // Capital bonus
+    if (v.state.capital != 0) {
+        for (int c = 0; c <= 7; ++c) {
+            market.demand[c] *= 2;
+        }
+        for (int c = 13; c <= 15; ++c) {
+            market.demand[c] += market.demand[c] / 2;
+        }
+        for (int c = 7; c < 16; ++c) {
+            market.supply[c] *= 2;
+        }
+    }
+
+    // Tribal trade saturation (IndianRelationsData::stock[c])
+    for (int c = 0; c < 16; ++c) {
+        const int origSupply = market.supply[c];
+        const int origDemand = market.demand[c];
+        if (rel) {
+            const int traded = static_cast<int>(rel->stock[c]);
+            if (traded > 0) {
+                // Selling to the tribe saturates future demand
+                market.demand[c] += ((-50 - traded) / 100) * 2;
+            } else if (traded < 0) {
+                // Buying from the tribe depletes supply
+                market.supply[c] += ((traded + 50) / 100) * 2;
+            }
+        }
+        const int preOffsetSupply = market.supply[c];
+        const int preOffsetDemand = market.demand[c];
+        market.supply[c] = std::max((origSupply > 0) ? 1 : 0, preOffsetSupply - preOffsetDemand / 2);
+        market.demand[c] = std::max((origDemand > 0) ? 1 : 0, preOffsetDemand - preOffsetSupply / 2);
+    }
+
+    return market;
+}
+
 TradeOfferResult NativeSystem::evaluateTradeOffer(
     const GameState& state,
     const Colonize::GameData& gameData,
@@ -1086,6 +1269,8 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
     if (!carrier) return res;
 
     const auto& v = tribes[villageIndex];
+    const uint8_t indNorm = getNormalizedNation(v.nation);
+    const auto* rel = state.getIndianRelations(indNorm);
     TribalAttitude att = getAttitude(state, v.nation, carrier->owner);
     res.advisorAsset = getPortraitAsset(state, villageIndex, carrier->owner);
 
@@ -1104,29 +1289,76 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
         }
     }
 
-    static constexpr uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
-    static constexpr uint8_t kTools = static_cast<uint8_t>(Colonize::CargoType::Tools);
+    static constexpr uint8_t kHorses = static_cast<uint8_t>(Colonize::CargoType::Horses);
     static constexpr uint8_t kTradeGoods = static_cast<uint8_t>(Colonize::CargoType::TradeGoods);
+    static constexpr uint8_t kTools = static_cast<uint8_t>(Colonize::CargoType::Tools);
+    static constexpr uint8_t kMuskets = static_cast<uint8_t>(Colonize::CargoType::Muskets);
+
+    const VillageMarketProfile market = computeVillageMarket(state, gameData, villageIndex);
 
     // Consecutive Trade Rule: refused if same cargo brought twice in a row, except Muskets
     if (v.lastCargoBought == static_cast<int8_t>(cargoType) && cargoType != kMuskets) {
         res.consecutiveTradeViolation = true;
         res.dialogName = "BADCARGO";
         res.demandedCargo = cargoType;
-        res.alternateDemands[0] = kMuskets;
-        res.alternateDemands[1] = kTools;
-        res.alternateDemands[2] = kTradeGoods;
+        // Pick top 3 highest-demand alternative goods for this village
+        std::array<uint8_t, 16> order{};
+        for (uint8_t i = 0; i < 16; ++i) order[i] = i;
+        std::sort(order.begin(), order.end(), [&](uint8_t a, uint8_t b) {
+            return market.demand[a] > market.demand[b];
+        });
+        int filled = 0;
+        for (uint8_t c : order) {
+            if (c == cargoType || c == 0) continue;
+            res.alternateDemands[filled++] = c;
+            if (filled == 3) break;
+        }
+        if (filled < 3) {
+            res.alternateDemands[0] = kMuskets;
+            res.alternateDemands[1] = kTools;
+            res.alternateDemands[2] = kTradeGoods;
+        }
         return res;
     }
 
-    // Base price per unit: 5 to 15 gold
-    int basePrice = 8;
-    if (cargoType == kMuskets) basePrice = 20; // Muskets highly valued
-    if (cargoType == kTools) basePrice = 14;   // Tools
-    if (cargoType == kTradeGoods) basePrice = 12; // Trade Goods
+    // Original selling price formula
+    const uint32_t h1 = tradeDeterministicHash(
+        static_cast<uint32_t>(state.getTurn()), v.x, v.y, cargoType);
+    const uint32_t h2 = tradeDeterministicHash(
+        static_cast<uint32_t>(state.getTurn()) + 17u, v.y, v.x, cargoType ^ 0x5Au);
 
-    res.initialOffer = (basePrice * amount) / 10;
-    res.counterOffer = res.initialOffer + (res.initialOffer * 20 / 100);
+    const int randBonus = 1 + static_cast<int>(h1 % 5u); // 1..5
+    int baseMod = (cargoType > kHorses) ? 7 : 6;
+    if (cargoType == kTradeGoods) {
+        baseMod -= static_cast<int>(h2 % 8u); // 0..7 volatility
+    }
+    if (cargoType == kMuskets) {
+        const int armedBraves = rel ? static_cast<int>(rel->armedBraves) : 0;
+        baseMod += (12 - armedBraves);
+    }
+    if (cargoType == kHorses) {
+        const int horseHerds = rel ? static_cast<int>(rel->horseHerds) : 0;
+        baseMod += (10 - horseHerds);
+    }
+    if (cargoType == kTools) {
+        baseMod += 1;
+    }
+
+    const int demandVal = (cargoType < 16) ? market.demand[cargoType] : 0;
+    int alarmPenalty = static_cast<int>(att) * 2;
+    if (cargoType == kMuskets || cargoType == kHorses) {
+        alarmPenalty = 0; // Angry tribes still pay full price for weapons & horses
+    } else if (demandVal >= 20) {
+        alarmPenalty >>= 1;
+    }
+
+    const int difficulty = static_cast<int>(state.getHeader().difficulty);
+    const int mult = (baseMod - difficulty - alarmPenalty + randBonus + 4) * 2;
+    const int scaledDemand = std::max(0, mult * demandVal);
+    const int offer = ((scaledDemand + 5 * randBonus) * amount) / 200;
+
+    res.initialOffer = std::max(1, offer);
+    res.counterOffer = res.initialOffer + (demandVal + 1) * 4;
 
     res.accepted = true;
     res.dialogName = isHaggle ? "TRADE1" : "TRADE0";
@@ -1154,8 +1386,13 @@ bool NativeSystem::executeTrade(
     auto& v = tribes[villageIndex];
     uint8_t indNorm = getNormalizedNation(v.nation);
 
-    // Record consecutive trade
+    // Record consecutive trade & tribal trade saturation
     v.lastCargoBought = static_cast<int8_t>(cargoType);
+    if (auto* rel = state.getIndianRelations(indNorm); rel && cargoType < 16) {
+        const int updated = std::clamp(
+            static_cast<int>(rel->stock[cargoType]) + amount, -30000, 30000);
+        rel->stock[cargoType] = static_cast<int16_t>(updated);
+    }
 
     if (isGift) {
         // Gift reduces alarm and pacifies tribe
@@ -1200,7 +1437,6 @@ std::vector<uint8_t> NativeSystem::getGoodsForSale(
     const Colonize::GameData& gameData,
     int villageIndex
 ) {
-    (void)gameData;
     std::vector<uint8_t> goods;
     const auto& tribes = state.getTribes();
     if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size())) {
@@ -1208,17 +1444,38 @@ std::vector<uint8_t> NativeSystem::getGoodsForSale(
     }
 
     const auto& v = tribes[villageIndex];
-    uint8_t indNorm = getNormalizedNation(v.nation);
+    const uint8_t indNorm = getNormalizedNation(v.nation);
+    const VillageMarketProfile market = computeVillageMarket(state, gameData, villageIndex);
 
-    // Indian villages sell raw resources matching their biomes
-    if (indNorm == 0 || indNorm == 1) { // Inca / Aztec: Silver & Gems
-        goods = { 7 /* Silver */, 4 /* Furs */, 1 /* Sugar */ };
-    } else if (v.y > 45) {
-        goods = { 1 /* Sugar */, 4 /* Furs */, 0 /* Food */ };
-    } else if (v.y > 30) {
-        goods = { 3 /* Cotton */, 4 /* Furs */, 2 /* Tobacco */ };
-    } else {
-        goods = { 4 /* Furs */, 2 /* Tobacco */, 0 /* Food */ };
+    // Rank tradeable raw goods (Sugar, Tobacco, Cotton, Furs, Ore, Silver, Food, Horses) by village supply
+    std::array<uint8_t, 8> candidates = {7, 4, 1, 2, 3, 6, 8, 0};
+    std::stable_sort(candidates.begin(), candidates.end(), [&](uint8_t a, uint8_t b) {
+        return market.supply[a] > market.supply[b];
+    });
+    for (uint8_t c : candidates) {
+        if (market.supply[c] > 0 && goods.size() < 3) {
+            goods.push_back(c);
+        }
+    }
+
+    // Fallback to biome defaults if neighborhood had fewer than 3 nonzero supplies
+    if (goods.size() < 3) {
+        std::vector<uint8_t> fallback;
+        if (indNorm == 0 || indNorm == 1) {
+            fallback = {7, 4, 1};
+        } else if (v.y > 45) {
+            fallback = {1, 4, 0};
+        } else if (v.y > 30) {
+            fallback = {3, 4, 2};
+        } else {
+            fallback = {4, 2, 0};
+        }
+        for (uint8_t c : fallback) {
+            if (goods.size() >= 3) break;
+            if (std::find(goods.begin(), goods.end(), c) == goods.end()) {
+                goods.push_back(c);
+            }
+        }
     }
 
     return goods;
@@ -1230,20 +1487,68 @@ int NativeSystem::calculateBuyPrice(
     int villageIndex,
     uint8_t cargoType,
     int amount,
-    bool isHaggle
+    bool isHaggle,
+    int buyerNation
 ) {
-    (void)state;
-    (void)gameData;
-    (void)villageIndex;
-    int unitPrice = 5;
-    if (cargoType == 7) unitPrice = 12; // Silver
-    if (cargoType == 4) unitPrice = 6;  // Furs
-
-    int total = unitPrice * amount;
-    if (isHaggle) {
-        total = total * 85 / 100; // 15% discount on successful haggle
+    const auto& tribes = state.getTribes();
+    if (villageIndex < 0 || villageIndex >= static_cast<int>(tribes.size()) || amount <= 0) {
+        return 50;
     }
-    return total;
+
+    const auto& v = tribes[villageIndex];
+    const uint8_t indNorm = getNormalizedNation(v.nation);
+    const auto* rel = state.getIndianRelations(indNorm);
+    const auto* tribeInfo = gameData.getTribeByIndex(indNorm);
+    const int civLevel = std::clamp(
+        rel ? static_cast<int>(rel->level) : (tribeInfo ? tribeInfo->techLevel : 0),
+        0, 3);
+    const int difficulty = static_cast<int>(state.getHeader().difficulty);
+    const int nationIdx = (buyerNation >= 0 && buyerNation < Colonize::NUM_NATIONS)
+                              ? buyerNation
+                              : std::max(0, state.getHumanPlayerIndex());
+    const VillageMarketProfile market = computeVillageMarket(state, gameData, villageIndex);
+
+    // Original buying price formula:
+    // Raw crops/furs/lumber/ore (< 7) start at 200 per 100t (independent of European prices);
+    // Silver (7) and above add euroPrice * (2 * difficulty + 15).
+    int price = 200;
+    if (cargoType >= 8) {
+        price = (8 - civLevel) * 50;
+    }
+    if (cargoType >= 7 && cargoType < 16) {
+        const int euroPrice = static_cast<int>(
+            state.getEuroPrice(static_cast<Colonize::Nation>(nationIdx),
+                               static_cast<Colonize::CargoType>(cargoType)));
+        price += euroPrice * (2 * difficulty + 15);
+    }
+
+    const uint32_t h1 = tradeDeterministicHash(
+        static_cast<uint32_t>(state.getTurn()) + 101u, v.x, v.y, cargoType);
+    const uint32_t h2 = tradeDeterministicHash(
+        static_cast<uint32_t>(state.getTurn()) + 211u, v.y, v.x, cargoType ^ 0xA5u);
+
+    // Random 1x..2x variance
+    if (price > 0) {
+        price += static_cast<int>(h1 % static_cast<uint32_t>(price + 1));
+    }
+
+    // Abundance discount from village supply & alarm surcharge
+    const int supplyVal = (cargoType < 16) ? market.supply[cargoType] : 0;
+    price -= supplyVal * 4;
+    const int alarmLevel = std::max(0, static_cast<int>(v.getAlarm(static_cast<uint8_t>(nationIdx)))) / 10;
+    price += alarmLevel * 4;
+
+    // Scale to lot size and add difficulty floor
+    price = (price * amount) / 100;
+    price += (difficulty + static_cast<int>(h2 % 3u)) * 10;
+    price = std::max(50, price);
+
+    if (isHaggle) {
+        const int step = std::max(1, price / 4);
+        const int minFloor = std::max(10, price / 2);
+        price = std::max(minFloor, price - step);
+    }
+    return price;
 }
 
 bool NativeSystem::executeBuy(
@@ -1255,8 +1560,6 @@ bool NativeSystem::executeBuy(
     int amount,
     int costGold
 ) {
-    (void)gameData;
-    (void)villageIndex;
     auto* carrier = state.getUnit(carrierUnitIndex);
     if (!carrier) return false;
 
@@ -1294,6 +1597,17 @@ bool NativeSystem::executeBuy(
         carrier->setCargoItem(activeHolds, cargoType);
         carrier->cargoHold[activeHolds] = static_cast<uint8_t>(amount);
         carrier->holdsOccupied = static_cast<uint8_t>(activeHolds + 1);
+    }
+
+    // Record tribal supply depletion in IndianRelationsData::stock[]
+    const auto& tribes = state.getTribes();
+    if (villageIndex >= 0 && villageIndex < static_cast<int>(tribes.size()) && cargoType < 16) {
+        const uint8_t indNorm = getNormalizedNation(tribes[villageIndex].nation);
+        if (auto* rel = state.getIndianRelations(indNorm)) {
+            const int updated = std::clamp(
+                static_cast<int>(rel->stock[cargoType]) - amount, -30000, 30000);
+            rel->stock[cargoType] = static_cast<int16_t>(updated);
+        }
     }
 
     return true;

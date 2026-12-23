@@ -3172,8 +3172,8 @@ void GameScreen::presentBuyFromVillageDialog(int unitIndex, int villageIndex) {
         }
 
         int buyAmount = 100;
-        const int askPrice = NativeSystem::calculateBuyPrice(gameState(), *getGameData(), villageIndex, chosenCargo, buyAmount, false);
-        const int hagglePrice = NativeSystem::calculateBuyPrice(gameState(), *getGameData(), villageIndex, chosenCargo, buyAmount, true);
+        const int askPrice = NativeSystem::calculateBuyPrice(gameState(), *getGameData(), villageIndex, chosenCargo, buyAmount, false, u->owner);
+        const int hagglePrice = NativeSystem::calculateBuyPrice(gameState(), *getGameData(), villageIndex, chosenCargo, buyAmount, true, u->owner);
         const auto nat = static_cast<Colonize::Nation>(u->owner);
         const uint32_t playerGold = gameState().getGold(nat);
         const std::string cName = getCargoStr(chosenCargo);

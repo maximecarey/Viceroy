@@ -601,6 +601,17 @@ public:
     // TODO: Future improvement: allow naval units to navigate rivers as a configurable gameplay option
     bool isRiverNavigationAllowed() const { return _allowRiverNavigation; }
     void setRiverNavigationAllowed(bool allowed) { _allowRiverNavigation = allowed; }
+
+    bool isAbandonFortifiedColonyAllowed() const {
+        return getCustomBoolOption("allow_abandon_fortified_colony", false);
+    }
+    void setAbandonFortifiedColonyAllowed(bool allowed) {
+        if (allowed) {
+            setCustomBoolOption("allow_abandon_fortified_colony", true);
+        } else {
+            _customBoolOptions.erase("allow_abandon_fortified_colony");
+        }
+    }
     bool isShowForeignMovesEnabled() const { return _header.gameOptions.showForeignMoves != 0; }
     void setShowForeignMovesEnabled(bool enabled) { _header.gameOptions.showForeignMoves = enabled ? 1 : 0; }
     bool isShowIndianMovesEnabled() const { return _header.gameOptions.showIndianMoves != 0; }

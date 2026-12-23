@@ -2498,6 +2498,206 @@ TEST(test_section3_and_4_regression_fixes) {
     assert(focusedNone == -1);
 }
 
+TEST(test_numpad_and_diagonal_nav_keys_movement_and_dialogs) {
+    auto gameData = std::make_shared<Colonize::GameData>(loadTestGameData());
+    auto state = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+    state->getUnits().clear();
+
+    // Paint a flat 10x10 plains island from (10,10)..(19,19)
+    for (int y = 10; y < 20; ++y) {
+        for (int x = 10; x < 20; ++x) {
+            auto t = makeTile(0);
+            t.tile = 2; // Plains
+            state->setTile(0, x, y, t);
+            state->setTile(1, x, y, makeTile(0));
+            state->setTile(2, x, y, makeTile(0));
+            state->setTile(3, x, y, makeTile(0x10)); // Explored by England
+        }
+    }
+
+    Colonize::UnitData scout{};
+    scout.x = 14;
+    scout.y = 14;
+    scout.type = static_cast<uint8_t>(Colonize::UnitType::Scout);
+    scout.owner = 0;
+    scout.moves = 0;
+    const int unitIdx = state->addUnit(scout);
+    state->setActiveUnitIndex(unitIdx);
+    state->setGameData(gameData.get());
+
+    Viceroy::GameState* st = state.get();
+    Viceroy::ScreenManager sm;
+    sm.setGameData(gameData);
+    auto gsPtr = std::make_unique<Viceroy::GameScreen>(std::move(state));
+    auto* gs = gsPtr.get();
+    sm.pushScreen(std::move(gsPtr));
+    sm.applyPendingTransitions();
+
+    auto sendKey = [&](SDL_Keycode sym) {
+        SDL_Event ev{};
+        ev.type = SDL_KEYDOWN;
+        ev.key.keysym.sym = sym;
+        sm.handleEvent(ev);
+        // Pump animation to completion
+        for (int i = 0; i < 40; ++i) {
+            sm.update(0.05f);
+        }
+    };
+
+    // Diagonal keys: Home (-1,-1), PageUp (+1,-1), End (-1,+1), PageDown (+1,+1)
+    sendKey(SDLK_HOME);
+    assert(st->getUnit(unitIdx)->x == 13 && st->getUnit(unitIdx)->y == 13);
+    sendKey(SDLK_PAGEUP);
+    assert(st->getUnit(unitIdx)->x == 14 && st->getUnit(unitIdx)->y == 12);
+    sendKey(SDLK_PAGEDOWN);
+    assert(st->getUnit(unitIdx)->x == 15 && st->getUnit(unitIdx)->y == 13);
+    sendKey(SDLK_END);
+    assert(st->getUnit(unitIdx)->x == 14 && st->getUnit(unitIdx)->y == 14);
+
+    // Refresh moves and test numpad arrows (KP_8, KP_6, KP_2, KP_4)
+    st->getUnit(unitIdx)->moves = 0;
+    sendKey(SDLK_KP_8);
+    assert(st->getUnit(unitIdx)->x == 14 && st->getUnit(unitIdx)->y == 13);
+    sendKey(SDLK_KP_6);
+    assert(st->getUnit(unitIdx)->x == 15 && st->getUnit(unitIdx)->y == 13);
+    sendKey(SDLK_KP_2);
+    assert(st->getUnit(unitIdx)->x == 15 && st->getUnit(unitIdx)->y == 14);
+    sendKey(SDLK_KP_4);
+    assert(st->getUnit(unitIdx)->x == 14 && st->getUnit(unitIdx)->y == 14);
+
+    // Dialog navigation: KP_8/KP_2/Home/End/PageUp/PageDown + KP_4/KP_6 dropdown cycling
+    Viceroy::DialogManager dm;
+    Viceroy::DialogSpec spec;
+    spec.name = "NAV_TEST";
+    for (int i = 0; i < 4; ++i) {
+        Viceroy::DialogSpec::Option opt;
+        opt.text = "Option " + std::to_string(i);
+        if (i == 1) {
+            opt.controlType = Colonize::OptionControlType::Dropdown;
+            opt.choices = {"Alpha", "Beta", "Gamma"};
+            opt.selectedChoiceIndex = 0;
+        }
+        spec.options.push_back(std::move(opt));
+    }
+    auto dlg = dm.createDialog(spec);
+    assert(dlg != nullptr);
+    assert(dlg->getSelectedIndex() == 0);
+
+    auto sendDialogKey = [&](SDL_Keycode sym) {
+        SDL_Event ev{};
+        ev.type = SDL_KEYDOWN;
+        ev.key.keysym.sym = sym;
+        gs->handleModalDialog(ev, *dlg);
+    };
+
+    sendDialogKey(SDLK_KP_2);
+    assert(dlg->getSelectedIndex() == 1);
+    sendDialogKey(SDLK_KP_6);
+    assert(dlg->getOptions()[1].selectedChoiceIndex == 1);
+    sendDialogKey(SDLK_KP_4);
+    assert(dlg->getOptions()[1].selectedChoiceIndex == 0);
+    sendDialogKey(SDLK_END);
+    assert(dlg->getSelectedIndex() == 3);
+    sendDialogKey(SDLK_HOME);
+    assert(dlg->getSelectedIndex() == 0);
+    sendDialogKey(SDLK_KP_1);
+    assert(dlg->getSelectedIndex() == 3);
+    sendDialogKey(SDLK_KP_7);
+    assert(dlg->getSelectedIndex() == 0);
+    sendDialogKey(SDLK_KP_3);
+    assert(dlg->getSelectedIndex() == 3);
+    sendDialogKey(SDLK_KP_9);
+    assert(dlg->getSelectedIndex() == 0);
+    sendDialogKey(SDLK_KP_2);
+    assert(dlg->getSelectedIndex() == 1);
+    sendDialogKey(SDLK_KP_8);
+    assert(dlg->getSelectedIndex() == 0);
+
+    // Open dropdown and navigate with KP_2 / KP_8 / End / Home
+    dlg->openDropdown(1);
+    assert(dlg->isDropdownOpen());
+    sendDialogKey(SDLK_KP_2);
+    assert(dlg->getDropdownHighlightIndex() == 1);
+    sendDialogKey(SDLK_END);
+    assert(dlg->getDropdownHighlightIndex() == 2);
+    sendDialogKey(SDLK_HOME);
+    assert(dlg->getDropdownHighlightIndex() == 0);
+    dlg->closeDropdown();
+
+    // Configurable ordinary & fast unit movement animation speeds
+    Viceroy::ClientConfig cfg;
+    assert(cfg.getUnitMoveSpeedMs() == 500);
+    assert(cfg.getUnitFastMoveSpeedMs() == 250);
+    sm.setClientConfig(&cfg);
+    gs->setClientConfig(&cfg);
+
+    float transSec = 0.0f;
+    float pauseSec = 0.0f;
+    st->getHeader().gameOptions.fastPieceSlide = 0;
+    gs->getEffectiveMoveDurations(transSec, pauseSec);
+    assert(std::abs(transSec - 0.500f) < 0.001f);
+    assert(std::abs(pauseSec - 0.200f) < 0.001f);
+
+    st->getHeader().gameOptions.fastPieceSlide = 1;
+    gs->getEffectiveMoveDurations(transSec, pauseSec);
+    assert(std::abs(transSec - 0.250f) < 0.001f);
+
+    cfg.setUnitMoveSpeedMs(300);
+    cfg.setUnitFastMoveSpeedMs(100);
+    st->getHeader().gameOptions.fastPieceSlide = 0;
+    gs->getEffectiveMoveDurations(transSec, pauseSec);
+    assert(std::abs(transSec - 0.300f) < 0.001f);
+
+    st->getHeader().gameOptions.fastPieceSlide = 1;
+    gs->getEffectiveMoveDurations(transSec, pauseSec);
+    assert(std::abs(transSec - 0.100f) < 0.001f);
+
+    // Naval trading with coastal Indian villages (and rejection of inland villages / pass-through)
+    auto navState = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Sailor");
+    navState->getUnits().clear();
+    navState->getTribes().clear();
+    for (int y = 8; y < 18; ++y) {
+        for (int x = 8; x < 18; ++x) {
+            // Water (0x19) on x <= 11, land (Plains = 2) on x >= 12
+            navState->setTile(0, x, y, makeTile((x <= 11) ? 0x19 : 2));
+            navState->setTile(1, x, y, makeTile(0));
+            navState->setTile(2, x, y, makeTile(0));
+            navState->setTile(3, x, y, makeTile(0x10));
+        }
+    }
+    Colonize::TribeData coastalVillage{};
+    coastalVillage.x = 12;
+    coastalVillage.y = 12;
+    coastalVillage.nation = 4; // Inca
+    navState->getTribes().push_back(coastalVillage);
+
+    Colonize::TribeData inlandVillage{};
+    inlandVillage.x = 15;
+    inlandVillage.y = 12;
+    inlandVillage.nation = 4;
+    navState->getTribes().push_back(inlandVillage);
+
+    Colonize::UnitData caravel{};
+    caravel.x = 11;
+    caravel.y = 12;
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.owner = 0;
+    caravel.moves = 0;
+    const int shipIdx = navState->addUnit(caravel);
+
+    assert(Viceroy::MovementSystem::canTraverse(*navState, *gameData, *navState->getUnit(shipIdx), 12, 12));
+    assert(!Viceroy::MovementSystem::canTraverse(*navState, *gameData, *navState->getUnit(shipIdx), 15, 12));
+
+    auto shipMove = Viceroy::MovementSystem::executeMove(*navState, *gameData, shipIdx, 12, 12);
+    assert(shipMove.status == Viceroy::MoveResultStatus::EnteredIndianVillage);
+    assert(shipMove.villageIndex == 0);
+    assert(navState->getUnit(shipIdx)->x == 11 && navState->getUnit(shipIdx)->y == 12);
+    auto actions = Viceroy::NativeSystem::getAvailableActions(*navState, *gameData, *navState->getUnit(shipIdx), 0);
+    assert(!actions.empty() && actions[0].action == Viceroy::VillageAction::TradeWithVillage);
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -2531,6 +2731,7 @@ int main() {
     test_gamescreen_ai_faction_move_visibility_playback_runner();
     test_caravel_goto_friendly_colony_with_seen_mask_multi_turn_runner();
     test_section3_and_4_regression_fixes_runner();
+    test_numpad_and_diagonal_nav_keys_movement_and_dialogs_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";

@@ -144,6 +144,7 @@ public:
     void onEnter() override;
     SubScreenResult handleSubScreenEvent(const SDL_Event& event) override;
     void render(SDL_Renderer* renderer) override;
+    bool wantsTextInput() const override { return true; }
     
     /**
      * Set the nation to pre-fill default leader name.
@@ -207,6 +208,7 @@ public:
     void render(SDL_Renderer* renderer) override;
 
     bool supportsWindowedSubScreen() const override { return true; }
+    bool wantsTextInput() const override { return _currentSubScreen && _currentSubScreen->wantsTextInput(); }
 
     SetupSubScreen* getCurrentSubScreen() { return _currentSubScreen.get(); }
     const SetupSubScreen* getCurrentSubScreen() const { return _currentSubScreen.get(); }

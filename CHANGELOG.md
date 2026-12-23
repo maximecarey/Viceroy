@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Made ordinary (`unit_move_speed_ms`, default `500 ms`) and fast piece slide (`unit_fast_move_speed_ms`, default `250 ms`) unit movement animation speeds independently configurable in `ClientConfig` (`viceroy.cfg`) and exposed them in the **Gameplay & Engine Caps** (`@VICEROY_GAMEPLAY`) dialog.
+- Added Steam (`libraryfolders.vdf` + Windows/macOS Boxer/Linux native, Flatpak, and Snap roots) and GOG Colonization asset auto-detection (`detectInstalledAssetsDirectory`) to pre-populate the first-run asset setup prompt without requiring Steam APIs.
+- Added **Allow Abandoning Fortified Colonies** (`allow_abandon_fortified_colony`, off by default) to the **Gameplay & Engine Caps** (`@VICEROY_GAMEPLAY`) dialog, allowing colonists to leave colonies with a Stockade, Fort, or Fortress and abandon/destroy the colony when population reaches 0.
+
+### Fixed
+- Disabled macOS Fullscreen Spaces (`SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES=0`) so desktop fullscreen uses a borderless window without vertical mouse coordinate offsets under `sdl2-compat`/SDL3 or the macOS menu bar sliding down over the top game menu.
+- Initialized `DialogRenderer` with actual renderer output dimensions on startup when launching directly into fullscreen.
+- Added full numpad arrow (`KP_8/2/4/6/7/9/1/3`) and `Home`/`PageUp`/`End`/`PageDown` support across overworld movement/scrolling (`GameScreen`) and dialog/menu navigation (`Screen::handleModalDialog`, `MainMenuScreen`, `KingAudienceScreen`, `NewGameScreen`, `GameMenu`), while preserving numpad digit entry in focused text inputs.
+- Hardened `AssetSetup` (`resolveSourceAssetsDirectory` / `copyRequiredAssets`) with bounded depth-6 BFS subfolder discovery for non-standard Colonization directory layouts, writable-permission handling when overwriting read-only CD-ROM/GOG files, required validation of `COLDIG.BIN` and `GSOUND.COL`, and post-copy validation of all 9 required core files.
+- Managed `SDL_StartTextInput()` / `SDL_StopTextInput()` automatically via `Screen::wantsTextInput()` in `ScreenManager`, fixing broken keyboard text entry in colony naming, leader naming, save naming, trade route naming, and other text input dialogs (especially after first-run asset setup and under `sdl2-compat`/SDL3).
+- Fixed naval trading with coastal Indian villages by allowing European ships to target adjacent coastal villages in `MovementSystem::canTraverse` (keeping the ship on its adjacent water tile and opening the village trade dialog).
+- Replaced placeholder native trading prices in `NativeSystem` with the original village supply/demand, selling (`@TRADE0`/`@TRADE1`), and buying (`@BUY0`/`@BUY1`) pricing formulas (factoring 5×5 local terrain yields, capital bonuses, tribe `armedBraves`/`horseHerds`, difficulty, alarm, and `IndianRelationsData::stock[]` trade saturation).
+
 ## [0.9.5] - 2026-12-21
 
 ### Added

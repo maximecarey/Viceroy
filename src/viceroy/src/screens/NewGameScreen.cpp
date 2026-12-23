@@ -122,13 +122,29 @@ SubScreenResult DifficultySubScreen::handleSubScreenEvent(const SDL_Event& event
     switch (key) {
         case SDLK_UP:
         case SDLK_LEFT:
+        case SDLK_KP_8:
+        case SDLK_KP_4:
             _dialog->selectPrevious();
             _selectedDifficulty = static_cast<Colonize::Difficulty>(
                 std::clamp(_dialog->getSelectedIndex(), 0, 4));
             break;
         case SDLK_DOWN:
         case SDLK_RIGHT:
+        case SDLK_KP_2:
+        case SDLK_KP_6:
             _dialog->selectNext();
+            _selectedDifficulty = static_cast<Colonize::Difficulty>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 4));
+            break;
+        case SDLK_HOME:
+        case SDLK_KP_7:
+            _dialog->selectFirst();
+            _selectedDifficulty = static_cast<Colonize::Difficulty>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 4));
+            break;
+        case SDLK_END:
+        case SDLK_KP_1:
+            _dialog->selectLast();
             _selectedDifficulty = static_cast<Colonize::Difficulty>(
                 std::clamp(_dialog->getSelectedIndex(), 0, 4));
             break;
@@ -248,13 +264,29 @@ SubScreenResult NationSubScreen::handleSubScreenEvent(const SDL_Event& event) {
     switch (key) {
         case SDLK_UP:
         case SDLK_LEFT:
+        case SDLK_KP_8:
+        case SDLK_KP_4:
             _dialog->selectPrevious();
             _selectedNation = static_cast<Colonize::Nation>(
                 std::clamp(_dialog->getSelectedIndex(), 0, 3));
             break;
         case SDLK_DOWN:
         case SDLK_RIGHT:
+        case SDLK_KP_2:
+        case SDLK_KP_6:
             _dialog->selectNext();
+            _selectedNation = static_cast<Colonize::Nation>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 3));
+            break;
+        case SDLK_HOME:
+        case SDLK_KP_7:
+            _dialog->selectFirst();
+            _selectedNation = static_cast<Colonize::Nation>(
+                std::clamp(_dialog->getSelectedIndex(), 0, 3));
+            break;
+        case SDLK_END:
+        case SDLK_KP_1:
+            _dialog->selectLast();
             _selectedNation = static_cast<Colonize::Nation>(
                 std::clamp(_dialog->getSelectedIndex(), 0, 3));
             break;
@@ -474,14 +506,17 @@ SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event)
     
     switch (key) {
         case SDLK_LEFT:
+        case SDLK_KP_4:
             _selectedOption = (_selectedOption - 1 + 4) % 4;
             std::cout << "Selected option: " << _selectedOption << std::endl;
             break;
         case SDLK_RIGHT:
+        case SDLK_KP_6:
             _selectedOption = (_selectedOption + 1) % 4;
             std::cout << "Selected option: " << _selectedOption << std::endl;
             break;
         case SDLK_UP:
+        case SDLK_KP_8:
             switch (_selectedOption) {
                 case 0: // LandMass
                     _params.landMass = static_cast<MapGenParams::LandMass>((static_cast<int>(_params.landMass) - 1 + 3) % 3);
@@ -502,6 +537,7 @@ SubScreenResult CustomizeSubScreen::handleSubScreenEvent(const SDL_Event& event)
             }
             break;
         case SDLK_DOWN:
+        case SDLK_KP_2:
             switch (_selectedOption) {
                 case 0: // LandMass
                     _params.landMass = static_cast<MapGenParams::LandMass>((static_cast<int>(_params.landMass) + 1) % 3);

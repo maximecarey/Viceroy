@@ -146,6 +146,12 @@ public:
      * sized from uiScale above the underlying GameScreen when configured.
      */
     virtual bool supportsWindowedSubScreen() const { return false; }
+
+    /**
+     * Whether this screen currently has an active text input field that needs
+     * SDL_TEXTINPUT events (managed automatically via SDL_StartTextInput/StopTextInput).
+     */
+    virtual bool wantsTextInput() const { return false; }
     
     /**
      * Set a picture as the screen background.
@@ -609,6 +615,10 @@ public:
             top.reset();
             _pendingTransitions.clear();
         }
+        if (_textInputActive && _window) {
+            SDL_StopTextInput();
+            _textInputActive = false;
+        }
     }
     
     // Non-copyable
@@ -728,9 +738,11 @@ private:
     };
 
     void configureScreen(Screen* screen);
+    void syncTextInputState();
     std::vector<std::unique_ptr<Screen>> _screens;
     std::vector<TransitionAction> _pendingTransitions;
     bool _destroying = false;
+    bool _textInputActive = false;
 
     SDL_Window* _window = nullptr;
     SDL_Renderer* _renderer = nullptr;

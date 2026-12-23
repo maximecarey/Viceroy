@@ -143,22 +143,22 @@ public:
     };
     static UnitEquipment getUnitHeldEquipment(const Colonize::UnitData& unit);
 
-    static bool canArmSoldier(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool canArmSoldier(const Colonize::ColonyData& colony, int citizenIdx, bool allowAbandonFortified = false);
     static bool armSoldier(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
-    static bool canEquipScout(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool canEquipScout(const Colonize::ColonyData& colony, int citizenIdx, bool allowAbandonFortified = false);
     static bool equipScout(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
-    static bool canArmDragoon(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool canArmDragoon(const Colonize::ColonyData& colony, int citizenIdx, bool allowAbandonFortified = false);
     static bool armDragoon(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
     static bool canMountDragoon(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
     static bool mountDragoon(Colonize::ColonyData& colony, GameState& gameState, int unitIdx);
 
-    static bool canEquipPioneer(const Colonize::ColonyData& colony, int citizenIdx, int toolAmount = 100);
+    static bool canEquipPioneer(const Colonize::ColonyData& colony, int citizenIdx, int toolAmount = 100, bool allowAbandonFortified = false);
     static bool equipPioneer(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx, int toolAmount = 100);
 
-    static bool canBlessMissionary(const Colonize::ColonyData& colony, int citizenIdx);
+    static bool canBlessMissionary(const Colonize::ColonyData& colony, int citizenIdx, bool allowAbandonFortified = false);
     static bool blessMissionary(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
 
     static bool canDisarmUnit(const Colonize::ColonyData& colony, int unitIdx, const GameState& gameState);
@@ -203,7 +203,8 @@ public:
 
     // --- Colonist Removal & Colony Founding Assignment ---
     static void autoAssignFoundingCitizen(Colonize::ColonyData& colony, const GameState& gameState, const Colonize::GameData* gameData);
-    static bool canRemoveColonistToBarrier(const Colonize::ColonyData& colony);
+    static bool canRemoveColonistToBarrier(const Colonize::ColonyData& colony,
+                                           bool allowAbandonFortified = false);
     static bool removeColonistToMap(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
     static bool abandonColony(int colonyIndex, GameState& gameState, int citizenIdx = 0);
 

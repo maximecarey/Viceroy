@@ -6,6 +6,7 @@
 #include "colonize/SaveGame.h"
 #include <string>
 #include <vector>
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -127,6 +128,11 @@ struct DemandTributeResult {
     std::string dialogName;
     std::string advisorAsset; // "IND%dA%d.SS"
     int goldTribute = 0;
+};
+
+struct VillageMarketProfile {
+    std::array<int, 16> demand{}; ///< Per-commodity village demand (0..50 before capital bonus)
+    std::array<int, 16> supply{}; ///< Per-commodity village supply
 };
 
 /**
@@ -326,6 +332,12 @@ public:
     // 7. Tribal Bartering & Trading
     // =========================================================================
 
+    static VillageMarketProfile computeVillageMarket(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        int villageIndex
+    );
+
     static TradeOfferResult evaluateTradeOffer(
         const GameState& state,
         const Colonize::GameData& gameData,
@@ -359,7 +371,8 @@ public:
         int villageIndex,
         uint8_t cargoType,
         int amount,
-        bool isHaggle = false
+        bool isHaggle = false,
+        int buyerNation = -1
     );
 
     static bool executeBuy(

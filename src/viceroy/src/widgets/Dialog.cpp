@@ -749,6 +749,24 @@ void Dialog::pageSelect(int direction) {
   }
 }
 
+void Dialog::selectFirst() {
+  for (int i = 0; i < static_cast<int>(_options.size()); ++i) {
+    if (_options[i].enabled) {
+      setSelectedIndex(i);
+      return;
+    }
+  }
+}
+
+void Dialog::selectLast() {
+  for (int i = static_cast<int>(_options.size()) - 1; i >= 0; --i) {
+    if (_options[i].enabled) {
+      setSelectedIndex(i);
+      return;
+    }
+  }
+}
+
 int Dialog::findOptionIndexById(std::string_view id) const {
   if (id.empty()) {
     return -1;

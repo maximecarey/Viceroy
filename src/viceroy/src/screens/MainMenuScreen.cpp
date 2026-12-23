@@ -229,10 +229,18 @@ ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
     if (!_dialogRenderer) {
         if (event.type == SDL_KEYDOWN) {
             SDL_Keycode key = event.key.keysym.sym;
-            if (key == SDLK_UP) {
+            if (key == SDLK_UP || key == SDLK_KP_8) {
                 _mainDialog->selectPrevious();
-            } else if (key == SDLK_DOWN) {
+            } else if (key == SDLK_DOWN || key == SDLK_KP_2) {
                 _mainDialog->selectNext();
+            } else if (key == SDLK_HOME || key == SDLK_KP_7) {
+                _mainDialog->selectFirst();
+            } else if (key == SDLK_END || key == SDLK_KP_1) {
+                _mainDialog->selectLast();
+            } else if (key == SDLK_PAGEUP || key == SDLK_KP_9) {
+                _mainDialog->pageSelect(-1);
+            } else if (key == SDLK_PAGEDOWN || key == SDLK_KP_3) {
+                _mainDialog->pageSelect(1);
             } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
                 if (_mainDialog->activateSelectedOption()) {
                     return consumePendingMainMenuAction();
@@ -291,10 +299,28 @@ ScreenResult MainMenuScreen::handleEvent(const SDL_Event& event) {
     
     switch (key) {
         case SDLK_UP:
+        case SDLK_KP_8:
             _mainDialog->selectPrevious();
             break;
         case SDLK_DOWN:
+        case SDLK_KP_2:
             _mainDialog->selectNext();
+            break;
+        case SDLK_HOME:
+        case SDLK_KP_7:
+            _mainDialog->selectFirst();
+            break;
+        case SDLK_END:
+        case SDLK_KP_1:
+            _mainDialog->selectLast();
+            break;
+        case SDLK_PAGEUP:
+        case SDLK_KP_9:
+            _mainDialog->pageSelect(-1);
+            break;
+        case SDLK_PAGEDOWN:
+        case SDLK_KP_3:
+            _mainDialog->pageSelect(1);
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:

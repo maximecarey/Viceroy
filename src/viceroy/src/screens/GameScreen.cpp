@@ -619,57 +619,61 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     dispatch(Action::fromShortcut(ActionId::ViewPieces));
     break;
   case SDLK_KP_8:
-    tryMoveActiveUnitStep(0, -1);
+  case SDLK_UP:
+    if (!tryMoveActiveUnitStep(0, -1)) {
+      _mapViewport.nudgeScroll(0, -32);
+    }
     break;
   case SDLK_KP_2:
-    tryMoveActiveUnitStep(0, 1);
+  case SDLK_DOWN:
+    if (!tryMoveActiveUnitStep(0, 1)) {
+      _mapViewport.nudgeScroll(0, 32);
+    }
     break;
   case SDLK_KP_4:
-    tryMoveActiveUnitStep(-1, 0);
-    break;
-  case SDLK_KP_6:
-    tryMoveActiveUnitStep(1, 0);
-    break;
-  case SDLK_KP_7:
-    tryMoveActiveUnitStep(-1, -1);
-    break;
-  case SDLK_KP_9:
-    tryMoveActiveUnitStep(1, -1);
-    break;
-  case SDLK_KP_1:
-    tryMoveActiveUnitStep(-1, 1);
-    break;
-  case SDLK_KP_3:
-    tryMoveActiveUnitStep(1, 1);
-    break;
   case SDLK_LEFT:
     if (!tryMoveActiveUnitStep(-1, 0)) {
       _mapViewport.nudgeScroll(-32, 0);
     }
     break;
-  case SDLK_a:
-    _mapViewport.nudgeScroll(-32, 0);
-    break;
+  case SDLK_KP_6:
   case SDLK_RIGHT:
     if (!tryMoveActiveUnitStep(1, 0)) {
       _mapViewport.nudgeScroll(32, 0);
     }
     break;
-  case SDLK_UP:
-    if (!tryMoveActiveUnitStep(0, -1)) {
-      _mapViewport.nudgeScroll(0, -32);
+  case SDLK_KP_7:
+  case SDLK_HOME:
+    if (!tryMoveActiveUnitStep(-1, -1)) {
+      _mapViewport.nudgeScroll(-32, -32);
     }
+    break;
+  case SDLK_KP_9:
+  case SDLK_PAGEUP:
+    if (!tryMoveActiveUnitStep(1, -1)) {
+      _mapViewport.nudgeScroll(32, -32);
+    }
+    break;
+  case SDLK_KP_1:
+  case SDLK_END:
+    if (!tryMoveActiveUnitStep(-1, 1)) {
+      _mapViewport.nudgeScroll(-32, 32);
+    }
+    break;
+  case SDLK_KP_3:
+  case SDLK_PAGEDOWN:
+    if (!tryMoveActiveUnitStep(1, 1)) {
+      _mapViewport.nudgeScroll(32, 32);
+    }
+    break;
+  case SDLK_a:
+    _mapViewport.nudgeScroll(-32, 0);
     break;
   case SDLK_w:
     if (gameState().getActiveUnitIndex() >= 0) {
       dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
     } else {
       _mapViewport.nudgeScroll(0, -32);
-    }
-    break;
-  case SDLK_DOWN:
-    if (!tryMoveActiveUnitStep(0, 1)) {
-      _mapViewport.nudgeScroll(0, 32);
     }
     break;
   case SDLK_SPACE:
@@ -2213,14 +2217,20 @@ bool GameScreen::tryMoveActiveUnitStep(int dx, int dy) {
 void GameScreen::getEffectiveMoveDurations(float &outTranslationSec,
                                              float &outPauseSec) const {
   const bool fastSlide = gameState().isFastPieceSlideEnabled();
-  outTranslationSec = getUnitMoveTranslationDurationSec(fastSlide);
-  outPauseSec = kUnitMoveStepPauseDurationSec;
+  int configuredMs =
+      static_cast<int>(getUnitMoveTranslationDurationMs(fastSlide));
+  if (const auto *cfg = getClientConfig()) {
+    configuredMs =
+        fastSlide ? cfg->getUnitFastMoveSpeedMs() : cfg->getUnitMoveSpeedMs();
+  }
+  outTranslationSec = static_cast<float>(configuredMs) / 1000.0f;
+  outPauseSec = std::min(kUnitMoveStepPauseDurationSec, outTranslationSec * 0.4f);
 
   if (const auto *cfg = getClientConfig()) {
     switch (cfg->getUnitAnimationSpeed()) {
     case UnitAnimationSpeed::Fast:
-      outTranslationSec = 0.150f;
-      outPauseSec = 0.060f;
+      outTranslationSec = std::min(outTranslationSec, 0.150f);
+      outPauseSec = std::min(outPauseSec, 0.060f);
       break;
     case UnitAnimationSpeed::Instant:
       outTranslationSec = 0.001f;

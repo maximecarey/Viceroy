@@ -272,6 +272,8 @@ public:
     int resolveVisibleWindow(int visibleCount) const;
     void scrollOptions(int delta);
     void pageSelect(int direction);
+    void selectFirst();
+    void selectLast();
     // Check if a hotkey matches an option and select it
     bool handleHotkey(char key);
 

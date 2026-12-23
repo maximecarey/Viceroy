@@ -277,6 +277,8 @@ bool ClientConfig::load(const std::string& path) {
     _edgeScrollMode = EdgeScrollMode::Always;
     _edgeScrollSpeed = EdgeScrollSpeed::Normal;
     _animationSpeed = UnitAnimationSpeed::Classic;
+    _unitMoveSpeedMs = 500;
+    _unitFastMoveSpeedMs = 250;
     _skipOpeningCinematic = false;
     _smoothMouseWheelZoom = false;
     _windowedSubScreens = false;
@@ -360,6 +362,16 @@ bool ClientConfig::load(const std::string& path) {
             _edgeScrollSpeed = parseEdgeScrollSpeed(val);
         } else if (key == "animation_speed") {
             _animationSpeed = parseUnitAnimationSpeed(val);
+        } else if (key == "unit_move_speed_ms") {
+            try {
+                setUnitMoveSpeedMs(std::stoi(val));
+            } catch (...) {
+            }
+        } else if (key == "unit_fast_move_speed_ms") {
+            try {
+                setUnitFastMoveSpeedMs(std::stoi(val));
+            } catch (...) {
+            }
         } else if (key == "skip_intro") {
             if (auto b = parseBool(val)) {
                 _skipOpeningCinematic = *b;
@@ -460,6 +472,8 @@ bool ClientConfig::save(const std::string& path) const {
             << "edge_scroll = " << edgeScrollModeToString(_edgeScrollMode) << "\n"
             << "edge_scroll_speed = " << edgeScrollSpeedToString(_edgeScrollSpeed) << "\n"
             << "animation_speed = " << unitAnimationSpeedToString(_animationSpeed) << "\n"
+            << "unit_move_speed_ms = " << _unitMoveSpeedMs << "\n"
+            << "unit_fast_move_speed_ms = " << _unitFastMoveSpeedMs << "\n"
             << "smooth_zoom = " << (_smoothMouseWheelZoom ? "true" : "false") << "\n"
             << "skip_intro = " << (_skipOpeningCinematic ? "true" : "false") << "\n"
             << "\n[audio]\n"
@@ -563,6 +577,14 @@ bool ClientConfig::parseResolutionString(std::string_view text, int& outWidth, i
 
 std::string ClientConfig::formatResolutionString(int width, int height) {
     return std::to_string(std::max(320, width)) + "x" + std::to_string(std::max(200, height));
+}
+
+void ClientConfig::setUnitMoveSpeedMs(int ms) {
+    _unitMoveSpeedMs = std::clamp(ms, 25, 2000);
+}
+
+void ClientConfig::setUnitFastMoveSpeedMs(int ms) {
+    _unitFastMoveSpeedMs = std::clamp(ms, 25, 2000);
 }
 
 bool ClientConfig::getCustomBool(const std::string& key, bool defaultValue) const {

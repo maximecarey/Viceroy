@@ -121,12 +121,28 @@ ScreenResult KingAudienceScreen::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_KEYDOWN) {
         const SDL_Keycode sym = event.key.keysym.sym;
         if (_dialog) {
-            if (sym == SDLK_UP || sym == SDLK_w) {
+            if (sym == SDLK_UP || sym == SDLK_KP_8 || sym == SDLK_w) {
                 _dialog->selectPrevious();
                 return ScreenResult::Continue;
             }
-            if (sym == SDLK_DOWN || sym == SDLK_s) {
+            if (sym == SDLK_DOWN || sym == SDLK_KP_2 || sym == SDLK_s) {
                 _dialog->selectNext();
+                return ScreenResult::Continue;
+            }
+            if (sym == SDLK_HOME || sym == SDLK_KP_7) {
+                _dialog->selectFirst();
+                return ScreenResult::Continue;
+            }
+            if (sym == SDLK_END || sym == SDLK_KP_1) {
+                _dialog->selectLast();
+                return ScreenResult::Continue;
+            }
+            if (sym == SDLK_PAGEUP || sym == SDLK_KP_9) {
+                _dialog->pageSelect(-1);
+                return ScreenResult::Continue;
+            }
+            if (sym == SDLK_PAGEDOWN || sym == SDLK_KP_3) {
+                _dialog->pageSelect(1);
                 return ScreenResult::Continue;
             }
             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) {

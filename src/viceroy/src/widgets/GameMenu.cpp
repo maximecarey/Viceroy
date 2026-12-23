@@ -606,19 +606,35 @@ MenuEventResult GameMenu::handleEvent(const SDL_Event& event) {
             close();
             break;
         case SDLK_LEFT:
+        case SDLK_KP_4:
             openSection((_openSectionIndex - 1 + static_cast<int>(_sections.size())) % static_cast<int>(_sections.size()));
             break;
         case SDLK_RIGHT:
+        case SDLK_KP_6:
             openSection((_openSectionIndex + 1) % static_cast<int>(_sections.size()));
             break;
         case SDLK_UP:
+        case SDLK_KP_8:
             if (_selectedItemIndex > 0) {
                 --_selectedItemIndex;
             }
             break;
         case SDLK_DOWN:
+        case SDLK_KP_2:
             if (_selectedItemIndex + 1 < static_cast<int>(_sections[_openSectionIndex].items.size())) {
                 ++_selectedItemIndex;
+            }
+            break;
+        case SDLK_HOME:
+        case SDLK_KP_7:
+            if (!_sections[_openSectionIndex].items.empty()) {
+                _selectedItemIndex = 0;
+            }
+            break;
+        case SDLK_END:
+        case SDLK_KP_1:
+            if (!_sections[_openSectionIndex].items.empty()) {
+                _selectedItemIndex = static_cast<int>(_sections[_openSectionIndex].items.size()) - 1;
             }
             break;
         case SDLK_RETURN:

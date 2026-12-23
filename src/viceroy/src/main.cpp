@@ -113,6 +113,13 @@ int main(int argc, char** argv) {
     std::cout << "Viceroy " << Viceroy::VERSION_FULL << " (" << Viceroy::BUILD_DATE << ")" << std::endl;
     std::cout << "Starting with resolution " << windowWidth << "x" << windowHeight << std::endl;
 
+#if defined(__APPLE__) && defined(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES)
+    // Use borderless desktop fullscreen rather than a native macOS Fullscreen Space:
+    // prevents vertical mouse coordinate offsets under sdl2-compat/SDL3 and keeps
+    // the macOS menu bar from sliding down over the top in-game menu bar.
+    SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
+#endif
+
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {
         std::cerr << "Error during SDL2 Initialization: " << SDL_GetError() << std::endl;
         return 1;
@@ -146,13 +153,16 @@ int main(int argc, char** argv) {
             assetsPath = val.resolvedDir.string();
         } else if (assetsPath.empty() || !Viceroy::validateAssetsDirectory(assetsPath).valid) {
             std::string initialError;
-            if (!clientConfig.getAssetsPath().empty()) {
+            std::string initialPromptPath = clientConfig.getAssetsPath();
+            if (!initialPromptPath.empty()) {
                 initialError = "Previously configured folder is invalid or missing required files.";
+            } else if (const auto detected = Viceroy::detectInstalledAssetsDirectory()) {
+                initialPromptPath = detected->string();
             }
             const auto setupRes = Viceroy::promptForAssetsSetup(
                 Viceroy::ClientConfig::defaultAssetsDir(),
                 resolvedConfigPath,
-                clientConfig.getAssetsPath(),
+                initialPromptPath,
                 initialError);
             if (!setupRes.accepted) {
                 SDL_Quit();
@@ -195,6 +205,9 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    // Start with text input inactive; ScreenManager enables SDL_StartTextInput() on demand
+    // whenever a dialog or screen has a focused text input field.
+    SDL_StopTextInput();
 
     Uint32 rendererFlags = SDL_RENDERER_ACCELERATED;
     if (clientConfig.isVSyncEnabled()) {
@@ -253,8 +266,11 @@ int main(int argc, char** argv) {
     std::cout << "Loaded " << labelManager.getSectionNames().size() << " label sections from LABELS.TXT" << std::endl;
 
     {
-    // Create dialog renderer
-    Viceroy::DialogRenderer dialogRenderer(renderer, windowWidth, windowHeight);
+    // Create dialog renderer using actual renderer output size (important when starting in fullscreen)
+    int initialRenderW = windowWidth;
+    int initialRenderH = windowHeight;
+    SDL_GetRendererOutputSize(renderer, &initialRenderW, &initialRenderH);
+    Viceroy::DialogRenderer dialogRenderer(renderer, initialRenderW, initialRenderH);
     dialogRenderer.setPalette(fontManager->getPalette());
     dialogRenderer.setFontManager(fontManager);
 

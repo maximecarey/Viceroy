@@ -277,11 +277,27 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                         dialog.closeDropdown();
                         return true;
                     case SDLK_UP:
+                    case SDLK_KP_8:
                         dialog.selectPreviousDropdownChoice();
                         return true;
                     case SDLK_DOWN:
+                    case SDLK_KP_2:
                         dialog.selectNextDropdownChoice();
                         return true;
+                    case SDLK_HOME:
+                    case SDLK_KP_7:
+                        dialog.setDropdownHighlightIndex(0);
+                        return true;
+                    case SDLK_END:
+                    case SDLK_KP_1: {
+                        const int openIdx = dialog.getOpenDropdownIndex();
+                        if (openIdx >= 0 && openIdx < static_cast<int>(dialog.getOptions().size()) &&
+                            !dialog.getOptions()[openIdx].choices.empty()) {
+                            dialog.setDropdownHighlightIndex(
+                                static_cast<int>(dialog.getOptions()[openIdx].choices.size()) - 1);
+                        }
+                        return true;
+                    }
                     case SDLK_RETURN:
                     case SDLK_KP_ENTER:
                     case SDLK_SPACE: {
@@ -308,27 +324,38 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                 }
                 return true;
             }
-            if (event.key.keysym.sym == SDLK_UP) {
+            const SDL_Keycode sym = event.key.keysym.sym;
+            const bool allowNumpadNav = !dialog.hasFocusedTextInput();
+            if (sym == SDLK_UP || (allowNumpadNav && sym == SDLK_KP_8)) {
                 dialog.selectPrevious();
                 return true;
             }
-            if (event.key.keysym.sym == SDLK_DOWN) {
+            if (sym == SDLK_DOWN || (allowNumpadNav && sym == SDLK_KP_2)) {
                 dialog.selectNext();
                 return true;
             }
-            if (event.key.keysym.sym == SDLK_PAGEUP) {
+            if ((allowNumpadNav && (sym == SDLK_HOME || sym == SDLK_KP_7))) {
+                dialog.selectFirst();
+                return true;
+            }
+            if ((allowNumpadNav && (sym == SDLK_END || sym == SDLK_KP_1))) {
+                dialog.selectLast();
+                return true;
+            }
+            if (sym == SDLK_PAGEUP || (allowNumpadNav && sym == SDLK_KP_9)) {
                 dialog.pageSelect(-1);
                 return true;
             }
-            if (event.key.keysym.sym == SDLK_PAGEDOWN) {
+            if (sym == SDLK_PAGEDOWN || (allowNumpadNav && sym == SDLK_KP_3)) {
                 dialog.pageSelect(1);
                 return true;
             }
-            if (event.key.keysym.sym == SDLK_LEFT || event.key.keysym.sym == SDLK_RIGHT) {
+            if (sym == SDLK_LEFT || sym == SDLK_RIGHT ||
+                (allowNumpadNav && (sym == SDLK_KP_4 || sym == SDLK_KP_6))) {
                 const int sel = dialog.getSelectedIndex();
                 if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
                     dialog.getOptions()[sel].isDropdown()) {
-                    const int delta = (event.key.keysym.sym == SDLK_LEFT) ? -1 : 1;
+                    const int delta = (sym == SDLK_LEFT || sym == SDLK_KP_4) ? -1 : 1;
                     if (dialog.cycleDropdownChoice(sel, delta) && onActivated) {
                         onActivated(sel);
                     }
@@ -430,11 +457,27 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
                     dialog.closeDropdown();
                     return true;
                 case SDLK_UP:
+                case SDLK_KP_8:
                     dialog.selectPreviousDropdownChoice();
                     return true;
                 case SDLK_DOWN:
+                case SDLK_KP_2:
                     dialog.selectNextDropdownChoice();
                     return true;
+                case SDLK_HOME:
+                case SDLK_KP_7:
+                    dialog.setDropdownHighlightIndex(0);
+                    return true;
+                case SDLK_END:
+                case SDLK_KP_1: {
+                    const int openIdx = dialog.getOpenDropdownIndex();
+                    if (openIdx >= 0 && openIdx < static_cast<int>(dialog.getOptions().size()) &&
+                        !dialog.getOptions()[openIdx].choices.empty()) {
+                        dialog.setDropdownHighlightIndex(
+                            static_cast<int>(dialog.getOptions()[openIdx].choices.size()) - 1);
+                    }
+                    return true;
+                }
                 case SDLK_RETURN:
                 case SDLK_KP_ENTER:
                 case SDLK_SPACE: {
@@ -622,21 +665,59 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             case SDLK_UP:
                 dialog.selectPrevious();
                 return true;
+            case SDLK_KP_8:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.selectPrevious();
+                }
+                return true;
             case SDLK_DOWN:
                 dialog.selectNext();
+                return true;
+            case SDLK_KP_2:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.selectNext();
+                }
+                return true;
+            case SDLK_HOME:
+            case SDLK_KP_7:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.selectFirst();
+                }
+                return true;
+            case SDLK_END:
+            case SDLK_KP_1:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.selectLast();
+                }
                 return true;
             case SDLK_PAGEUP:
                 dialog.pageSelect(-1);
                 return true;
+            case SDLK_KP_9:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.pageSelect(-1);
+                }
+                return true;
             case SDLK_PAGEDOWN:
                 dialog.pageSelect(1);
                 return true;
+            case SDLK_KP_3:
+                if (!dialog.hasFocusedTextInput()) {
+                    dialog.pageSelect(1);
+                }
+                return true;
             case SDLK_LEFT:
-            case SDLK_RIGHT: {
+            case SDLK_RIGHT:
+            case SDLK_KP_4:
+            case SDLK_KP_6: {
+                const SDL_Keycode sym = event.key.keysym.sym;
+                if ((sym == SDLK_KP_4 || sym == SDLK_KP_6) && dialog.hasFocusedTextInput()) {
+                    return true;
+                }
                 const int sel = dialog.getSelectedIndex();
                 if (sel >= 0 && sel < static_cast<int>(dialog.getOptions().size()) &&
                     dialog.getOptions()[sel].isDropdown()) {
-                    const int delta = (event.key.keysym.sym == SDLK_LEFT) ? -1 : 1;
+                    const int delta = (sym == SDLK_LEFT || sym == SDLK_KP_4) ? -1 : 1;
                     if (dialog.cycleDropdownChoice(sel, delta) && onActivated) {
                         onActivated(sel);
                     }
@@ -1121,6 +1202,22 @@ void ScreenManager::applyPendingTransitions() {
             }
         }
     }
+    syncTextInputState();
+}
+
+void ScreenManager::syncTextInputState() {
+    if (!_window) {
+        return;
+    }
+    const bool want = !_screens.empty() && _screens.back()->wantsTextInput();
+    if (want != _textInputActive) {
+        if (want) {
+            SDL_StartTextInput();
+        } else {
+            SDL_StopTextInput();
+        }
+        _textInputActive = want;
+    }
 }
 
 
@@ -1382,6 +1479,7 @@ ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
     }
 
     applyPendingTransitions();
+    syncTextInputState();
     
     return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
 }
@@ -1412,6 +1510,7 @@ ScreenResult ScreenManager::update(float deltaTime) {
     }
 
     applyPendingTransitions();
+    syncTextInputState();
     
     return _screens.empty() ? ScreenResult::Exit : ScreenResult::Continue;
 }

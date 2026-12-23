@@ -1296,6 +1296,25 @@ Individual village threat and exclamation markers follow the original `VICEROY.E
 
 ---
 
+### Tribal Trading Price Formulas (`NativeSystem`)
+1. **Village Supply & Demand (`NativeSystem::computeVillageMarket`):**
+   - Scans the $5\times5$ neighborhood around the village using dynamic terrain yields from `NAMES.TXT`, combining local yields with village population (`pop = village.population + 1`) and tribe `civLevel` ($0..3$).
+   - **Muskets (15)** demand scales with `(7 - armedBraves - civLevel) * 4`; **Horses (8)** demand scales with `(9 - horseHerds - civLevel) * 4`; base demands clamp to $[0, 50]$.
+   - **Capital bonus (`village.state.capital != 0`):** doubles raw-good demand ($0..7$), adds $+50\%$ to Trade Goods/Tools/Muskets demand ($13..15$), and doubles supply for commodities $7..15$.
+   - **Tribal trade saturation (`IndianRelationsData::stock[c]`):** cumulative tonnage sold to a tribe reduces future demand by $\lfloor(-50 - \text{stock}[c]) / 100\rfloor \times 2$; tonnage bought depletes supply by $\lfloor(\text{stock}[c] + 50) / 100\rfloor \times 2$. Supply and demand then offset each other by half (`supply -= demand / 2`, `demand -= supply / 2`).
+2. **Selling to Natives (`@TRADE0` / `@TRADE1`) — Independent of European Prices:**
+   - `randBonus` $\in [1, 5]$; `baseMod = (cargo > 8) ? 7 : 6`, adjusted by `-rand(0..7)` for Trade Goods (13), `+1` for Tools (14), `+(12 - armedBraves)` for Muskets (15), and `+(10 - horseHerds)` for Horses (8).
+   - `alarmPenalty = attitudeTier * 2` (`0` for Muskets and Horses; halved when `demand[c] >= 20`).
+   - $$\text{mult} = (\text{baseMod} - \text{difficulty} - \text{alarmPenalty} + \text{randBonus} + 4) \times 2$$
+   - $$\text{initialOffer} = \max\left(1,\; \left\lfloor\frac{(\max(0, \text{mult} \times \text{demand}[c]) + 5 \times \text{randBonus}) \times \text{amount}}{200}\right\rfloor\right)$$
+   - $$\text{counterOffer} = \text{initialOffer} + (\text{demand}[c] + 1) \times 4$$
+3. **Buying from Natives (`@BUY0` / `@BUY1`):**
+   - **Base per 100 tons:** raw crops, furs, lumber, and ore (`cargo < 7`) start at `200` (independent of European prices); Silver (`7`) and above add $\text{euroPrice} \times (2 \times \text{difficulty} + 15)$ (and `cargo >= 8` starts from `(8 - civLevel) * 50`).
+   - Adds $1\times\text{–}2\times$ variance, subtracts `supply[c] * 4` (abundance discount), adds `alarmLevel * 4` (alarm surcharge), scales by `amount / 100`, adds `(difficulty + rand(0..2)) * 10`, and clamps to $\ge 50$.
+   - Haggle reduces the asking price by `max(1, price / 4)`, floored at `max(10, price / 2)`.
+
+---
+
 ### Treasure Caravans & Royal Galleon Transport
 When a unit of type `Treasure` moves into a coastal European colony:
 1. **Hernan Cortes Elected**:

@@ -62,6 +62,7 @@ public:
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
     bool supportsWindowedSubScreen() const override { return true; }
+    bool wantsTextInput() const override { return _activeDialog && _activeDialog->hasFocusedTextInput(); }
 
     GameState* getGameState() const { return _gameState; }
     void setGameState(GameState* state) { _gameState = state; }

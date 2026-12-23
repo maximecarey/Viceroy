@@ -1989,17 +1989,20 @@ static bool returnUnitEquipmentToColony(Colonize::ColonyData &colony,
   return true;
 }
 
-bool Colony::canArmSoldier(const Colonize::ColonyData &colony, int citizenIdx) {
+bool Colony::canArmSoldier(const Colonize::ColonyData &colony, int citizenIdx,
+                           bool allowAbandonFortified) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, allowAbandonFortified))
     return false;
   return colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] >= 50;
 }
 
 bool Colony::armSoldier(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canArmSoldier(colony, citizenIdx) || !gameState.canCreateUnit())
+  if (!canArmSoldier(colony, citizenIdx, gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
@@ -2007,17 +2010,20 @@ bool Colony::armSoldier(Colonize::ColonyData &colony, GameState &gameState,
   return true;
 }
 
-bool Colony::canEquipScout(const Colonize::ColonyData &colony, int citizenIdx) {
+bool Colony::canEquipScout(const Colonize::ColonyData &colony, int citizenIdx,
+                           bool allowAbandonFortified) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, allowAbandonFortified))
     return false;
   return colony.stock[static_cast<int>(Colonize::CargoType::Horses)] >= 50;
 }
 
 bool Colony::equipScout(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canEquipScout(colony, citizenIdx) || !gameState.canCreateUnit())
+  if (!canEquipScout(colony, citizenIdx, gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Horses)] -= 50;
@@ -2025,10 +2031,12 @@ bool Colony::equipScout(Colonize::ColonyData &colony, GameState &gameState,
   return true;
 }
 
-bool Colony::canArmDragoon(const Colonize::ColonyData &colony, int citizenIdx) {
+bool Colony::canArmDragoon(const Colonize::ColonyData &colony, int citizenIdx,
+                           bool allowAbandonFortified) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, allowAbandonFortified))
     return false;
   return colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] >= 50 &&
          colony.stock[static_cast<int>(Colonize::CargoType::Horses)] >= 50;
@@ -2036,7 +2044,8 @@ bool Colony::canArmDragoon(const Colonize::ColonyData &colony, int citizenIdx) {
 
 bool Colony::armDragoon(Colonize::ColonyData &colony, GameState &gameState,
                         int citizenIdx) {
-  if (!canArmDragoon(colony, citizenIdx) || !gameState.canCreateUnit())
+  if (!canArmDragoon(colony, citizenIdx, gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit())
     return false;
 
   colony.stock[static_cast<int>(Colonize::CargoType::Muskets)] -= 50;
@@ -2070,17 +2079,20 @@ bool Colony::mountDragoon(Colonize::ColonyData &colony, GameState &gameState,
 }
 
 bool Colony::canEquipPioneer(const Colonize::ColonyData &colony, int citizenIdx,
-                             int /*toolAmount*/) {
+                             int /*toolAmount*/, bool allowAbandonFortified) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, allowAbandonFortified))
     return false;
   return colony.stock[static_cast<int>(Colonize::CargoType::Tools)] >= 20;
 }
 
 bool Colony::equipPioneer(Colonize::ColonyData &colony, GameState &gameState,
                           int citizenIdx, int toolAmount) {
-  if (!canEquipPioneer(colony, citizenIdx, toolAmount) || !gameState.canCreateUnit())
+  if (!canEquipPioneer(colony, citizenIdx, toolAmount,
+                       gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit())
     return false;
   int stock = colony.stock[static_cast<int>(Colonize::CargoType::Tools)];
   int toolsUsed = std::min(toolAmount, static_cast<int>(stock));
@@ -2100,10 +2112,11 @@ bool Colony::equipPioneer(Colonize::ColonyData &colony, GameState &gameState,
 }
 
 bool Colony::canBlessMissionary(const Colonize::ColonyData &colony,
-                                  int citizenIdx) {
+                                int citizenIdx, bool allowAbandonFortified) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, allowAbandonFortified))
     return false;
   if (colony.buildings.church < 1)
     return false;
@@ -2113,7 +2126,9 @@ bool Colony::canBlessMissionary(const Colonize::ColonyData &colony,
 
 bool Colony::blessMissionary(Colonize::ColonyData &colony, GameState &gameState,
                              int citizenIdx) {
-  if (!canBlessMissionary(colony, citizenIdx) || !gameState.canCreateUnit())
+  if (!canBlessMissionary(colony, citizenIdx,
+                          gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit())
     return false;
 
   spawnEquippedUnit(colony, gameState, citizenIdx,
@@ -2707,8 +2722,9 @@ void Colony::autoAssignFoundingCitizen(Colonize::ColonyData &colony,
   }
 }
 
-bool Colony::canRemoveColonistToBarrier(const Colonize::ColonyData &colony) {
-  if (colony.buildings.stockade > 0 && colony.population <= 3) {
+bool Colony::canRemoveColonistToBarrier(const Colonize::ColonyData &colony,
+                                        bool allowAbandonFortified) {
+  if (!allowAbandonFortified && colony.buildings.stockade > 0 && colony.population <= 3) {
     return false;
   }
   return true;
@@ -2718,7 +2734,8 @@ bool Colony::removeColonistToMap(Colonize::ColonyData &colony,
                                  GameState &gameState, int citizenIdx) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return false;
-  if (colony.population <= 1 || !canRemoveColonistToBarrier(colony))
+  if (colony.population <= 1 ||
+      !canRemoveColonistToBarrier(colony, gameState.isAbandonFortifiedColonyAllowed()))
     return false;
   if (!gameState.canCreateUnit())
     return false;
@@ -2735,7 +2752,8 @@ bool Colony::abandonColony(int colonyIndex, GameState &gameState,
     return false;
   }
   const auto &col = gameState.getColonies()[colonyIndex];
-  if (col.buildings.stockade > 0 || !gameState.canCreateUnit()) {
+  if ((col.buildings.stockade > 0 && !gameState.isAbandonFortifiedColonyAllowed()) ||
+      !gameState.canCreateUnit()) {
     return false;
   }
 

@@ -20,6 +20,7 @@
 #include "game/ClientConfig.h"
 #include "game/GameAction.h"
 #include "game/GameState.h"
+#include "models/Colony.h"
 #include "game/OptionRegistry.h"
 #include "game/SaveGameLoader.h"
 #include "managers/SoundManager.h"
@@ -766,9 +767,14 @@ void test_builtin_extensions_viceroy_options() {
 
   auto gameplayDlg = dm.createDialog("VICEROY_GAMEPLAY");
   assert(gameplayDlg != nullptr && gameplayDlg->isCheckbox() &&
-         !gameplayDlg->hasDropdownOptions());
+         gameplayDlg->hasDropdownOptions());
   assert(gameplayDlg->findOptionIndexById("enforce_classic_limits") == 0);
   assert(gameplayDlg->findOptionIndexById("allow_river_navigation") == 1);
+  assert(gameplayDlg->findOptionIndexById("allow_abandon_fortified_colony") == 2);
+  assert(gameplayDlg->findOptionIndexById("unit_move_speed_ms") == 3);
+  assert(gameplayDlg->findOptionIndexById("unit_fast_move_speed_ms") == 4);
+  assert(gameplayDlg->getOptions()[3].isDropdown());
+  assert(gameplayDlg->getOptions()[4].isDropdown());
   assert(gameplayDlg->findOptionById("max_units") == nullptr);
   assert(gameplayDlg->findOptionById("max_colonies") == nullptr);
 
@@ -1926,11 +1932,64 @@ void test_option_registry_display_choices_and_callbacks() {
   assert(gpDlg != nullptr);
   registry.loadDialogStates(*gpDlg, ctx);
   assert(gpDlg->isOptionCheckedById("enforce_classic_limits") == true);
+  assert(gpDlg->isOptionCheckedById("allow_abandon_fortified_colony") == false);
+  assert(state->isAbandonFortifiedColonyAllowed() == false);
+  assert(gpDlg->getOptionChoiceValueById("unit_move_speed_ms") == "500 ms");
+  assert(gpDlg->getOptionChoiceValueById("unit_fast_move_speed_ms") == "250 ms");
   assert(state->getEffectiveMaxUnits() == Colonize::MAX_UNITS);
   assert(state->getEffectiveMaxColonies() == Colonize::MAX_COLONIES);
 
+  // Verify fortified colony abandonment option toggles stockade floor and abandonment
+  {
+    auto fortState = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "FortTester");
+    Viceroy::OptionContext fortCtx = ctx;
+    fortCtx.gameState = fortState.get();
+
+    Colonize::ColonyData fortCol{};
+    std::snprintf(fortCol.name, sizeof(fortCol.name), "FortTest");
+    fortCol.x = 15;
+    fortCol.y = 15;
+    fortCol.nation = 0;
+    fortCol.population = 2;
+    fortCol.buildings.stockade = 1; // Stockade
+    fortCol.occupation[0] = 19;
+    fortCol.occupation[1] = 19;
+    fortCol.profession[0] = 19;
+    fortCol.profession[1] = 19;
+    fortState->getColonies().push_back(fortCol);
+    const int fortIdx = static_cast<int>(fortState->getColonies().size()) - 1;
+
+    // Default OFF: blocked
+    assert(!Viceroy::Colony::canRemoveColonistToBarrier(
+        fortState->getColonies()[fortIdx], fortState->isAbandonFortifiedColonyAllowed()));
+    assert(!Viceroy::Colony::removeColonistToMap(fortState->getColonies()[fortIdx], *fortState, 1));
+    assert(!Viceroy::Colony::abandonColony(fortIdx, *fortState, 0));
+
+    // Toggle ON via Gameplay dialog: colonists can leave down to 0 and destroy the colony
+    assert(gpDlg->setOptionCheckedById("allow_abandon_fortified_colony", true));
+    registry.saveDialogStates(*gpDlg, fortCtx, &globalChanged);
+    assert(fortState->isAbandonFortifiedColonyAllowed() == true);
+    assert(Viceroy::Colony::canRemoveColonistToBarrier(
+        fortState->getColonies()[fortIdx], fortState->isAbandonFortifiedColonyAllowed()));
+    assert(Viceroy::Colony::removeColonistToMap(fortState->getColonies()[fortIdx], *fortState, 1));
+    assert(fortState->getColonies()[fortIdx].population == 1);
+    assert(Viceroy::Colony::abandonColony(fortIdx, *fortState, 0));
+    assert(static_cast<int>(fortState->getColonies().size()) == fortIdx);
+
+    // Reset back to default OFF
+    assert(gpDlg->setOptionCheckedById("allow_abandon_fortified_colony", false));
+    registry.saveDialogStates(*gpDlg, fortCtx, &globalChanged);
+    assert(fortState->isAbandonFortifiedColonyAllowed() == false);
+  }
+
+  assert(gpDlg->setOptionChoiceValueById("unit_move_speed_ms", "300 ms"));
+  assert(gpDlg->setOptionChoiceValueById("unit_fast_move_speed_ms", "100 ms"));
   assert(gpDlg->setOptionCheckedById("enforce_classic_limits", false));
   registry.saveDialogStates(*gpDlg, ctx, &globalChanged);
+  assert(globalChanged);
+  assert(cfg.getUnitMoveSpeedMs() == 300);
+  assert(cfg.getUnitFastMoveSpeedMs() == 100);
   assert(state->getMaxUnits() == Colonize::MAX_VSV_UNITS);
   assert(state->getMaxColonies() == Colonize::MAX_VSV_COLONIES);
   assert(state->getEffectiveMaxUnits() == Colonize::MAX_VSV_UNITS);
@@ -1956,6 +2015,8 @@ void test_option_registry_display_choices_and_callbacks() {
   assert(reloaded.isMusicEchoEnabled() == false);
   assert(reloaded.isUseCustomSoundFontEnabled() == true);
   assert(reloaded.getAssetsPath() == "/custom/col/assets");
+  assert(reloaded.getUnitMoveSpeedMs() == 300);
+  assert(reloaded.getUnitFastMoveSpeedMs() == 100);
 }
 
 void test_ultrawide_display_metrics_and_overworld_layout() {
@@ -2609,13 +2670,13 @@ void test_asset_setup_validation_and_copy() {
   // 2. Empty / incomplete folder fails validation with missing files list
   const auto emptyVal = Viceroy::validateAssetsDirectory(dir.path / "missing");
   assert(!emptyVal.valid);
-  assert(emptyVal.missingRequiredFiles.size() == 7);
+  assert(emptyVal.missingRequiredFiles.size() == 9);
 
   dir.writeFile("partial/VICEROY.PAL", "pal");
   const auto partialVal =
       Viceroy::validateAssetsDirectory(dir.path / "partial");
   assert(!partialVal.valid);
-  assert(partialVal.missingRequiredFiles.size() == 6);
+  assert(partialVal.missingRequiredFiles.size() == 8);
 
   // 3. Lowercase source files inside GOG/Steam MPS/COLONIZE subfolder resolve
   // and copy cleanly
@@ -2648,7 +2709,7 @@ void test_asset_setup_validation_and_copy() {
   assert(resolvedVal.valid);
   assert(resolvedVal.resolvedDir ==
          (dir.path / "gog_root" / "MPS" / "COLONIZE"));
-  assert(resolvedVal.missingOptionalAudioFiles.empty());
+  assert(resolvedVal.missingRequiredFiles.empty());
 
   const auto destDir = dir.path / "user_assets";
   const auto copyRes =
@@ -2656,6 +2717,12 @@ void test_asset_setup_validation_and_copy() {
   assert(copyRes.success);
   assert(copyRes.filesCopied == 17);
   assert(std::filesystem::exists(destDir / "VICEROY.PAL"));
+  assert(std::filesystem::exists(destDir / "FONTINTR.FF"));
+  assert(std::filesystem::exists(destDir / "FONTSMAL.FF"));
+  assert(std::filesystem::exists(destDir / "NAMES.TXT"));
+  assert(std::filesystem::exists(destDir / "GAME.TXT"));
+  assert(std::filesystem::exists(destDir / "LABELS.TXT"));
+  assert(std::filesystem::exists(destDir / "MENU.TXT"));
   assert(std::filesystem::exists(destDir / "COLDIG.BIN"));
   assert(std::filesystem::exists(destDir / "GSOUND.COL"));
   assert(std::filesystem::exists(destDir / "COLONY00.SAV"));
@@ -2665,6 +2732,79 @@ void test_asset_setup_validation_and_copy() {
   assert(!std::filesystem::exists(destDir / "MPS.OVL"));
   assert(!std::filesystem::exists(destDir / "INSTALL.BAT"));
   assert(!std::filesystem::exists(destDir / "README.DOC"));
+
+  // Arbitrary nested subfolder naming/casing resolves automatically via BFS
+  const std::string customSub = "cdrom_root/Data/Viceroy/";
+  dir.writeFile(customSub + "Viceroy.Pal", "pal");
+  dir.writeFile(customSub + "FontIntr.Ff", "ff1");
+  dir.writeFile(customSub + "FontSmal.Ff", "ff2");
+  dir.writeFile(customSub + "Names.Txt", "names");
+  dir.writeFile(customSub + "Game.Txt", "game");
+  dir.writeFile(customSub + "Labels.Txt", "labels");
+  dir.writeFile(customSub + "Menu.Txt", "menu");
+  // Missing COLDIG.BIN / GSOUND.COL must fail validation (audio files are required)
+  assert(!Viceroy::resolveSourceAssetsDirectory(dir.path / "cdrom_root").valid);
+  dir.writeFile(customSub + "Coldig.Bin", "bin");
+  dir.writeFile(customSub + "Gsound.Col", "col");
+  const auto customVal =
+      Viceroy::resolveSourceAssetsDirectory(dir.path / "cdrom_root");
+  assert(customVal.valid);
+  assert(customVal.resolvedDir == (dir.path / "cdrom_root" / "Data" / "Viceroy"));
+  const auto customDest = dir.path / "custom_user_assets";
+  const auto customCopy =
+      Viceroy::copyRequiredAssets(dir.path / "cdrom_root", customDest);
+  assert(customCopy.success);
+  assert(customCopy.filesCopied == 9);
+  assert(Viceroy::validateAssetsDirectory(customDest).valid);
+
+  // Steam libraryfolders.vdf parsing + macOS Boxer Steam bundle auto-detection
+  const auto steamPrimary = dir.path / "fake_steam";
+  const auto steamSecondary = dir.path / "fake_steam_lib2";
+  const std::string boxerRel =
+      "fake_steam_lib2/steamapps/common/Sid Meier's Colonization/"
+      "Sid Meier's Colonization.app/Contents/Resources/"
+      "Sid_Meier's_Colonization.boxer/C.harddisk/MPS/COLONIZE/";
+  dir.writeFile(boxerRel + "VICEROY.PAL", "pal");
+  dir.writeFile(boxerRel + "FONTINTR.FF", "ff1");
+  dir.writeFile(boxerRel + "FONTSMAL.FF", "ff2");
+  dir.writeFile(boxerRel + "NAMES.TXT", "names");
+  dir.writeFile(boxerRel + "GAME.TXT", "game");
+  dir.writeFile(boxerRel + "LABELS.TXT", "labels");
+  dir.writeFile(boxerRel + "MENU.TXT", "menu");
+  dir.writeFile(boxerRel + "COLDIG.BIN", "bin");
+  dir.writeFile(boxerRel + "GSOUND.COL", "col");
+
+  std::string escapedSec = steamSecondary.string();
+  for (size_t pos = 0; (pos = escapedSec.find('\\', pos)) != std::string::npos;
+       pos += 2) {
+    escapedSec.replace(pos, 1, "\\\\");
+  }
+  dir.writeFile(
+      "fake_steam/steamapps/libraryfolders.vdf",
+      "\"libraryfolders\"\n"
+      "{\n"
+      "    \"0\"\n"
+      "    {\n"
+      "        \"path\"\t\t\"" + steamPrimary.string() + "\"\n"
+      "    }\n"
+      "    \"1\"\n"
+      "    {\n"
+      "        \"path\"\t\t\"" + escapedSec + "\"\n"
+      "    }\n"
+      "}\n");
+
+  const auto parsedLibs = Viceroy::parseSteamLibraryFoldersVdf(
+      steamPrimary / "steamapps" / "libraryfolders.vdf");
+  assert(parsedLibs.size() == 2);
+  assert(parsedLibs[1] == steamSecondary);
+
+  const auto detectedSteam =
+      Viceroy::detectInstalledAssetsDirectory({steamPrimary});
+  assert(detectedSteam.has_value());
+  assert(*detectedSteam ==
+         (steamSecondary / "steamapps" / "common" / "Sid Meier's Colonization" /
+          "Sid Meier's Colonization.app" / "Contents" / "Resources" /
+          "Sid_Meier's_Colonization.boxer" / "C.harddisk" / "MPS" / "COLONIZE"));
 
   // Self-copy is a safe 0-file no-op
   const auto selfCopy = Viceroy::copyRequiredAssets(destDir, destDir);

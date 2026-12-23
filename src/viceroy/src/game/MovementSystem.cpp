@@ -994,6 +994,22 @@ bool MovementSystem::canTraverse(
                 return false;
             }
         }
+        // European naval units can interact with coastal Indian villages to trade
+        // (must be adjacent to water; executeMove keeps the ship on its adjacent water tile
+        // and returns MoveResultStatus::EnteredIndianVillage, while findPath forbids routing
+        // through intermediate villages).
+        if (unit.owner < Colonize::NUM_NATIONS &&
+            !UnitActionSystem::isREFUnit(state, unit) &&
+            state.getTribeAt(toX, toY) != nullptr) {
+            for (int ddx = -1; ddx <= 1; ++ddx) {
+                for (int ddy = -1; ddy <= 1; ++ddy) {
+                    if ((ddx != 0 || ddy != 0) && isWaterTile(state, toX + ddx, toY + ddy)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
         return false;
     }
 

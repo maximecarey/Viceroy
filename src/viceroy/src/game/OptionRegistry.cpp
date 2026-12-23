@@ -38,6 +38,30 @@ int parsePercentChoice(const std::string& choice, int fallback) {
     }
 }
 
+int parseMillisecondsChoice(const std::string& choice, int fallback) {
+    try {
+        return std::clamp(std::stoi(choice), 25, 2000);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+int nearestMillisecondsChoiceIndex(int ms, const std::vector<std::string>& choices) {
+    if (choices.empty()) {
+        return 0;
+    }
+    int bestIdx = 0;
+    int bestDiff = std::abs(ms - parseMillisecondsChoice(choices[0], ms));
+    for (size_t i = 1; i < choices.size(); ++i) {
+        const int diff = std::abs(ms - parseMillisecondsChoice(choices[i], ms));
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
+
 } // namespace
 
 void OptionRegistry::registerBoolOption(BooleanOptionBinding binding) {
@@ -557,6 +581,40 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
         {}
     });
 
+    registerChoiceOption(ChoiceOptionBinding{
+        "unit_move_speed_ms",
+        OptionScope::GlobalConfig,
+        {},
+        [](const OptionContext& ctx, const std::vector<std::string>& choices) {
+            const int ms = ctx.clientConfig ? ctx.clientConfig->getUnitMoveSpeedMs() : 500;
+            return nearestMillisecondsChoiceIndex(ms, choices);
+        },
+        [](OptionContext& ctx, int, const std::string& choiceText) {
+            if (ctx.clientConfig) {
+                ctx.clientConfig->setUnitMoveSpeedMs(parseMillisecondsChoice(choiceText, 500));
+            }
+        },
+        {},
+        {}
+    });
+
+    registerChoiceOption(ChoiceOptionBinding{
+        "unit_fast_move_speed_ms",
+        OptionScope::GlobalConfig,
+        {},
+        [](const OptionContext& ctx, const std::vector<std::string>& choices) {
+            const int ms = ctx.clientConfig ? ctx.clientConfig->getUnitFastMoveSpeedMs() : 250;
+            return nearestMillisecondsChoiceIndex(ms, choices);
+        },
+        [](OptionContext& ctx, int, const std::string& choiceText) {
+            if (ctx.clientConfig) {
+                ctx.clientConfig->setUnitFastMoveSpeedMs(parseMillisecondsChoice(choiceText, 250));
+            }
+        },
+        {},
+        {}
+    });
+
     registerBoolOption(BooleanOptionBinding{
         "enforce_classic_limits",
         OptionScope::CampaignSave,
@@ -587,6 +645,21 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
         [](OptionContext& ctx, bool val) {
             if (ctx.gameState) {
                 ctx.gameState->setRiverNavigationAllowed(val);
+            }
+        },
+        {},
+        {}
+    });
+
+    registerBoolOption(BooleanOptionBinding{
+        "allow_abandon_fortified_colony",
+        OptionScope::CampaignSave,
+        [](const OptionContext& ctx) {
+            return ctx.gameState ? ctx.gameState->isAbandonFortifiedColonyAllowed() : false;
+        },
+        [](OptionContext& ctx, bool val) {
+            if (ctx.gameState) {
+                ctx.gameState->setAbandonFortifiedColonyAllowed(val);
             }
         },
         {},
