@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-23
+
 ### Added
 - Made ordinary (`unit_move_speed_ms`, default `500 ms`) and fast piece slide (`unit_fast_move_speed_ms`, default `250 ms`) unit movement animation speeds independently configurable in `ClientConfig` (`viceroy.cfg`) and exposed them in the **Gameplay & Engine Caps** (`@VICEROY_GAMEPLAY`) dialog.
 - Added Steam (`libraryfolders.vdf` + Windows/macOS Boxer/Linux native, Flatpak, and Snap roots) and GOG Colonization asset auto-detection (`detectInstalledAssetsDirectory`) to pre-populate the first-run asset setup prompt without requiring Steam APIs.
