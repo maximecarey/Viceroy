@@ -62,6 +62,30 @@ int nearestMillisecondsChoiceIndex(int ms, const std::vector<std::string>& choic
     return bestIdx;
 }
 
+int parseTilesChoice(const std::string& choice, int fallback) {
+    try {
+        return std::clamp(std::stoi(choice), 1, 64);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+int nearestTilesChoiceIndex(int tiles, const std::vector<std::string>& choices) {
+    if (choices.empty()) {
+        return 0;
+    }
+    int bestIdx = 0;
+    int bestDiff = std::abs(tiles - parseTilesChoice(choices[0], tiles));
+    for (size_t i = 1; i < choices.size(); ++i) {
+        const int diff = std::abs(tiles - parseTilesChoice(choices[i], tiles));
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
+
 } // namespace
 
 void OptionRegistry::registerBoolOption(BooleanOptionBinding binding) {
@@ -660,6 +684,23 @@ void OptionRegistry::registerBuiltinViceroyOptions() {
         [](OptionContext& ctx, bool val) {
             if (ctx.gameState) {
                 ctx.gameState->setAbandonFortifiedColonyAllowed(val);
+            }
+        },
+        {},
+        {}
+    });
+
+    registerChoiceOption(ChoiceOptionBinding{
+        "foreign_move_sight_radius",
+        OptionScope::CampaignSave,
+        {},
+        [](const OptionContext& ctx, const std::vector<std::string>& choices) {
+            const int radius = ctx.gameState ? ctx.gameState->getForeignMoveSightRadius() : 1;
+            return nearestTilesChoiceIndex(radius, choices);
+        },
+        [](OptionContext& ctx, int, const std::string& choiceText) {
+            if (ctx.gameState) {
+                ctx.gameState->setForeignMoveSightRadius(parseTilesChoice(choiceText, 1));
             }
         },
         {},

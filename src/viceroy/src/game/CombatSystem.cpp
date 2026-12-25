@@ -862,15 +862,34 @@ CombatResult CombatSystem::resolveCombat(
         attacker->moves = static_cast<uint8_t>(maxMoves);
     }
 
-    const int losingUnitIdx = result.attackerWon ? odds.defenderUnitIndex : odds.attackerUnitIndex;
+    int losingUnitIdx = result.attackerWon ? odds.defenderUnitIndex : odds.attackerUnitIndex;
     auto* loser = state.getUnit(losingUnitIdx);
     const int winningUnitIdx = result.attackerWon ? odds.attackerUnitIndex : odds.defenderUnitIndex;
     auto* winner = state.getUnit(winningUnitIdx);
     bool shouldRemoveLoser = false;
+    std::vector<int> lostShipPassengers;
 
     if (loser) {
         const auto loserType = static_cast<Colonize::UnitType>(loser->type);
+        const uint8_t preDemoteType = loser->type;
         CombatLossType lossType = CombatLossType::None;
+
+        auto getUnitDisplayName = [&gameData](uint8_t unitTypeIdx) -> std::string {
+            const auto* uInfo = gameData.getUnitByIndex(unitTypeIdx);
+            return uInfo ? uInfo->name : "";
+        };
+        auto getOwnerLabel = [&gameData](uint8_t owner) -> std::string {
+            if (owner < gameData.getCountries().size()) {
+                return gameData.getCountries()[owner].nationality;
+            }
+            if (owner >= 4) {
+                const uint8_t indNorm = NativeSystem::getNormalizedNation(owner);
+                if (indNorm < gameData.getTribes().size()) {
+                    return gameData.getTribes()[indNorm].singularName;
+                }
+            }
+            return "";
+        };
 
         if (loserType == Colonize::UnitType::Dragoon ||
             loserType == Colonize::UnitType::ToryCavalry ||
@@ -894,20 +913,40 @@ CombatResult CombatSystem::resolveCombat(
                 }
             } else {
                 result.dialogName = "DEMOTE";
+                result.stringTokens = {
+                    getOwnerLabel(loser->owner),
+                    getUnitDisplayName(preDemoteType),
+                    getUnitDisplayName(loser->type)
+                };
             }
         } else if (loserType == Colonize::UnitType::MountedWarrior) {
             loser->type = static_cast<uint8_t>(Colonize::UnitType::ArmedBrave);
             lossType = CombatLossType::Demoted;
             result.dialogName = "DEMOTE";
+            result.stringTokens = {
+                getOwnerLabel(loser->owner),
+                getUnitDisplayName(preDemoteType),
+                getUnitDisplayName(loser->type)
+            };
         } else if (loserType == Colonize::UnitType::MountedBrave) {
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Brave);
             lossType = CombatLossType::Demoted;
             result.dialogName = "DEMOTE";
+            result.stringTokens = {
+                getOwnerLabel(loser->owner),
+                getUnitDisplayName(preDemoteType),
+                getUnitDisplayName(loser->type)
+            };
         } else if (UnitActionSystem::isREFUnit(state, *loser)) {
             // Royal units are eliminated when defeated in battle
             lossType = CombatLossType::Captured;
             shouldRemoveLoser = true;
             result.dialogName = "DEMOTE";
+            result.stringTokens = {
+                getOwnerLabel(loser->owner),
+                getUnitDisplayName(preDemoteType),
+                getUnitDisplayName(static_cast<uint8_t>(Colonize::UnitType::Colonist))
+            };
         } else if (loserType == Colonize::UnitType::Soldier ||
                    loserType == Colonize::UnitType::ContinentalArmy) {
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
@@ -923,11 +962,21 @@ CombatResult CombatSystem::resolveCombat(
                 }
             } else {
                 result.dialogName = "DEMOTE";
+                result.stringTokens = {
+                    getOwnerLabel(loser->owner),
+                    getUnitDisplayName(preDemoteType),
+                    getUnitDisplayName(loser->type)
+                };
             }
         } else if (loserType == Colonize::UnitType::ArmedBrave) {
             loser->type = static_cast<uint8_t>(Colonize::UnitType::Brave);
             lossType = CombatLossType::Demoted;
             result.dialogName = "DEMOTE";
+            result.stringTokens = {
+                getOwnerLabel(loser->owner),
+                getUnitDisplayName(preDemoteType),
+                getUnitDisplayName(loser->type)
+            };
         } else if (loserType == Colonize::UnitType::Colonist ||
                    loserType == Colonize::UnitType::Pioneer ||
                    loserType == Colonize::UnitType::Scout ||
@@ -949,10 +998,18 @@ CombatResult CombatSystem::resolveCombat(
             if (!loser->isDamaged()) {
                 loser->setDamaged(true);
                 lossType = CombatLossType::DamagedArtillery;
-                result.dialogName = "DEMOTE";
+                result.dialogName = "ARTILLERY";
+                result.stringTokens = {
+                    getOwnerLabel(loser->owner),
+                    getUnitDisplayName(preDemoteType)
+                };
             } else {
                 lossType = CombatLossType::DestroyedArtillery;
-                result.dialogName = "DEMOTE";
+                result.dialogName = "ARTILLERY2";
+                result.stringTokens = {
+                    getOwnerLabel(loser->owner),
+                    getUnitDisplayName(preDemoteType)
+                };
                 shouldRemoveLoser = true;
             }
         } else if (loserType == Colonize::UnitType::Privateer) {
@@ -960,6 +1017,7 @@ CombatResult CombatSystem::resolveCombat(
             result.dialogName = "SHIPSUNK";
             result.soundName = "ShipSinking";
             shouldRemoveLoser = true;
+            lostShipPassengers = MovementSystem::getContainedUnits(state, gameData, losingUnitIdx);
 
             std::string loserNation = ""; // Privateer nationality is never disclosed
             std::string loserShipName = "Privateer";
@@ -982,6 +1040,7 @@ CombatResult CombatSystem::resolveCombat(
             lossType = CombatLossType::DamagedShip;
             result.dialogName = "SHIPDAMAGE";
             result.soundName = "ShipDamaged";
+            lostShipPassengers = MovementSystem::getContainedUnits(state, gameData, losingUnitIdx);
             loser->setDamaged(true);
 
             std::string damagedNation = "";
@@ -1157,6 +1216,8 @@ CombatResult CombatSystem::resolveCombat(
     if (winner) {
         const auto winType = static_cast<Colonize::UnitType>(winner->type);
         if (winType == Colonize::UnitType::Soldier || winType == Colonize::UnitType::Dragoon) {
+            const auto* winInfo = gameData.getUnitByIndex(static_cast<uint8_t>(winType));
+            const std::string winUnitName = winInfo ? winInfo->name : "";
             if (isVeteran(*winner)) {
                 // During revolution, Veteran troops harden into the Continental Army / Cavalry upon victory
                 if (state.isRevolution() && winner->owner < 4) {
@@ -1164,10 +1225,14 @@ CombatResult CombatSystem::resolveCombat(
                         winner->profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
                         winner->type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
                         result.dialogName = "CONTINENTAL";
+                        result.stringTokens = { winUnitName };
+                        result.numberTokens.clear();
                     } else if (winType == Colonize::UnitType::Soldier ||
                                winner->profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) {
                         winner->type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
                         result.dialogName = "CONTINENTAL";
+                        result.stringTokens = { winUnitName };
+                        result.numberTokens.clear();
                     }
                 }
             } else {
@@ -1182,6 +1247,8 @@ CombatResult CombatSystem::resolveCombat(
                         result.defenderPromotedToVeteran = true;
                     }
                     result.dialogName = "VETERAN";
+                    result.stringTokens = { winUnitName };
+                    result.numberTokens.clear();
                 }
             }
         }
@@ -1217,9 +1284,48 @@ CombatResult CombatSystem::resolveCombat(
         result.stringTokens = { tribePlural, loserNation, loserUnitName, locationName, tribeSingular };
     }
 
+    int trackedRefIdx = odds.attackerUnitIndex;
+    auto recordRemoval = [&](int remIdx) {
+        if (trackedRefIdx >= 0 && remIdx <= trackedRefIdx) {
+            ++result.removedAtOrBeforeAttacker;
+            --trackedRefIdx;
+        }
+    };
+
+    // Remove any passengers lost aboard a sunk or damaged ship (manual p. 86) so they are
+    // never left stranded on open water.
+    if (!lostShipPassengers.empty()) {
+        std::sort(lostShipPassengers.rbegin(), lostShipPassengers.rend());
+        lostShipPassengers.erase(
+            std::unique(lostShipPassengers.begin(), lostShipPassengers.end()),
+            lostShipPassengers.end());
+        for (int pIdx : lostShipPassengers) {
+            if (pIdx < 0 || pIdx >= static_cast<int>(state.getUnits().size()) || pIdx == losingUnitIdx) {
+                continue;
+            }
+            state.removeUnit(pIdx);
+            recordRemoval(pIdx);
+            if (pIdx < losingUnitIdx) {
+                --losingUnitIdx;
+            }
+            if (pIdx == curAttackerIdx) {
+                curAttackerIdx = -1;
+            } else if (pIdx < curAttackerIdx) {
+                --curAttackerIdx;
+            }
+            if (result.victorShipIndex >= 0 && pIdx < result.victorShipIndex) {
+                --result.victorShipIndex;
+            }
+            if (result.defeatedShipIndex >= 0 && pIdx < result.defeatedShipIndex) {
+                --result.defeatedShipIndex;
+            }
+        }
+    }
+
     // Safely remove the loser after winner promotion processing
     if (shouldRemoveLoser && losingUnitIdx >= 0) {
         state.removeUnit(losingUnitIdx);
+        recordRemoval(losingUnitIdx);
         if (losingUnitIdx == curAttackerIdx) {
             curAttackerIdx = -1;
         } else if (losingUnitIdx < curAttackerIdx) {

@@ -1128,6 +1128,7 @@ VillageMarketProfile NativeSystem::computeVillageMarket(
     const int mapH = state.getMapHeight();
     const auto& unforested = gameData.getUnforestedTerrain();
     const auto& forested = gameData.getForestedTerrain();
+    const auto& otherTerrain = gameData.getOtherTerrain();
 
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dx = -2; dx <= 2; ++dx) {
@@ -1143,16 +1144,28 @@ VillageMarketProfile NativeSystem::computeVillageMarket(
             }
             const bool isForested = (raw & 0x08) != 0;
             const bool isMountain = (raw & 0xC0) == 0x80;
-            if (isForested) {
+            const bool isHill = !isMountain && ((raw & 0x20) != 0) && ((raw & 0x80) == 0);
+            if (isForested && !isMountain && !isHill) {
                 ++forestCount;
             }
             if (isMountain) {
                 ++mountainCount;
             }
-            const size_t baseIdx = static_cast<size_t>(raw & 0x07);
-            const auto& table = isForested ? forested : unforested;
-            if (baseIdx < table.size()) {
-                const auto& t = table[baseIdx];
+
+            const Colonize::TerrainType* terrainPtr = nullptr;
+            if (isMountain && otherTerrain.size() > 3) {
+                terrainPtr = &otherTerrain[3]; // Mountains
+            } else if (isHill && otherTerrain.size() > 4) {
+                terrainPtr = &otherTerrain[4]; // Hills
+            } else {
+                const size_t baseIdx = static_cast<size_t>(raw & 0x07);
+                const auto& table = isForested ? forested : unforested;
+                if (baseIdx < table.size()) {
+                    terrainPtr = &table[baseIdx];
+                }
+            }
+            if (terrainPtr) {
+                const auto& t = *terrainPtr;
                 rawYields[0] += t.yield.farmer;
                 rawYields[1] += t.yield.sugarPlanter;
                 rawYields[2] += t.yield.tobaccoPlanter;
@@ -1237,8 +1250,8 @@ VillageMarketProfile NativeSystem::computeVillageMarket(
                 // Selling to the tribe saturates future demand
                 market.demand[c] += ((-50 - traded) / 100) * 2;
             } else if (traded < 0) {
-                // Buying from the tribe depletes supply
-                market.supply[c] += ((traded + 50) / 100) * 2;
+                // Buying from the tribe depletes supply (symmetric rounding at 50 tons)
+                market.supply[c] += ((traded - 50) / 100) * 2;
             }
         }
         const int preOffsetSupply = market.supply[c];
@@ -1304,7 +1317,7 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
         // Pick top 3 highest-demand alternative goods for this village
         std::array<uint8_t, 16> order{};
         for (uint8_t i = 0; i < 16; ++i) order[i] = i;
-        std::sort(order.begin(), order.end(), [&](uint8_t a, uint8_t b) {
+        std::stable_sort(order.begin(), order.end(), [&](uint8_t a, uint8_t b) {
             return market.demand[a] > market.demand[b];
         });
         int filled = 0;
@@ -1358,7 +1371,8 @@ TradeOfferResult NativeSystem::evaluateTradeOffer(
     const int offer = ((scaledDemand + 5 * randBonus) * amount) / 200;
 
     res.initialOffer = std::max(1, offer);
-    res.counterOffer = res.initialOffer + (demandVal + 1) * 4;
+    const int haggleStep = std::max(1, ((demandVal + 1) * 4 * amount) / 100);
+    res.counterOffer = res.initialOffer + haggleStep;
 
     res.accepted = true;
     res.dialogName = isHaggle ? "TRADE1" : "TRADE0";

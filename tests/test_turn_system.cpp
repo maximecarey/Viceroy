@@ -327,6 +327,77 @@ void test_woodcut_event_engine() {
   assert(*optWc == WoodcutEvent::PacificOcean);
   assert(state.getHeader().events.discoveryOfThePacificOcean == 1);
 
+  // Pacific Ocean must happen strictly once (subsequent calls never re-trigger)
+  assert(!TurnSystem::checkMapExploreMilestones(state, 5, 10, false, 0).has_value());
+
+  // Verify Pacific Ocean regression invariants on an isolated state:
+  // 1) All-water row eastern Atlantic tile must NEVER trigger Pacific
+  // 2) Layer 1 0x20 Pacific markers are authoritative when present
+  // 3) AI / non-human actingNation must NEVER trigger Pacific
+  // 4) Human land unit adjacent to a Pacific tile triggers immediately (once only)
+  // 5) TurnSystem::advanceTurn() must NEVER emit PacificOcean during end-of-turn / AI phase
+  {
+    GameState pacState;
+    pacState.getHeader().mapSizeX = 58;
+    pacState.getHeader().mapSizeY = 72;
+    pacState.getMapData().resize(58, 72);
+    pacState.setPlayerControl(0, Colonize::PlayerControl::Human);
+    pacState.setPlayerControl(1, Colonize::PlayerControl::AI);
+    pacState.getHeader().humanNation = 0;
+
+    Colonize::MapTile landTile{};
+    landTile.full = 0x00; // Tundra/land
+    Colonize::MapTile oceanTile{};
+    oceanTile.full = static_cast<uint8_t>(Colonize::TerrainFeature::Sea | 0x01);
+    for (int y = 0; y < 72; ++y) {
+      for (int x = 0; x < 58; ++x) {
+        pacState.setTile(0, x, y, landTile);
+      }
+    }
+    // Make row 12 completely water (e.g. open ocean / strait)
+    for (int x = 0; x < 58; ++x) {
+      pacState.setTile(0, x, 12, oceanTile);
+    }
+    // Eastern Atlantic half of an all-water row is NOT Pacific
+    assert(!TurnSystem::isPacificOceanTile(pacState, 55, 12));
+    assert(!TurnSystem::isPacificOceanTile(pacState, 30, 12));
+    assert(!TurnSystem::checkMapExploreMilestones(pacState, 55, 12, true, 0).has_value());
+    assert(pacState.getHeader().events.discoveryOfThePacificOcean == 0);
+
+    // Reveal the eastern Atlantic tile on row 12 and verify advanceTurn never emits PacificOcean
+    FogOfWarSystem::revealTile(pacState, 0, 55, 12);
+    auto turnRes = TurnSystem::advanceTurn(pacState, gameData);
+    for (auto wc : turnRes.woodcutEvents) {
+      assert(wc != WoodcutEvent::PacificOcean);
+    }
+    assert(pacState.getHeader().events.discoveryOfThePacificOcean == 0);
+
+    // Now tag authentic Layer 1 0x20 Pacific markers on row 20 west coast (x = 0..4)
+    for (int x = 0; x <= 4; ++x) {
+      pacState.setTile(0, x, 20, oceanTile);
+      Colonize::MapTile l1{};
+      l1.full = 0x20;
+      pacState.setTile(1, x, 20, l1);
+    }
+    // With 0x20 markers present on the map, unmarked water tiles are NOT Pacific
+    assert(TurnSystem::isPacificOceanTile(pacState, 4, 20));
+    assert(!TurnSystem::isPacificOceanTile(pacState, 4, 12));
+
+    // AI nation (actingNation = 1) moving onto or adjacent to Pacific must NOT trigger
+    assert(!TurnSystem::checkMapExploreMilestones(pacState, 4, 20, true, 1).has_value());
+    assert(!TurnSystem::checkMapExploreMilestones(pacState, 5, 20, false, 1).has_value());
+    assert(pacState.getHeader().events.discoveryOfThePacificOcean == 0);
+
+    // Human land unit walking onto west-coast land tile (5, 20) adjacent to Pacific (4, 20)
+    // triggers PacificOcean immediately and sets discoveryOfThePacificOcean = 1
+    auto landDiscover = TurnSystem::checkMapExploreMilestones(pacState, 5, 20, false, 0);
+    assert(landDiscover.has_value() && *landDiscover == WoodcutEvent::PacificOcean);
+    assert(pacState.getHeader().events.discoveryOfThePacificOcean == 1);
+
+    // Second discovery attempt must NOT trigger again
+    assert(!TurnSystem::checkMapExploreMilestones(pacState, 4, 20, true, 0).has_value());
+  }
+
   // Milestone: Meeting Natives (ground units on land only, never ships)
   assert(state.getHeader().events.meetingTheNatives == 0);
   Colonize::UnitData nativeUnit{};

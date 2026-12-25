@@ -47,6 +47,9 @@ Colonize::UnitData makeEuropeUnit(uint8_t nation, Colonize::UnitType type, uint8
     u.homeSettlementIdx = -1;
     const auto* info = gameData.getUnitByIndex(u.type);
     u.moves = info ? static_cast<uint8_t>(info->movement * MovementSystem::kSubPointsPerMove) : 3;
+    if (type == Colonize::UnitType::Pioneer) {
+        u.setPioneerTools(100);
+    }
     u.setEuropeTransitState(Colonize::EuropeTransitState::InEurope, nation);
     Colonize::UnitData::initDosDefaults(u, currentTurn);
     return u;

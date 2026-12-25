@@ -26,7 +26,7 @@ This document provides the definitive mathematical formulas, algorithms, thresho
 13. [War of Independence & Expeditionary Forces](#13-war-of-independence--expeditionary-forces)
 14. [Final Victory Score & Rating](#14-final-victory-score--rating)
 15. [Artificial Intelligence (AI) Formulas & Decision Engines](#15-artificial-intelligence-ai-formulas--decision-engines)
-    - Faction execution order & AI move visibility (`VICEROY.EXE:0x03f15a..0x03f2aa`, `0x007156`, `0x00bdf0`): Native tribes `0..7` then European AI `0..3` then REF; a move `(from, to)` is observed when cheat reveal is active, either endpoint is explored/visible to the human player (`FogOfWarSystem::isTileVisible`), or either endpoint is within Chebyshev distance $\le 1$ of a human colony or non-REF human unit (combat bypasses `showIndianMoves`/`showForeignMoves`; non-combat respects them; viewport recenters only outside a 2-tile inner margin).
+    - Faction execution order & AI move visibility (`VICEROY.EXE:0x03f15a..0x03f2aa`, `0x007156`, `0x006ec0`, `0x00bdf0`): Native tribes `0..7` then European AI `0..3` then REF; a move `(from, to)` is observed only when Cheat → Reveal Map is active, either endpoint is within Chebyshev distance $\le 1$ of a human colony or on-map non-REF human unit (classic MS-DOS default), or within the configurable `foreign_move_sight_radius` gameplay option (`1..12` tiles) when at least one endpoint is explored under Fog of War (Layer 3 exploration alone never makes distant AI moves visible; combat bypasses `showIndianMoves`/`showForeignMoves`; non-combat respects them; viewport recenters only outside a 2-tile inner margin).
 16. [Music & Audio Track Selection Algorithm](#16-music--audio-track-selection-algorithm)
 17. [Water Color Cycling (`CYCLE.DAT`)](#17-water-color-cycling-cycledat)
 
@@ -54,8 +54,9 @@ Given turn number $T \ge 0$:
 *(Turn $108$ is `1600 Annual`, Turn $109$ is `1600 Autumn`, Turn $110$ is `1601 Spring`, matching `TurnSystem::advanceCalendar`.)*
 
 ### End-Game Limits
-- Normal Game Limit: **1800** (Turn 508 Spring)
-- Hard Cutoff / Extension Limit: **1850** (Turn 608 Spring)
+- Normal Game Limit: **1800** (Turn 508 Spring, `@RETIRING`)
+- Hard Cutoff / Extension Limit: **1850** (Turn 608 Spring, `@RETIRING2`)
+- Upon reaching the 1800 / 1850 limit, the 3-screen scoring sequence (`ScoreScreen` → `RankScreen` → `HallOfFameScreen`) runs, followed by `@SCORED` offering `"That's all."` (return to Main Menu) or `"Keep playing anyway."` (continue playing without re-triggering time-limit retirement; tracked via `GameState::isRetirementScored()` / `SaveGameHeader::revolutionFlags` bit 6).
 
 ---
 
@@ -753,6 +754,9 @@ $$S \leftarrow \max(0, S - C)$$
 #### Passability Constraints & High Seas Boundary
 - **Naval Units:** Passable only on Ocean, Sea Lane, Lake, or friendly coastal colony harbors.
 - **High Seas & Transatlantic Boundary:** Ships navigating onto `SeaLane` tiles in `Map` Layer 0 along the ocean edges receive the order/prompt to sail to Europe (`GAME.TXT @SAILHOME`), while coarse global naval and overland connectivity are persisted in `TailData::seaCoarseConnectivity[15][18]` and `TailData::landCoarseConnectivity[15][18]`.
+- **Optimal High Seas Departure (`Go To Port -> Europe` & Trade Routes):** `MovementSystem::findBestSeaLaneForEurope` runs a naval Dijkstra search from the ship's current position across reachable water tiles and evaluates total turns to Europe for every reachable `SeaLane` tile:
+  $$\text{Total Turns}(s) = \text{MapTurns}(g(s), S_{\text{rem}}, S_{\text{max}}) + \text{TransitTurns}(s)$$
+  where $\text{TransitTurns}(s) = 2$ for Atlantic (eastern) sea lanes and $4$ for Pacific (western, Layer 1 `0x20` or $x < \text{mapWidth} / 2$) sea lanes — reduced to $2$ once **Ferdinand Magellan** joins the Continental Congress (alongside his $+1$ ship MP bonus). Ties break by shorter naval path cost $g(s)$, then Manhattan distance.
 - **Land Units:** Passable on land tiles (including mountains, hills, plains, forests). Cannot enter open water unless boarding a friendly naval transport occupying the target tile.
 - **Wagon Trains:** Impassable on Mountains unless the mountain tile has a completed Road improvement.
 

@@ -406,6 +406,12 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
   }
 
   if (_aiPlayback.active) {
+    if (event.type == SDL_KEYDOWN &&
+        event.key.keysym.sym == SDLK_SPACE &&
+        !event.key.repeat &&
+        !_activeDialog && !_pendingDialog) {
+      skipAITurnAnimations();
+    }
     return ScreenResult::Continue;
   }
 
@@ -835,6 +841,10 @@ ScreenResult GameScreen::update(float deltaTime) {
   if (_shouldExitApp) {
     return ScreenResult::Exit;
   }
+  if (_activeDialog) {
+    _activeDialog->updatePortraitAnimation(deltaTime);
+  }
+
   if (auto *assetManager = getAssetManager()) {
     assetManager->updateWaterColorCycle(
         deltaTime, gameState().isWaterColorCyclingEnabled());
@@ -2092,7 +2102,7 @@ bool GameScreen::tryMoveActiveUnitStep(int dx, int dy) {
             intent.targetVillageIndex < 0) {
           if (!MovementSystem::isNavalUnit(*getGameData(), u->type)) {
             auto contactRes = TurnSystem::checkMapExploreMilestonesWithContacts(
-                gameState(), u->x, u->y, false);
+                gameState(), u->x, u->y, false, static_cast<int>(u->owner));
             if (!contactRes.newlyMetTribes.empty()) {
               const int targetNorm = static_cast<int>(
                   NativeSystem::getNormalizedNation(intent.targetNation));
@@ -2149,7 +2159,7 @@ bool GameScreen::tryMoveActiveUnitStep(int dx, int dy) {
                intent.status == CombatIntentStatus::AttackHostileVillage) &&
               !MovementSystem::isNavalUnit(*getGameData(), u->type)) {
             auto contactRes = TurnSystem::checkMapExploreMilestonesWithContacts(
-                gameState(), u->x, u->y, false);
+                gameState(), u->x, u->y, false, static_cast<int>(u->owner));
             if (!contactRes.newlyMetTribes.empty()) {
               auto afterContacts = [this, activeUnit, targetX, targetY, intent]() {
                 executeCombatEncounter(activeUnit, targetX, targetY, intent);
@@ -2384,9 +2394,18 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
         }
         if (res.reachedHighSeas) {
           const auto *muSail = gameState().getUnit(_moveAnim.unitIndex);
-          if (_moveAnim.goToEurope ||
-              (_moveAnim.isGoTo && muSail && muSail->isGoToEurope())) {
-            _moveAnim.pendingAutoSailEurope = true;
+          const bool goToEuroActive =
+              _moveAnim.goToEurope ||
+              (_moveAnim.isGoTo && muSail && muSail->isGoToEurope());
+          if (goToEuroActive) {
+            const bool curIsPacific =
+                muSail && MovementSystem::isPacificTile(gameState(), muSail->x, muSail->y);
+            const bool targetIsPacific =
+                !muSail || MovementSystem::isPacificTile(gameState(), muSail->getGotoX(), muSail->getGotoY());
+            if (!curIsPacific || targetIsPacific || _moveAnim.remainingSteps.empty()) {
+              _moveAnim.pendingAutoSailEurope = true;
+              _moveAnim.remainingSteps.clear();
+            }
           } else if (!(_moveAnim.isTradeRoute && _moveAnim.tradeRouteToEurope)) {
             _moveAnim.pendingSailHome = true;
             _moveAnim.sailHomeUnitIndex = _moveAnim.unitIndex;
@@ -2428,7 +2447,8 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
               checkY = village.y;
             }
             auto contactRes = TurnSystem::checkMapExploreMilestonesWithContacts(
-                gameState(), checkX, checkY, isNaval);
+                gameState(), checkX, checkY, isNaval,
+                static_cast<int>(mu->owner));
             if (contactRes.woodcut.has_value()) {
               if (!_moveAnim.pendingWoodcut.has_value()) {
                 _moveAnim.pendingWoodcut = *contactRes.woodcut;
@@ -2608,7 +2628,7 @@ void GameScreen::finishUnitMoveAnimation() {
         checkY = village.y;
       }
       auto contactRes = TurnSystem::checkMapExploreMilestonesWithContacts(
-          gameState(), checkX, checkY, isNaval);
+          gameState(), checkX, checkY, isNaval, static_cast<int>(u->owner));
       pendingWoodcut = contactRes.woodcut;
       for (int tId : contactRes.newlyMetTribes) {
         if (std::find(pendingNativeContacts.begin(),
@@ -3159,6 +3179,7 @@ void GameScreen::focusNextMovableUnit() {
 void GameScreen::cancelAITurnPhase() {
   _aiPlayback.active = false;
   _aiPlayback.advancing = false;
+  _aiPlayback.skipAnimations = false;
   _aiPlayback.animatingMove = false;
   _aiPlayback.movesConsumed = 0;
   _aiPlayback.pendingFactions.clear();
@@ -3166,8 +3187,28 @@ void GameScreen::cancelAITurnPhase() {
   _aiPlayback.pendingPrompts.clear();
   _aiPlayback.playbackUnits.clear();
   _aiPlayback.hiddenPlaybackIdx = -1;
+  _sidePanel.clearForeignTurnOwner();
+  _sidePanel.setCanSkipForeignTurn(false);
   _mapViewport.setUnitRenderOverride(nullptr);
   _mapViewport.clearAnimatingUnit();
+}
+
+void GameScreen::skipAITurnAnimations() {
+  if (!_aiPlayback.active) {
+    return;
+  }
+  _aiPlayback.skipAnimations = true;
+  if (_aiPlayback.animatingMove) {
+    if (!_aiPlayback.currentMove.isCombat) {
+      applyAIPlaybackMoveUpdate(_aiPlayback.hiddenPlaybackIdx,
+                                _aiPlayback.currentMove);
+    }
+    _aiPlayback.animatingMove = false;
+    _aiPlayback.hiddenPlaybackIdx = -1;
+    _mapViewport.clearAnimatingUnit();
+    _mapViewport.markMapDirty();
+  }
+  advanceAITurnPhase();
 }
 
 void GameScreen::startAITurnPhase() {
@@ -3177,6 +3218,7 @@ void GameScreen::startAITurnPhase() {
     processNextTurnAlert();
     return;
   }
+  _sidePanel.setCanSkipForeignTurn(true);
 
   for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
     _aiPlayback.pendingFactions.push_back(
@@ -3333,18 +3375,13 @@ void GameScreen::advanceAITurnPhase() {
       ++_aiPlayback.movesConsumed;
 
       const int matchIdx = findPlaybackUnitIndex(ev);
-      if (!ev.visibleToHuman) {
+      auto applyPlaybackPositionUpdate = [this](int idx, const AI::AIMoveEvent &moveEv) {
+        applyAIPlaybackMoveUpdate(idx, moveEv);
+      };
+
+      if (_aiPlayback.skipAnimations || !ev.visibleToHuman) {
         if (!ev.isCombat) {
-          if (matchIdx >= 0) {
-            _aiPlayback.playbackUnits[matchIdx].setMapPosition(
-                static_cast<uint16_t>(ev.toX),
-                static_cast<uint16_t>(ev.toY));
-          } else if (ev.unitSnapshot.type != 0xFF) {
-            auto copy = ev.unitSnapshot;
-            copy.setMapPosition(static_cast<uint16_t>(ev.toX),
-                                static_cast<uint16_t>(ev.toY));
-            _aiPlayback.playbackUnits.push_back(copy);
-          }
+          applyPlaybackPositionUpdate(matchIdx, ev);
         }
         continue;
       }
@@ -3382,7 +3419,10 @@ void GameScreen::advanceAITurnPhase() {
 
     if (_aiPlayback.pendingFactions.empty()) {
       _aiPlayback.active = false;
+      _aiPlayback.skipAnimations = false;
       _aiPlayback.playbackUnits.clear();
+      _sidePanel.clearForeignTurnOwner();
+      _sidePanel.setCanSkipForeignTurn(false);
       _mapViewport.setUnitRenderOverride(nullptr);
       _mapViewport.clearAnimatingUnit();
       gameState().markDosStatsDirty(true);
@@ -3401,26 +3441,31 @@ void GameScreen::advanceAITurnPhase() {
     AI::AITurnReport rep;
     switch (step.kind) {
     case AIPlaybackState::AIFactionKind::NativeTribe:
+      _sidePanel.setForeignTurnOwner(4 + step.id);
       rep = _aiTurnManager->executeNativeTribeTurn(
           gameState(), *getGameData(), step.id, nullptr, cheatReveal);
       break;
     case AIPlaybackState::AIFactionKind::EuropeanNation:
+      _sidePanel.setForeignTurnOwner(step.id);
       rep = _aiTurnManager->executeEuropeanNationTurn(
           gameState(), *getGameData(), step.id, nullptr, cheatReveal);
       break;
     case AIPlaybackState::AIFactionKind::REF:
+      _sidePanel.setForeignTurnOwner(gameState().getHumanPlayerIndex());
       rep = _aiTurnManager->executeREFTurn(gameState(), *getGameData(), nullptr,
                                            cheatReveal);
       break;
     case AIPlaybackState::AIFactionKind::MacroEvents:
+      _sidePanel.clearForeignTurnOwner();
       rep = _aiTurnManager->executeMacroEvents(gameState(), *getGameData(),
                                                nullptr, cheatReveal);
       break;
     }
 
-    const bool anyVisibleMove = std::any_of(
-        rep.visibleMoves.begin(), rep.visibleMoves.end(),
-        [](const AI::AIMoveEvent &ev) { return ev.visibleToHuman; });
+    const bool anyVisibleMove =
+        !_aiPlayback.skipAnimations &&
+        std::any_of(rep.visibleMoves.begin(), rep.visibleMoves.end(),
+                    [](const AI::AIMoveEvent &ev) { return ev.visibleToHuman; });
     if (anyVisibleMove) {
       for (const auto &ev : rep.visibleMoves) {
         _aiPlayback.pendingMoves.push_back(ev);
@@ -3460,19 +3505,7 @@ void GameScreen::updateAIMoveAnimation(float deltaTime) {
   }
 
   if (!_aiPlayback.currentMove.isCombat) {
-    if (_aiPlayback.hiddenPlaybackIdx >= 0 &&
-        _aiPlayback.hiddenPlaybackIdx <
-            static_cast<int>(_aiPlayback.playbackUnits.size())) {
-      _aiPlayback.playbackUnits[_aiPlayback.hiddenPlaybackIdx].setMapPosition(
-          static_cast<uint16_t>(_aiPlayback.currentMove.toX),
-          static_cast<uint16_t>(_aiPlayback.currentMove.toY));
-    } else if (_aiPlayback.currentMove.unitSnapshot.type != 0xFF) {
-      auto copy = _aiPlayback.currentMove.unitSnapshot;
-      copy.setMapPosition(
-          static_cast<uint16_t>(_aiPlayback.currentMove.toX),
-          static_cast<uint16_t>(_aiPlayback.currentMove.toY));
-      _aiPlayback.playbackUnits.push_back(copy);
-    }
+    applyAIPlaybackMoveUpdate(_aiPlayback.hiddenPlaybackIdx, _aiPlayback.currentMove);
   }
 
   _aiPlayback.animatingMove = false;
@@ -3480,6 +3513,111 @@ void GameScreen::updateAIMoveAnimation(float deltaTime) {
   _mapViewport.clearAnimatingUnit();
   _mapViewport.markMapDirty();
   advanceAITurnPhase();
+}
+
+void GameScreen::applyAIPlaybackMoveUpdate(int idx, const AI::AIMoveEvent &moveEv) {
+  auto &pbUnits = _aiPlayback.playbackUnits;
+  const int count = static_cast<int>(pbUnits.size());
+  const auto *gd = getGameData().get();
+  if (idx >= 0 && idx < count) {
+    auto &mover = pbUnits[idx];
+    const bool moverIsNaval = gd
+        ? MovementSystem::isNavalUnit(*gd, mover.type)
+        : (mover.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+           mover.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+    const uint16_t oldX = mover.x;
+    const uint16_t oldY = mover.y;
+    const bool moverIsRef = UnitActionSystem::isREFUnit(gameState(), mover);
+    const bool inColonyBeforeMove = (gameState().getColonyAt(oldX, oldY) != nullptr);
+    mover.setMapPosition(static_cast<uint16_t>(moveEv.toX),
+                         static_cast<uint16_t>(moveEv.toY));
+    if (moverIsNaval) {
+      std::vector<uint8_t> visited(count, 0);
+      std::vector<int> stack{idx};
+      visited[idx] = 1;
+      while (!stack.empty()) {
+        const int cur = stack.back();
+        stack.pop_back();
+        const int16_t neighbors[2] = {
+            pbUnits[cur].transportChain.prevUnitIdx,
+            pbUnits[cur].transportChain.nextUnitIdx};
+        for (int16_t n : neighbors) {
+          if (n < 0 || n >= count || visited[n]) continue;
+          visited[n] = 1;
+          auto &nu = pbUnits[n];
+          if (nu.type == 0xFF || nu.isInEuropeOrTransit() ||
+              nu.owner != mover.owner ||
+              nu.x != oldX || nu.y != oldY ||
+              UnitActionSystem::isREFUnit(gameState(), nu) != moverIsRef ||
+              nu.order == UnitActionSystem::kOrderFortify ||
+              nu.order == UnitActionSystem::kOrderFortified) {
+            continue;
+          }
+          if (inColonyBeforeMove && nu.order != UnitActionSystem::kOrderSentry) {
+            continue;
+          }
+          const bool nNaval = gd
+              ? MovementSystem::isNavalUnit(*gd, nu.type)
+              : (nu.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+                 nu.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+          if (nNaval) continue;
+          nu.setMapPosition(static_cast<uint16_t>(moveEv.toX),
+                            static_cast<uint16_t>(moveEv.toY));
+          if (nu.type != static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+            stack.push_back(n);
+          }
+        }
+      }
+      for (int j = 0; j < count; ++j) {
+        if (visited[j]) continue;
+        auto &pu = pbUnits[j];
+        if (pu.type == 0xFF || pu.isInEuropeOrTransit() ||
+            pu.owner != mover.owner ||
+            UnitActionSystem::isREFUnit(gameState(), pu) != moverIsRef) {
+          continue;
+        }
+        const bool pNaval = gd
+            ? MovementSystem::isNavalUnit(*gd, pu.type)
+            : (pu.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+               pu.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+        if (!pNaval && pu.type != static_cast<uint8_t>(Colonize::UnitType::WagonTrain) &&
+            pu.x == oldX && pu.y == oldY &&
+            pu.transportChain.prevUnitIdx < 0 && pu.transportChain.nextUnitIdx < 0 &&
+            pu.order == UnitActionSystem::kOrderSentry) {
+          pu.setMapPosition(static_cast<uint16_t>(moveEv.toX),
+                            static_cast<uint16_t>(moveEv.toY));
+        }
+      }
+    } else if (!MovementSystem::isWaterTile(gameState(), moveEv.toX, moveEv.toY) &&
+               (mover.transportChain.prevUnitIdx >= 0 ||
+                mover.transportChain.nextUnitIdx >= 0)) {
+      const int16_t prevI = mover.transportChain.prevUnitIdx;
+      const int16_t nextI = mover.transportChain.nextUnitIdx;
+      if (prevI >= 0 && prevI < count) {
+        if (pbUnits[prevI].transportChain.nextUnitIdx == idx) {
+          pbUnits[prevI].transportChain.nextUnitIdx = nextI;
+        } else if (pbUnits[prevI].transportChain.prevUnitIdx == idx) {
+          pbUnits[prevI].transportChain.prevUnitIdx = nextI;
+        }
+      }
+      if (nextI >= 0 && nextI < count) {
+        if (pbUnits[nextI].transportChain.prevUnitIdx == idx) {
+          pbUnits[nextI].transportChain.prevUnitIdx = prevI;
+        } else if (pbUnits[nextI].transportChain.nextUnitIdx == idx) {
+          pbUnits[nextI].transportChain.nextUnitIdx = prevI;
+        }
+      }
+      mover.transportChain.prevUnitIdx = -1;
+      mover.transportChain.nextUnitIdx = -1;
+    }
+  } else if (moveEv.unitSnapshot.type != 0xFF) {
+    auto copy = moveEv.unitSnapshot;
+    copy.transportChain.prevUnitIdx = -1;
+    copy.transportChain.nextUnitIdx = -1;
+    copy.setMapPosition(static_cast<uint16_t>(moveEv.toX),
+                        static_cast<uint16_t>(moveEv.toY));
+    pbUnits.push_back(copy);
+  }
 }
 
 void GameScreen::endTurn() {
@@ -4025,10 +4163,24 @@ void GameScreen::processNextTurnAlert() {
         presentEndgameScoreAndExit(true, true);
         return;
       }
+    } else if (alert.kind == TurnAlertKind::MandatoryRetirement) {
+      playEventMusic(MusicTrack::DefeatLoss);
+      dlg = getDialogManager() ? getDialogManager()->createDialog(alert.dialogName)
+                               : nullptr;
+      if (dlg) {
+        auto onRetire = [this]() { presentEndgameScoreAndExit(false, true); };
+        _activeDialogOnDismiss = onRetire;
+        dlg->setOptionActivatedCallback([this, onRetire](Dialog &, int) {
+          closeActiveDialog();
+          onRetire();
+        });
+      } else {
+        presentEndgameScoreAndExit(false, true);
+        return;
+      }
     } else if (alert.kind == TurnAlertKind::RevolutionDefeatColonies ||
                alert.kind == TurnAlertKind::RevolutionDefeatPorts ||
                alert.kind == TurnAlertKind::RevolutionDefeatPopulation ||
-               alert.kind == TurnAlertKind::MandatoryRetirement ||
                alert.kind == TurnAlertKind::LoseNoColonies) {
       playEventMusic(MusicTrack::DefeatLoss);
       dlg = getDialogManager() ? getDialogManager()->createDialog(alert.dialogName)
@@ -4092,47 +4244,30 @@ void GameScreen::processNextTurnAlert() {
       if (!alert.extraString0.empty()) {
         dlg->setPlaceholder("%COUNTRY", alert.extraString0);
       }
-      if (alert.placeholderNumber0 > 0 ||
-          alert.kind == TurnAlertKind::FoodDepleting ||
-          alert.kind == TurnAlertKind::WarehouseExceeded ||
-          alert.kind == TurnAlertKind::NeedTools ||
-          alert.kind == TurnAlertKind::CargoReady ||
-          alert.kind == TurnAlertKind::NoMoreWagons ||
-          alert.kind == TurnAlertKind::RebelMajority ||
-          alert.kind == TurnAlertKind::SonsOfLibertyChange ||
-          alert.kind == TurnAlertKind::TreasureDelivered) {
-        dlg->setPlaceholder("%NUMBER0%%",
-                            std::to_string(alert.placeholderNumber0) + "%");
-        dlg->setPlaceholder("%NUMBER0%",
-                            std::to_string(alert.placeholderNumber0) + "%");
-        dlg->setPlaceholder("%NUMBER0$",
-                            std::to_string(alert.placeholderNumber0));
-        dlg->setPlaceholder("%NUMBER0",
-                            std::to_string(alert.placeholderNumber0));
-      }
-      if (alert.placeholderNumber1 > 0 ||
-          alert.kind == TurnAlertKind::NeedTools ||
-          alert.kind == TurnAlertKind::TreasureDelivered) {
-        dlg->setPlaceholder("%NUMBER1%%",
-                            std::to_string(alert.placeholderNumber1) + "%");
-        dlg->setPlaceholder("%NUMBER1%",
-                            std::to_string(alert.placeholderNumber1) + "%");
-        dlg->setPlaceholder("%NUMBER1$",
-                            std::to_string(alert.placeholderNumber1));
-        dlg->setPlaceholder("%NUMBER1",
-                            std::to_string(alert.placeholderNumber1));
-      }
-      if (alert.placeholderNumber2 > 0 ||
-          alert.kind == TurnAlertKind::TreasureDelivered) {
-        dlg->setPlaceholder("%NUMBER2%%",
-                            std::to_string(alert.placeholderNumber2) + "%");
-        dlg->setPlaceholder("%NUMBER2%",
-                            std::to_string(alert.placeholderNumber2) + "%");
-        dlg->setPlaceholder("%NUMBER2$",
-                            std::to_string(alert.placeholderNumber2));
-        dlg->setPlaceholder("%NUMBER2",
-                            std::to_string(alert.placeholderNumber2));
-      }
+      dlg->setPlaceholder("%NUMBER0%%",
+                          std::to_string(alert.placeholderNumber0) + "%");
+      dlg->setPlaceholder("%NUMBER0%",
+                          std::to_string(alert.placeholderNumber0) + "%");
+      dlg->setPlaceholder("%NUMBER0$",
+                          std::to_string(alert.placeholderNumber0));
+      dlg->setPlaceholder("%NUMBER0",
+                          std::to_string(alert.placeholderNumber0));
+      dlg->setPlaceholder("%NUMBER1%%",
+                          std::to_string(alert.placeholderNumber1) + "%");
+      dlg->setPlaceholder("%NUMBER1%",
+                          std::to_string(alert.placeholderNumber1) + "%");
+      dlg->setPlaceholder("%NUMBER1$",
+                          std::to_string(alert.placeholderNumber1));
+      dlg->setPlaceholder("%NUMBER1",
+                          std::to_string(alert.placeholderNumber1));
+      dlg->setPlaceholder("%NUMBER2%%",
+                          std::to_string(alert.placeholderNumber2) + "%");
+      dlg->setPlaceholder("%NUMBER2%",
+                          std::to_string(alert.placeholderNumber2) + "%");
+      dlg->setPlaceholder("%NUMBER2$",
+                          std::to_string(alert.placeholderNumber2));
+      dlg->setPlaceholder("%NUMBER2",
+                          std::to_string(alert.placeholderNumber2));
       setActiveDialog(std::move(dlg));
       _mapViewport.markMapDirty();
       return;

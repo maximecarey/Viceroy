@@ -72,7 +72,7 @@ void emitNativeMoveEvent(AIContext &ctx, const Colonize::UnitData &snapshot,
   ev.aiOrder = snapshot.order;
   ev.unitSnapshot = snapshot;
   ev.isCombat = isCombat;
-  ev.visibleToHuman = AITurnManager::isAIMoveVisibleToHuman(
+  ev.visibleToHuman = AITurnManager::isForeignMoveVisibleToPlayer(
       ctx.state, snapshot.owner, fromX, fromY, toX, toY, isCombat,
       ctx.cheatMapRevealed);
   ctx.report.visibleMoves.push_back(ev);
@@ -341,7 +341,12 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
         (activeVillages > 0) ? maxAlarm[n] : std::max(tribeAI.alarmTowardNation[n], 0);
   }
   if (rel && rel->horseHerds > 0 && activeVillages > 0) {
-    tribeAI.horsePool += std::max(1, static_cast<int>(rel->horseHerds) * activeVillages);
+    const int horseCap = (activeVillages + 25) * 2;
+    if (tribeAI.horsePool < horseCap) {
+      tribeAI.horsePool = std::min(
+          horseCap,
+          tribeAI.horsePool + static_cast<int>(rel->horseHerds));
+    }
   }
   writeSavHorsePool(rel, tribeAI.horsePool);
 
@@ -629,7 +634,6 @@ void ClassicNativeController::executeTribalBraves(
           const Colonize::UnitData curSnap = cur;
           const int ex = enemy.x;
           const int ey = enemy.y;
-          size_t beforeCount = ctx.state.getUnits().size();
           auto odds = CombatSystem::calculateCombatOdds(ctx.state, ctx.gameData,
                                                         static_cast<int>(i),
                                                         hostileUnitIdx, -1, -1);
@@ -640,12 +644,7 @@ void ClassicNativeController::executeTribalBraves(
           ++ctx.report.battlesInitiated;
           emitNativeMoveEvent(ctx, curSnap, static_cast<int>(i), curSnap.x,
                               curSnap.y, ex, ey, true);
-          if (ctx.state.getUnits().size() < beforeCount &&
-              ((!cres.attackerWon && cres.attackerNewType < 0) ||
-               hostileUnitIdx < static_cast<int>(i))) {
-            removedAtOrBeforeCount +=
-                static_cast<int>(beforeCount - ctx.state.getUnits().size());
-          }
+          removedAtOrBeforeCount += cres.removedAtOrBeforeAttacker;
           break;
         }
       }
@@ -673,7 +672,8 @@ void ClassicNativeController::executeTribalBraves(
           if (nx < 0 || nx >= w || ny < 0 || ny >= h)
             continue;
           if (dx != 0 || dy != 0) {
-            if (!MovementSystem::canTraverse(ctx.state, ctx.gameData, cur, nx,
+            if (MovementSystem::isWaterTile(ctx.state, nx, ny) ||
+                !MovementSystem::canTraverse(ctx.state, ctx.gameData, cur, nx,
                                              ny)) {
               continue;
             }
@@ -976,6 +976,34 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   if (targetNation != humanNation) {
     resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX, braveY,
                                    targetNation);
+    // Apply tangible raid damage to the raided AI colony (steal top warehouse stock or burn a building)
+    int bestCargo = -1;
+    int bestQty = 0;
+    for (int c = 1; c < 16; ++c) {
+      if (col->stock[c] > bestQty) {
+        bestQty = col->stock[c];
+        bestCargo = c;
+      }
+    }
+    if (bestCargo >= 0 && bestQty > 0) {
+      const int stolen = std::max(1, bestQty / 2);
+      col->stock[bestCargo] = static_cast<int16_t>(bestQty - stolen);
+      auto *rel = ctx.state.getIndianRelations(tribeId);
+      if (bestCargo == static_cast<int>(Colonize::CargoType::Muskets) && rel) {
+        const int gain = std::max(1, (stolen / 50) * 2);
+        rel->armedBraves = static_cast<uint8_t>(
+            std::min(255, static_cast<int>(rel->armedBraves) + gain));
+      } else if (bestCargo == static_cast<int>(Colonize::CargoType::Horses)) {
+        auto &tAI = ctx.blackboard.tribes[tribeId];
+        tAI.horsePool += stolen;
+        writeSavHorsePool(rel, tAI.horsePool);
+        if (rel && rel->horseHerds == 0) {
+          rel->horseHerds = 1;
+        }
+      }
+    } else if (Colony::getBuildingTier(col->buildings.stockade) < 2) {
+      Colony::downgradeBuilding(*col);
+    }
     raidAlert.dialogName = "RAIDWREAK";
     raidAlert.stringTokens = {tPlural, colName, "",
                               getNationality(ctx.gameData, targetNation)};

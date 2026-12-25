@@ -5307,6 +5307,27 @@ TEST(test_side_panel_end_of_turn_rendering_and_hit_test) {
   assert(Viceroy::SidePanelWidget::getEndOfTurnBlinkColorIndex(false) ==
          Viceroy::PaletteIndex::Black);
 
+  // 1b. Foreign nation / native tribe turn indicator metadata (NAMES.TXT + VICEROY.PAL)
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(0, &gameData) == "England");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(1, &gameData) == "France");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(2, &gameData) == "Spain");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(3, &gameData) == "Netherlands");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(4, &gameData) == "Incas");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(11, &gameData) == "Tupi");
+  assert(Viceroy::SidePanelWidget::getForeignTurnFactionName(-1, &gameData).empty());
+  assert(Viceroy::SidePanelWidget::getForeignTurnColorIndex(0, &gameData) ==
+         Viceroy::PaletteIndex::NationEngland);
+  assert(Viceroy::SidePanelWidget::getForeignTurnDarkColorIndex(0, &gameData) ==
+         Viceroy::PaletteIndex::NationEnglandDark);
+  assert(Viceroy::SidePanelWidget::getForeignTurnColorIndex(2, &gameData) ==
+         Viceroy::PaletteIndex::NationSpain);
+  assert(Viceroy::SidePanelWidget::getForeignTurnDarkColorIndex(2, &gameData) ==
+         Viceroy::PaletteIndex::NationSpainDark);
+  assert(Viceroy::SidePanelWidget::getForeignTurnColorIndex(4, &gameData) ==
+         Viceroy::PaletteIndex::TribeInca);
+  assert(Viceroy::SidePanelWidget::getForeignTurnDarkColorIndex(4, &gameData) ==
+         Viceroy::PaletteIndex::TribeIncaDark);
+
   // 2. Hit-testing geometry on 320x200 (1x) and 800x400 (2x)
   const auto layout1x =
       Viceroy::SidePanelWidget::computeLayout(320, 200, 1.0f, 1.0f);

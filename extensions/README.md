@@ -2,7 +2,7 @@
 
 Place companion overlay files here (`GAME.TXT.EXT`, `MENU.TXT.EXT`, `LABELS.TXT.EXT`, `NAMES.TXT.EXT`, `PEDIA.TXT.EXT`, `COLONY.TXT.EXT`, `TRIBE.TXT.EXT`, `WOODCUT.TXT.EXT`) to extend or override Colonization's original `.TXT` assets without modifying any files in `<assetsPath>`.
 
-This directory is copied automatically into `build/extensions/` by CMake (`copy_extensions`), and includes the built-in `GAME -> Viceroy Options` menu entry ([MENU.TXT.EXT](MENU.TXT.EXT)), grouped `@VICEROYOPTIONS` hub ([GAME.TXT.EXT](GAME.TXT.EXT): Display & Scaling, Controls & Camera, Audio & SoundFont, Gameplay & Engine Caps, Paths & Assets), and `.VSV` save management prompts (`@VICEROY_SAVE_LABELS`, `@VICEROY_NEWSAVE`, `@VICEROY_OVERWRITESAVE`, `@VICEROY_DELETESAVE`) wired via `OptionRegistry` (`ClientConfig` and `.VSV` / `"VCRYEXT\0"` campaign saves).
+This directory is copied automatically into `build/extensions/` by CMake (`copy_extensions`), and includes the built-in `GAME -> Viceroy Options` menu entry ([MENU.TXT.EXT](MENU.TXT.EXT)), built-in UI label extensions ([LABELS.TXT.EXT](LABELS.TXT.EXT)), grouped `@VICEROYOPTIONS` hub ([GAME.TXT.EXT](GAME.TXT.EXT): Display & Scaling, Controls & Camera, Audio & SoundFont, Gameplay & Engine Caps, Paths & Assets), and `.VSV` save management prompts (`@VICEROY_SAVE_LABELS`, `@VICEROY_NEWSAVE`, `@VICEROY_OVERWRITESAVE`, `@VICEROY_DELETESAVE`) wired via `OptionRegistry` (`ClientConfig` and `.VSV` / `"VCRYEXT\0"` campaign saves).
 
 ## Load & Merge Precedence
 

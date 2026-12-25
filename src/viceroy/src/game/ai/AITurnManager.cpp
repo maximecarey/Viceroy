@@ -39,13 +39,15 @@ bool isHumanObserverUnit(const GameState& state, const Colonize::UnitData& u, in
     return static_cast<int>(u.owner) == humanNation && !UnitActionSystem::isREFUnit(state, u);
 }
 
-bool isAdjacentToEitherTile(int px, int py, int fromX, int fromY, int toX, int toY) {
+bool isWithinDistanceOfEitherTile(
+    int px, int py, int fromX, int fromY, int toX, int toY, int maxDist
+) {
     const int dFrom = std::max(std::abs(px - fromX), std::abs(py - fromY));
-    if (dFrom <= 1) {
+    if (dFrom <= maxDist) {
         return true;
     }
     const int dTo = std::max(std::abs(px - toX), std::abs(py - toY));
-    return dTo <= 1;
+    return dTo <= maxDist;
 }
 
 } // namespace
@@ -252,7 +254,7 @@ void AITurnManager::setRandomSource(std::unique_ptr<IAIRandomSource> rng) {
     }
 }
 
-bool AITurnManager::isAIMoveVisibleToHuman(
+bool AITurnManager::isForeignMoveVisibleToPlayer(
     const GameState& state,
     uint8_t movingOwner,
     int fromX, int fromY,
@@ -265,24 +267,36 @@ bool AITurnManager::isAIMoveVisibleToHuman(
         return false;
     }
 
-    bool isObserved = cheatReveal || (state.getHeader().cheatMapRevealed != 0) ||
-                      FogOfWarSystem::isTileVisible(state, humanNation, fromX, fromY) ||
-                      FogOfWarSystem::isTileVisible(state, humanNation, toX, toY);
+    // MS-DOS VICEROY.EXE (0x03f15a..0x03f2aa, 0x007156, 0x006ec0):
+    // Layer 3 permanent map exploration alone does NOT make distant AI moves visible.
+    // A move is observed when Cheat -> Reveal Map is active, or when either endpoint
+    // is within Chebyshev distance <= 1 of a human colony or on-map non-REF human unit.
+    // When GameState::getForeignMoveSightRadius() > 1, explored tiles up to that configured
+    // Chebyshev radius around human colonies/units are also observed (never piercing
+    // unexplored Fog of War beyond distance 1).
+    bool isObserved = cheatReveal || (state.getHeader().cheatMapRevealed != 0);
     if (!isObserved) {
+        const int configuredRadius = state.getForeignMoveSightRadius();
+        int effectiveRadius = 1;
+        if (configuredRadius > 1 &&
+            (FogOfWarSystem::isTileVisible(state, humanNation, fromX, fromY) ||
+             FogOfWarSystem::isTileVisible(state, humanNation, toX, toY))) {
+            effectiveRadius = configuredRadius;
+        }
         for (const auto& col : state.getColonies()) {
             if (static_cast<int>(col.nation) == humanNation &&
-                isAdjacentToEitherTile(col.x, col.y, fromX, fromY, toX, toY)) {
+                isWithinDistanceOfEitherTile(col.x, col.y, fromX, fromY, toX, toY, effectiveRadius)) {
                 isObserved = true;
                 break;
             }
         }
-    }
-    if (!isObserved) {
-        for (const auto& u : state.getUnits()) {
-            if (isHumanObserverUnit(state, u, humanNation) &&
-                isAdjacentToEitherTile(u.x, u.y, fromX, fromY, toX, toY)) {
-                isObserved = true;
-                break;
+        if (!isObserved) {
+            for (const auto& u : state.getUnits()) {
+                if (isHumanObserverUnit(state, u, humanNation) &&
+                    isWithinDistanceOfEitherTile(u.x, u.y, fromX, fromY, toX, toY, effectiveRadius)) {
+                    isObserved = true;
+                    break;
+                }
             }
         }
     }

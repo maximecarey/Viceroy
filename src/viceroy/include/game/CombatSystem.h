@@ -112,6 +112,9 @@ struct CombatResult {
     std::string soundName;
     std::vector<std::string> stringTokens;
     std::vector<int> numberTokens;
+
+    // Number of units removed at indices <= odds.attackerUnitIndex (for caller loop index adjustment)
+    int removedAtOrBeforeAttacker = 0;
 };
 
 /**

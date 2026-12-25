@@ -134,9 +134,8 @@ void ClassicColonyGovernor::reassignCitizens(
                                !assigned[slot.studentIdx];
         if (validPair) {
             assigned[slot.teacherIdx] = true;
-            assigned[slot.studentIdx] = true;
-            colony->occupation[slot.teacherIdx] = 20; // Teacher (schoolhouse)
-            colony->occupation[slot.studentIdx] = 21; // Student
+            colony->occupation[slot.teacherIdx] = 18; // Teacher (schoolhouse, matches Colony/TurnSystem)
+            // Students retain their schoolSlots[s].studentIdx apprenticeship while working a normal job
         } else {
             slot.teacherIdx = 255;
             slot.studentIdx = 255;

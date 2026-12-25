@@ -1181,6 +1181,31 @@ void testDosNativeTradePricingAlgorithm() {
     assert(silverHaggle < silverBuyHigh);
     assert(silverHaggle >= std::max(10, silverBuyHigh / 2));
 
+    // 7. Mountain tiles contribute silver yields (silverBonus > 0) and 100-ton buy depletes supply
+    rel->tribalGoldTreasury = 0;
+    rel->level = 3; // Inca/Aztec high civ level so civLevel >= 2
+    auto marketBeforeMtn = NativeSystem::computeVillageMarket(state, gd, 0);
+    // Paint a mountain tile (0x80) inside the 5x5 neighborhood
+    auto mtnTile = state.getTile(0, 21, 20);
+    mtnTile.full = 0x80;
+    state.setTile(0, 21, 20, mtnTile);
+    auto marketWithMtn = NativeSystem::computeVillageMarket(state, gd, 0);
+    assert(marketWithMtn.supply[kSilver] > marketBeforeMtn.supply[kSilver]);
+
+    // Buying 100 tons (stock = -100) must deplete supply symmetrically (not truncate to 0)
+    rel->stock[kFurs] = 0;
+    auto marketBeforeBuy = NativeSystem::computeVillageMarket(state, gd, 0);
+    rel->stock[kFurs] = -100;
+    auto marketAfterBuy = NativeSystem::computeVillageMarket(state, gd, 0);
+    assert(marketAfterBuy.supply[kFurs] < marketBeforeBuy.supply[kFurs]);
+    rel->stock[kFurs] = 0;
+
+    // 8. Small-lot haggle counterOffer scales proportionally with cargo amount
+    auto smallLot = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 5);
+    auto fullLot = NativeSystem::evaluateTradeOffer(state, gd, 0, 0, kTools, 100);
+    assert((smallLot.counterOffer - smallLot.initialOffer) <
+           (fullLot.counterOffer - fullLot.initialOffer));
+
     std::cout << "[PASS] testDosNativeTradePricingAlgorithm\n";
 }
 

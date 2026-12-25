@@ -356,6 +356,17 @@ public:
         if (!v) _header.revolutionFlags &= ~0x20;
     }
 
+    bool isRetirementScored() const {
+        return (_header.revolutionFlags & 0x40) != 0;
+    }
+    void setRetirementScored(bool v) {
+        if (v) {
+            _header.revolutionFlags |= 0x40;
+        } else {
+            _header.revolutionFlags &= ~0x40;
+        }
+    }
+
     int getPostDeclarationBells() const { return _postDeclarationBells; }
     void setPostDeclarationBells(int bells) {
         _postDeclarationBells = bells;
@@ -610,6 +621,18 @@ public:
             setCustomBoolOption("allow_abandon_fortified_colony", true);
         } else {
             _customBoolOptions.erase("allow_abandon_fortified_colony");
+        }
+    }
+    int getForeignMoveSightRadius() const {
+        const int val = static_cast<int>(getCustomIntOption("foreign_move_sight_radius", 1));
+        return (val < 1) ? 1 : val;
+    }
+    void setForeignMoveSightRadius(int radius) {
+        const int clamped = (radius < 1) ? 1 : radius;
+        if (clamped != 1) {
+            setCustomIntOption("foreign_move_sight_radius", clamped);
+        } else {
+            _customIntOptions.erase("foreign_move_sight_radius");
         }
     }
     bool isShowForeignMovesEnabled() const { return _header.gameOptions.showForeignMoves != 0; }

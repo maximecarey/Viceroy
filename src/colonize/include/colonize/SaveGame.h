@@ -444,7 +444,7 @@ struct SaveGameHeader {
     uint16_t interventionForce[4];    // Foreign intervention force (Regulars, Cavalry, Man-O-War, Artillery)
     int16_t europeMarketVolume[NUM_CARGO_TYPES]; // European shared commodity market volumes (decayed 25%/turn)
     EventFlags events;
-    uint8_t revolutionFlags;          // Bit 0: Revolution, Bit 1: Signed, Bit 2: Intervention considered, Bit 3: Foreign intervention, Bit 4: Victory, Bit 5: Defeat
+    uint8_t revolutionFlags;          // Bit 0: Revolution, Bit 1: Signed, Bit 2: Intervention considered, Bit 3: Foreign intervention, Bit 4: Victory, Bit 5: Defeat, Bit 6: Time-limit retirement scored
     uint8_t headerReserved;
 };
 static_assert(sizeof(SaveGameHeader) == 158, "SaveGameHeader must be 158 bytes");

@@ -343,8 +343,8 @@ void ColonyScreen::onEnter() {
             return false;
           }
           dlg->setOptionActivatedCallback(
-              [this](Dialog &, int) { _activeDialog.reset(); });
-          _activeDialog = std::move(dlg);
+              [this](Dialog &, int) { closeActiveDialog(); });
+          setActiveDialog(std::move(dlg));
           return true;
         };
     auto cargoName = [gd](int idx) -> std::string {
@@ -618,7 +618,7 @@ void ColonyScreen::promptColonyUnitOrdersDialog(int unitIndex) {
                                                       int optionIndex) {
       if (!_gameState || unitIndex < 0 ||
           unitIndex >= static_cast<int>(_gameState->getUnits().size())) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       auto &unit = _gameState->getUnits()[unitIndex];
@@ -773,7 +773,7 @@ void ColonyScreen::promptShipOrdersDialog(int carrierUnitIndex) {
                                         Dialog & /*dialog*/, int optionIndex) {
       if (!_gameState || carrierUnitIndex < 0 ||
           carrierUnitIndex >= static_cast<int>(_gameState->getUnits().size())) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       auto &ship = _gameState->getUnits()[carrierUnitIndex];
@@ -893,7 +893,7 @@ void ColonyScreen::promptCustomHouseDialog() {
       std::memcpy(&colony.customHouse, &newBits, sizeof(uint16_t));
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -912,7 +912,7 @@ void ColonyScreen::promptRenameColonyDialog() {
                                            int /*optionIndex*/) {
       if (!_gameState || _colonyIndex < 0 ||
           _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       std::string newName = dialog.getInputText();
@@ -929,10 +929,10 @@ void ColonyScreen::promptRenameColonyDialog() {
         std::strncpy(colony.name, newName.c_str(), sizeof(colony.name) - 1);
         colony.name[sizeof(colony.name) - 1] = '\0';
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -1074,7 +1074,7 @@ void ColonyScreen::promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex) {
                                                   int /*optionIndex*/) {
       if (!_gameState || _colonyIndex < 0 ||
           _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       std::string text = dialog.getInputText();
@@ -1089,10 +1089,10 @@ void ColonyScreen::promptHowMuchLoadDialog(int cargoBin, int carrierUnitIndex) {
         auto &colony = _gameState->getColonies()[_colonyIndex];
         transferCargoToCarrier(colony, cargoBin, carrierUnitIndex, -1, amt);
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -1137,7 +1137,7 @@ void ColonyScreen::promptHowMuchUnloadDialog(int carrierUnitIndex, int slot) {
                                                     int /*optionIndex*/) {
       if (!_gameState || _colonyIndex < 0 ||
           _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       std::string text = dialog.getInputText();
@@ -1152,10 +1152,10 @@ void ColonyScreen::promptHowMuchUnloadDialog(int carrierUnitIndex, int slot) {
         auto &colony = _gameState->getColonies()[_colonyIndex];
         tryUnloadCargoFromCarrier(colony, carrierUnitIndex, slot, amt);
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
     _ignoreDialogMouseUp = true;
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -2956,6 +2956,7 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event &event) {
     }
     _ignoreDialogMouseUp = false;
 
+    auto activeDlg = _activeDialog;
     const uint64_t openToken = _activeDialogToken;
     auto onDismiss = [this, openToken]() {
       if (_activeDialogToken == openToken) {
@@ -2968,7 +2969,7 @@ ScreenResult ColonyScreen::handleEvent(const SDL_Event &event) {
         closeActiveDialog();
       }
     };
-    handleModalDialog(event, *_activeDialog, onDismiss, onActivated);
+    handleModalDialog(event, *activeDlg, onDismiss, onActivated);
     if (_pendingPopScreen) {
       _pendingPopScreen = false;
       return ScreenResult::PopScreen;
@@ -3417,9 +3418,9 @@ void ColonyScreen::promptClearSpecialtyDialog(int citizenIndex) {
           Colony::clearSpecialty(colony, citizenIndex);
         }
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -3554,7 +3555,7 @@ void ColonyScreen::openConstructionDialog(int page) {
     Colony::setFlashChangeButton(colony, false);
   });
 
-  _activeDialog = std::move(dlg);
+  setActiveDialog(std::move(dlg));
 }
 
 void ColonyScreen::promptRushBuyDialog() {
@@ -3600,9 +3601,9 @@ void ColonyScreen::promptRushBuyDialog() {
       populatePlaceholders(dlg.get());
       dlg->setOptionActivatedCallback(
           [this](Dialog & /*dialog*/, int /*optionIndex*/) {
-            _activeDialog.reset();
+            closeActiveDialog();
           });
-      _activeDialog = std::move(dlg);
+      setActiveDialog(std::move(dlg));
     }
   } else {
     auto dlg = getDialogManager() ? getDialogManager()->createDialog("BUYME1")
@@ -3620,9 +3621,9 @@ void ColonyScreen::promptRushBuyDialog() {
             Colony::rushBuyConstruction(colony, *_gameState, _gameData.get());
           }
         }
-        _activeDialog.reset();
+        closeActiveDialog();
       });
-      _activeDialog = std::move(dlg);
+      setActiveDialog(std::move(dlg));
     }
   }
 }
@@ -3642,7 +3643,10 @@ void ColonyScreen::handleWarehouseBinCitizenInteraction(int bin,
   if (citizenIdx < 0 || citizenIdx >= static_cast<int>(col.population))
     return;
 
-  if (bin == 15 && Colony::canArmSoldier(col, citizenIdx)) {
+  const bool allowAbandonFortified =
+      _gameState->isAbandonFortifiedColonyAllowed();
+  if (bin == 15 &&
+      Colony::canArmSoldier(col, citizenIdx, allowAbandonFortified)) {
     if (!Colony::armSoldier(col, *_gameState, citizenIdx)) {
       promptTooManyUnitsDialog();
       return;
@@ -3653,7 +3657,8 @@ void ColonyScreen::handleWarehouseBinCitizenInteraction(int bin,
     _selectedMilitaryUnitIndex =
         mil.empty() ? 0 : static_cast<int>(mil.size() - 1);
   } else if (bin == 14 &&
-             Colony::canEquipPioneer(col, citizenIdx)) {
+             Colony::canEquipPioneer(col, citizenIdx, 100,
+                                     allowAbandonFortified)) {
     if (!Colony::equipPioneer(col, *_gameState, citizenIdx)) {
       promptTooManyUnitsDialog();
       return;
@@ -3861,12 +3866,12 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
                                       Dialog & /*d*/, int optionIndex) {
     if (!_gameState || _colonyIndex < 0 ||
         _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
     auto &col = _gameState->getColonies()[_colonyIndex];
     if (citizenIndex < 0 || citizenIndex >= static_cast<int>(col.population)) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
 
@@ -3877,7 +3882,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
 
     if (optionIndex == 0) {
       // Stay at current assignment in colony
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
 
@@ -3888,7 +3893,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
 
     if (col.population == 1) {
       if (!_gameState->canCreateUnit()) {
-        _activeDialog.reset();
+        closeActiveDialog();
         promptTooManyUnitsDialog();
         return;
       }
@@ -3914,7 +3919,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       spawned = Colony::blessMissionary(col, *_gameState, citizenIndex);
     }
     if (!spawned && !_gameState->canCreateUnit()) {
-      _activeDialog.reset();
+      closeActiveDialog();
       promptTooManyUnitsDialog();
       return;
     }
@@ -3929,10 +3934,10 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       _selectedCitizenIndex = std::max(0, static_cast<int>(col.population) - 1);
     }
 
-    _activeDialog.reset();
+    closeActiveDialog();
   });
 
-  _activeDialog = std::move(dlg);
+  setActiveDialog(std::move(dlg));
 }
 
 std::string ColonyScreen::getOutsideUnitRoleName(uint8_t unitType) const {
@@ -4172,7 +4177,7 @@ void ColonyScreen::openOutsideUnitProfessionDialog(int unitIndex) {
                                       Dialog & /*d*/, int optionIndex) {
     if (!_gameState || _colonyIndex < 0 ||
         _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
     if (optionIndex == 6) {
@@ -4200,10 +4205,10 @@ void ColonyScreen::openOutsideUnitProfessionDialog(int unitIndex) {
         }
       }
     }
-    _activeDialog.reset();
+    closeActiveDialog();
   });
 
-  _activeDialog = std::move(dlg);
+  setActiveDialog(std::move(dlg));
 }
 
 void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex,
@@ -4249,9 +4254,9 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex,
           _pendingPopScreen = true;
         }
       }
-      _activeDialog.reset();
+      closeActiveDialog();
     });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -4262,9 +4267,9 @@ void ColonyScreen::promptKeepStockadeDialog() {
   if (dlg) {
     dlg->setOptionActivatedCallback(
         [this](Dialog & /*dialog*/, int /*optionIndex*/) {
-          _activeDialog.reset();
+          closeActiveDialog();
         });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -4275,9 +4280,9 @@ void ColonyScreen::promptTooManyUnitsDialog() {
   if (dlg) {
     dlg->setOptionActivatedCallback(
         [this](Dialog & /*dialog*/, int /*optionIndex*/) {
-          _activeDialog.reset();
+          closeActiveDialog();
         });
-    _activeDialog = std::move(dlg);
+    setActiveDialog(std::move(dlg));
   }
 }
 
@@ -4361,7 +4366,7 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
                                    compensation](Dialog &, int optionIndex) {
     auto &colonies = _gameState->getColonies();
     if (_colonyIndex < 0 || _colonyIndex >= static_cast<int>(colonies.size())) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
     auto &colony = colonies[_colonyIndex];
@@ -4369,7 +4374,7 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
 
     if (optionIndex == 0) {
       // First choice: cancel drag-drop, colonist stays where they were
-      _activeDialog.reset();
+      closeActiveDialog();
     } else if (optionIndex == 1) {
       // Second choice: offer compensation
       uint32_t gold = _gameState->getGold(colonyNation);
@@ -4418,8 +4423,8 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
         if (bribeDlg) {
           bribeDlg->setPortraitAsset(portraitAsset);
           bribeDlg->setOptionActivatedCallback(
-              [this](Dialog &, int) { _activeDialog.reset(); });
-          _activeDialog = std::move(bribeDlg);
+              [this](Dialog &, int) { closeActiveDialog(); });
+          setActiveDialog(std::move(bribeDlg));
         }
       } else {
         // Not enough treasury -> @NOTENOUGH treasury advisor message box
@@ -4430,8 +4435,8 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
           notEnoughDlg->setPortraitAsset("MSS2.SS");
           notEnoughDlg->setPlaceholder("%NUMBER0", std::to_string(gold));
           notEnoughDlg->setOptionActivatedCallback(
-              [this](Dialog &, int) { _activeDialog.reset(); });
-          _activeDialog = std::move(notEnoughDlg);
+              [this](Dialog &, int) { closeActiveDialog(); });
+          setActiveDialog(std::move(notEnoughDlg));
         }
       }
     } else if (optionIndex == 2) {
@@ -4479,11 +4484,11 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
         }
       }
 
-      _activeDialog.reset();
+      closeActiveDialog();
     }
   });
 
-  _activeDialog = std::move(dlg);
+  setActiveDialog(std::move(dlg));
   return true;
 }
 
@@ -4726,7 +4731,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
 
     if (!_gameState || _colonyIndex < 0 ||
         _colonyIndex >= static_cast<int>(_gameState->getColonies().size())) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
     auto &colony = _gameState->getColonies()[_colonyIndex];
@@ -4785,7 +4790,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
       const auto *u = _gameState->getUnit(outsideUnitIndex);
       if (!u || !Colony::canAddUnitToColony(colony, outsideUnitIndex,
                                             *_gameState)) {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       uint8_t unitProf =
@@ -4798,7 +4803,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
           chosenTile = findBestUnworkedTile(8, unitProf, false);
         }
         if (chosenTile < 0) {
-          _activeDialog.reset();
+          closeActiveDialog();
           return;
         }
         int newIdx =
@@ -4836,17 +4841,17 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::SettlementBuilding;
       } else {
-        _activeDialog.reset();
+        closeActiveDialog();
         return;
       }
       _activeUnitType = ActiveUnitType::Citizen;
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
 
     if (citizenIndex < 0 ||
         citizenIndex >= static_cast<int>(colony.population)) {
-      _activeDialog.reset();
+      closeActiveDialog();
       return;
     }
 
@@ -4910,10 +4915,10 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
     }
     _selectedCitizenIndex = citizenIndex;
     _activeUnitType = ActiveUnitType::Citizen;
-    _activeDialog.reset();
+    closeActiveDialog();
   });
 
-  _activeDialog = std::move(dlg);
+  setActiveDialog(std::move(dlg));
 }
 
 } // namespace Viceroy

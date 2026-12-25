@@ -5,6 +5,7 @@
 #include "colonize/GameData.h"
 #include "rendering/RenderUtils.h"
 #include "rendering/SettlementRenderer.h"
+#include "game/FogOfWarSystem.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
 #include "game/UnitActionSystem.h"
@@ -45,6 +46,66 @@ std::string resolveSectionLabel(const LabelManager* labels, const Colonize::Game
         }
     }
     return fallback;
+}
+
+std::vector<std::string> wrapPanelTextLines(const Colonize::Font* font, const std::string& text, int maxWidth) {
+    if (text.empty() || !font || maxWidth <= 0 || font->measureTextWidth(text) <= maxWidth) {
+        return {text};
+    }
+
+    std::vector<std::string> lines;
+    std::string current;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        while (pos < text.size() && text[pos] == ' ') {
+            ++pos;
+        }
+        if (pos >= text.size()) break;
+        size_t nextSpace = text.find(' ', pos);
+        if (nextSpace == std::string::npos) {
+            nextSpace = text.size();
+        }
+        const std::string word = text.substr(pos, nextSpace - pos);
+        pos = nextSpace;
+
+        auto pushLongWord = [&](const std::string& w) {
+            if (font->measureTextWidth(w) <= maxWidth) {
+                current = w;
+                return;
+            }
+            std::string chunk;
+            for (char ch : w) {
+                std::string next = chunk + ch;
+                if (!chunk.empty() && font->measureTextWidth(next) > maxWidth) {
+                    lines.push_back(chunk);
+                    chunk.assign(1, ch);
+                } else {
+                    chunk = std::move(next);
+                }
+            }
+            current = std::move(chunk);
+        };
+
+        if (current.empty()) {
+            pushLongWord(word);
+        } else {
+            const std::string candidate = current + " " + word;
+            if (font->measureTextWidth(candidate) <= maxWidth) {
+                current = candidate;
+            } else {
+                lines.push_back(current);
+                current.clear();
+                pushLongWord(word);
+            }
+        }
+    }
+    if (!current.empty()) {
+        lines.push_back(current);
+    }
+    if (lines.empty()) {
+        lines.push_back(text);
+    }
+    return lines;
 }
 
 void drawSpriteAtBaseline(SDL_Renderer* renderer, const CachedSpriteSheet& icons, size_t spriteIdx,
@@ -295,6 +356,68 @@ std::string SidePanelWidget::formatUnitNationAndType(const Colonize::UnitData& u
 
 std::string SidePanelWidget::formatUnitOrderString(uint8_t order, const Colonize::GameData* gameData) {
     return EntityRenderer::getUnitOrderName(order, gameData);
+}
+
+std::string SidePanelWidget::formatUnitOrderString(
+    const Colonize::UnitData& unit,
+    const GameState* state,
+    const Colonize::GameData* gameData
+) {
+    std::string orderStr = formatUnitOrderString(unit.order, gameData);
+    if (unit.order == UnitActionSystem::kOrderTradeRoute && state &&
+        state->getTradeRoute(unit.getTradeRouteIndex()) != nullptr) {
+        orderStr += " (" + std::to_string(unit.getTradeRouteIndex() + 1) + ")";
+        return orderStr;
+    }
+
+    if (unit.order == UnitActionSystem::kOrderGoTo) {
+        const int gx = static_cast<int>(unit.getGotoX());
+        const int gy = static_cast<int>(unit.getGotoY());
+
+        if (unit.isGoToEurope()) {
+            std::string homePort;
+            if (gameData) {
+                if (const auto* country = gameData->getCountryByIndex(unit.owner)) {
+                    homePort = trimRight(country->homePort);
+                }
+            }
+            if (!homePort.empty()) {
+                orderStr += " " + homePort;
+            }
+            if (state && (gx > 0 || gy > 0) && MovementSystem::isPacificTile(*state, gx, gy)) {
+                std::string pacificLabel;
+                if (gameData) {
+                    if (const auto* misc = gameData->getLabels().getEntry("MISC")) {
+                        constexpr size_t kMiscPacificIndex = 221;
+                        if (kMiscPacificIndex < misc->lines.size()) {
+                            pacificLabel = trimRight(misc->lines[kMiscPacificIndex].getPlainText());
+                        }
+                    }
+                }
+                if (!pacificLabel.empty()) {
+                    orderStr += " (" + pacificLabel + ")";
+                }
+            }
+            return orderStr;
+        }
+
+        if (state && (gx > 0 || gy > 0)) {
+            if (const auto* col = state->getColonyAt(gx, gy);
+                col && col->name[0] != '\0' &&
+                (col->nation == unit.owner || FogOfWarSystem::isTileVisible(*state, unit.owner, gx, gy))) {
+                orderStr += " " + trimRight(std::string(col->name));
+                return orderStr;
+            }
+        }
+
+        const int maxW = state ? state->getMapWidth() : 0xFFFF;
+        const int maxH = state ? state->getMapHeight() : 0xFFFF;
+        if ((gx > 0 || gy > 0) && gx >= 0 && gy >= 0 && gx < maxW && gy < maxH) {
+            orderStr += " (" + std::to_string(gx) + "," + std::to_string(gy) + ")";
+        }
+    }
+
+    return orderStr;
 }
 
 std::string SidePanelWidget::formatColonistProfession(const Colonize::UnitData& unit, const Colonize::GameData* gameData) {
@@ -872,6 +995,165 @@ uint8_t SidePanelWidget::getEndOfTurnBlinkColorIndex(bool blinkVisible) {
     return blinkVisible ? PaletteIndex::White : PaletteIndex::Black;
 }
 
+std::string SidePanelWidget::getWaitingForTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData) {
+    constexpr size_t kMiscWaitingForTurnIndex = 222;
+    return resolveSectionLabel(labels, gameData, "MISC", kMiscWaitingForTurnIndex, "");
+}
+
+std::string SidePanelWidget::getPressSpaceToSkipLabel(const LabelManager* labels, const Colonize::GameData* gameData) {
+    constexpr size_t kMiscPressSpaceToSkipIndex = 223;
+    return resolveSectionLabel(labels, gameData, "MISC", kMiscPressSpaceToSkipIndex, "");
+}
+
+std::string SidePanelWidget::getForeignTurnFactionName(int owner, const Colonize::GameData* gameData) {
+    if (owner >= 0 && owner < 4) {
+        if (gameData && owner < static_cast<int>(gameData->getCountries().size())) {
+            const std::string& name = gameData->getCountries()[owner].name;
+            if (!name.empty()) {
+                return name;
+            }
+        }
+        return "";
+    }
+    if (owner >= 4 && owner < 12) {
+        const int tribeIdx = owner - 4;
+        if (gameData && tribeIdx < static_cast<int>(gameData->getTribes().size())) {
+            const std::string& name = gameData->getTribes()[tribeIdx].pluralName;
+            if (!name.empty()) {
+                return name;
+            }
+        }
+        return "";
+    }
+    return "";
+}
+
+uint8_t SidePanelWidget::getForeignTurnColorIndex(int owner, const Colonize::GameData* gameData) {
+    if (owner >= 0 && owner < 4) {
+        static constexpr uint8_t kDefaultEuroIndices[4] = {
+            PaletteIndex::NationEngland,
+            PaletteIndex::NationFrance,
+            PaletteIndex::NationSpain,
+            PaletteIndex::NationNetherlands
+        };
+        if (gameData && owner < static_cast<int>(gameData->getCountries().size())) {
+            return static_cast<uint8_t>(gameData->getCountries()[owner].colorIndex);
+        }
+        return kDefaultEuroIndices[owner];
+    }
+    if (owner >= 4 && owner < 12) {
+        const int tribeIdx = owner - 4;
+        static constexpr uint8_t kDefaultTribeIndices[8] = {
+            PaletteIndex::TribeInca,
+            PaletteIndex::TribeAztec,
+            PaletteIndex::TribeArawak,
+            PaletteIndex::TribeIroquois,
+            PaletteIndex::TribeCherokee,
+            PaletteIndex::TribeApache,
+            PaletteIndex::TribeSioux,
+            PaletteIndex::TribeTupi
+        };
+        if (gameData && tribeIdx < static_cast<int>(gameData->getTribes().size())) {
+            return static_cast<uint8_t>(gameData->getTribes()[tribeIdx].colorIndex);
+        }
+        return kDefaultTribeIndices[tribeIdx];
+    }
+    return PaletteIndex::Black;
+}
+
+uint8_t SidePanelWidget::getForeignTurnDarkColorIndex(int owner, const Colonize::GameData* gameData) {
+    if (owner >= 0 && owner < 4) {
+        static constexpr uint8_t kDefaultEuroDarkIndices[4] = {
+            PaletteIndex::NationEnglandDark,
+            PaletteIndex::NationFranceDark,
+            PaletteIndex::NationSpainDark,
+            PaletteIndex::NationNetherlandsDark
+        };
+        if (gameData && owner < static_cast<int>(gameData->getCountries().size())) {
+            const uint8_t lightIdx = static_cast<uint8_t>(gameData->getCountries()[owner].colorIndex);
+            return (lightIdx >= 8) ? static_cast<uint8_t>(lightIdx - 8) : kDefaultEuroDarkIndices[owner];
+        }
+        return kDefaultEuroDarkIndices[owner];
+    }
+    if (owner >= 4 && owner < 12) {
+        static constexpr uint8_t kDefaultTribeDarkIndices[8] = {
+            PaletteIndex::TribeIncaDark,
+            PaletteIndex::TribeAztecDark,
+            PaletteIndex::TribeArawakDark,
+            PaletteIndex::TribeIroquoisDark,
+            PaletteIndex::TribeCherokeeDark,
+            PaletteIndex::TribeApacheDark,
+            PaletteIndex::TribeSiouxDark,
+            PaletteIndex::TribeTupiDark
+        };
+        return kDefaultTribeDarkIndices[owner - 4];
+    }
+    return PaletteIndex::Black;
+}
+
+void SidePanelWidget::renderForeignTurnIndicator(SDL_Renderer* renderer, AssetManager* assetManager,
+                                                 const Colonize::Font* tinyFont, FontManager* fontManager,
+                                                 LabelManager* labelManager,
+                                                 const Colonize::GameData* gameData, const PanelLayout& layout) {
+    if (_foreignTurnOwner < 0 || !renderer) {
+        return;
+    }
+
+    const int stripeLocalY = std::max(kContextStartOffsetY, layout.virtualHeight - kForeignTurnStripeHeight);
+    const int stripeScreenX = layout.toScreenX(kVirtualDividerThickness);
+    const int stripeScreenW = std::max(1, (layout.screenX + layout.screenW) - stripeScreenX);
+    const int stripeScreenY = layout.toScreenY(stripeLocalY);
+    const int stripeScreenH = std::max(1, (layout.screenY + layout.screenH) - stripeScreenY);
+
+    // Status lines below Gold/Tax: "Waiting for your turn" and optional gold "(Press space to skip)"
+    if (tinyFont) {
+        int curLocalY = kContextStartOffsetY;
+        const int lineStep = std::max(7, static_cast<int>(tinyFont->getMaxHeight()) + 1);
+        const std::string waitingStr = getWaitingForTurnLabel(labelManager, gameData);
+        if (!waitingStr.empty()) {
+            const SDL_Color greenCol = getPaletteColor(assetManager, fontManager, PaletteIndex::TextGreen);
+            const auto lines = wrapPanelTextLines(tinyFont, waitingStr, kHeaderMaxTextWidth);
+            for (const auto& line : lines) {
+                if (curLocalY + lineStep > stripeLocalY) {
+                    break;
+                }
+                drawPanelText(renderer, tinyFont, line, layout, kContentLeftPad, curLocalY, greenCol);
+                curLocalY += lineStep;
+            }
+        }
+        if (_canSkipForeignTurn) {
+            const std::string skipStr = getPressSpaceToSkipLabel(labelManager, gameData);
+            if (!skipStr.empty()) {
+                const SDL_Color goldCol = getPaletteColor(assetManager, fontManager, PaletteIndex::GoldEmphasis);
+                const auto lines = wrapPanelTextLines(tinyFont, skipStr, kHeaderMaxTextWidth);
+                for (const auto& line : lines) {
+                    if (curLocalY + lineStep > stripeLocalY) {
+                        break;
+                    }
+                    drawPanelText(renderer, tinyFont, line, layout, kContentLeftPad, curLocalY, goldCol);
+                    curLocalY += lineStep;
+                }
+            }
+        }
+    }
+
+    const SDL_Color stripeCol = getPaletteColor(
+        assetManager, fontManager, getForeignTurnColorIndex(_foreignTurnOwner, gameData));
+    drawFilledRect(renderer, stripeCol, SDL_Rect{stripeScreenX, stripeScreenY, stripeScreenW, stripeScreenH});
+
+    const std::string factionName = getForeignTurnFactionName(_foreignTurnOwner, gameData);
+    if (!factionName.empty() && tinyFont) {
+        const int innerW = kVirtualWidth - kVirtualDividerThickness;
+        const int textW = tinyFont->measureTextWidth(factionName);
+        const int fontH = static_cast<int>(tinyFont->getMaxHeight());
+        const int textLocalX = kVirtualDividerThickness + std::max(0, (innerW - textW) / 2);
+        const int textLocalY = stripeLocalY + std::max(0, (kForeignTurnStripeHeight - fontH) / 2);
+        const SDL_Color darkCol = getPaletteColor(
+            assetManager, fontManager, getForeignTurnDarkColorIndex(_foreignTurnOwner, gameData));
+        drawPanelText(renderer, tinyFont, factionName, layout, textLocalX, textLocalY, darkCol, true);
+    }
+}
+
 // ============================================================================
 // Main Rendering & Sub-Component Routines
 // ============================================================================
@@ -1226,13 +1508,12 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
     }
 
     // 5. Orders line (written in gold)
-    std::string orderStr = formatUnitOrderString(unit.order, gameData);
-    if (unit.order == UnitActionSystem::kOrderTradeRoute && _gameState &&
-        _gameState->getTradeRoute(unit.getTradeRouteIndex()) != nullptr) {
-        orderStr += " (" + std::to_string(unit.getTradeRouteIndex() + 1) + ")";
+    const std::string orderStr = formatUnitOrderString(unit, _gameState, gameData);
+    const auto orderLines = wrapPanelTextLines(tinyFont, orderStr, kVirtualWidth - kContentLeftPad - 2);
+    for (const auto& line : orderLines) {
+        drawPanelText(renderer, tinyFont, line, layout, kContentLeftPad, curLocalY, goldCol);
+        curLocalY += 7;
     }
-    drawPanelText(renderer, tinyFont, orderStr, layout, kContentLeftPad, curLocalY, goldCol);
-    curLocalY += 7;
 
     // 6. Terrain type, features, and resources
     const std::string terrainTypeStr = "(" + getTerrainTypeName(unit.x, unit.y, *_gameState, gameData) + ")";
@@ -1364,23 +1645,32 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
     }
 
     for (int idx : sortedIndices) {
-        if (curLocalY + 16 > effectiveBottom) {
+        const auto& u = units[idx];
+        if (u.type == 0xFF) {
+            continue;
+        }
+
+        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
+        std::vector<std::string> oLines;
+        int extraHeight = 0;
+        if (isPlayerUnit) {
+            const std::string oName = formatUnitOrderString(u, _gameState, gameData);
+            oLines = wrapPanelTextLines(tinyFont, oName, kVirtualWidth - kUnitListTextOffsetX - 2);
+            extraHeight = (oLines.size() > 1) ? static_cast<int>(oLines.size() - 1) * 6 : 0;
+        }
+
+        if (curLocalY + 16 + extraHeight > effectiveBottom) {
             if (curLocalY + fontH <= effectiveBottom) {
                 const std::string moreStr = resolveSectionLabel(labelManager, gameData, "MISC", 105, "+ More +");
                 drawPanelText(renderer, tinyFont, moreStr, layout, kContentLeftPad, curLocalY, greenCol);
             }
             break;
         }
-        const auto& u = units[idx];
-        if (u.type == 0xFF) {
-            continue;
-        }
 
         if (icons) {
             renderUnitCompositeIcon(renderer, *icons, tinyFont, u, layout, kContentLeftPad, curLocalY, palette, gameData);
         }
 
-        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
         if (isPlayerUnit) {
             const int unitCarrierCap = Colony::getCarrierCargoCapacity(u, gameData);
             const int unitActiveHolds = u.getActiveCommodityHoldCount();
@@ -1416,12 +1706,12 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
                 }
             }
 
-            std::string oName = formatUnitOrderString(u.order, gameData);
-            if (u.order == UnitActionSystem::kOrderTradeRoute && _gameState &&
-                _gameState->getTradeRoute(u.getTradeRouteIndex()) != nullptr) {
-                oName += " (" + std::to_string(u.getTradeRouteIndex() + 1) + ")";
+            int orderLineY = curLocalY + 10;
+            for (const auto& oLine : oLines) {
+                drawPanelText(renderer, tinyFont, oLine, layout, kUnitListTextOffsetX, orderLineY, goldCol);
+                orderLineY += 6;
             }
-            drawPanelText(renderer, tinyFont, oName, layout, kUnitListTextOffsetX, curLocalY + 10, goldCol);
+            curLocalY += extraHeight;
         } else {
             const std::string enemyStr = formatUnitNationAndType(u, gameData);
             drawPanelText(renderer, tinyFont, enemyStr, layout, kUnitListTextOffsetX, curLocalY + 5, goldCol);
@@ -1599,6 +1889,11 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
 
     // 4px space between Gold text and contextual section -> panel-relative Y = kContextStartOffsetY
     int curLocalY = kContextStartOffsetY;
+
+    if (_foreignTurnOwner >= 0) {
+        renderForeignTurnIndicator(renderer, assetManager, tinyFont, fontManager, labelManager, gameData, layout);
+        return;
+    }
 
     const int activeUnitIdx = _gameState->getActiveUnitIndex();
     if (_gameState->getHeader().viewMode == 0 &&

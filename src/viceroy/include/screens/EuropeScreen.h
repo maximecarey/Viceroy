@@ -30,6 +30,13 @@ enum class EuropeFocusArea {
     DockColonist
 };
 
+enum class EuropeActionButton {
+    None,
+    Recruit,
+    Purchase,
+    Train
+};
+
 /**
  * Interactive European Port Screen (Epic 3).
  * Authentic MicroProse Colonization 320x200 layout:
@@ -109,6 +116,9 @@ public:
 
     const Dialog* getActiveDialog() const { return _activeDialog.get(); }
     Dialog* getActiveDialog() { return _activeDialog.get(); }
+    EuropeActionButton getPressedActionButton() const {
+        return _activeDialog ? _pressedActionButton : EuropeActionButton::None;
+    }
 
     bool isDragging() const { return _isDragging; }
     EuropeDragSource getDragSource() const { return _dragSource; }
@@ -163,6 +173,7 @@ private:
 
     std::unique_ptr<Dialog> _activeDialog;
     uint64_t _activeDialogToken = 0;
+    EuropeActionButton _pressedActionButton = EuropeActionButton::None;
     void setActiveDialog(std::unique_ptr<Dialog> dlg);
     void closeActiveDialog();
 

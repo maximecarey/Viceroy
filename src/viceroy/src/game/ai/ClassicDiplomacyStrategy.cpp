@@ -1434,7 +1434,7 @@ void ClassicDiplomacyStrategy::resolveMerchantColonyEntry(
             const auto* cInfo = ctx.gameData.getCargoByIndex(c);
             if (!cInfo || !cInfo->tradeable) continue;
             const int avail = static_cast<int>(col->stock[c]);
-            if (avail >= 10 && avail <= 100) {
+            if (avail >= 10) {
                 const int bid = std::max(1, TradeRouteSystem::getEuroBidPrice(
                     ctx.state, static_cast<Colonize::Nation>(aiNation), static_cast<Colonize::CargoType>(c)));
                 const int score = avail * bid;

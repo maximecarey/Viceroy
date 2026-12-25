@@ -367,8 +367,12 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
       }
     }
 
-    bool isIndianLeader = (dialog.getPortraitAsset().rfind("IND", 0) == 0) || (ph > 140);
-    if (isIndianLeader) {
+    // Indian chiefs (IND*) and the Crown King (KING.SS, 79x161) stand
+    // full-figure on the left side of the screen with the dialog to their right.
+    bool isLeftFullFigure =
+        (dialog.getPortraitAsset().rfind("IND", 0) == 0) ||
+        Dialog::isKingPortraitAsset(dialog.getPortraitAsset()) || (ph > 140);
+    if (isLeftFullFigure) {
       // Indian chiefs stand full-figure on the left side of the screen
       // with speech dialog positioned on the right side overlapping behind chief arm
       int portraitX = 10;
@@ -610,6 +614,37 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
         SDL_Rect dest = {layout.portraitX, layout.portraitY,
                          layout.portraitWidth, layout.portraitHeight};
         SDL_RenderCopy(_renderer, tex, nullptr, &dest);
+
+        // Authentic MS-DOS King pinky-ring animation (VICEROY.EXE 0x6b942,
+        // 0x6d440, 0x6e4a4): composite KING2.SS (8 frames) at the exact same
+        // rect on top of KING.SS, advancing 0 -> 7 and holding on frame 7.
+        if (Dialog::isKingPortraitAsset(dialog.getPortraitAsset())) {
+          auto overlaySheet = _assetManager->loadSpriteSheet("KING2.SS");
+          if (overlaySheet && overlaySheet->getSpriteCount() > 0) {
+            size_t frameIdx = 0;
+            if (dialog.hasExplicitPortraitAnimation()) {
+              frameIdx = dialog.getPortraitOverlayFrame(
+                  overlaySheet->getSpriteCount());
+            } else {
+              const uint32_t nowTicks = SDL_GetTicks();
+              const uint64_t dlgId = dialog.getInstanceId();
+              if (_trackedKingDialogId != dlgId) {
+                _trackedKingDialogId = dlgId;
+                _trackedKingStartTicks = nowTicks;
+              }
+              const float elapsedSec =
+                  static_cast<float>(nowTicks - _trackedKingStartTicks) /
+                  1000.0f;
+              frameIdx = Dialog::computeKingRingFrame(
+                  elapsedSec, overlaySheet->getSpriteCount());
+            }
+            if (SDL_Texture *overlayTex = overlaySheet->getSprite(frameIdx)) {
+              SDL_RenderCopy(_renderer, overlayTex, nullptr, &dest);
+            }
+          }
+        } else if (_trackedKingDialogId == dialog.getInstanceId()) {
+          _trackedKingDialogId = 0;
+        }
       }
     }
   }

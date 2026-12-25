@@ -94,7 +94,7 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
                      scaleY); // Rebel Flag at x=2
   std::string rebelStr =
       std::to_string(solPct) + "% (" + std::to_string(rebelColonists) + ")";
-  _screen.drawTextVirtual(rebelStr, 19, 133, whiteCol, FontType::Tiny,
+  _screen.drawTextVirtual(rebelStr, 15, 133, whiteCol, FontType::Tiny,
                           TextAlign::Left);
 
   // Loyalist Sentiment (Crown + 92% (1))
@@ -103,7 +103,7 @@ void ColonyMiddleSectionWidget::renderSentimentAndColonists(
       std::max(0, static_cast<int>(colony.population) - rebelColonists);
   std::string crownStr =
       std::to_string(loyalPct) + "% (" + std::to_string(loyalCount) + ")";
-  _screen.drawTextVirtual(crownStr, 100, 133, whiteCol, FontType::Tiny,
+  _screen.drawTextVirtual(crownStr, 104, 133, whiteCol, FontType::Tiny,
                           TextAlign::Right);
   _screen.drawSprite(renderer, "ICONS.SS", 124, 104, 132, scaleX,
                      scaleY); // Crown at x=104

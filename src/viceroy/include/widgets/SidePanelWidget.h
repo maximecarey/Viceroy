@@ -69,6 +69,7 @@ public:
     static constexpr int kUnitListBottomMargin = 6;
     static constexpr int kSettlementClickTopOffsetY = 63;
     static constexpr int kSettlementClickBottomOffsetY = 153;
+    static constexpr int kForeignTurnStripeHeight = 8;
 
     struct PanelLayout {
         int screenX = kVirtualX;
@@ -107,6 +108,13 @@ public:
 
     void setAwaitingEndOfTurn(bool awaiting) { _awaitingEndOfTurn = awaiting; }
     bool isAwaitingEndOfTurn() const { return _awaitingEndOfTurn; }
+
+    void setForeignTurnOwner(int owner) { _foreignTurnOwner = owner; }
+    void clearForeignTurnOwner() { _foreignTurnOwner = -1; }
+    int getForeignTurnOwner() const { return _foreignTurnOwner; }
+
+    void setCanSkipForeignTurn(bool canSkip) { _canSkipForeignTurn = canSkip; }
+    bool canSkipForeignTurn() const { return _canSkipForeignTurn; }
 
     SidePanelWidget(Screen& screen, MapViewportWidget& viewport);
     SidePanelWidget();
@@ -149,12 +157,18 @@ public:
     static std::string formatUnitNationAndType(const Colonize::UnitData& unit, const Colonize::GameData* gameData);
     static std::string formatUnitMovesString(const Colonize::UnitData& unit, const LabelManager* labels, const Colonize::GameData* gameData);
     static std::string formatUnitOrderString(uint8_t order, const Colonize::GameData* gameData);
+    static std::string formatUnitOrderString(const Colonize::UnitData& unit, const GameState* state, const Colonize::GameData* gameData);
     static std::string formatColonistProfession(const Colonize::UnitData& unit, const Colonize::GameData* gameData);
     static std::string getUnitDisplayName(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels = nullptr);
     static std::string formatUnitListLabel(const Colonize::UnitData& unit, const Colonize::GameData* gameData, const LabelManager* labels = nullptr);
     static std::string getNativeHabitationType(uint8_t nation, bool isCapital, const Colonize::GameData* gameData);
     static std::string getEndOfTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData);
     static uint8_t getEndOfTurnBlinkColorIndex(bool blinkVisible);
+    static std::string getWaitingForTurnLabel(const LabelManager* labels, const Colonize::GameData* gameData);
+    static std::string getPressSpaceToSkipLabel(const LabelManager* labels, const Colonize::GameData* gameData);
+    static std::string getForeignTurnFactionName(int owner, const Colonize::GameData* gameData);
+    static uint8_t getForeignTurnColorIndex(int owner, const Colonize::GameData* gameData);
+    static uint8_t getForeignTurnDarkColorIndex(int owner, const Colonize::GameData* gameData);
 
     // Sprite resolution helpers
     static int getColonySpriteIndex(uint8_t stockadeLevel);
@@ -192,6 +206,11 @@ private:
                                  const Colonize::UnitData& unit, const PanelLayout& layout, int localX, int localY,
                                  const Colonize::Palette* palette = nullptr, const Colonize::GameData* gameData = nullptr);
 
+    void renderForeignTurnIndicator(SDL_Renderer* renderer, AssetManager* assetManager,
+                                    const Colonize::Font* tinyFont, FontManager* fontManager,
+                                    LabelManager* labelManager,
+                                    const Colonize::GameData* gameData, const PanelLayout& layout);
+
     void drawPanelText(SDL_Renderer* renderer, const Colonize::Font* font, const std::string& text,
                        const PanelLayout& layout, int localX, int localY, SDL_Color color,
                        bool flatColor = false);
@@ -206,6 +225,8 @@ private:
     float _cachedTextScaleX = 0.0f;
     float _cachedTextScaleY = 0.0f;
     bool _awaitingEndOfTurn = false;
+    int _foreignTurnOwner = -1;
+    bool _canSkipForeignTurn = false;
 };
 
 } // namespace Viceroy

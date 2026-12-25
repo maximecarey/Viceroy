@@ -18,35 +18,6 @@ KingAudienceScreen::KingAudienceScreen(
     , _extraOptions(std::move(extraOptions))
     , _onDecision(std::move(onDecision)) {}
 
-void KingAudienceScreen::initKingAnimation() {
-    if (!_assetManager) return;
-
-    _compositor.setBackgroundPicture("KINGLSS1.PIK");
-    _compositor.clearTracks();
-
-    std::string kingSheet = "KING.SS";
-    if (_type == KingAudienceType::TeaPartyBoycott || _type == KingAudienceType::WarDeclaration) {
-        kingSheet = "KINGLOSE.SS";
-    } else if (_type == KingAudienceType::RoyalPraise) {
-        kingSheet = "KINGWIN.SS";
-    }
-
-    auto sheet = _assetManager->loadSpriteSheet(kingSheet);
-    if (sheet && sheet->getSpriteCount() > 0) {
-        SpriteTrack kingTrack;
-        kingTrack.assetPath = kingSheet;
-        kingTrack.seriesId = 0;
-        kingTrack.posX = 110;
-        kingTrack.posY = 20;
-        kingTrack.startFrame = 0;
-        kingTrack.endFrame = sheet->getSpriteCount() - 1;
-        kingTrack.repeatCount = -1;
-        kingTrack.frameDuration = 1.0f / 8.0f;
-        kingTrack.reset();
-        _compositor.addTrack(kingTrack);
-    }
-}
-
 void KingAudienceScreen::initDialog() {
     _dialog.reset();
     if (!getDialogManager()) return;
@@ -55,6 +26,9 @@ void KingAudienceScreen::initDialog() {
         _dialog = getDialogManager()->createDialog(_dialogName);
     }
     if (!_dialog) return;
+
+    _dialog->setPortraitAsset("KING.SS");
+    _dialog->resetPortraitAnimation();
 
     for (const auto& [k, v] : _placeholders) {
         _dialog->setPlaceholder(k, v);
@@ -78,10 +52,6 @@ void KingAudienceScreen::initDialog() {
         okOpt.text = "~" + okLabel;
         _dialog->setOptions({okOpt});
     }
-
-    if (!_dialog->getY().has_value()) {
-        _dialog->setY(105);
-    }
 }
 
 void KingAudienceScreen::finishDecision(int optionIndex) {
@@ -100,7 +70,6 @@ void KingAudienceScreen::finishDecision(int optionIndex) {
 
 void KingAudienceScreen::onEnter() {
     _isDismissed = false;
-    initKingAnimation();
     initDialog();
 
     playEventMusic(MusicTrack::KingAudience);
@@ -166,6 +135,13 @@ ScreenResult KingAudienceScreen::handleEvent(const SDL_Event& event) {
             finishDecision(0);
             return ScreenResult::Continue;
         }
+    } else if (event.type == SDL_MOUSEMOTION) {
+        if (_dialog && _dialogRenderer) {
+            auto opt = _dialogRenderer->getOptionIndexAtPoint(*_dialog, event.motion.x, event.motion.y);
+            if (opt.has_value()) {
+                _dialog->setSelectedIndex(*opt);
+            }
+        }
     } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         if (_dialog) {
             if (_dialogRenderer) {
@@ -191,19 +167,15 @@ ScreenResult KingAudienceScreen::update(float deltaTime) {
     if (_isDismissed) {
         return ScreenResult::Continue;
     }
-    _compositor.update(deltaTime);
+    if (_dialog) {
+        _dialog->updatePortraitAnimation(deltaTime);
+    }
     return ScreenResult::Continue;
 }
 
 void KingAudienceScreen::render(SDL_Renderer* renderer) {
     assert(renderer != nullptr && "KingAudienceScreen::render called with null renderer");
     setRenderer(renderer);
-    if (!_assetManager) return;
-
-    int screenW = 0, screenH = 0;
-    getScreenSize(renderer, screenW, screenH);
-
-    _compositor.render(renderer, *_assetManager, screenW, screenH);
 
     if (_dialog && _dialogRenderer) {
         _dialogRenderer->renderDialog(*_dialog);

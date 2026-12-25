@@ -33,11 +33,13 @@ void EuropeScreen::onPopped() {
 void EuropeScreen::setActiveDialog(std::unique_ptr<Dialog> dlg) {
   ++_activeDialogToken;
   _activeDialog = std::move(dlg);
+  _pressedActionButton = EuropeActionButton::None;
 }
 
 void EuropeScreen::closeActiveDialog() {
   ++_activeDialogToken;
   _activeDialog.reset();
+  _pressedActionButton = EuropeActionButton::None;
 }
 
 void EuropeScreen::onEnter() {
@@ -931,8 +933,8 @@ void EuropeScreen::openTooManyUnitsDialog() {
   }
   auto dlg = getDialogManager()->createDialog("TOOMANYUNITS");
   if (dlg) {
-    dlg->setOptionActivatedCallback([this](Dialog &, int) { _activeDialog.reset(); });
-    _activeDialog = std::move(dlg);
+    dlg->setOptionActivatedCallback([this](Dialog &, int) { closeActiveDialog(); });
+    setActiveDialog(std::move(dlg));
     _ignoreDialogMouseUp = true;
   }
 }
@@ -942,6 +944,9 @@ void EuropeScreen::openRecruitDialog() {
     return;
   if (!_gameState->canCreateUnit()) {
     openTooManyUnitsDialog();
+    if (_activeDialog) {
+      _pressedActionButton = EuropeActionButton::Recruit;
+    }
     return;
   }
   const auto nation = _gameState->getHumanNation();
@@ -1018,6 +1023,7 @@ void EuropeScreen::openRecruitDialog() {
 
   setActiveDialog(std::make_unique<Dialog>(spec));
   if (_activeDialog) {
+    _pressedActionButton = EuropeActionButton::Recruit;
     if (gold < static_cast<uint32_t>(passageCost)) {
       _activeDialog->setSelectedIndex(0);
     } else {
@@ -1032,6 +1038,9 @@ void EuropeScreen::openPurchaseDialog() {
     return;
   if (!_gameState->canCreateUnit()) {
     openTooManyUnitsDialog();
+    if (_activeDialog) {
+      _pressedActionButton = EuropeActionButton::Purchase;
+    }
     return;
   }
   const auto nation = _gameState->getHumanNation();
@@ -1130,6 +1139,7 @@ void EuropeScreen::openPurchaseDialog() {
       dlg->setOptions(dialogOptions);
       dlg->setOptionActivatedCallback(std::move(onPurchaseSelect));
       setActiveDialog(std::move(dlg));
+      _pressedActionButton = EuropeActionButton::Purchase;
       _ignoreDialogMouseUp = true;
       return;
     }
@@ -1150,6 +1160,7 @@ void EuropeScreen::openPurchaseDialog() {
   spec.optionActivatedCallback = std::move(onPurchaseSelect);
 
   setActiveDialog(std::make_unique<Dialog>(spec));
+  _pressedActionButton = EuropeActionButton::Purchase;
   _ignoreDialogMouseUp = true;
 }
 
@@ -1158,6 +1169,9 @@ void EuropeScreen::openTrainDialog() {
     return;
   if (!_gameState->canCreateUnit()) {
     openTooManyUnitsDialog();
+    if (_activeDialog) {
+      _pressedActionButton = EuropeActionButton::Train;
+    }
     return;
   }
   const auto nation = _gameState->getHumanNation();
@@ -1222,6 +1236,7 @@ void EuropeScreen::openTrainDialog() {
       dlg->setOptions(dialogOptions);
       dlg->setOptionActivatedCallback(std::move(onTrainSelect));
       setActiveDialog(std::move(dlg));
+      _pressedActionButton = EuropeActionButton::Train;
       _ignoreDialogMouseUp = true;
       return;
     }
@@ -1244,6 +1259,7 @@ void EuropeScreen::openTrainDialog() {
   spec.optionActivatedCallback = std::move(onTrainSelect);
 
   setActiveDialog(std::make_unique<Dialog>(spec));
+  _pressedActionButton = EuropeActionButton::Train;
   _ignoreDialogMouseUp = true;
 }
 
@@ -2212,6 +2228,11 @@ void EuropeScreen::renderDockColonists(SDL_Renderer *renderer, float sx,
 
 void EuropeScreen::renderActionButtons(SDL_Renderer * /*renderer*/,
                                        float /*sx*/, float /*sy*/) {
+  // Authentic MS-DOS VICEROY.EXE (0x31ab6..0x31c95) Europe button colors:
+  // Normal:  top/left=InactiveBorder(57), bottom/right=ButtonHighlight(48),
+  //          transparent fill, hotkey=NationSpain(14), rest=White(15).
+  // Sunken:  top/left=ButtonHighlight(48), bottom/right=InactiveBorder(57),
+  //          White(15) interior fill, hotkey=LightGray(7), rest=Black(0).
   const SDL_Color shadowCol =
       getColor(PaletteIndex::InactiveBorder); // Index 57: RGB(64, 88, 164)
   const SDL_Color highlightCol =
@@ -2219,13 +2240,29 @@ void EuropeScreen::renderActionButtons(SDL_Renderer * /*renderer*/,
   const SDL_Color yellowCol =
       getColor(PaletteIndex::NationSpain); // Index 14: Yellow hotkey
   const SDL_Color whiteCol = getColor(PaletteIndex::White);
+  const SDL_Color lightGrayCol = getColor(PaletteIndex::LightGray);
+  const SDL_Color blackCol = getColor(PaletteIndex::Black);
 
-  auto drawBtn = [&](SDL_Rect r, char hotkey, const std::string &rest) {
-    // Draw 1-pixel button borders (top/left shadow, bottom/right highlight)
-    drawFilledRect(SDL_Rect{r.x, r.y, r.w, 1}, shadowCol, true);
-    drawFilledRect(SDL_Rect{r.x, r.y, 1, r.h}, shadowCol, true);
-    drawFilledRect(SDL_Rect{r.x, r.y + r.h - 1, r.w, 1}, highlightCol, true);
-    drawFilledRect(SDL_Rect{r.x + r.w - 1, r.y, 1, r.h}, highlightCol, true);
+  const EuropeActionButton activeBtn = getPressedActionButton();
+
+  auto drawBtn = [&](SDL_Rect r, char hotkey, const std::string &rest,
+                     EuropeActionButton btn) {
+    const bool isSunken = (activeBtn == btn);
+    const SDL_Color topLeftCol = isSunken ? highlightCol : shadowCol;
+    const SDL_Color bottomRightCol = isSunken ? shadowCol : highlightCol;
+    const SDL_Color hotkeyCol = isSunken ? lightGrayCol : yellowCol;
+    const SDL_Color restCol = isSunken ? blackCol : whiteCol;
+
+    // Draw 1-pixel button borders matching DOS order (bottom/right then top/left)
+    drawFilledRect(SDL_Rect{r.x, r.y + r.h - 1, r.w, 1}, bottomRightCol, true);
+    drawFilledRect(SDL_Rect{r.x + r.w - 1, r.y, 1, r.h}, bottomRightCol, true);
+    drawFilledRect(SDL_Rect{r.x, r.y, r.w, 1}, topLeftCol, true);
+    drawFilledRect(SDL_Rect{r.x, r.y, 1, r.h}, topLeftCol, true);
+
+    if (isSunken && r.w > 2 && r.h > 2) {
+      drawFilledRect(SDL_Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, whiteCol,
+                     true);
+    }
 
     // Center text horizontally in button
     std::string fullText = std::string(1, hotkey) + rest;
@@ -2234,16 +2271,17 @@ void EuropeScreen::renderActionButtons(SDL_Renderer * /*renderer*/,
     int textY = r.y + 2;
 
     std::string hkStr(1, hotkey);
-    drawTextVirtual(hkStr, textX, textY, yellowCol, FontType::Tiny,
+    drawTextVirtual(hkStr, textX, textY, hotkeyCol, FontType::Tiny,
                     TextAlign::Left);
     int hkW = measureText(hkStr, FontType::Tiny);
-    drawTextVirtual(rest, textX + hkW, textY, whiteCol, FontType::Tiny,
+    drawTextVirtual(rest, textX + hkW, textY, restCol, FontType::Tiny,
                     TextAlign::Left);
   };
 
-  drawBtn(getRecruitButtonRect(), 'R', "ECRUIT");
-  drawBtn(getPurchaseButtonRect(), 'P', "URCHASE");
-  drawBtn(getTrainButtonRect(), 'T', "RAIN");
+  drawBtn(getRecruitButtonRect(), 'R', "ECRUIT", EuropeActionButton::Recruit);
+  drawBtn(getPurchaseButtonRect(), 'P', "URCHASE",
+          EuropeActionButton::Purchase);
+  drawBtn(getTrainButtonRect(), 'T', "RAIN", EuropeActionButton::Train);
 }
 
 void EuropeScreen::renderWarehouseBins(SDL_Renderer *renderer, float sx,

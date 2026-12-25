@@ -1,0 +1,12 @@
+;
+;       Viceroy Built-in Label Extensions
+;       Non-destructive overlay for LABELS.TXT (never modifies original LABELS.TXT)
+;
+
+@MISC
+@INHERIT
+Pacific
+Waiting for your turn
+(Press space to skip)
+
+@END

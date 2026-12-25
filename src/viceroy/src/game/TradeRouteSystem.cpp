@@ -142,42 +142,13 @@ SDL_Point findNearestReachableSeaLane(
     const GameState& state,
     const Colonize::GameData& gameData,
     const Colonize::UnitData& unit,
-    int startX, int startY
+    int startX, int startY,
+    bool useFullTurnMoves = false
 ) {
-    if (startX < 0 || startX >= state.getMapWidth() || startY < 0 || startY >= state.getMapHeight()) {
-        return {-1, -1};
-    }
-
-    std::vector<uint8_t> visited(state.getMapWidth() * state.getMapHeight(), 0);
-    std::queue<SDL_Point> q;
-
-    const int startKey = startY * state.getMapWidth() + startX;
-    visited[startKey] = 1;
-    q.push({startX, startY});
-
-    while (!q.empty()) {
-        const SDL_Point cur = q.front();
-        q.pop();
-        if (MovementSystem::isSeaLane(state, cur.x, cur.y) &&
-            MovementSystem::canTraverse(state, gameData, unit, cur.x, cur.y)) {
-            return cur;
-        }
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                if (dx == 0 && dy == 0) continue;
-                const int nx = cur.x + dx;
-                const int ny = cur.y + dy;
-                if (nx < 0 || nx >= state.getMapWidth() || ny < 0 || ny >= state.getMapHeight()) {
-                    continue;
-                }
-                const int key = ny * state.getMapWidth() + nx;
-                if (visited[key]) continue;
-                if (!MovementSystem::isWaterTile(state, nx, ny)) continue;
-                if (!MovementSystem::canTraverse(state, gameData, unit, nx, ny)) continue;
-                visited[key] = 1;
-                q.push({nx, ny});
-            }
-        }
+    const SDL_Point best = MovementSystem::findBestSeaLaneForEurope(
+        state, gameData, unit, startX, startY, useFullTurnMoves);
+    if (best.x >= 0) {
+        return best;
     }
 
     // Fallback scan for any sea lane tile on the east edge
@@ -1003,7 +974,7 @@ TradeRouteMovePlan TradeRouteSystem::prepareUnitTradeRouteMove(
     }
 
     if (unit->isInEuropeOrTransit() && unit->getEuropeTransitState() == Colonize::EuropeTransitState::InPort) {
-        SDL_Point entryTile = findNearestReachableSeaLane(state, gameData, *unit, destCol->x, destCol->y);
+        SDL_Point entryTile = findNearestReachableSeaLane(state, gameData, *unit, destCol->x, destCol->y, /*useFullTurnMoves=*/true);
         if (entryTile.x < 0) {
             entryTile = {state.getMapWidth() - 2, destCol->y};
         }

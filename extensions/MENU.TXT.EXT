@@ -8,4 +8,9 @@
 @after=Sound Options
   ~Viceroy Options @id=viceroy_options @dialog=VICEROYOPTIONS
 
+@CUP
+@INHERIT
+@append
+  Play ~Sequences @id=cheat_sequences @dialog=VICEROY_SEQUENCES
+
 @END

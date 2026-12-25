@@ -243,6 +243,36 @@ public:
     static bool isSeaLane(const GameState& state, int x, int y);
 
     /**
+     * Helper to check if a water/sea-lane tile belongs to the Pacific Ocean (western sea lane),
+     * checking both Layer 1 Pacific flag (0x20) and western-half coordinates (x < mapWidth / 2).
+     */
+    static bool isPacificTile(const GameState& state, int x, int y);
+
+    /**
+     * Find the optimal reachable High Seas (SeaLane) tile for a naval unit sailing to Europe.
+     * Evaluates actual water path travel turns (using the unit's current remaining sub-points
+     * and per-turn movement allowance, including Ferdinand Magellan's +1 MP) plus the
+     * transatlantic transit turns from each reachable SeaLane (including the Pacific malus
+     * until Ferdinand Magellan joins the Continental Congress).
+     *
+     * @param state Active GameState.
+     * @param gameData Loaded GameData tables.
+     * @param unit Naval unit to route.
+     * @param startX Optional starting X override (-1 uses unit.x).
+     * @param startY Optional starting Y override (-1 uses unit.y).
+     * @param useFullTurnMoves If true, evaluates travel from a fresh turn (ignores unit.moves).
+     * @return Optimal reachable SeaLane coordinate, or {-1, -1} if none is reachable.
+     */
+    static SDL_Point findBestSeaLaneForEurope(
+        const GameState& state,
+        const Colonize::GameData& gameData,
+        const Colonize::UnitData& unit,
+        int startX = -1,
+        int startY = -1,
+        bool useFullTurnMoves = false
+    );
+
+    /**
      * Find the nearest valid High Seas (SeaLane) arrival tile around (prefX, prefY)
      * that is not occupied by an enemy unit (MS-DOS VICEROY.EXE 0x41a06..0x41bb5).
      * Falls back to open water if the map has no SeaLane tiles (e.g. synthetic test maps).

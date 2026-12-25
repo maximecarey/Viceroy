@@ -326,6 +326,13 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
             }
             const SDL_Keycode sym = event.key.keysym.sym;
             const bool allowNumpadNav = !dialog.hasFocusedTextInput();
+            if (!allowNumpadNav &&
+                (sym == SDLK_KP_8 || sym == SDLK_KP_2 || sym == SDLK_KP_4 ||
+                 sym == SDLK_KP_6 || sym == SDLK_KP_7 || sym == SDLK_KP_1 ||
+                 sym == SDLK_KP_9 || sym == SDLK_KP_3 || sym == SDLK_HOME ||
+                 sym == SDLK_END)) {
+                return true;
+            }
             if (sym == SDLK_UP || (allowNumpadNav && sym == SDLK_KP_8)) {
                 dialog.selectPrevious();
                 return true;
@@ -1313,6 +1320,19 @@ void ScreenManager::applyDisplayConfig() {
                                    (curFlags & SDL_WINDOW_FULLSCREEN) != 0;
         if (curFullscreen != _clientConfig->isFullscreen()) {
             SDL_SetWindowFullscreen(_window, targetFlags);
+            if (!_clientConfig->isFullscreen()) {
+#ifdef __APPLE__
+                // On macOS (Cocoa / sdl2-compat), exiting fullscreen can leave the NSWindow
+                // without its titled style mask while SDL still reports the window as bordered
+                // (making a single SDL_SetWindowBordered(SDL_TRUE) a no-op). Toggling
+                // FALSE -> TRUE forces Cocoa to re-apply the decorated window style mask.
+                SDL_SetWindowBordered(_window, SDL_FALSE);
+                SDL_SetWindowBordered(_window, SDL_TRUE);
+#else
+                SDL_SetWindowBordered(_window, SDL_TRUE);
+#endif
+                SDL_SetWindowResizable(_window, SDL_TRUE);
+            }
         }
         if (!_clientConfig->isFullscreen()) {
             int curW = 0;

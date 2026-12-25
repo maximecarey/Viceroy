@@ -283,6 +283,11 @@ private:
     
     // Character texture cache: key is (char, fontPtr, colorRGBA)
     std::unordered_map<uint64_t, CharacterTexture> _charCache;
+
+    // Fallback wall-clock tracking for animated KING.SS/KING2.SS portraits
+    // when rendered outside a screen calling Dialog::updatePortraitAnimation().
+    mutable uint64_t _trackedKingDialogId = 0;
+    mutable uint32_t _trackedKingStartTicks = 0;
     
     // Colors
     DialogColors _colors;

@@ -280,7 +280,9 @@ private:
     void startAITurnPhase();
     void advanceAITurnPhase();
     void updateAIMoveAnimation(float deltaTime);
+    void applyAIPlaybackMoveUpdate(int idx, const AI::AIMoveEvent& moveEv);
     void cancelAITurnPhase();
+    void skipAITurnAnimations();
     void focusNextMovableUnit();
     void advanceFocusAfterVillageAction();
     void setAwaitingEndOfTurn(bool awaiting);
@@ -379,6 +381,7 @@ private:
 
         bool active = false;
         bool advancing = false;
+        bool skipAnimations = false;
         std::deque<AIFactionStep> pendingFactions;
         std::vector<Colonize::UnitData> playbackUnits;
         std::deque<AI::AIMoveEvent> pendingMoves;

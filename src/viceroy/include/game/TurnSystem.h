@@ -167,22 +167,26 @@ public:
     /**
      * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean, Meeting Natives)
      * and returns any newly contacted Native American tribes (0..7).
+     * When actingNation >= 0, only triggers if actingNation is the human player.
      */
     static NativeContactResult checkMapExploreMilestonesWithContacts(
         GameState& state,
         int revealedTileX,
         int revealedTileY,
-        bool isNavalUnit = false
+        bool isNavalUnit = false,
+        int actingNation = -1
     );
 
     /**
      * Checks for instant map exploration woodcut triggers (e.g. Pacific Ocean, Meeting Natives).
+     * When actingNation >= 0, only triggers if actingNation is the human player.
      */
     static std::optional<WoodcutEvent> checkMapExploreMilestones(
         GameState& state,
         int revealedTileX,
         int revealedTileY,
-        bool isNavalUnit = false
+        bool isNavalUnit = false,
+        int actingNation = -1
     );
 
     /**

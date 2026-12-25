@@ -1,7 +1,9 @@
 #include "Dialog.h"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <iostream>
+#include <unordered_set>
 
 namespace Viceroy {
 
@@ -289,8 +291,6 @@ AdvisorType getAdvisorTypeForDialog(const std::string &dialogName) {
         {"RAIDWREAK", AdvisorType::Military},
         {"INDIANGRUDGE", AdvisorType::Military},
         {"INDIANBURNCOLONY2", AdvisorType::Military},
-        {"KINGNEWWAR", AdvisorType::Military},
-        {"KINGWAR", AdvisorType::Military},
         {"EXTINCT", AdvisorType::Military},
         {"INDIANBURN", AdvisorType::Religious},
         {"INDIANGIVEFOOD", AdvisorType::Exploration},
@@ -361,17 +361,77 @@ std::string getAdvisorAsset(AdvisorType type) {
 }
 
 std::string getAdvisorAssetForDialog(const std::string &dialogName) {
+  if (!dialogName.empty()) {
+    std::string key = dialogName;
+    if (key.front() == '@') {
+      key.erase(0, 1);
+    }
+    static const std::unordered_set<std::string> kKingAudienceDialogs = {
+        "KINGTAX",    "KINGWIFE",    "KINGWAR",     "KINGNAVACT",
+        "KINGSTAMPACT", "KINGVICTORY", "KINGMERCY", "KINGFUND",
+        "KINGFRIGATE", "KINGRAISE",  "KINGLOWER",   "KINGNOTHING",
+        "KINGNEWWAR",
+    };
+    if (kKingAudienceDialogs.count(key) > 0) {
+      return "KING.SS";
+    }
+  }
   AdvisorType type = getAdvisorTypeForDialog(dialogName);
   return getAdvisorAsset(type);
 }
+
+bool Dialog::isKingPortraitAsset(std::string_view asset) {
+  return toLowerAscii(asset) == "king.ss";
+}
+
+size_t Dialog::computeKingRingFrame(float elapsedSec, size_t frameCount) {
+  if (frameCount <= 1 || elapsedSec < kKingRingInitialDelaySec) {
+    return 0;
+  }
+  const float animTime = elapsedSec - kKingRingInitialDelaySec;
+  const size_t frame =
+      1 + static_cast<size_t>(animTime / kKingRingFrameDurationSec);
+  return std::min(frame, frameCount - 1);
+}
+
+void Dialog::updatePortraitAnimation(float deltaTime) {
+  _portraitAnimExplicit = true;
+  if (deltaTime > 0.0f) {
+    _portraitAnimElapsed += deltaTime;
+  }
+}
+
+void Dialog::resetPortraitAnimation() {
+  _portraitAnimElapsed = 0.0f;
+  _portraitAnimExplicit = false;
+}
+
+size_t Dialog::getPortraitOverlayFrame(size_t frameCount) const {
+  return computeKingRingFrame(_portraitAnimElapsed, frameCount);
+}
+
+namespace {
+
+uint64_t nextDialogInstanceId() {
+  static std::atomic<uint64_t> counter{1};
+  return counter.fetch_add(1, std::memory_order_relaxed);
+}
+
+} // namespace
 
 // ============================================================================
 // Dialog implementation
 // ============================================================================
 
-Dialog::Dialog(const Colonize::TextEntry &entry) { parseFromEntry(entry); }
+Dialog::Dialog(const Colonize::TextEntry &entry)
+    : _instanceId(nextDialogInstanceId()) {
+  parseFromEntry(entry);
+}
 
-Dialog::Dialog(const DialogSpec &spec) { parseFromSpec(spec); }
+Dialog::Dialog(const DialogSpec &spec)
+    : _instanceId(nextDialogInstanceId()) {
+  parseFromSpec(spec);
+}
 
 void Dialog::parseFromEntry(const Colonize::TextEntry &entry) {
   _name = entry.name;

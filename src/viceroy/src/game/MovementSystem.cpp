@@ -106,6 +106,57 @@ bool MovementSystem::isSeaLane(const GameState& state, int x, int y) {
            ((l0 & Colonize::TerrainFeature::TerrainTypeMask) == 2);
 }
 
+namespace {
+
+bool mapHasExplicitPacificMarkers(const Viceroy::GameState& state) {
+    const int w = state.getMapWidth();
+    const int h = state.getMapHeight();
+    if (w <= 0 || h <= 0) {
+        return false;
+    }
+    // Fast path: real and generated maps place Pacific markers along the western edge (x = 0, 1).
+    const int fastCols = std::min(w, 2);
+    for (int tx = 0; tx < fastCols; ++tx) {
+        for (int ty = 0; ty < h; ++ty) {
+            if ((state.getTile(1, tx, ty).full & 0x20) != 0 &&
+                Viceroy::MovementSystem::isWaterTile(state, tx, ty)) {
+                return true;
+            }
+        }
+    }
+    for (int ty = 0; ty < h; ++ty) {
+        for (int tx = fastCols; tx < w; ++tx) {
+            if ((state.getTile(1, tx, ty).full & 0x20) != 0 &&
+                Viceroy::MovementSystem::isWaterTile(state, tx, ty)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool MovementSystem::isPacificTile(const GameState& state, int x, int y) {
+    const int w = state.getMapWidth();
+    const int h = state.getMapHeight();
+    if (x < 0 || x >= w || y < 0 || y >= h) {
+        return false;
+    }
+    if (!isWaterTile(state, x, y)) {
+        return false;
+    }
+    if ((state.getTile(1, x, y).full & 0x20) != 0) {
+        return true;
+    }
+    // Trust explicit Layer 1 0x20 Pacific markers exclusively when present on the map
+    // so Atlantic/Gulf water tiles west of mapWidth/2 never false-trigger.
+    if (mapHasExplicitPacificMarkers(state)) {
+        return false;
+    }
+    return x < (w / 2);
+}
+
 SDL_Point MovementSystem::findHighSeasArrivalTile(const GameState& state, int owner, int prefX, int prefY) {
     if (prefX <= 0 && prefY <= 0) {
         prefX = state.getMapWidth() - 2;
@@ -156,11 +207,11 @@ int MovementSystem::calculateTransatlanticTransitTurns(
     const GameState& state,
     const Colonize::GameData& /*gameData*/,
     const Colonize::UnitData& unit,
-    int departureX, int /*departureY*/
+    int departureX, int departureY
 ) {
     // Pacific (West edge) voyage without Magellan takes 4 turns; with Magellan takes 2 turns.
     // Atlantic (East edge) voyage takes 2 turns.
-    if (departureX < 15) {
+    if (isPacificTile(state, departureX, departureY)) {
         if (state.hasFoundingFather(unit.owner, Colonize::FoundingFatherId::FerdinandMagellan)) {
             return 2;
         }
@@ -1356,6 +1407,14 @@ std::vector<SDL_Point> MovementSystem::findPath(
                 continue;
             }
 
+            // Land units cannot path THROUGH intermediate water tiles (even if a friendly ship is there);
+            // boarding a ship on water is only valid when (nx, ny) is the explicit final destination.
+            if (!isNavalUnit(gameData, unit.type) &&
+                (nx != targetX || ny != targetY) &&
+                isWaterTile(state, nx, ny)) {
+                continue;
+            }
+
             // A unit cannot path THROUGH an intermediate Indian village, foreign unit, or foreign colony
             if (nx != targetX || ny != targetY) {
                 if (state.getTribeAt(nx, ny) != nullptr ||
@@ -1422,6 +1481,133 @@ std::vector<SDL_Point> MovementSystem::findPathToAdjacentWater(
         }
     }
     return bestPath;
+}
+
+SDL_Point MovementSystem::findBestSeaLaneForEurope(
+    const GameState& state,
+    const Colonize::GameData& gameData,
+    const Colonize::UnitData& unit,
+    int startX,
+    int startY,
+    bool useFullTurnMoves
+) {
+    if (!isNavalUnit(gameData, unit.type)) {
+        return {-1, -1};
+    }
+
+    const int mapW = state.getMapWidth();
+    const int mapH = state.getMapHeight();
+    const int sx = (startX >= 0) ? startX : static_cast<int>(unit.x);
+    const int sy = (startY >= 0) ? startY : static_cast<int>(unit.y);
+    if (sx < 0 || sx >= mapW || sy < 0 || sy >= mapH) {
+        return {-1, -1};
+    }
+
+    const int maxSub = std::max(kSubPointsPerMove, getMaxSubPoints(gameData, unit, state));
+    const int remSub = useFullTurnMoves ? maxSub : getRemainingSubPoints(gameData, unit, state);
+    const int firstTurnCap = (remSub > 0) ? std::max(remSub, kSubPointsPerMove) : 0;
+
+    auto calcMapTurns = [firstTurnCap, maxSub](int pathSub) -> int {
+        if (pathSub <= 0 || pathSub <= firstTurnCap) {
+            return 0;
+        }
+        return (pathSub - firstTurnCap + maxSub - 1) / maxSub;
+    };
+
+    struct Node {
+        int g;
+        int x;
+        int y;
+        bool operator>(const Node& other) const { return g > other.g; }
+    };
+
+    constexpr int kInf = std::numeric_limits<int>::max();
+    constexpr int kMinPossibleTransitTurns = 2;
+
+    std::vector<int> dist(static_cast<size_t>(mapW) * static_cast<size_t>(mapH), kInf);
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> pq;
+
+    const size_t startIdx = static_cast<size_t>(sy) * static_cast<size_t>(mapW) + static_cast<size_t>(sx);
+    dist[startIdx] = 0;
+    pq.push({0, sx, sy});
+
+    SDL_Point best{-1, -1};
+    int bestTotalTurns = kInf;
+    int bestPathSub = kInf;
+    int bestTransitTurns = kInf;
+    int bestManhattan = kInf;
+    int bestAbsDy = kInf;
+
+    constexpr int dxs[] = {-1,  0,  1, -1, 1, -1, 0, 1};
+    constexpr int dys[] = {-1, -1, -1,  0, 0,  1, 1, 1};
+
+    while (!pq.empty()) {
+        const Node cur = pq.top();
+        pq.pop();
+
+        const size_t curIdx = static_cast<size_t>(cur.y) * static_cast<size_t>(mapW) + static_cast<size_t>(cur.x);
+        if (cur.g > dist[curIdx]) {
+            continue;
+        }
+
+        const int mapTurns = calcMapTurns(cur.g);
+        if (best.x >= 0) {
+            const int minPossibleTotal = mapTurns + kMinPossibleTransitTurns;
+            if (minPossibleTotal > bestTotalTurns ||
+                (minPossibleTotal == bestTotalTurns && cur.g > bestPathSub)) {
+                break;
+            }
+        }
+
+        if (isSeaLane(state, cur.x, cur.y)) {
+            const int transitTurns = calculateTransatlanticTransitTurns(state, gameData, unit, cur.x, cur.y);
+            const int totalTurns = mapTurns + transitTurns;
+            const int manhattan = std::abs(cur.x - sx) + std::abs(cur.y - sy);
+            const int absDy = std::abs(cur.y - sy);
+
+            const bool isBetter =
+                (totalTurns < bestTotalTurns) ||
+                (totalTurns == bestTotalTurns && cur.g < bestPathSub) ||
+                (totalTurns == bestTotalTurns && cur.g == bestPathSub && transitTurns < bestTransitTurns) ||
+                (totalTurns == bestTotalTurns && cur.g == bestPathSub && transitTurns == bestTransitTurns && manhattan < bestManhattan) ||
+                (totalTurns == bestTotalTurns && cur.g == bestPathSub && transitTurns == bestTransitTurns && manhattan == bestManhattan && absDy < bestAbsDy);
+
+            if (isBetter) {
+                best = {cur.x, cur.y};
+                bestTotalTurns = totalTurns;
+                bestPathSub = cur.g;
+                bestTransitTurns = transitTurns;
+                bestManhattan = manhattan;
+                bestAbsDy = absDy;
+            }
+        }
+
+        for (int i = 0; i < 8; ++i) {
+            const int nx = cur.x + dxs[i];
+            const int ny = cur.y + dys[i];
+            if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) {
+                continue;
+            }
+            if (!canTraverse(state, gameData, unit, nx, ny)) {
+                continue;
+            }
+            if (state.getTribeAt(nx, ny) != nullptr ||
+                hasForeignColonyAt(state, unit, nx, ny) ||
+                hasForeignUnitAt(state, unit, nx, ny)) {
+                continue;
+            }
+
+            const int stepCost = calculateMovementCost(state, gameData, unit, cur.x, cur.y, nx, ny);
+            const int tentativeG = cur.g + stepCost;
+            const size_t nIdx = static_cast<size_t>(ny) * static_cast<size_t>(mapW) + static_cast<size_t>(nx);
+            if (tentativeG < dist[nIdx]) {
+                dist[nIdx] = tentativeG;
+                pq.push({tentativeG, nx, ny});
+            }
+        }
+    }
+
+    return best;
 }
 
 } // namespace Viceroy

@@ -88,5 +88,15 @@ constexpr uint8_t TribeApache = 111;
 constexpr uint8_t TribeSioux = 118;
 constexpr uint8_t TribeTupi = 71;
 
+// Native Tribe Dark Tone Palette Indices (from VICEROY.PAL, legible over Tribe* colors)
+constexpr uint8_t TribeIncaDark = 92;      // Dark olive-tan over pale cream (97)
+constexpr uint8_t TribeAztecDark = 151;    // Dark gold/ochre over gold (149)
+constexpr uint8_t TribeArawakDark = 61;    // Deep navy blue over sky blue (54)
+constexpr uint8_t TribeIroquoisDark = 138; // Deep dark brown over chestnut (87)
+constexpr uint8_t TribeCherokeeDark = 71;  // Dark forest green over light green (67)
+constexpr uint8_t TribeApacheDark = 94;    // Dark earth brown over sand (111)
+constexpr uint8_t TribeSiouxDark = 0;      // Black over dark crimson (118)
+constexpr uint8_t TribeTupiDark = 0;       // Black over dark forest green (71)
+
 } // namespace PaletteIndex
 } // namespace Viceroy

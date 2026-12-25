@@ -672,7 +672,8 @@ void test_builtin_extensions_viceroy_options() {
   const std::string assetsDir = ViceroyTest::getAssetsDirString();
   if (assetsDir.empty() || !std::filesystem::exists(assetsDir + "GAME.TXT") ||
       !std::filesystem::exists("extensions/MENU.TXT.EXT") ||
-      !std::filesystem::exists("extensions/GAME.TXT.EXT")) {
+      !std::filesystem::exists("extensions/GAME.TXT.EXT") ||
+      !std::filesystem::exists("extensions/LABELS.TXT.EXT")) {
     return;
   }
 
@@ -681,6 +682,18 @@ void test_builtin_extensions_viceroy_options() {
 
   Colonize::GameData gd;
   assert(gd.load(assetsDir, opts));
+
+  // Verify extensions/LABELS.TXT.EXT appends "Pacific" at @MISC[221],
+  // "Waiting for your turn" at @MISC[222], and "(Press space to skip)" at @MISC[223]
+  Viceroy::LabelManager lm;
+  lm.loadFromTextFile(gd.getLabels());
+  assert(lm.getMiscLabel(221) == "Pacific");
+  assert(lm.getMiscLabel(222) == "Waiting for your turn");
+  assert(lm.getMiscLabel(223) == "(Press space to skip)");
+  assert(Viceroy::SidePanelWidget::getWaitingForTurnLabel(&lm, &gd) ==
+         "Waiting for your turn");
+  assert(Viceroy::SidePanelWidget::getPressSpaceToSkipLabel(&lm, &gd) ==
+         "(Press space to skip)");
 
   MockScreen screen;
   Viceroy::GameMenu menu(screen);
@@ -773,8 +786,10 @@ void test_builtin_extensions_viceroy_options() {
   assert(gameplayDlg->findOptionIndexById("allow_abandon_fortified_colony") == 2);
   assert(gameplayDlg->findOptionIndexById("unit_move_speed_ms") == 3);
   assert(gameplayDlg->findOptionIndexById("unit_fast_move_speed_ms") == 4);
+  assert(gameplayDlg->findOptionIndexById("foreign_move_sight_radius") == 5);
   assert(gameplayDlg->getOptions()[3].isDropdown());
   assert(gameplayDlg->getOptions()[4].isDropdown());
+  assert(gameplayDlg->getOptions()[5].isDropdown());
   assert(gameplayDlg->findOptionById("max_units") == nullptr);
   assert(gameplayDlg->findOptionById("max_colonies") == nullptr);
 
@@ -1936,6 +1951,8 @@ void test_option_registry_display_choices_and_callbacks() {
   assert(state->isAbandonFortifiedColonyAllowed() == false);
   assert(gpDlg->getOptionChoiceValueById("unit_move_speed_ms") == "500 ms");
   assert(gpDlg->getOptionChoiceValueById("unit_fast_move_speed_ms") == "250 ms");
+  assert(gpDlg->getOptionChoiceValueById("foreign_move_sight_radius") == "1 tile");
+  assert(state->getForeignMoveSightRadius() == 1);
   assert(state->getEffectiveMaxUnits() == Colonize::MAX_UNITS);
   assert(state->getEffectiveMaxColonies() == Colonize::MAX_COLONIES);
 
@@ -1985,11 +2002,17 @@ void test_option_registry_display_choices_and_callbacks() {
 
   assert(gpDlg->setOptionChoiceValueById("unit_move_speed_ms", "300 ms"));
   assert(gpDlg->setOptionChoiceValueById("unit_fast_move_speed_ms", "100 ms"));
+  assert(gpDlg->setOptionChoiceValueById("foreign_move_sight_radius", "4 tiles"));
   assert(gpDlg->setOptionCheckedById("enforce_classic_limits", false));
   registry.saveDialogStates(*gpDlg, ctx, &globalChanged);
   assert(globalChanged);
   assert(cfg.getUnitMoveSpeedMs() == 300);
   assert(cfg.getUnitFastMoveSpeedMs() == 100);
+  assert(state->getForeignMoveSightRadius() == 4);
+
+  assert(gpDlg->setOptionChoiceValueById("foreign_move_sight_radius", "1 tile"));
+  registry.saveDialogStates(*gpDlg, ctx, &globalChanged);
+  assert(state->getForeignMoveSightRadius() == 1);
   assert(state->getMaxUnits() == Colonize::MAX_VSV_UNITS);
   assert(state->getMaxColonies() == Colonize::MAX_VSV_COLONIES);
   assert(state->getEffectiveMaxUnits() == Colonize::MAX_VSV_UNITS);

@@ -148,27 +148,26 @@ AssetValidationResult resolveSourceAssetsDirectory(const std::filesystem::path& 
             }
 
             std::error_code iterEc;
-            for (const auto& entry : fs::directory_iterator(
-                     current, fs::directory_options::skip_permission_denied, iterEc)) {
-                if (iterEc) {
-                    break;
-                }
+            fs::directory_iterator it(
+                current, fs::directory_options::skip_permission_denied, iterEc);
+            const fs::directory_iterator end;
+            while (!iterEc && it != end && visited < kMaxVisitedDirs) {
+                const auto& entry = *it;
                 std::error_code dirEc;
-                if (!entry.is_directory(dirEc) || dirEc) {
-                    continue;
+                if (entry.is_directory(dirEc) && !dirEc) {
+                    const std::string name = entry.path().filename().string();
+                    if (name.empty() || name[0] != '.') {
+                        ++visited;
+                        AssetValidationResult nested = validateAssetsDirectory(entry.path());
+                        if (nested.valid) {
+                            return nested;
+                        }
+                        if (depth + 1 < kMaxDepth && visited < kMaxVisitedDirs) {
+                            queue.emplace(entry.path(), depth + 1);
+                        }
+                    }
                 }
-                const std::string name = entry.path().filename().string();
-                if (!name.empty() && name[0] == '.') {
-                    continue;
-                }
-                ++visited;
-                AssetValidationResult nested = validateAssetsDirectory(entry.path());
-                if (nested.valid) {
-                    return nested;
-                }
-                if (depth + 1 < kMaxDepth && visited < kMaxVisitedDirs) {
-                    queue.emplace(entry.path(), depth + 1);
-                }
+                it.increment(iterEc);
             }
         }
     }
@@ -238,29 +237,31 @@ std::optional<std::filesystem::path> detectInstalledAssetsDirectory(
     namespace fs = std::filesystem;
     std::vector<fs::path> steamRoots = extraSteamRoots;
 
+    if (extraSteamRoots.empty()) {
 #if defined(__APPLE__)
-    if (const char* home = std::getenv("HOME"); home && *home != '\0') {
-        steamRoots.push_back(fs::path(home) / "Library" / "Application Support" / "Steam");
-    }
+        if (const char* home = std::getenv("HOME"); home && *home != '\0') {
+            steamRoots.push_back(fs::path(home) / "Library" / "Application Support" / "Steam");
+        }
 #elif defined(_WIN32)
-    if (const char* pf86 = std::getenv("ProgramFiles(x86)"); pf86 && *pf86 != '\0') {
-        steamRoots.push_back(fs::path(pf86) / "Steam");
-    }
-    if (const char* pf = std::getenv("ProgramFiles"); pf && *pf != '\0') {
-        steamRoots.push_back(fs::path(pf) / "Steam");
-    }
-    steamRoots.emplace_back("C:\\Program Files (x86)\\Steam");
-    steamRoots.emplace_back("C:\\Program Files\\Steam");
+        if (const char* pf86 = std::getenv("ProgramFiles(x86)"); pf86 && *pf86 != '\0') {
+            steamRoots.push_back(fs::path(pf86) / "Steam");
+        }
+        if (const char* pf = std::getenv("ProgramFiles"); pf && *pf != '\0') {
+            steamRoots.push_back(fs::path(pf) / "Steam");
+        }
+        steamRoots.emplace_back("C:\\Program Files (x86)\\Steam");
+        steamRoots.emplace_back("C:\\Program Files\\Steam");
 #else
-    if (const char* home = std::getenv("HOME"); home && *home != '\0') {
-        const fs::path homePath(home);
-        steamRoots.push_back(homePath / ".local" / "share" / "Steam");
-        steamRoots.push_back(homePath / ".steam" / "steam");
-        steamRoots.push_back(homePath / ".steam" / "root");
-        steamRoots.push_back(homePath / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam");
-        steamRoots.push_back(homePath / "snap" / "steam" / "common" / ".local" / "share" / "Steam");
-    }
+        if (const char* home = std::getenv("HOME"); home && *home != '\0') {
+            const fs::path homePath(home);
+            steamRoots.push_back(homePath / ".local" / "share" / "Steam");
+            steamRoots.push_back(homePath / ".steam" / "steam");
+            steamRoots.push_back(homePath / ".steam" / "root");
+            steamRoots.push_back(homePath / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam");
+            steamRoots.push_back(homePath / "snap" / "steam" / "common" / ".local" / "share" / "Steam");
+        }
 #endif
+    }
 
     // Expand Steam roots using libraryfolders.vdf to discover custom Steam libraries
     std::vector<fs::path> libraryRoots;

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Screen.h"
-#include "AnimationCompositor.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -26,9 +25,9 @@ enum class KingAudienceType {
 };
 
 /**
- * Royal audience screen displaying the throne room (KINGLSS1.PIK),
- * animated King portrait/reaction (KING.SS, KINGLOSE.SS, KINGWIN.SS),
- * and a data-driven GAME.TXT decree dialog rendered via DialogRenderer.
+ * Royal audience overlay screen displaying the animated King portrait
+ * (KING.SS base + KING2.SS 8-frame pinky-ring animation) alongside a
+ * data-driven GAME.TXT decree dialog rendered via DialogRenderer.
  */
 class KingAudienceScreen : public Screen {
 public:
@@ -43,10 +42,13 @@ public:
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
-    bool supportsWindowedSubScreen() const override { return true; }
+    bool isOverlay() const override { return true; }
+    bool isResponsiveFullWindow() const override { return true; }
+    bool supportsWindowedSubScreen() const override { return false; }
+
+    const Dialog* getDialog() const { return _dialog.get(); }
 
 private:
-    void initKingAnimation();
     void initDialog();
     void finishDecision(int optionIndex);
 
@@ -56,7 +58,6 @@ private:
     std::vector<std::string> _extraOptions;
     std::function<void(int optionIndex)> _onDecision;
 
-    AnimationCompositor _compositor;
     std::unique_ptr<Dialog> _dialog;
     bool _isDismissed = false;
 };

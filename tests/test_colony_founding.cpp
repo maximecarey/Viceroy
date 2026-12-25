@@ -867,12 +867,23 @@ void test_colonist_profession_selection_menu() {
     assert(initialOptions[16].rightText == "(F1 for Help)");
     assert(initialOptions[16].enabled == true);
 
-    // On a colony with 16 built jobs (1 page), activating (More) cycles to SELECT_BARRIER_PROFESSION and back
-    colonyScreen.getActiveDialog()->activateOption(16);
+    // On a colony with 16 built jobs (1 page), activating (More) via ColonyScreen::handleEvent
+    // (the live modal dialog pipeline) must replace SELECT_PROFESSION with SELECT_BARRIER_PROFESSION
+    // without onActivated immediately closing the new dialog.
+    auto sendEnterKey = [&](ColonyScreen& scr) {
+        SDL_Event keyEv{};
+        keyEv.type = SDL_KEYDOWN;
+        keyEv.key.keysym.sym = SDLK_RETURN;
+        scr.handleEvent(keyEv);
+    };
+    colonyScreen.getActiveDialog()->setSelectedIndex(16);
+    sendEnterKey(colonyScreen);
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->getName() == "SELECT_BARRIER_PROFESSION");
     assert(colonyScreen.getActiveDialog()->getOptions().back().text == "(More)");
-    colonyScreen.getActiveDialog()->activateOption(static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    colonyScreen.getActiveDialog()->setSelectedIndex(
+        static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    sendEnterKey(colonyScreen);
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
     assert(colonyScreen.getActiveDialog()->getOptions().size() == 17);
@@ -893,8 +904,9 @@ void test_colonist_profession_selection_menu() {
     assert(paginatedPage0[16].text == "(More)");
     assert(paginatedPage0[16].rightText == "(F1 for Help)");
 
-    // Activating (More) advances to page 1 (3 remaining jobs + (More) = 4 options)
-    colonyScreen.getActiveDialog()->activateOption(16);
+    // Activating (More) via handleEvent advances to page 1 (3 remaining jobs + (More) = 4 options)
+    colonyScreen.getActiveDialog()->setSelectedIndex(16);
+    sendEnterKey(colonyScreen);
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
     assert(colonyScreen.getActiveDialog()->useSmallFont() == true);
@@ -903,14 +915,17 @@ void test_colonist_profession_selection_menu() {
     assert(paginatedPage1.back().text == "(More)");
     assert(paginatedPage1.back().rightText == "(F1 for Help)");
 
-    // Activating (More) on the final in-colony page cycles into SELECT_BARRIER_PROFESSION
-    colonyScreen.getActiveDialog()->activateOption(3);
+    // Activating (More) on the final in-colony page via handleEvent cycles into SELECT_BARRIER_PROFESSION
+    colonyScreen.getActiveDialog()->setSelectedIndex(3);
+    sendEnterKey(colonyScreen);
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->getName() == "SELECT_BARRIER_PROFESSION");
     assert(colonyScreen.getActiveDialog()->getOptions().back().text == "(More)");
 
-    // Activating (More) on SELECT_BARRIER_PROFESSION cycles back to SELECT_PROFESSION Page 0
-    colonyScreen.getActiveDialog()->activateOption(static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    // Activating (More) on SELECT_BARRIER_PROFESSION via handleEvent cycles back to SELECT_PROFESSION Page 0
+    colonyScreen.getActiveDialog()->setSelectedIndex(
+        static_cast<int>(colonyScreen.getActiveDialog()->getOptions().size()) - 1);
+    sendEnterKey(colonyScreen);
     assert(colonyScreen.getActiveDialog() != nullptr);
     assert(colonyScreen.getActiveDialog()->getName() == "SELECT_PROFESSION");
     assert(colonyScreen.getActiveDialog()->useSmallFont() == true);

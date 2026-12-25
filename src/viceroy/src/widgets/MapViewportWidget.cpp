@@ -1074,6 +1074,78 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
         const auto& units = _unitRenderOverride ? *_unitRenderOverride : gameState().getUnits();
         const int activeUnitIdx = _unitRenderOverride ? -1 : gameState().getActiveUnitIndex();
+        const auto* gdForCarrier = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
+
+        auto isCarriedInOverride = [&](int unitIdx) -> bool {
+            const auto& cu = units[unitIdx];
+            const bool isNaval = gdForCarrier
+                ? MovementSystem::isNavalUnit(*gdForCarrier, cu.type)
+                : (cu.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+                   cu.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+            if (isNaval || cu.type == static_cast<uint8_t>(Colonize::UnitType::WagonTrain) ||
+                cu.order == UnitActionSystem::kOrderFortify ||
+                cu.order == UnitActionSystem::kOrderFortified) {
+                return false;
+            }
+            const bool inColony = (gameState().getColonyAt(cu.x, cu.y) != nullptr);
+            if (inColony && cu.order != UnitActionSystem::kOrderSentry) {
+                return false;
+            }
+            const bool cuIsRef = UnitActionSystem::isREFUnit(gameState(), cu);
+            const int count = static_cast<int>(units.size());
+            if (cu.transportChain.prevUnitIdx >= 0 || cu.transportChain.nextUnitIdx >= 0) {
+                std::vector<uint8_t> visited(count, 0);
+                std::vector<int> stack{unitIdx};
+                visited[unitIdx] = 1;
+                while (!stack.empty()) {
+                    const int cur = stack.back();
+                    stack.pop_back();
+                    const int16_t neighbors[2] = {
+                        units[cur].transportChain.prevUnitIdx,
+                        units[cur].transportChain.nextUnitIdx
+                    };
+                    for (int16_t n : neighbors) {
+                        if (n < 0 || n >= count || visited[n]) continue;
+                        visited[n] = 1;
+                        const auto& nu = units[n];
+                        if (nu.type == 0xFF || nu.isInEuropeOrTransit() ||
+                            nu.owner != cu.owner ||
+                            nu.x != cu.x || nu.y != cu.y ||
+                            UnitActionSystem::isREFUnit(gameState(), nu) != cuIsRef) {
+                            continue;
+                        }
+                        const bool nNaval = gdForCarrier
+                            ? MovementSystem::isNavalUnit(*gdForCarrier, nu.type)
+                            : (nu.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+                               nu.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+                        if (nNaval) {
+                            return true;
+                        }
+                        if (nu.type != static_cast<uint8_t>(Colonize::UnitType::WagonTrain)) {
+                            stack.push_back(n);
+                        }
+                    }
+                }
+            }
+            if (MovementSystem::isWaterTile(gameState(), cu.x, cu.y)) {
+                for (int j = 0; j < count; ++j) {
+                    const auto& ship = units[j];
+                    if (ship.type == 0xFF || ship.owner != cu.owner ||
+                        ship.isInEuropeOrTransit() ||
+                        UnitActionSystem::isREFUnit(gameState(), ship) != cuIsRef) {
+                        continue;
+                    }
+                    const bool sNaval = gdForCarrier
+                        ? MovementSystem::isNavalUnit(*gdForCarrier, ship.type)
+                        : (ship.type >= static_cast<uint8_t>(Colonize::UnitType::Caravel) &&
+                           ship.type <= static_cast<uint8_t>(Colonize::UnitType::ManOWar));
+                    if (sNaval && ship.x == cu.x && ship.y == cu.y) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
 
         for (int i = 0; i < static_cast<int>(units.size()); ++i) {
             const auto& u = units[i];
@@ -1089,9 +1161,12 @@ void MapViewportWidget::renderUnits(SDL_Renderer* renderer, AssetManager& assetM
 
             // Units carried inside transports are not rendered as standalone map pieces, unless active
             if (i != activeUnitIdx) {
-                const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();
-                if (gd) {
-                    if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
+                if (_unitRenderOverride) {
+                    if (isCarriedInOverride(i)) {
+                        continue;
+                    }
+                } else if (gdForCarrier) {
+                    if (MovementSystem::getCarrierUnitIndex(gameState(), *gdForCarrier, i) >= 0) {
                         continue;
                     }
                 } else {

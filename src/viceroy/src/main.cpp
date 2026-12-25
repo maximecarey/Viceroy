@@ -189,10 +189,8 @@ int main(int argc, char** argv) {
             : "nearest";
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleHint);
 
-    Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
-    if (!cliResolutionOverride && clientConfig.isFullscreen()) {
-        windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-    }
+    const Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
+    const bool startFullscreen = !cliResolutionOverride && clientConfig.isFullscreen();
 
     SDL_Window* window = SDL_CreateWindow(
         "Colonization - Viceroy", 
@@ -204,6 +202,9 @@ int main(int argc, char** argv) {
         std::cerr << "Error during window creation: " << SDL_GetError() << std::endl;
         SDL_Quit();
         return 1;
+    }
+    if (startFullscreen) {
+        SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
     }
     // Start with text input inactive; ScreenManager enables SDL_StartTextInput() on demand
     // whenever a dialog or screen has a focused text input field.

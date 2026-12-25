@@ -109,7 +109,7 @@ Core game progression and settings.
 | `interventionForce[4]` | uint16_t[] | Foreign Intervention force counts (`interventionForce`) |
 | `europeMarketVolume[16]` | int16_t[] | Persistent European net commodity market volume accumulators per cargo (`0..15`, Sugar..Muskets trigger price drift) |
 | `events` | EventFlags | Woodcut events that have been shown |
-| `revolutionFlags` | uint8_t | Legacy Revolution status fallback bitmask (complemented by MS-DOS `GameOptions` low bits `0..6` `DS:0x533a`) |
+| `revolutionFlags` | uint8_t | Legacy Revolution status fallback bitmask (complemented by MS-DOS `GameOptions` low bits `0..6` `DS:0x533a`; Bit 6 `0x40` tracks `isRetirementScored()` so continuing past 1800/1850 via `@SCORED` does not re-trigger time-limit retirement) |
 | `headerReserved` | uint8_t | Reserved header padding byte |
 
 #### Difficulty Enum

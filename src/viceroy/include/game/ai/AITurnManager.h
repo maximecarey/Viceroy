@@ -69,11 +69,13 @@ public:
      * is visible to the human player according to MS-DOS Colonization rules:
      * - Cheat reveal map makes all moves observed.
      * - Otherwise either endpoint must be within Chebyshev distance <= 1 of an
-     *   on-map non-REF human unit or human colony.
+     *   on-map non-REF human unit or human colony (classic MS-DOS rule), or
+     *   within the configurable GameState::getForeignMoveSightRadius() when at least
+     *   one endpoint is explored under Fog of War.
      * - Combat encounters bypass showIndianMoves / showForeignMoves toggles.
      * - Non-combat moves respect showIndianMoves (owner >= 4) and showForeignMoves (owner < 4).
      */
-    static bool isAIMoveVisibleToHuman(
+    static bool isForeignMoveVisibleToPlayer(
         const GameState& state,
         uint8_t movingOwner,
         int fromX, int fromY,

@@ -6,10 +6,13 @@
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#include "game/NewGameSetupSystem.h"
 #include "game/SaveGameLoader.h"
 #include "game/TradeRouteSystem.h"
 #include "game/TurnSystem.h"
 #include "game/UnitActionSystem.h"
+#include "game/mapgen/ClassicDosMapGenerator.h"
+#include "game/mapgen/TribePlacementSystem.h"
 #include "game/ai/AIBlackboard.h"
 #include "game/ai/AIEventSink.h"
 #include "game/ai/AIPersonality.h"
@@ -2229,32 +2232,60 @@ void test_ai_move_visibility_rules(const Colonize::GameData &gd) {
     st->setTile(3, x, 30, l3);
   }
 
-  // 1. Explored distant tile IS visible when showForeignMoves/showIndianMoves enabled;
-  // unexplored distant tile is NOT visible
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 30, 30, 31, 30, false, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 6, 30, 30, 31, 30, false, false));
-  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 35, 35, 36, 35, false, false));
+  // 1. Distant explored tiles are NOT observed (MS-DOS VICEROY.EXE 0x03f15a..0x03f2aa,
+  // 0x007156 checks active 1-tile adjacency to human units/colonies, not Layer 3 exploration),
+  // and unexplored distant tiles are also NOT visible
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 30, 30, 31, 30, false, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 6, 30, 30, 31, 30, false, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 30, 30, 31, 30, true, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 35, 35, 36, 35, false, false));
   // 2. Adjacent to Tory/REF unit (on unexplored tiles) is NOT visible
-  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 41, 40, 42, 40, false, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 41, 40, 42, 40, false, false));
 
   // 3. Entering or leaving Chebyshev <= 1 around human colony or unit IS visible
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 12, 10, 11, 10, false, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 21, 20, 22, 20, false, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 6, 21, 20, 22, 20, false, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 12, 10, 11, 10, false, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 21, 20, 22, 20, false, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 6, 21, 20, 22, 20, false, false));
 
   // 4. Toggling showForeignMoves / showIndianMoves hides non-combat moves, not combat
   st->setShowForeignMovesEnabled(false);
-  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 1, 21, 20, 22, 20, false, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 21, 20, 22, 20, true, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 6, 21, 20, 22, 20, false, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 21, 20, 22, 20, false, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 21, 20, 22, 20, true, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 6, 21, 20, 22, 20, false, false));
 
   st->setShowIndianMovesEnabled(false);
-  assert(!AITurnManager::isAIMoveVisibleToHuman(*st, 6, 21, 20, 22, 20, false, false));
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 6, 21, 20, 22, 20, true, false));
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 6, 21, 20, 22, 20, false, false));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 6, 21, 20, 22, 20, true, false));
 
   // 5. Cheat reveal map makes distant moves visible (respecting option toggles)
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 30, 30, 31, 30, false, true));
   st->setShowForeignMovesEnabled(true);
-  assert(AITurnManager::isAIMoveVisibleToHuman(*st, 1, 30, 30, 31, 30, false, true));
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 30, 30, 31, 30, false, true));
+
+  // 6. Configurable Foreign Move Sight Radius (default 1 tile; >1 extends over explored tiles only)
+  assert(st->getForeignMoveSightRadius() == 1);
+  // Explore tiles (23..26, 20) — distances 3..6 from Spanish Soldier at (20, 20)
+  for (int x = 23; x <= 26; ++x) {
+    auto l3 = st->getTile(3, x, 20);
+    l3.full |= static_cast<uint8_t>(0x10 << 2);
+    st->setTile(3, x, 20, l3);
+  }
+  // At default radius 1, distance 3 explored move is NOT visible
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 23, 20, 24, 20, false, false));
+
+  // Raise sight radius to 4 tiles:
+  st->setForeignMoveSightRadius(4);
+  assert(st->getForeignMoveSightRadius() == 4);
+  // Explored move at distance 3..4 IS visible
+  assert(AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 23, 20, 24, 20, false, false));
+  // Unexplored move at distance 3 (20, 23 -> 20, 24) does NOT pierce Fog of War
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 20, 23, 20, 24, false, false));
+  // Explored move beyond radius 4 (distance 5..6: 25,20 -> 26,20) is NOT visible
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 25, 20, 26, 20, false, false));
+  // Resetting to 1 restores classic behavior and clears custom option
+  st->setForeignMoveSightRadius(1);
+  assert(st->getForeignMoveSightRadius() == 1);
+  assert(!AITurnManager::isForeignMoveVisibleToPlayer(*st, 1, 23, 20, 24, 20, false, false));
 }
 
 void test_batch1_and_2_ai_regressions(const Colonize::GameData &gd) {
@@ -2696,6 +2727,281 @@ void test_village_one_brave_cap_and_needs_brave_replacement(
   assert(state->getTribes()[0].growthProgress == 0);
 }
 
+void test_ai_land_units_never_path_or_step_over_water(const Colonize::GameData& gd) {
+  std::cout << "  [Test] AI land units never path through or step onto water..." << std::endl;
+
+  auto state = makeTestWorld(gd);
+  // Build two islands separated by a 1-tile water channel at x = 15:
+  // Island A: x in [10..14], y in [10..14]
+  // Water channel: x == 15
+  // Island B: x in [16..20], y in [10..14]
+  for (int y = 0; y < state->getMapHeight(); ++y) {
+    for (int x = 0; x < state->getMapWidth(); ++x) {
+      const bool onIslandA = (x >= 10 && x <= 14 && y >= 10 && y <= 14);
+      const bool onIslandB = (x >= 16 && x <= 20 && y >= 10 && y <= 14);
+      Colonize::MapTile t{};
+      t.full = (onIslandA || onIslandB) ? 0x02 : 0x19; // Plains vs Ocean
+      state->setTile(0, x, y, t);
+    }
+  }
+
+  // Place a French land Soldier on Island A at (14, 12) and a friendly French Caravel on water at (15, 12)
+  Colonize::UnitData soldier{};
+  soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  soldier.owner = 1; // France
+  soldier.x = 14;
+  soldier.y = 12;
+  soldier.setGotoTarget(16, 12);
+  const int soldierIdx = state->addUnit(soldier);
+
+  Colonize::UnitData ship{};
+  ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+  ship.owner = 1; // France
+  ship.x = 15;
+  ship.y = 12;
+  state->addUnit(ship);
+
+  // Place a French colony on Island B at (16, 12) so AI land Soldier wants to garrison it
+  Colonize::ColonyData col{};
+  std::snprintf(col.name, sizeof(col.name), "Quebec");
+  col.nation = 1;
+  col.x = 16;
+  col.y = 12;
+  col.population = 1;
+  state->addColony(col);
+
+  // 1. MovementSystem::findPath must NOT route a land unit through an intermediate water tile
+  //    even when a friendly ship is parked on that water tile.
+  auto crossWaterPath = MovementSystem::findPath(*state, gd, state->getUnits()[soldierIdx], 16, 12);
+  assert(crossWaterPath.empty());
+
+  // 2. Explicitly targeting the ship's water tile to board it must still succeed in findPath.
+  auto boardPath = MovementSystem::findPath(*state, gd, state->getUnits()[soldierIdx], 15, 12);
+  assert(boardPath.size() == 1 && boardPath[0].x == 15 && boardPath[0].y == 12);
+
+  // 3. Running a full French AI turn must NOT cause the land Soldier to step onto the water tile
+  //    (neither via findPath nor via the greedy 1-step fallback in ClassicUnitTactics).
+  AITurnManager mgr;
+  mgr.executeEuropeanNationTurn(*state, gd, 1);
+  assert(state->getUnits()[soldierIdx].x == 14 && state->getUnits()[soldierIdx].y == 12);
+  assert(!MovementSystem::isWaterTile(*state, state->getUnits()[soldierIdx].x, state->getUnits()[soldierIdx].y));
+}
+
+void test_generated_map_ai_ships_sail_disembark_and_found_colonies(const Colonize::GameData& gd) {
+  std::cout << "  [Test] Generated map foreign AI ships sail from sea lanes, disembark, and found colonies..." << std::endl;
+  const uint32_t seeds[] = {1492u, 2026u, 7777u};
+  for (uint32_t seed : seeds) {
+    auto state = GameState::createNewGame(Colonize::Difficulty::Explorer, Colonize::Nation::English, "Raleigh");
+    state->setGameData(&gd);
+
+    ClassicDosMapGenerator gen;
+    MapGenParams params;
+    params.seed = seed;
+    gen.generate(*state, params);
+    TribePlacementSystem::populateTribes(*state, gd, false, seed ^ 0x5A5Au);
+    NewGameSetupSystem::initializeStartingExpeditions(*state, gd, false, seed ^ 0xA5A5u);
+
+    AITurnManager aiMgr;
+    aiMgr.initializeDefaults(*state, gd);
+
+    // Run 12 turns: AI ships arrive on Turn 1, sail west from Sea Lanes, disembark Pioneer+Soldier,
+    // and found their first colonies.
+    for (int t = 0; t < 12; ++t) {
+      TurnSystem::advanceTurn(*state, gd, &aiMgr, false);
+    }
+
+    for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+      int colonies = 0;
+      for (const auto& c : state->getColonies()) {
+        if (static_cast<int>(c.nation) == n) {
+          ++colonies;
+        }
+      }
+      int startingLandUnitsAshore = 0;
+      for (int ui = 0; ui < static_cast<int>(state->getUnits().size()); ++ui) {
+        const auto& u = state->getUnits()[ui];
+        if (u.type == 0xFF || static_cast<int>(u.owner) != n || u.isInEuropeOrTransit()) continue;
+        if (!MovementSystem::isNavalUnit(gd, u.type) &&
+            MovementSystem::getCarrierUnitIndex(*state, gd, ui) < 0) {
+          ++startingLandUnitsAshore;
+        }
+      }
+      if (colonies < 1 || startingLandUnitsAshore < 1) {
+        std::cerr << "FAIL seed=" << seed << " nation=" << n
+                  << " colonies=" << colonies << " ashore=" << startingLandUnitsAshore << std::endl;
+        for (int ui = 0; ui < static_cast<int>(state->getUnits().size()); ++ui) {
+          const auto& u = state->getUnits()[ui];
+          if (u.type == 0xFF || static_cast<int>(u.owner) != n) continue;
+          std::cerr << "  unit[" << ui << "] type=" << int(u.type)
+                    << " pos=(" << u.x << "," << u.y << ") order=" << int(u.order)
+                    << " moves=" << int(u.moves)
+                    << " goto=(" << u.getGotoX() << "," << u.getGotoY() << ")"
+                    << " transit=" << u.isInEuropeOrTransit()
+                    << " carrier=" << MovementSystem::getCarrierUnitIndex(*state, gd, ui)
+                    << std::endl;
+        }
+      }
+      assert(colonies >= 1 && "Each foreign AI nation must found at least one colony on generated maps");
+      assert(startingLandUnitsAshore >= 1 && "Starting expedition escort must disembark onto land");
+    }
+  }
+}
+
+void test_ai_logic_audit_fixes(const Colonize::GameData& gd) {
+  std::cout << "  [Test] AI logic audit fixes (partial cargo export, reachable SeaLane, Pioneer tools, colonist join, school occ 18, horse cap, >100t trade)..." << std::endl;
+
+  // 1 & 2. Partially loaded Merchantman (1/4 holds, no other colony surplus) switches to kOrderAI18
+  //        and sails toward the water-reachable Atlantic SeaLane rather than a closer unreachable Pacific SeaLane.
+  {
+    auto st = GameState::createNewGame(Colonize::Difficulty::Explorer, Colonize::Nation::English, "John", 30, 20);
+    st->setGameData(&gd);
+    for (int n = 0; n < 4; ++n) {
+      st->setPlayerControl(n, n == 0 ? Colonize::PlayerControl::Human : Colonize::PlayerControl::AI);
+    }
+    auto makeTile = [](uint8_t v) {
+      Colonize::MapTile t{};
+      t.full = v;
+      return t;
+    };
+    for (int y = 0; y < 20; ++y) {
+      for (int x = 0; x < 30; ++x) {
+        st->setTile(0, x, y, makeTile(0x19)); // Ocean
+        st->setTile(1, x, y, makeTile(0));
+        st->setTile(2, x, y, makeTile(0));
+        st->setTile(3, x, y, makeTile(0));
+      }
+    }
+    // Vertical continent wall at x=12..14 separating west Pacific ocean (x=1..11) from east Atlantic (x=15..28)
+    for (int y = 0; y < 20; ++y) {
+      for (int x = 12; x <= 14; ++x) {
+        st->setTile(0, x, y, makeTile(2)); // Grassland
+      }
+      if (y > 0 && y < 19) {
+        // Closer SeaLane on the unreachable west side (x=10), reachable SeaLane on east side (x=25)
+        st->setTile(0, 10, y, makeTile(0x1A));
+        st->setTile(0, 25, y, makeTile(0x1A));
+      }
+    }
+    auto col = makeColony(3, 14, 10, "NewAmsterdam", 1);
+    st->addColony(col);
+
+    auto ship = makeUnit(3, Colonize::UnitType::Merchantman, Colonize::Profession::FreeColonist, 15, 10);
+    ship.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Furs));
+    ship.cargoHold[0] = 80;
+    ship.holdsOccupied = 1;
+    int shipIdx = st->addUnit(ship);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeEuropeanNationTurn(*st, gd, 3);
+    assert(st->getUnits()[shipIdx].order == kOrderAI18);
+    assert(st->getUnits()[shipIdx].x > 15 && "Ship must sail east toward reachable Atlantic SeaLane");
+  }
+
+  // 3. AI-recruited HardyPioneer in Europe spawns with 100 tools
+  {
+    auto st = makeTestWorld(gd);
+    st->setGold(Colonize::Nation::French, 2000);
+    st->setRecruit(Colonize::Nation::French, 0, static_cast<uint8_t>(Colonize::Profession::HardyPioneer));
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeEuropeanNationTurn(*st, gd, 1);
+    bool foundPioneerWithTools = false;
+    for (const auto& u : st->getUnits()) {
+      if (u.owner == 1 && u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+        assert(u.getPioneerTools() == 100);
+        foundPioneerWithTools = true;
+      }
+    }
+    assert(foundPioneerWithTools);
+  }
+
+  // 4. Indoor-specialist Colonist joins existing friendly colony instead of wandering off
+  {
+    auto st = makeTestWorld(gd);
+    auto col = makeColony(1, 14, 14, "Quebec", 1);
+    col.occupation[0] = 0;
+    col.buildings.carpentersShop = 1;
+    int colIdx = st->addColony(col);
+
+    auto carp = makeUnit(1, Colonize::UnitType::Colonist, Colonize::Profession::MasterCarpenter, 14, 14);
+    st->addUnit(carp);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeEuropeanNationTurn(*st, gd, 1);
+    assert(st->getColonies()[colIdx].population == 2);
+    assert(st->getColonies().size() == 1);
+  }
+
+  // 5. ClassicColonyGovernor preserves school teacher occupation == 18 (not 20/21)
+  {
+    auto st = makeTestWorld(gd);
+    auto col = makeColony(1, 14, 14, "Boston", 2);
+    col.profession[0] = static_cast<uint8_t>(Colonize::Profession::MasterCarpenter);
+    col.occupation[0] = 18;
+    col.profession[1] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+    col.occupation[1] = 0;
+    col.buildings.schoolhouse = 1;
+    col.schoolSlots[0].teacherIdx = 0;
+    col.schoolSlots[0].studentIdx = 1;
+    col.schoolSlots[0].turnsWorked = 1;
+    col.schoolSlots[0].turnsRequired = 4;
+    int colIdx = st->addColony(col);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeEuropeanNationTurn(*st, gd, 1);
+    assert(st->getColonies()[colIdx].occupation[0] == 18);
+    assert(st->getColonies()[colIdx].occupation[1] != 21);
+    assert(st->getColonies()[colIdx].schoolSlots[0].teacherIdx == 0);
+  }
+
+  // 6. Native tribe horse breeding respects OVL12:1816 cap (activeVillages + 25) * 2
+  {
+    auto st = makeTestWorld(gd);
+    Colonize::TribeData v{};
+    v.x = 14;
+    v.y = 14;
+    v.nation = 4; // Inca (tribe 0)
+    v.population = 5;
+    st->getTribes().push_back(v);
+    auto* rel = st->getIndianRelations(0);
+    assert(rel != nullptr);
+    rel->horseHerds = 10;
+    rel->horsePool = 48; // Cap for 1 village is (1 + 25) * 2 = 52
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.executeNativeTribeTurn(*st, gd, 0);
+    assert(mgr.getBlackboard().tribes[0].horsePool == 52);
+    assert(rel->horsePool == 52);
+  }
+
+  // 7. Foreign colony trade (@TRADEWITH) accepts AI warehouse stock > 100 and caps return offer at 100
+  {
+    auto st = makeTestWorld(gd);
+    st->setFoundingFatherOwner(static_cast<int>(Colonize::FoundingFatherId::JanDeWitt), 0);
+    auto col = makeColony(1, 14, 14, "Montreal", 2);
+    col.buildings.warehouse = 1;
+    col.stock[static_cast<int>(Colonize::CargoType::Furs)] = 150;
+    int colIdx = st->addColony(col);
+
+    auto wagon = makeUnit(0, Colonize::UnitType::WagonTrain, Colonize::Profession::FreeColonist, 13, 14);
+    wagon.setCargoItem(0, static_cast<uint8_t>(Colonize::CargoType::Tools));
+    wagon.cargoHold[0] = 50;
+    wagon.holdsOccupied = 1;
+    int wagonIdx = st->addUnit(wagon);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.getBlackboard().nations[1].diplomacyWith[0].firstContactDone = true;
+    auto rep = mgr.handleMerchantColonyEntry(*st, gd, wagonIdx, colIdx);
+    assert(hasDialog(rep.prompts, "TRADEWITH"));
+    assert(!rep.prompts.empty() && !rep.prompts[0].numberTokens.empty() && rep.prompts[0].numberTokens[0] == 100);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -2717,6 +3023,9 @@ int main() {
   test_batch1_and_2_ai_regressions(gd);
   test_section7_bugs_30_31_32(gd);
   test_village_one_brave_cap_and_needs_brave_replacement(gd);
+  test_ai_land_units_never_path_or_step_over_water(gd);
+  test_generated_map_ai_ships_sail_disembark_and_found_colonies(gd);
+  test_ai_logic_audit_fixes(gd);
   std::cout << "All Epic 8 AI system tests PASSED!" << std::endl;
   return 0;
 }

@@ -1656,6 +1656,192 @@ void testCombatIntentMixedNavalUnarmedAndRevolution() {
   std::cout << "[PASS] testCombatIntentMixedNavalUnarmedAndRevolution\n";
 }
 
+void testNavalLossRemovesEmbarkedPassengers() {
+  Colonize::GameData gd = loadTestData();
+  auto paintOcean = [](GameState& st) {
+    Colonize::MapTile ocean{};
+    ocean.full = 0x19;
+    for (int y = 0; y < st.getMapHeight(); ++y) {
+      for (int x = 0; x < st.getMapWidth(); ++x) {
+        st.setTile(0, x, y, ocean);
+      }
+    }
+  };
+
+  GameState state;
+  setupNations(state);
+  state.setGameData(&gd);
+  paintOcean(state);
+
+  // 1. Damaged Caravel carrying an embarked Soldier: passenger is lost instead of stranded on water
+  {
+    Colonize::UnitData frigate{};
+    frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+    frigate.owner = 0;
+    frigate.x = 20;
+    frigate.y = 20;
+    const int frigateIdx = state.addUnit(frigate);
+
+    Colonize::UnitData caravel{};
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.owner = 1;
+    caravel.x = 21;
+    caravel.y = 20;
+    const int caravelIdx = state.addUnit(caravel);
+
+    Colonize::UnitData soldier{};
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 1;
+    soldier.x = 21;
+    soldier.y = 20;
+    const int soldierIdx = state.addUnit(soldier);
+    assert(MovementSystem::boardUnitOntoShip(state, gd, soldierIdx, caravelIdx));
+
+    CombatOdds odds = CombatSystem::calculateCombatOdds(state, gd, frigateIdx, caravelIdx);
+    CombatResult res = CombatSystem::resolveCombat(state, gd, odds, true);
+    assert(res.defenderLoss == CombatLossType::DamagedShip);
+
+    // No land unit should remain stranded on ocean at (21, 20)
+    for (const auto& u : state.getUnits()) {
+      assert(u.type != static_cast<uint8_t>(Colonize::UnitType::Soldier));
+    }
+  }
+
+  // 2. Sunk Privateer carrying an embarked Colonist: passenger is lost along with the ship
+  {
+    GameState state2;
+    setupNations(state2);
+    state2.setGameData(&gd);
+    paintOcean(state2);
+
+    Colonize::UnitData frigate{};
+    frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+    frigate.owner = 0;
+    frigate.x = 20;
+    frigate.y = 20;
+    const int frigateIdx = state2.addUnit(frigate);
+
+    Colonize::UnitData priv{};
+    priv.type = static_cast<uint8_t>(Colonize::UnitType::Privateer);
+    priv.owner = 1;
+    priv.x = 21;
+    priv.y = 20;
+    const int privIdx = state2.addUnit(priv);
+
+    Colonize::UnitData col{};
+    col.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    col.owner = 1;
+    col.x = 21;
+    col.y = 20;
+    const int colIdx = state2.addUnit(col);
+    assert(MovementSystem::boardUnitOntoShip(state2, gd, colIdx, privIdx));
+
+    CombatOdds odds = CombatSystem::calculateCombatOdds(state2, gd, frigateIdx, privIdx);
+    CombatResult res = CombatSystem::resolveCombat(state2, gd, odds, true);
+    assert(res.defenderLoss == CombatLossType::SunkPrivateer);
+    assert(state2.getUnits().size() == 1); // Only the victorious Frigate remains
+    assert(state2.getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Frigate));
+  }
+
+  // 3. Passenger at index < attackerIdx removed on ship damage -> removedAtOrBeforeAttacker == 1
+  {
+    GameState state3;
+    setupNations(state3);
+    state3.setGameData(&gd);
+    paintOcean(state3);
+
+    Colonize::UnitData passenger{};
+    passenger.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    passenger.owner = 1;
+    passenger.x = 21;
+    passenger.y = 20;
+    const int pIdx = state3.addUnit(passenger); // index 0 (< attacker)
+
+    Colonize::UnitData caravel{};
+    caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    caravel.owner = 1;
+    caravel.x = 21;
+    caravel.y = 20;
+    const int caravelIdx = state3.addUnit(caravel); // index 1
+    assert(MovementSystem::boardUnitOntoShip(state3, gd, pIdx, caravelIdx));
+
+    Colonize::UnitData frigate{};
+    frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+    frigate.owner = 0;
+    frigate.x = 20;
+    frigate.y = 20;
+    const int frigateIdx = state3.addUnit(frigate); // index 2 (> passenger)
+
+    CombatOdds odds = CombatSystem::calculateCombatOdds(state3, gd, frigateIdx, caravelIdx);
+    CombatResult res = CombatSystem::resolveCombat(state3, gd, odds, true);
+    assert(res.defenderLoss == CombatLossType::DamagedShip);
+    assert(res.removedAtOrBeforeAttacker == 1);
+  }
+
+  // 4. @DEMOTE, @ARTILLERY, @ARTILLERY2, and @VETERAN populate stringTokens cleanly
+  {
+    GameState state4;
+    setupNations(state4);
+    state4.setGameData(&gd);
+
+    // Dragoon demotion -> @DEMOTE with 3 stringTokens
+    Colonize::UnitData atk{};
+    atk.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    atk.owner = 0;
+    atk.x = 10;
+    atk.y = 10;
+    state4.addUnit(atk);
+
+    Colonize::UnitData def{};
+    def.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+    def.owner = 1;
+    def.x = 11;
+    def.y = 10;
+    state4.addUnit(def);
+
+    CombatOdds odds = CombatSystem::calculateCombatOdds(state4, gd, 0, 1);
+    CombatResult res = CombatSystem::resolveCombat(state4, gd, odds, true);
+    assert(res.dialogName == "DEMOTE");
+    assert(res.stringTokens.size() == 3);
+    assert(!res.stringTokens[0].empty());
+    assert(!res.stringTokens[1].empty());
+    assert(!res.stringTokens[2].empty());
+
+    // Artillery damage -> @ARTILLERY, second hit -> @ARTILLERY2
+    state4.getUnits().clear();
+    state4.addUnit(atk);
+    Colonize::UnitData art{};
+    art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+    art.owner = 1;
+    art.x = 11;
+    art.y = 10;
+    state4.addUnit(art);
+
+    CombatOdds oddsA1 = CombatSystem::calculateCombatOdds(state4, gd, 0, 1);
+    CombatResult resA1 = CombatSystem::resolveCombat(state4, gd, oddsA1, true);
+    assert(resA1.dialogName == "ARTILLERY");
+    assert(resA1.stringTokens.size() == 2);
+
+    CombatOdds oddsA2 = CombatSystem::calculateCombatOdds(state4, gd, 0, 1);
+    CombatResult resA2 = CombatSystem::resolveCombat(state4, gd, oddsA2, true);
+    assert(resA2.dialogName == "ARTILLERY2");
+    assert(resA2.stringTokens.size() == 2);
+
+    // Veteran promotion -> @VETERAN with 1 stringToken
+    state4.getUnits().clear();
+    state4.setFoundingFatherOwner(Colonize::FoundingFatherId::GeorgeWashington, 0);
+    state4.addUnit(atk);
+    state4.addUnit(def);
+    CombatOdds oddsV = CombatSystem::calculateCombatOdds(state4, gd, 0, 1);
+    CombatResult resV = CombatSystem::resolveCombat(state4, gd, oddsV, true);
+    assert(resV.dialogName == "VETERAN");
+    assert(resV.stringTokens.size() == 1);
+    assert(!resV.stringTokens[0].empty());
+  }
+
+  std::cout << "[PASS] testNavalLossRemovesEmbarkedPassengers\n";
+}
+
 int main() {
   std::cout << "Running Viceroy Epic 6 Combat System Tests...\n";
   testCombatBaseStrengthAndModifiers();
@@ -1675,6 +1861,7 @@ int main() {
   testCombatTokensAndDrydockRouting();
   testMultiHoldSeizureAndFatigueThreshold();
   testCombatIntentMixedNavalUnarmedAndRevolution();
+  testNavalLossRemovesEmbarkedPassengers();
   std::cout << "All Epic 6 Combat System Tests PASSED successfully!\n";
   return 0;
 }

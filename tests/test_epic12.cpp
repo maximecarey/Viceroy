@@ -6,6 +6,7 @@
 #include "managers/MusicScheduler.h"
 #include "managers/SoundManager.h"
 #include "models/Colony.h"
+#include "screens/KingAudienceScreen.h"
 #include "widgets/Dialog.h"
 #include "colonize/GameData.h"
 
@@ -443,6 +444,51 @@ void test_hall_of_fame_and_endgame() {
     checkCalendarAlert(1799, 1, false, TurnAlertKind::MandatoryRetirement, "RETIRING");
     checkCalendarAlert(1839, 1, true, TurnAlertKind::RetiringSoon, "SOONRETIRING1");
     checkCalendarAlert(1849, 1, true, TurnAlertKind::MandatoryRetirement, "RETIRING2");
+
+    // Continuing past 1800 / 1850 after MandatoryRetirement must not re-trigger retirement alerts
+    {
+        auto checkNoRepeatAfterContinue = [&](uint16_t startYear, bool rev, const std::string& expectedDlg) {
+            auto state = createBlankMapState();
+            Colonize::ColonyData col{};
+            std::snprintf(col.name, sizeof(col.name), "ColonyA");
+            col.nation = 0;
+            col.population = 2;
+            col.x = 15;
+            col.y = 15;
+            state->addColony(col);
+            state->getHeader().year = startYear;
+            state->getHeader().autumn = 1;
+            state->getHeader().turn = 2;
+            state->setRevolution(rev);
+
+            auto res1 = TurnSystem::advanceTurn(*state, gd);
+            assert(state->isRetirementScored());
+            assert(res1.isGameOver);
+            bool foundFirst = false;
+            for (const auto& a : res1.alerts) {
+                if (a.kind == TurnAlertKind::MandatoryRetirement && a.dialogName == expectedDlg) {
+                    foundFirst = true;
+                }
+            }
+            assert(foundFirst);
+
+            // Subsequent turns after choosing "Keep playing anyway." should not re-emit retirement
+            auto res2 = TurnSystem::advanceTurn(*state, gd);
+            assert(!res2.isGameOver);
+            for (const auto& a : res2.alerts) {
+                assert(a.kind != TurnAlertKind::MandatoryRetirement);
+                assert(a.kind != TurnAlertKind::RetiringSoon);
+            }
+            auto res3 = TurnSystem::advanceTurn(*state, gd);
+            assert(!res3.isGameOver);
+            for (const auto& a : res3.alerts) {
+                assert(a.kind != TurnAlertKind::MandatoryRetirement);
+                assert(a.kind != TurnAlertKind::RetiringSoon);
+            }
+        };
+        checkNoRepeatAfterContinue(1799, false, "RETIRING");
+        checkNoRepeatAfterContinue(1849, true, "RETIRING2");
+    }
 
     // Pre-revolution elimination (@LOSENOCOLONIES, DOS 0x2F2CF: requires year >= 1600)
     {
@@ -1164,6 +1210,61 @@ void test_code_review_regressions() {
     std::cout << "  PASS test_code_review_regressions\n";
 }
 
+void test_king_audience_ring_animation() {
+    std::cout << "[KingAudience] Testing KING.SS + KING2.SS ring animation and overlay...\n";
+
+    assert(Dialog::isKingPortraitAsset("KING.SS"));
+    assert(Dialog::isKingPortraitAsset("king.ss"));
+    assert(!Dialog::isKingPortraitAsset("MSS0.SS"));
+    assert(!Dialog::isKingPortraitAsset("KING2.SS"));
+
+    for (const char* name : {"KINGTAX", "KINGWIFE", "KINGWAR", "KINGNAVACT",
+                             "KINGSTAMPACT", "KINGVICTORY", "KINGMERCY",
+                             "KINGFUND", "KINGFRIGATE", "KINGRAISE",
+                             "KINGLOWER", "KINGNOTHING", "KINGNEWWAR"}) {
+        assert(getAdvisorAssetForDialog(name) == "KING.SS");
+    }
+
+    // Authentic MS-DOS timing (VICEROY.EXE 0x6b965, 0x6e50d):
+    // 240 ticks initial delay at 60.8766 Hz, then 10 ticks per frame 0 -> 7, holding on 7.
+    assert(Dialog::computeKingRingFrame(0.0f) == 0);
+    assert(Dialog::computeKingRingFrame(Dialog::kKingRingInitialDelaySec - 0.01f) == 0);
+    assert(Dialog::computeKingRingFrame(Dialog::kKingRingInitialDelaySec + 0.001f) == 1);
+    assert(Dialog::computeKingRingFrame(
+               Dialog::kKingRingInitialDelaySec + Dialog::kKingRingFrameDurationSec + 0.001f) == 2);
+    assert(Dialog::computeKingRingFrame(
+               Dialog::kKingRingInitialDelaySec + 6.0f * Dialog::kKingRingFrameDurationSec + 0.001f) == 7);
+    assert(Dialog::computeKingRingFrame(60.0f) == 7);
+
+    DialogSpec spec;
+    spec.name = "KINGTAX";
+    Dialog dlg(spec);
+    assert(dlg.getPortraitAsset() == "KING.SS");
+    assert(!dlg.hasExplicitPortraitAnimation());
+    assert(dlg.getPortraitOverlayFrame() == 0);
+
+    dlg.updatePortraitAnimation(1.0f);
+    assert(dlg.hasExplicitPortraitAnimation());
+    assert(dlg.getPortraitOverlayFrame() == 0);
+
+    dlg.updatePortraitAnimation(Dialog::kKingRingInitialDelaySec);
+    assert(dlg.getPortraitOverlayFrame() >= 1);
+
+    dlg.updatePortraitAnimation(5.0f);
+    assert(dlg.getPortraitOverlayFrame() == Dialog::kKingRingFrameCount - 1);
+
+    dlg.resetPortraitAnimation();
+    assert(!dlg.hasExplicitPortraitAnimation());
+    assert(dlg.getPortraitOverlayFrame() == 0);
+
+    KingAudienceScreen screen(KingAudienceType::TaxDemand, "KINGTAX");
+    assert(screen.isOverlay());
+    assert(screen.isResponsiveFullWindow());
+    assert(!screen.supportsWindowedSubScreen());
+
+    std::cout << "  PASS test_king_audience_ring_animation\n";
+}
+
 int main() {
     test_classic_limits_optional();
     test_music_scheduler_and_sound_sync();
@@ -1173,6 +1274,7 @@ int main() {
     test_tutorials_and_colony_report_options();
     test_empire_woodcut_triggers();
     test_code_review_regressions();
+    test_king_audience_ring_animation();
     std::cout << "\nALL EPIC 12 TESTS PASSED SUCCESSFULLY!\n";
     return 0;
 }

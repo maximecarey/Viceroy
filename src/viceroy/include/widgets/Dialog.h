@@ -8,6 +8,7 @@
 #include <functional>
 #include <unordered_map>
 #include <SDL2/SDL.h>
+#include "colonize/ColorCycle.h"
 #include "colonize/TextParser.h"
 #include "colonize/SaveGame.h"
 #include "NativeFileDialog.h"
@@ -225,9 +226,31 @@ public:
     void setCompactOptionSpacing(bool value) { _compactOptionSpacing = value; }
 
     // Portrait / Advisor Sprite Sheet
+    static constexpr float kKingRingInitialDelaySec =
+        240.0f / static_cast<float>(Colonize::ColorCycle::kDosTickRateHz);
+    static constexpr float kKingRingFrameDurationSec =
+        10.0f / static_cast<float>(Colonize::ColorCycle::kDosTickRateHz);
+    static constexpr size_t kKingRingFrameCount = 8;
+
+    static bool isKingPortraitAsset(std::string_view asset);
+    static size_t computeKingRingFrame(float elapsedSec,
+                                       size_t frameCount = kKingRingFrameCount);
+
     const std::string& getPortraitAsset() const { return _portraitAsset; }
-    void setPortraitAsset(const std::string& asset) { _portraitAsset = asset; }
+    void setPortraitAsset(const std::string& asset) {
+        if (_portraitAsset != asset) {
+            _portraitAsset = asset;
+            resetPortraitAnimation();
+        }
+    }
     AdvisorType getAdvisorType() const { return getAdvisorTypeForDialog(_name); }
+
+    void updatePortraitAnimation(float deltaTime);
+    void resetPortraitAnimation();
+    bool hasExplicitPortraitAnimation() const { return _portraitAnimExplicit; }
+    float getPortraitAnimationElapsed() const { return _portraitAnimElapsed; }
+    size_t getPortraitOverlayFrame(size_t frameCount = kKingRingFrameCount) const;
+    uint64_t getInstanceId() const { return _instanceId; }
 
     // Header Unit Icon
     const std::optional<Colonize::UnitData>& getHeaderUnitIcon() const { return _headerUnitIcon; }
@@ -315,6 +338,7 @@ private:
     
     std::string _name;
     std::string _label;
+    uint64_t _instanceId = 0;
     
     // Content
     std::vector<Colonize::FormattedText> _lines;
@@ -329,6 +353,8 @@ private:
     bool _compactInputLayout = false;
     bool _compactOptionSpacing = false;
     std::string _portraitAsset;
+    float _portraitAnimElapsed = 0.0f;
+    bool _portraitAnimExplicit = false;
     std::optional<Colonize::UnitData> _headerUnitIcon;
     int _headerUnitNation = 0;
     std::vector<int> _sidebarIcons;

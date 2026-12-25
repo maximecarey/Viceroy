@@ -1,6 +1,9 @@
 #include "screens/GameScreen.h"
+#include "screens/ClosingCelebrationScreen.h"
 #include "screens/DeclarationSignatureScreen.h"
 #include "screens/EditTradeRouteScreen.h"
+#include "screens/KingAudienceScreen.h"
+#include "screens/OpeningCinematicScreen.h"
 #include "managers/SoundManager.h"
 #include "UnitActionSystem.h"
 #include "game/FogOfWarSystem.h"
@@ -665,7 +668,7 @@ void GameScreen::openSailToPortDialog() {
 
     openPaginatedTradeColonyDialog(
         kSailPortDialog, 0, dests, 0,
-        [this, active, humanNation](uint16_t dest) {
+        [this, active](uint16_t dest) {
             closeActiveDialog();
             auto* unit = gameState().getUnit(active);
             if (!unit || !getGameData()) return;
@@ -686,28 +689,10 @@ void GameScreen::openSailToPortDialog() {
                     focusNextMovableUnit();
                     return;
                 }
-                const auto nat = static_cast<Colonize::Nation>(humanNation);
-                int slX = gameState().getLastSeaLaneX(nat);
-                int slY = gameState().getLastSeaLaneY(nat);
-                if (!MovementSystem::isSeaLane(gameState(), slX, slY)) {
-                    int bestDist = 1000000000;
-                    const int mw = gameState().getMapWidth();
-                    const int mh = gameState().getMapHeight();
-                    for (int y = 1; y < mh - 1; ++y) {
-                        for (int x = 0; x < mw; ++x) {
-                            if (MovementSystem::isSeaLane(gameState(), x, y)) {
-                                int d = std::abs(x - unit->x) + std::abs(y - unit->y);
-                                if (d < bestDist) {
-                                    bestDist = d;
-                                    slX = x;
-                                    slY = y;
-                                }
-                            }
-                        }
-                    }
-                }
-                if (MovementSystem::isSeaLane(gameState(), slX, slY)) {
-                    executeDragMove(slX, slY, true);
+                const SDL_Point seaLane = MovementSystem::findBestSeaLaneForEurope(
+                    gameState(), *getGameData(), *unit);
+                if (seaLane.x >= 0 && MovementSystem::isSeaLane(gameState(), seaLane.x, seaLane.y)) {
+                    executeDragMove(seaLane.x, seaLane.y, true);
                 }
             } else if (dest < gameState().getColonies().size()) {
                 const auto& col = gameState().getColonies()[dest];
@@ -1286,6 +1271,16 @@ void GameScreen::handleUnloadCargoAction() {
 
 void GameScreen::openSureDisbandDialog() {
     openDialogByName(kSureDisbandDialog);
+    if (_activeDialog && getGameData()) {
+        const auto* unit = gameState().getUnit(gameState().getActiveUnitIndex());
+        std::string unitName;
+        if (unit) {
+            if (const auto* uInfo = getGameData()->getUnitByIndex(unit->type)) {
+                unitName = uInfo->name;
+            }
+        }
+        _activeDialog->setPlaceholder("%STRING0", unitName);
+    }
 }
 
 bool GameScreen::isPersistentOptionsDialog(const Dialog& dialog) const {
@@ -1306,6 +1301,61 @@ void GameScreen::openDialogByName(const std::string& dialogName) {
     setActiveDialog(getDialogManager()->createDialog(dialogName));
     if (_activeDialog) {
         loadPersistentDialogState(*_activeDialog);
+        if (dialogName == "VICEROY_SEQUENCES") {
+            _activeDialog->setOptionActivatedCallback([this](Dialog& dlg, int optIdx) {
+                const std::string_view optId = dlg.getOptionId(optIdx);
+                closeActiveDialog();
+                if (optId == "seq_king_audience") {
+                    const auto nation = gameState().getHumanNation();
+                    const int curTax = static_cast<int>(gameState().getTaxRate(nation));
+                    const int delta = 5;
+                    const int newTax = std::min(100, curTax + delta);
+                    std::string cargoName;
+                    if (getGameData() && !getGameData()->getCargos().empty()) {
+                        const size_t idx = getGameData()->getCargos().size() > 1 ? 1 : 0;
+                        cargoName = getGameData()->getCargos()[idx].name;
+                    }
+                    std::unordered_map<std::string, std::string> placeholders = {
+                        {"%NUMBER0%", std::to_string(delta) + "%"},
+                        {"%NUMBER0%%", std::to_string(delta) + "%"},
+                        {"%NUMBER0", std::to_string(delta)},
+                        {"%NUMBER1%", std::to_string(newTax) + "%"},
+                        {"%NUMBER1%%", std::to_string(newTax) + "%"},
+                        {"%NUMBER1", std::to_string(newTax)},
+                        {"%STRING3", cargoName},
+                    };
+                    std::vector<std::string> taxOptions;
+                    if (getDialogManager()) {
+                        if (const auto* optEntry = getDialogManager()->getEntry("TAXOPTIONS")) {
+                            for (const auto& line : optEntry->lines) {
+                                std::string optText = line.getFormattedText();
+                                size_t pos = 0;
+                                while ((pos = optText.find("%STRING3", pos)) != std::string::npos) {
+                                    optText.replace(pos, 8, cargoName);
+                                    pos += cargoName.length();
+                                }
+                                if (!optText.empty()) {
+                                    taxOptions.push_back(std::move(optText));
+                                }
+                            }
+                        }
+                    }
+                    pushScreen(std::make_unique<KingAudienceScreen>(
+                        KingAudienceType::TaxDemand, "KINGTAX",
+                        std::move(placeholders), std::move(taxOptions), nullptr));
+                } else if (optId == "seq_opening_cinematic") {
+                    pushScreen(std::make_unique<OpeningCinematicScreen>());
+                } else if (optId == "seq_declaration") {
+                    const int nat = static_cast<int>(gameState().getHumanNation());
+                    std::string leaderName = gameState().getPlayer(nat).name;
+                    std::string countryName = gameState().getPlayer(nat).country;
+                    pushScreen(std::make_unique<DeclarationSignatureScreen>(
+                        std::move(leaderName), std::move(countryName)));
+                } else if (optId == "seq_closing_celebration") {
+                    pushScreen(std::make_unique<ClosingCelebrationScreen>());
+                }
+            });
+        }
     }
 }
 
@@ -3090,10 +3140,14 @@ void GameScreen::presentTradeHoldDialog(int unitIndex, int villageIndex, uint8_t
                 auto haggleRes = NativeSystem::evaluateTradeOffer(gameState(), *getGameData(), unitIndex, villageIndex, cargoType, amount, true);
                 auto dlgHaggle = getDialogManager()->createDialog("TRADE1");
                 if (dlgHaggle) {
+                    const int haggleStep = std::max(1, haggleRes.counterOffer - haggleRes.initialOffer);
+                    const int nextCounterOffer = haggleRes.counterOffer + haggleStep;
                     dlgHaggle->setPortraitAsset(haggleRes.advisorAsset);
                     dlgHaggle->setPlaceholder("%STRING1", cargoName);
                     dlgHaggle->setPlaceholder("%NUMBER0$", std::to_string(haggleRes.counterOffer));
                     dlgHaggle->setPlaceholder("%NUMBER0", std::to_string(haggleRes.counterOffer));
+                    dlgHaggle->setPlaceholder("%NUMBER1$", std::to_string(nextCounterOffer));
+                    dlgHaggle->setPlaceholder("%NUMBER1", std::to_string(nextCounterOffer));
                     _activeDialogOnDismiss = advanceAfterVillage;
                     dlgHaggle->setOptionActivatedCallback([this, unitIndex, villageIndex, cargoType, amount, haggleRes, advanceAfterVillage](Dialog&, int hOptIdx) {
                         closeActiveDialog();
@@ -3406,6 +3460,9 @@ void GameScreen::presentInciteIndiansDialog(int unitIndex, int villageIndex) {
                 closeActiveDialog();
                 openDialogByName("NOTENOUGH");
                 if (_activeDialog) {
+                    const uint32_t currentGold = gameState().getGold(nat);
+                    _activeDialog->setPlaceholder("%NUMBER0$", std::to_string(currentGold));
+                    _activeDialog->setPlaceholder("%NUMBER0", std::to_string(currentGold));
                     _activeDialogOnDismiss = advanceAfterVillage;
                     _activeDialog->setOptionActivatedCallback([this, advanceAfterVillage](Dialog&, int) {
                         closeActiveDialog();
@@ -3499,7 +3556,7 @@ void GameScreen::promptKingGalleonTreasureDialog(int unitIndex, int colonyIndex)
     galleonDlg->setPlaceholder("%STRING1", playerName);
     galleonDlg->setPlaceholder("%STRING2", homePort);
     if (hasCortes) {
-        galleonDlg->setPlaceholder("%NUMBER0%", std::to_string(taxRate));
+        galleonDlg->setPlaceholder("%NUMBER0", std::to_string(taxRate));
     }
 
     _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };

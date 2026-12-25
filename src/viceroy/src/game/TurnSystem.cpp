@@ -1836,25 +1836,6 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 result.woodcutEvents.push_back(WoodcutEvent::BuildingAColony);
             }
         }
-
-        // B. Discovery of Pacific Ocean milestone (Pacific water tile on western coast revealed)
-        if (!state.getHeader().events.discoveryOfThePacificOcean) {
-            for (int y = 5; y < state.getMapHeight() - 3; ++y) {
-                // Determine western ocean boundary on row y
-                int westOceanWidth = 0;
-                while (westOceanWidth < state.getMapWidth() && MovementSystem::isWaterTile(state, westOceanWidth, y)) {
-                    westOceanWidth++;
-                }
-                for (int x = 0; x < westOceanWidth; ++x) {
-                    if (FogOfWarSystem::isTileVisible(state, humanNation, x, y)) {
-                        state.getHeader().events.discoveryOfThePacificOcean = 1;
-                        result.woodcutEvents.push_back(WoodcutEvent::PacificOcean);
-                        break;
-                    }
-                }
-                if (state.getHeader().events.discoveryOfThePacificOcean) break;
-            }
-        }
     }
 
     // 4. Calendar Progression
@@ -1864,7 +1845,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
     const std::string viceroyTitle =
         gameData.getDifficultyLevel(4) ? gameData.getDifficultyLevel(4)->name : "";
 
-    if (humanNation >= 0 && !state.isRevolutionVictory() && !state.isRevolutionDefeat()) {
+    if (humanNation >= 0 && !state.isRevolutionVictory() && !state.isRevolutionDefeat() &&
+        !state.isRetirementScored()) {
         if (prevYear < 1600 && state.getYear() >= 1600) {
             TurnAlert tcAlert;
             tcAlert.kind = TurnAlertKind::TimeScaleChange;
@@ -2201,7 +2183,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
     result.turn = state.getTurn();
     result.year = state.getYear();
     result.isAutumn = state.isAutumn();
-    result.isGameOver = isGameOver(state) || state.isRevolutionDefeat();
+    result.isGameOver = (isGameOver(state) && !state.isRetirementScored()) || state.isRevolutionDefeat();
 
     if (aiManager != nullptr && !deferAITurn) {
         auto preAiAlertUnits = captureAlertUnitKeys(state, result.alerts);
@@ -2245,7 +2227,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
     }
 
     if (isGameOver(state) && !state.isRevolutionDefeat() && !state.isRevolutionVictory() &&
-        !eliminatedBeforeRevolution && humanNation >= 0) {
+        !state.isRetirementScored() && !eliminatedBeforeRevolution && humanNation >= 0) {
+        state.setRetirementScored(true);
         const auto* cInfo = gameData.getCountryByIndex(humanNation);
         TurnAlert alert;
         alert.kind = TurnAlertKind::MandatoryRetirement;
@@ -2266,15 +2249,32 @@ NativeContactResult TurnSystem::checkMapExploreMilestonesWithContacts(
     GameState& state,
     int revealedTileX,
     int revealedTileY,
-    bool isNavalUnit
+    bool isNavalUnit,
+    int actingNation
 ) {
     NativeContactResult result;
     const int humanNation = state.getHumanPlayerIndex();
-    if (humanNation < 0) return result;
+    if (humanNation < 0 ||
+        state.getPlayerControl(humanNation) != Colonize::PlayerControl::Human) {
+        return result;
+    }
+    if (actingNation >= 0 && actingNation != humanNation) {
+        return result;
+    }
 
-    // 1. Pacific Ocean milestone
+    // 1. Pacific Ocean milestone (authentic DOS CODE_17:13e0:0238:
+    // triggers once for the human player when revealing/adjacent to a Pacific water tile)
     if (!state.getHeader().events.discoveryOfThePacificOcean) {
-        if (isPacificOceanTile(state, revealedTileX, revealedTileY)) {
+        bool discoveredPacific = false;
+        for (int dy = -1; dy <= 1 && !discoveredPacific; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (isPacificOceanTile(state, revealedTileX + dx, revealedTileY + dy)) {
+                    discoveredPacific = true;
+                    break;
+                }
+            }
+        }
+        if (discoveredPacific) {
             state.getHeader().events.discoveryOfThePacificOcean = 1;
             result.woodcut = WoodcutEvent::PacificOcean;
             return result;
@@ -2342,10 +2342,11 @@ std::optional<WoodcutEvent> TurnSystem::checkMapExploreMilestones(
     GameState& state,
     int revealedTileX,
     int revealedTileY,
-    bool isNavalUnit
+    bool isNavalUnit,
+    int actingNation
 ) {
     return checkMapExploreMilestonesWithContacts(
-        state, revealedTileX, revealedTileY, isNavalUnit).woodcut;
+        state, revealedTileX, revealedTileY, isNavalUnit, actingNation).woodcut;
 }
 
 NativeContactResult TurnSystem::checkNativeContactFromBraveMoveDetailed(
@@ -2416,10 +2417,68 @@ std::optional<WoodcutEvent> TurnSystem::checkNativeContactFromBraveMove(
 }
 
 bool TurnSystem::isPacificOceanTile(const GameState& state, int x, int y) {
-    if (x < 0 || x >= state.getMapWidth() || y < 5 || y >= state.getMapHeight() - 3) {
+    const int w = state.getMapWidth();
+    const int h = state.getMapHeight();
+    if (x < 0 || x >= w || y < 0 || y >= h) {
         return false;
     }
     if (!MovementSystem::isWaterTile(state, x, y)) {
+        return false;
+    }
+
+    // Primary authentic MS-DOS check (VICEROY.EXE CODE_17:13e0:025f):
+    // Pacific Ocean water tiles carry Layer 1 bit 0x20 (set in AMER2.MP,
+    // COLONY*.SAV, and MapPostProcessor::markPacificOcean).
+    if ((state.getTile(1, x, y).full & 0x20) != 0) {
+        return true;
+    }
+
+    // If the map carries explicit Layer 1 0x20 Pacific markers on any water tile,
+    // trust those markers exclusively so Atlantic/Gulf tiles never false-trigger.
+    // Check western edge columns (x = 0, 1) first for O(H) early exit on real/generated maps.
+    bool mapHasPacificMarkers = false;
+    const int fastCols = std::min(w, 2);
+    for (int tx = 0; tx < fastCols && !mapHasPacificMarkers; ++tx) {
+        for (int ty = 0; ty < h; ++ty) {
+            if ((state.getTile(1, tx, ty).full & 0x20) != 0 &&
+                MovementSystem::isWaterTile(state, tx, ty)) {
+                mapHasPacificMarkers = true;
+                break;
+            }
+        }
+    }
+    for (int ty = 0; ty < h && !mapHasPacificMarkers; ++ty) {
+        for (int tx = fastCols; tx < w; ++tx) {
+            if ((state.getTile(1, tx, ty).full & 0x20) != 0 &&
+                MovementSystem::isWaterTile(state, tx, ty)) {
+                mapHasPacificMarkers = true;
+                break;
+            }
+        }
+    }
+    if (mapHasPacificMarkers) {
+        return false;
+    }
+
+    // Fallback for synthetic maps without Layer 1 Pacific markers:
+    // mirror MapPostProcessor::markPacificOcean (never classify the eastern
+    // Atlantic half of an all-water row or eastern Sea Lanes as Pacific).
+    if (y < 5 || y >= h - 3) {
+        return false;
+    }
+    bool rowHasLand = false;
+    for (int curX = 0; curX < w; ++curX) {
+        if (!MovementSystem::isWaterTile(state, curX, y)) {
+            rowHasLand = true;
+            break;
+        }
+    }
+    const int pacificMaxX = std::max(1, w - 4);
+    const int rowLimit = rowHasLand ? pacificMaxX : (w / 2);
+    if (x >= rowLimit) {
+        return false;
+    }
+    if (x >= w / 2 && MovementSystem::isSeaLane(state, x, y)) {
         return false;
     }
     // Must be continuously connected to western edge (x = 0) through water on row y

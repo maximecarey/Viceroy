@@ -43,7 +43,7 @@ private:
         int nation,
         int unitIndex,
         const IEuropeanPersonality& personality,
-        bool* outRemovedAtOrBeforeSelf = nullptr
+        int* outRemovedAtOrBeforeCount = nullptr
     ) const;
 
     bool moveUnitStepToward(

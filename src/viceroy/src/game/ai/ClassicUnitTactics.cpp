@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <queue>
 #include <vector>
 
 namespace Viceroy::AI {
@@ -102,6 +103,267 @@ void emitAIMoveEvent(
     int fromX, int fromY,
     int toX, int toY,
     bool isCombat
+);
+
+bool isValidDisembarkLandTile(
+    const AIContext& ctx,
+    int nation,
+    const Colonize::UnitData& passUnit,
+    int tx,
+    int ty
+) {
+    const int w = static_cast<int>(ctx.state.getMapWidth());
+    const int h = static_cast<int>(ctx.state.getMapHeight());
+    if (tx <= 0 || tx >= w - 1 || ty <= 0 || ty >= h - 1) return false;
+    if (MovementSystem::isWaterTile(ctx.state, tx, ty)) return false;
+    const uint8_t l0 = ctx.state.getTile(0, tx, ty).full;
+    if (Colonize::isArcticTile(l0)) return false;
+    if (!MovementSystem::canTraverse(ctx.state, ctx.gameData, passUnit, tx, ty)) return false;
+    if (ctx.state.getTribeAt(tx, ty) != nullptr) return false;
+    const auto* adjCol = ctx.state.getColonyAt(tx, ty);
+    if (adjCol && static_cast<int>(adjCol->nation) != nation) return false;
+    if (isTileOccupiedByForeignUnit(ctx.state, tx, ty, static_cast<uint8_t>(nation))) return false;
+    return true;
+}
+
+bool findBestAdjacentLandingTile(
+    const AIContext& ctx,
+    int nation,
+    int shipX,
+    int shipY,
+    const Colonize::UnitData& samplePass,
+    const ISiteEvaluator& siteEvaluator,
+    const IEuropeanPersonality& personality,
+    int& outLx,
+    int& outLy,
+    int& outSiteScore
+) {
+    outLx = -1;
+    outLy = -1;
+    outSiteScore = std::numeric_limits<int>::min();
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int tx = shipX + dx;
+            const int ty = shipY + dy;
+            if (!isValidDisembarkLandTile(ctx, nation, samplePass, tx, ty)) continue;
+            const int score = siteEvaluator.evaluateColonySite(ctx, nation, tx, ty, personality);
+            if (score > outSiteScore) {
+                outSiteScore = score;
+                outLx = tx;
+                outLy = ty;
+            }
+        }
+    }
+    return outLx >= 0;
+}
+
+bool disembarkAllPassengers(
+    AIContext& ctx,
+    int nation,
+    int shipIdx,
+    const ISiteEvaluator& siteEvaluator,
+    const IEuropeanPersonality& personality,
+    bool onlyIfGoodSite
+) {
+    auto passengers = MovementSystem::getContainedUnits(ctx.state, shipIdx);
+    if (passengers.empty()) return false;
+
+    auto* ship = ctx.state.getUnit(shipIdx);
+    if (!ship || isUnitDeadOrRemoved(*ship)) return false;
+    const int shipX = ship->x;
+    const int shipY = ship->y;
+
+    const int colIdx = ctx.state.getColonyIndexAt(shipX, shipY);
+    if (colIdx >= 0 && static_cast<int>(ctx.state.getColonies()[colIdx].nation) == nation) {
+        bool anyLanded = false;
+        for (int passIdx : passengers) {
+            const auto* passUnit = ctx.state.getUnit(passIdx);
+            if (!passUnit || isUnitDeadOrRemoved(*passUnit)) continue;
+            if (MovementSystem::disembarkUnitFromShip(ctx.state, ctx.gameData, passIdx, shipX, shipY)) {
+                anyLanded = true;
+            }
+        }
+        if (anyLanded) {
+            if (auto* s = ctx.state.getUnit(shipIdx)) {
+                s->setGotoTarget(0, 0);
+            }
+        }
+        return anyLanded;
+    }
+
+    const Colonize::UnitData* samplePass = nullptr;
+    for (int passIdx : passengers) {
+        const auto* pu = ctx.state.getUnit(passIdx);
+        if (pu && !isUnitDeadOrRemoved(*pu)) {
+            samplePass = pu;
+            break;
+        }
+    }
+    if (!samplePass) return false;
+
+    int lx = -1, ly = -1, siteScore = 0;
+    if (!findBestAdjacentLandingTile(
+            ctx, nation, shipX, shipY, *samplePass, siteEvaluator, personality, lx, ly, siteScore)) {
+        return false;
+    }
+    if (onlyIfGoodSite && siteScore <= 0) {
+        return false;
+    }
+
+    bool anyLanded = false;
+    for (int passIdx : passengers) {
+        auto* passUnit = ctx.state.getUnit(passIdx);
+        if (!passUnit || isUnitDeadOrRemoved(*passUnit)) continue;
+        if (!isValidDisembarkLandTile(ctx, nation, *passUnit, lx, ly)) continue;
+        const Colonize::UnitData passSnap = *passUnit;
+        if (MovementSystem::disembarkUnitFromShip(ctx.state, ctx.gameData, passIdx, lx, ly)) {
+            if (auto* landedUnit = ctx.state.getUnit(passIdx)) {
+                const int maxSub = MovementSystem::getMaxSubPoints(ctx.gameData, *landedUnit, ctx.state);
+                landedUnit->moves = static_cast<uint8_t>(std::max(0, maxSub));
+            }
+            emitAIMoveEvent(ctx, passSnap, passIdx, shipX, shipY, lx, ly, false);
+            anyLanded = true;
+        }
+    }
+    if (anyLanded) {
+        if (auto* s = ctx.state.getUnit(shipIdx)) {
+            s->setGotoTarget(0, 0);
+        }
+    }
+    return anyLanded;
+}
+
+bool findPassengerDeliveryTarget(
+    const AIContext& ctx,
+    int nation,
+    int shipIdx,
+    const Colonize::UnitData& samplePass,
+    const ISiteEvaluator& siteEvaluator,
+    const IEuropeanPersonality& personality,
+    int& outTargetX,
+    int& outTargetY
+) {
+    const auto* ship = ctx.state.getUnit(shipIdx);
+    if (!ship || isUnitDeadOrRemoved(*ship)) return false;
+
+    const int w = static_cast<int>(ctx.state.getMapWidth());
+    const int h = static_cast<int>(ctx.state.getMapHeight());
+    if (w <= 0 || h <= 0) return false;
+
+    bool hasFriendlyCoastalColony = false;
+    for (const auto& c : ctx.state.getColonies()) {
+        if (static_cast<int>(c.nation) == nation &&
+            UnitActionSystem::isCoastalTile(ctx.state, c.x, c.y)) {
+            hasFriendlyCoastalColony = true;
+            break;
+        }
+    }
+
+    std::vector<int16_t> dist(static_cast<size_t>(w * h), -1);
+    std::queue<int> q;
+    const int startIdx = static_cast<int>(ship->y) * w + static_cast<int>(ship->x);
+    dist[static_cast<size_t>(startIdx)] = 0;
+    q.push(startIdx);
+
+    int bestColX = -1, bestColY = -1;
+    int bestGoodWaterX = -1, bestGoodWaterY = -1;
+    int bestGoodScore = std::numeric_limits<int>::min();
+    int firstGoodDist = std::numeric_limits<int>::max();
+    int fallbackWaterX = -1, fallbackWaterY = -1;
+
+    while (!q.empty()) {
+        const int cur = q.front();
+        q.pop();
+        const int cx = cur % w;
+        const int cy = cur / w;
+        const int d = dist[static_cast<size_t>(cur)];
+
+        if (!hasFriendlyCoastalColony &&
+            firstGoodDist != std::numeric_limits<int>::max() &&
+            d > firstGoodDist + 6) {
+            break;
+        }
+
+        const int colIdx = ctx.state.getColonyIndexAt(cx, cy);
+        if (colIdx >= 0 && static_cast<int>(ctx.state.getColonies()[colIdx].nation) == nation) {
+            bestColX = cx;
+            bestColY = cy;
+            break;
+        }
+
+        // Evaluate adjacent landing sites from this water tile
+        if (firstGoodDist == std::numeric_limits<int>::max() || d <= firstGoodDist + 6) {
+            int lx = -1, ly = -1, siteScore = 0;
+            if (findBestAdjacentLandingTile(
+                    ctx, nation, cx, cy, samplePass, siteEvaluator, personality, lx, ly, siteScore)) {
+                if (fallbackWaterX < 0) {
+                    fallbackWaterX = cx;
+                    fallbackWaterY = cy;
+                }
+                if (siteScore > 0) {
+                    if (d < firstGoodDist) {
+                        firstGoodDist = d;
+                    }
+                    const int adjusted = siteScore - d * 6;
+                    if (adjusted > bestGoodScore) {
+                        bestGoodScore = adjusted;
+                        bestGoodWaterX = cx;
+                        bestGoodWaterY = cy;
+                    }
+                }
+            }
+        }
+
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                const int nx = cx + dx;
+                const int ny = cy + dy;
+                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+                const size_t nIdx = static_cast<size_t>(ny * w + nx);
+                if (dist[nIdx] >= 0) continue;
+
+                const auto* ncol = ctx.state.getColonyAt(nx, ny);
+                const bool isOwnCoastalColony =
+                    ncol && static_cast<int>(ncol->nation) == nation &&
+                    UnitActionSystem::isCoastalTile(ctx.state, nx, ny);
+                if (!isOwnCoastalColony) {
+                    if (!MovementSystem::isWaterTile(ctx.state, nx, ny)) continue;
+                    if (isTileOccupiedByForeignUnit(ctx.state, nx, ny, static_cast<uint8_t>(nation))) continue;
+                }
+
+                dist[nIdx] = static_cast<int16_t>(d + 1);
+                q.push(static_cast<int>(nIdx));
+            }
+        }
+    }
+
+    if (bestColX >= 0) {
+        outTargetX = bestColX;
+        outTargetY = bestColY;
+        return true;
+    }
+    if (bestGoodWaterX >= 0) {
+        outTargetX = bestGoodWaterX;
+        outTargetY = bestGoodWaterY;
+        return true;
+    }
+    if (fallbackWaterX >= 0) {
+        outTargetX = fallbackWaterX;
+        outTargetY = fallbackWaterY;
+        return true;
+    }
+    return false;
+}
+
+void emitAIMoveEvent(
+    AIContext& ctx,
+    const Colonize::UnitData& snapshot,
+    int unitIndex,
+    int fromX, int fromY,
+    int toX, int toY,
+    bool isCombat
 ) {
     AIMoveEvent ev;
     ev.owner = snapshot.owner;
@@ -113,7 +375,7 @@ void emitAIMoveEvent(
     ev.aiOrder = snapshot.order;
     ev.unitSnapshot = snapshot;
     ev.isCombat = isCombat;
-    ev.visibleToHuman = AITurnManager::isAIMoveVisibleToHuman(
+    ev.visibleToHuman = AITurnManager::isForeignMoveVisibleToPlayer(
         ctx.state, snapshot.owner, fromX, fromY, toX, toY, isCombat, ctx.cheatMapRevealed);
     ctx.report.visibleMoves.push_back(ev);
     ctx.eventSink.onAIMove(ev);
@@ -124,9 +386,9 @@ bool executeMoveStep(
     int unitIndex,
     int targetX,
     int targetY,
-    bool* outRemovedAtOrBeforeSelf = nullptr
+    int* outRemovedAtOrBeforeCount = nullptr
 ) {
-    if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = false;
+    if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 0;
     auto* u = ctx.state.getUnit(unitIndex);
     if (!u || isUnitDeadOrRemoved(*u)) return false;
     if (u->x == targetX && u->y == targetY) return false;
@@ -134,7 +396,12 @@ bool executeMoveStep(
     const int fromX = u->x;
     const int fromY = u->y;
     const uint8_t owner = u->owner;
+    const bool isLandUnit = !MovementSystem::isNavalUnit(ctx.gameData, u->type);
     const Colonize::UnitData preMoveSnap = *u;
+
+    if (isLandUnit && MovementSystem::isWaterTile(ctx.state, targetX, targetY)) {
+        return false;
+    }
 
     auto path = MovementSystem::findPath(ctx.state, ctx.gameData, *u, targetX, targetY);
     int nextX = -1;
@@ -154,6 +421,8 @@ bool executeMoveStep(
                 int tx = fromX + dx;
                 int ty = fromY + dy;
                 if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
+                if (isLandUnit && MovementSystem::isWaterTile(ctx.state, tx, ty)) continue;
+                if (!(tx == targetX && ty == targetY) && ctx.state.getTribeAt(tx, ty) != nullptr) continue;
                 if (!MovementSystem::canTraverse(ctx.state, ctx.gameData, *u, tx, ty)) continue;
                 int d = NativeSystem::octagonalDistance(tx, ty, targetX, targetY);
                 if (d < bestDist) {
@@ -166,6 +435,9 @@ bool executeMoveStep(
     }
 
     if (nextX < 0 || nextY < 0) {
+        return false;
+    }
+    if (isLandUnit && MovementSystem::isWaterTile(ctx.state, nextX, nextY)) {
         return false;
     }
 
@@ -184,7 +456,6 @@ bool executeMoveStep(
             !isToryUnit(ctx.state, *u)) {
             return false; // Do not blindly break peace during generic movement
         }
-        const size_t beforeCount = ctx.state.getUnits().size();
         auto odds = CombatSystem::calculateCombatOdds(
             ctx.state, ctx.gameData, unitIndex,
             intent.targetUnitIndex, intent.targetColonyIndex, intent.targetVillageIndex);
@@ -192,18 +463,16 @@ bool executeMoveStep(
         auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
         ++ctx.report.battlesInitiated;
         emitAIMoveEvent(ctx, preMoveSnap, unitIndex, fromX, fromY, nextX, nextY, true);
-        if (outRemovedAtOrBeforeSelf && ctx.state.getUnits().size() < beforeCount) {
-            *outRemovedAtOrBeforeSelf =
-                ((!cres.attackerWon && cres.attackerNewType < 0)) ||
-                (intent.targetUnitIndex >= 0 && intent.targetUnitIndex < unitIndex);
+        if (outRemovedAtOrBeforeCount) {
+            *outRemovedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
         }
         return false;
     }
 
     const size_t beforeCount = ctx.state.getUnits().size();
     auto mres = MovementSystem::executeMove(ctx.state, ctx.gameData, unitIndex, nextX, nextY);
-    if (outRemovedAtOrBeforeSelf && ctx.state.getUnits().size() < beforeCount) {
-        *outRemovedAtOrBeforeSelf = true;
+    if (outRemovedAtOrBeforeCount && ctx.state.getUnits().size() < beforeCount) {
+        *outRemovedAtOrBeforeCount = static_cast<int>(beforeCount - ctx.state.getUnits().size());
     }
     if (mres.status == MoveResultStatus::Success ||
         mres.status == MoveResultStatus::HighSeasReached ||
@@ -270,37 +539,21 @@ void ClassicUnitTactics::executeContinentalTactics(
                     u.order = kOrderAI18;
                 }
             }
-            // Disembark passengers when at an own colony or adjacent to uncontested traversable land
-            for (int passIdx : MovementSystem::getContainedUnits(ctx.state, i)) {
-                const auto* passUnit = ctx.state.getUnit(passIdx);
-                if (!passUnit || isUnitDeadOrRemoved(*passUnit)) continue;
-                if (colIdx >= 0) {
-                    MovementSystem::disembarkUnitFromShip(ctx.state, ctx.gameData, passIdx, shipX, shipY);
-                } else {
-                    const int w = static_cast<int>(ctx.state.getMapWidth());
-                    const int h = static_cast<int>(ctx.state.getMapHeight());
-                    for (int dy = -1; dy <= 1; ++dy) {
-                        bool landed = false;
-                        for (int dx = -1; dx <= 1; ++dx) {
-                            if (dx == 0 && dy == 0) continue;
-                            const int tx = shipX + dx;
-                            const int ty = shipY + dy;
-                            if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
-                            if (MovementSystem::isWaterTile(ctx.state, tx, ty)) continue;
-                            if (!MovementSystem::canTraverse(ctx.state, ctx.gameData, *passUnit, tx, ty)) continue;
-                            if (ctx.state.getTribeAt(tx, ty) != nullptr) continue;
-                            const auto* adjCol = ctx.state.getColonyAt(tx, ty);
-                            if (adjCol && static_cast<int>(adjCol->nation) != nation) continue;
-                            if (isTileOccupiedByForeignUnit(ctx.state, tx, ty, static_cast<uint8_t>(nation))) continue;
-                            const Colonize::UnitData passSnap = *passUnit;
-                            if (MovementSystem::disembarkUnitFromShip(ctx.state, ctx.gameData, passIdx, tx, ty)) {
-                                emitAIMoveEvent(ctx, passSnap, passIdx, shipX, shipY, tx, ty, false);
-                                landed = true;
-                                break;
-                            }
-                        }
-                        if (landed) break;
+            // Disembark passengers when at an own colony, or when the nation has no coastal colonies
+            // and the ship is already adjacent to a good colony landing site.
+            if (!MovementSystem::getContainedUnits(ctx.state, i).empty()) {
+                bool hasOwnCoastalColony = false;
+                for (const auto& c : ctx.state.getColonies()) {
+                    if (static_cast<int>(c.nation) == nation &&
+                        UnitActionSystem::isCoastalTile(ctx.state, c.x, c.y)) {
+                        hasOwnCoastalColony = true;
+                        break;
                     }
+                }
+                if (colIdx >= 0 && static_cast<int>(ctx.state.getColonies()[colIdx].nation) == nation) {
+                    disembarkAllPassengers(ctx, nation, i, *siteEvaluator_, personality, false);
+                } else if (!hasOwnCoastalColony) {
+                    disembarkAllPassengers(ctx, nation, i, *siteEvaluator_, personality, true);
                 }
             }
         }
@@ -320,18 +573,18 @@ void ClassicUnitTactics::executeContinentalTactics(
             continue;
         }
 
-        bool erasedCurrentOrEarlier = false;
+        int removedAtOrBeforeCount = 0;
         int steps = 0;
         while (steps < kMaxUnitStepsPerTurn &&
                i < ctx.state.getUnits().size() &&
                !isUnitDeadOrRemoved(ctx.state.getUnits()[i]) &&
                static_cast<int>(ctx.state.getUnits()[i].owner) == nation &&
                MovementSystem::hasMovesRemaining(ctx.gameData, ctx.state.getUnits()[i])) {
-            bool removedAtOrBeforeSelf = false;
+            int stepRemoved = 0;
             const bool stepped = stepSingleUnit(
-                ctx, nation, static_cast<int>(i), personality, &removedAtOrBeforeSelf);
-            if (removedAtOrBeforeSelf) {
-                erasedCurrentOrEarlier = true;
+                ctx, nation, static_cast<int>(i), personality, &stepRemoved);
+            if (stepRemoved > 0) {
+                removedAtOrBeforeCount = stepRemoved;
                 break;
             }
             if (!stepped) {
@@ -339,8 +592,11 @@ void ClassicUnitTactics::executeContinentalTactics(
             }
             ++steps;
         }
-        if (!erasedCurrentOrEarlier) {
+        if (removedAtOrBeforeCount <= 0) {
             ++i;
+        } else if (removedAtOrBeforeCount > 1) {
+            const size_t stepBack = static_cast<size_t>(removedAtOrBeforeCount - 1);
+            i = (i >= stepBack) ? (i - stepBack) : 0;
         }
     }
 }
@@ -518,10 +774,28 @@ void ClassicUnitTactics::assignUnitOrders(
     auto& nState = ctx.blackboard.nations[nation];
     auto& units = ctx.state.getUnits();
 
+    int ownColonies = 0;
+    for (const auto& c : ctx.state.getColonies()) {
+        if (static_cast<int>(c.nation) == nation) {
+            ++ownColonies;
+        }
+    }
+    bool hasLandSettlerOrPioneer = false;
+    for (int i = 0; i < static_cast<int>(units.size()); ++i) {
+        const auto& u = units[i];
+        if (isUnitDeadOrRemoved(u) || static_cast<int>(u.owner) != nation || isToryUnit(ctx.state, u)) continue;
+        if (u.isInEuropeOrTransit() || MovementSystem::getCarrierUnitIndex(ctx.state, i) >= 0) continue;
+        if (isColonistLike(u.type) || u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+            hasLandSettlerOrPioneer = true;
+            break;
+        }
+    }
+
     for (int i = 0; i < static_cast<int>(units.size()); ++i) {
         auto& u = units[i];
         if (isUnitDeadOrRemoved(u) || static_cast<int>(u.owner) != nation || isToryUnit(ctx.state, u)) continue;
         if (u.isInEuropeOrTransit()) continue;
+        if (MovementSystem::getCarrierUnitIndex(ctx.state, i) >= 0) continue;
         if (u.order == UnitActionSystem::kOrderTradeRoute) continue;
 
         const auto* info = ctx.gameData.getUnitByIndex(u.type);
@@ -563,6 +837,23 @@ void ClassicUnitTactics::assignUnitOrders(
             continue;
         }
         if (u.type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
+            const int cid = ctx.blackboard.getContinentId(u.x, u.y);
+            bool hasColonyOnContinent = false;
+            for (const auto& c : ctx.state.getColonies()) {
+                if (static_cast<int>(c.nation) == nation &&
+                    (cid < 0 || ctx.blackboard.getContinentId(c.x, c.y) == cid)) {
+                    hasColonyOnContinent = true;
+                    break;
+                }
+            }
+            if ((ownColonies == 0 || !hasColonyOnContinent) && !ctx.state.isRevolution()) {
+                u.order = kOrderAI5;
+                int tx = -1, ty = -1, score = 0;
+                if (siteEvaluator_->findBestColonySite(ctx, nation, u.x, u.y, 12, personality, tx, ty, score)) {
+                    u.setGotoTarget(static_cast<uint16_t>(tx), static_cast<uint16_t>(ty));
+                }
+                continue;
+            }
             const bool activeImprovement =
                 ((u.order == UnitActionSystem::kOrderBuildRoad ||
                   u.order == UnitActionSystem::kOrderClearPlow) &&
@@ -595,6 +886,18 @@ void ClassicUnitTactics::assignUnitOrders(
         }
 
         if (isCombatLandUnit(ctx.gameData, u.type)) {
+            if (ownColonies == 0 && !hasLandSettlerOrPioneer && !ctx.state.isRevolution() &&
+                u.type <= 9 &&
+                u.type != static_cast<uint8_t>(Colonize::UnitType::ToryRegular) &&
+                u.type != static_cast<uint8_t>(Colonize::UnitType::ToryCavalry)) {
+                u.order = kOrderAI5;
+                hasLandSettlerOrPioneer = true;
+                int tx = -1, ty = -1, score = 0;
+                if (siteEvaluator_->findBestColonySite(ctx, nation, u.x, u.y, 12, personality, tx, ty, score)) {
+                    u.setGotoTarget(static_cast<uint16_t>(tx), static_cast<uint16_t>(ty));
+                }
+                continue;
+            }
             if (u.order == UnitActionSystem::kOrderFortify ||
                 u.order == UnitActionSystem::kOrderFortified) {
                 const auto* defendedCol = ctx.state.getColonyAt(u.x, u.y);
@@ -639,9 +942,9 @@ bool ClassicUnitTactics::stepSingleUnit(
     int nation,
     int unitIndex,
     const IEuropeanPersonality& personality,
-    bool* outRemovedAtOrBeforeSelf
+    int* outRemovedAtOrBeforeCount
 ) const {
-    if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = false;
+    if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 0;
     auto* u = ctx.state.getUnit(unitIndex);
     if (!u || isUnitDeadOrRemoved(*u)) return false;
 
@@ -655,10 +958,55 @@ bool ClassicUnitTactics::stepSingleUnit(
     const int ux = u->x;
     const int uy = u->y;
 
-    // 1. Settler AI5: Found colony if current tile qualifies, else march toward best site
+    // 1. Settler AI5: Join existing colony if at cap / indoor specialist / no site left,
+    //    else found colony if current tile qualifies or march toward best site
     if ((u->order == kOrderAI5 || isColonistLike(u->type)) && !ctx.state.isRevolution()) {
+        int ownColonies = 0;
+        for (const auto& c : ctx.state.getColonies()) {
+            if (static_cast<int>(c.nation) == nation) {
+                ++ownColonies;
+            }
+        }
+        const bool isIndoorSpecialist =
+            isColonistLike(u->type) && u->profession >= 9 && u->profession <= 18;
+        const bool atColonyCap = (ownColonies >= personality.getProfile().desiredColonyTarget);
+
+        auto tryJoinNearestSameContinentColony = [&]() -> bool {
+            const int cid = ctx.blackboard.getContinentId(ux, uy);
+            int bestColIdx = -1;
+            int bestDist = std::numeric_limits<int>::max();
+            for (int ci = 0; ci < static_cast<int>(ctx.state.getColonies().size()); ++ci) {
+                const auto& c = ctx.state.getColonies()[ci];
+                if (static_cast<int>(c.nation) != nation || c.population >= 32) continue;
+                if (cid >= 0 && ctx.blackboard.getContinentId(c.x, c.y) != cid) continue;
+                const int d = NativeSystem::octagonalDistance(ux, uy, c.x, c.y);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestColIdx = ci;
+                }
+            }
+            if (bestColIdx < 0) return false;
+            auto* targetCol = ctx.state.getColony(bestColIdx);
+            if (!targetCol) return false;
+            if (ux == targetCol->x && uy == targetCol->y) {
+                if (Colony::addUnitToColony(*targetCol, ctx.state, unitIndex) >= 0) {
+                    if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 1;
+                    return true;
+                }
+                return false;
+            }
+            return executeMoveStep(ctx, unitIndex, targetCol->x, targetCol->y, outRemovedAtOrBeforeCount);
+        };
+
+        if (isColonistLike(u->type) && ownColonies > 0 && (atColonyCap || isIndoorSpecialist)) {
+            if (tryJoinNearestSameContinentColony()) {
+                return true;
+            }
+        }
+
         const uint8_t curL0 = ctx.state.getTile(0, ux, uy).full;
-        if (!Colonize::isArcticTile(curL0) && uy > 0 && uy < static_cast<int>(ctx.state.getMapHeight()) - 1) {
+        if (!atColonyCap && !Colonize::isArcticTile(curL0) &&
+            uy > 0 && uy < static_cast<int>(ctx.state.getMapHeight()) - 1) {
             int currentScore = siteEvaluator_->evaluateColonySite(ctx, nation, ux, uy, personality);
             if (currentScore > 0) {
                 auto check = UnitActionSystem::checkColonyFoundingEligibility(ctx.state, unitIndex, &ctx.gameData);
@@ -667,7 +1015,7 @@ bool ClassicUnitTactics::stepSingleUnit(
                     int newColIdx = UnitActionSystem::executeFoundColony(
                         ctx.state, unitIndex, colName, &ctx.gameData);
                     if (newColIdx >= 0) {
-                        if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = true;
+                        if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 1;
                         ++ctx.report.coloniesFounded;
                         ctx.blackboard.rebuildContinentCache(ctx.state);
                         return true;
@@ -676,16 +1024,23 @@ bool ClassicUnitTactics::stepSingleUnit(
             }
         }
 
-        int gx = u->getGotoX();
-        int gy = u->getGotoY();
-        if (gx == 0 && gy == 0) {
-            int score = 0;
-            if (siteEvaluator_->findBestColonySite(ctx, nation, ux, uy, 12, personality, gx, gy, score)) {
-                u->setGotoTarget(static_cast<uint16_t>(gx), static_cast<uint16_t>(gy));
+        if (!atColonyCap) {
+            int gx = u->getGotoX();
+            int gy = u->getGotoY();
+            if (gx == 0 && gy == 0) {
+                int score = 0;
+                if (siteEvaluator_->findBestColonySite(ctx, nation, ux, uy, 12, personality, gx, gy, score)) {
+                    u->setGotoTarget(static_cast<uint16_t>(gx), static_cast<uint16_t>(gy));
+                }
+            }
+            if (gx > 0 || gy > 0) {
+                return executeMoveStep(ctx, unitIndex, gx, gy, outRemovedAtOrBeforeCount);
             }
         }
-        if (gx > 0 || gy > 0) {
-            return executeMoveStep(ctx, unitIndex, gx, gy, outRemovedAtOrBeforeSelf);
+
+        // Fallback: if no valid new colony site was found, join nearest friendly colony on continent
+        if (isColonistLike(u->type) && ownColonies > 0) {
+            return tryJoinNearestSameContinentColony();
         }
         return false;
     }
@@ -712,7 +1067,7 @@ bool ClassicUnitTactics::stepSingleUnit(
             }
         }
         if (bestRx >= 0) {
-            return executeMoveStep(ctx, unitIndex, bestRx, bestRy, outRemovedAtOrBeforeSelf);
+            return executeMoveStep(ctx, unitIndex, bestRx, bestRy, outRemovedAtOrBeforeCount);
         }
         // Step onto adjacent unexplored tile on same continent
         for (int dy = -1; dy <= 1; ++dy) {
@@ -722,7 +1077,7 @@ bool ClassicUnitTactics::stepSingleUnit(
                 if (tx > 0 && tx < w - 1 && ty > 0 && ty < h - 1 &&
                     !MovementSystem::isWaterTile(ctx.state, tx, ty) &&
                     !FogOfWarSystem::isTileVisible(ctx.state, nation, tx, ty)) {
-                    return executeMoveStep(ctx, unitIndex, tx, ty, outRemovedAtOrBeforeSelf);
+                    return executeMoveStep(ctx, unitIndex, tx, ty, outRemovedAtOrBeforeCount);
                 }
             }
         }
@@ -774,10 +1129,10 @@ bool ClassicUnitTactics::stepSingleUnit(
                     }
                 }
                 if (bestTx >= 0) {
-                    return executeMoveStep(ctx, unitIndex, bestTx, bestTy, outRemovedAtOrBeforeSelf);
+                    return executeMoveStep(ctx, unitIndex, bestTx, bestTy, outRemovedAtOrBeforeCount);
                 }
                 if (dist > 1) {
-                    return executeMoveStep(ctx, unitIndex, col->x, col->y, outRemovedAtOrBeforeSelf);
+                    return executeMoveStep(ctx, unitIndex, col->x, col->y, outRemovedAtOrBeforeCount);
                 }
             }
         }
@@ -810,36 +1165,77 @@ bool ClassicUnitTactics::stepSingleUnit(
             }
             if (bestDockIdx >= 0) {
                 const auto& dc = ctx.state.getColonies()[bestDockIdx];
-                return executeMoveStep(ctx, unitIndex, dc.x, dc.y, outRemovedAtOrBeforeSelf);
+                return executeMoveStep(ctx, unitIndex, dc.x, dc.y, outRemovedAtOrBeforeCount);
             }
             u->order = kOrderAI18;
         }
 
         if (u->order == kOrderAI18) {
-            // Find nearest SeaLane tile
-            int bestSx = -1, bestSy = -1;
-            int bestD = std::numeric_limits<int>::max();
-            const int w = static_cast<int>(ctx.state.getMapWidth());
-            const int h = static_cast<int>(ctx.state.getMapHeight());
-            for (int ty = 0; ty < h; ++ty) {
-                for (int tx = 0; tx < w; ++tx) {
-                    if (MovementSystem::isSeaLane(ctx.state, tx, ty)) {
-                        int d = NativeSystem::octagonalDistance(ux, uy, tx, ty);
-                        if (d < bestD) {
-                            bestD = d;
-                            bestSx = tx;
-                            bestSy = ty;
-                        }
-                    }
-                }
-            }
-            if (MovementSystem::isSeaLane(ctx.state, ux, uy)) {
+            // Route to the best water-reachable SeaLane for Europe (prefers Atlantic over Pacific)
+            const SDL_Point bestLane = MovementSystem::findBestSeaLaneForEurope(
+                ctx.state, ctx.gameData, *u);
+            if (MovementSystem::isSeaLane(ctx.state, ux, uy) &&
+                ((bestLane.x == ux && bestLane.y == uy) || bestLane.x < 0)) {
                 MovementSystem::sendShipToEurope(ctx.state, ctx.gameData, unitIndex, false);
                 ++ctx.report.shipsDispatched;
                 return false;
             }
-            if (bestSx >= 0) {
-                return executeMoveStep(ctx, unitIndex, bestSx, bestSy, outRemovedAtOrBeforeSelf);
+            if (bestLane.x >= 0 && bestLane.y >= 0) {
+                return executeMoveStep(ctx, unitIndex, bestLane.x, bestLane.y, outRemovedAtOrBeforeCount);
+            }
+            return false;
+        }
+
+        // 4a. Naval passenger delivery: sail to a reachable friendly coastal colony or best landing beach
+        auto passengers = MovementSystem::getContainedUnits(ctx.state, unitIndex);
+        if (!passengers.empty()) {
+            const Colonize::UnitData* samplePass = nullptr;
+            for (int pIdx : passengers) {
+                const auto* pu = ctx.state.getUnit(pIdx);
+                if (pu && !isUnitDeadOrRemoved(*pu)) {
+                    samplePass = pu;
+                    break;
+                }
+            }
+            if (samplePass) {
+                int targetX = u->getGotoX();
+                int targetY = u->getGotoY();
+                bool targetValid = false;
+                if (targetX > 0 || targetY > 0) {
+                    const auto* tcol = ctx.state.getColonyAt(targetX, targetY);
+                    if (tcol && static_cast<int>(tcol->nation) == nation &&
+                        UnitActionSystem::isCoastalTile(ctx.state, targetX, targetY)) {
+                        targetValid = true;
+                    } else if (MovementSystem::isWaterTile(ctx.state, targetX, targetY) &&
+                               !isTileOccupiedByForeignUnit(ctx.state, targetX, targetY, static_cast<uint8_t>(nation))) {
+                        int lx = -1, ly = -1, sc = 0;
+                        if (findBestAdjacentLandingTile(
+                                ctx, nation, targetX, targetY, *samplePass, *siteEvaluator_, personality, lx, ly, sc)) {
+                            targetValid = true;
+                        }
+                    }
+                }
+                if (!targetValid) {
+                    if (findPassengerDeliveryTarget(
+                            ctx, nation, unitIndex, *samplePass, *siteEvaluator_, personality, targetX, targetY)) {
+                        u->setGotoTarget(static_cast<uint16_t>(targetX), static_cast<uint16_t>(targetY));
+                        targetValid = true;
+                    }
+                }
+                if (targetValid) {
+                    if (ux == targetX && uy == targetY) {
+                        disembarkAllPassengers(ctx, nation, unitIndex, *siteEvaluator_, personality, false);
+                        return false;
+                    }
+                    const bool stepped = executeMoveStep(ctx, unitIndex, targetX, targetY, outRemovedAtOrBeforeCount);
+                    if (auto* postShip = ctx.state.getUnit(unitIndex);
+                        postShip && !isUnitDeadOrRemoved(*postShip) &&
+                        postShip->x == targetX && postShip->y == targetY) {
+                        disembarkAllPassengers(ctx, nation, unitIndex, *siteEvaluator_, personality, false);
+                        return false;
+                    }
+                    return stepped;
+                }
             }
         }
 
@@ -862,7 +1258,7 @@ bool ClassicUnitTactics::stepSingleUnit(
                 }
             }
             if (bestTargetX >= 0) {
-                return executeMoveStep(ctx, unitIndex, bestTargetX, bestTargetY, outRemovedAtOrBeforeSelf);
+                return executeMoveStep(ctx, unitIndex, bestTargetX, bestTargetY, outRemovedAtOrBeforeCount);
             }
         }
 
@@ -894,7 +1290,59 @@ bool ClassicUnitTactics::stepSingleUnit(
                 }
             }
             if (bestColX >= 0) {
-                return executeMoveStep(ctx, unitIndex, bestColX, bestColY, outRemovedAtOrBeforeSelf);
+                return executeMoveStep(ctx, unitIndex, bestColX, bestColY, outRemovedAtOrBeforeCount);
+            }
+            // Partially loaded transport with no remaining coastal surplus to pick up:
+            // sail to Europe to liquidate carried commodities instead of stalling in harbor.
+            if (u->getActiveCommodityHoldCount() > 0) {
+                u->order = kOrderAI18;
+                const SDL_Point bestLane = MovementSystem::findBestSeaLaneForEurope(
+                    ctx.state, ctx.gameData, *u);
+                if (MovementSystem::isSeaLane(ctx.state, ux, uy) &&
+                    ((bestLane.x == ux && bestLane.y == uy) || bestLane.x < 0)) {
+                    MovementSystem::sendShipToEurope(ctx.state, ctx.gameData, unitIndex, false);
+                    ++ctx.report.shipsDispatched;
+                    return false;
+                }
+                if (bestLane.x >= 0 && bestLane.y >= 0) {
+                    return executeMoveStep(ctx, unitIndex, bestLane.x, bestLane.y, outRemovedAtOrBeforeCount);
+                }
+                return false;
+            }
+            // Empty idle transport: if colonists/soldiers are waiting on the Europe docks and no other
+            // transport is already in Europe or sailing home, return to Europe to fetch them.
+            if (MovementSystem::getTotalUsedHolds(ctx.state, ctx.gameData, unitIndex) == 0) {
+                bool hasWaitingEuropeUnit = false;
+                bool otherTransportHeadingHome = false;
+                for (int ui = 0; ui < static_cast<int>(ctx.state.getUnits().size()); ++ui) {
+                    if (ui == unitIndex) continue;
+                    const auto& ou = ctx.state.getUnits()[ui];
+                    if (isUnitDeadOrRemoved(ou) || static_cast<int>(ou.owner) != nation) continue;
+                    if (MovementSystem::isNavalUnit(ctx.gameData, ou.type)) {
+                        const auto* oInfo = ctx.gameData.getUnitByIndex(ou.type);
+                        if (oInfo && oInfo->cargo > 0) {
+                            if (ou.order == kOrderAI18 ||
+                                (ou.isInEuropeOrTransit() &&
+                                 (ou.getEuropeTransitState() == Colonize::EuropeTransitState::InEurope ||
+                                  ou.getEuropeTransitState() == Colonize::EuropeTransitState::BoundForEurope ||
+                                  ou.getEuropeTransitState() == Colonize::EuropeTransitState::ExpectedSoonInEurope))) {
+                                otherTransportHeadingHome = true;
+                            }
+                        }
+                    } else if (ou.isInEuropeOrTransit() &&
+                               ou.getEuropeTransitState() == Colonize::EuropeTransitState::InEurope &&
+                               MovementSystem::getCarrierUnitIndex(ctx.state, ui) < 0) {
+                        hasWaitingEuropeUnit = true;
+                    }
+                }
+                if (hasWaitingEuropeUnit && !otherTransportHeadingHome) {
+                    u->order = kOrderAI18;
+                    if (MovementSystem::isSeaLane(ctx.state, ux, uy)) {
+                        MovementSystem::sendShipToEurope(ctx.state, ctx.gameData, unitIndex, false);
+                        ++ctx.report.shipsDispatched;
+                        return false;
+                    }
+                }
             }
         }
         return false;
@@ -921,12 +1369,12 @@ bool ClassicUnitTactics::stepSingleUnit(
                 const size_t beforeMissionCount = ctx.state.getUnits().size();
                 auto mres = NativeSystem::establishMission(ctx.state, ctx.gameData, unitIndex, bestVillageIdx);
                 (void)mres;
-                if (outRemovedAtOrBeforeSelf && ctx.state.getUnits().size() < beforeMissionCount) {
-                    *outRemovedAtOrBeforeSelf = true;
+                if (outRemovedAtOrBeforeCount && ctx.state.getUnits().size() < beforeMissionCount) {
+                    *outRemovedAtOrBeforeCount = 1;
                 }
                 return false; // Pass 2 stops cleanly when removeUnit shrinks vector
             }
-            return executeMoveStep(ctx, unitIndex, tv.x, tv.y, outRemovedAtOrBeforeSelf);
+            return executeMoveStep(ctx, unitIndex, tv.x, tv.y, outRemovedAtOrBeforeCount);
         }
         return false;
     }
@@ -950,11 +1398,11 @@ bool ClassicUnitTactics::stepSingleUnit(
                 const int treasureGold = std::max(100, static_cast<int>(u->profession) * 100);
                 const auto nEnum = static_cast<Colonize::Nation>(nation);
                 ctx.state.setGold(nEnum, ctx.state.getGold(nEnum) + static_cast<uint32_t>(treasureGold));
-                if (outRemovedAtOrBeforeSelf) *outRemovedAtOrBeforeSelf = true;
+                if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 1;
                 ctx.state.removeUnit(unitIndex);
                 return false;
             }
-            return executeMoveStep(ctx, unitIndex, bestTargetX, bestTargetY, outRemovedAtOrBeforeSelf);
+            return executeMoveStep(ctx, unitIndex, bestTargetX, bestTargetY, outRemovedAtOrBeforeCount);
         }
         return false;
     }
@@ -993,7 +1441,7 @@ bool ClassicUnitTactics::stepSingleUnit(
                 }
             }
             if (bestCoastX >= 0) {
-                return executeMoveStep(ctx, unitIndex, bestCoastX, bestCoastY, outRemovedAtOrBeforeSelf);
+                return executeMoveStep(ctx, unitIndex, bestCoastX, bestCoastY, outRemovedAtOrBeforeCount);
             }
             return false;
         }
@@ -1025,7 +1473,7 @@ bool ClassicUnitTactics::stepSingleUnit(
                     }
                 }
                 if (u->holdsOccupied > 0 && bestCoastX >= 0) {
-                    return executeMoveStep(ctx, unitIndex, bestCoastX, bestCoastY, outRemovedAtOrBeforeSelf);
+                    return executeMoveStep(ctx, unitIndex, bestCoastX, bestCoastY, outRemovedAtOrBeforeCount);
                 }
                 return false;
             }
@@ -1053,7 +1501,7 @@ bool ClassicUnitTactics::stepSingleUnit(
             }
         }
         if (bestInlandX >= 0) {
-            return executeMoveStep(ctx, unitIndex, bestInlandX, bestInlandY, outRemovedAtOrBeforeSelf);
+            return executeMoveStep(ctx, unitIndex, bestInlandX, bestInlandY, outRemovedAtOrBeforeCount);
         }
         return false;
     }
@@ -1079,21 +1527,18 @@ bool ClassicUnitTactics::stepSingleUnit(
                 ctx.state, ctx.gameData, unitIndex,
                 intent.targetUnitIndex, intent.targetColonyIndex, intent.targetVillageIndex);
             if (odds.attackerWinPercent >= 35 || u->order == kOrderAI14) {
-                const size_t beforeCombatCount = ctx.state.getUnits().size();
                 const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
                 auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
                 ++ctx.report.battlesInitiated;
-                if (outRemovedAtOrBeforeSelf && ctx.state.getUnits().size() < beforeCombatCount) {
-                    *outRemovedAtOrBeforeSelf =
-                        ((!cres.attackerWon && cres.attackerNewType < 0)) ||
-                        (intent.targetUnitIndex >= 0 && intent.targetUnitIndex < unitIndex);
+                if (outRemovedAtOrBeforeCount) {
+                    *outRemovedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
                 }
                 return false;
             }
         }
     }
 
-    return executeMoveStep(ctx, unitIndex, gx, gy, outRemovedAtOrBeforeSelf);
+    return executeMoveStep(ctx, unitIndex, gx, gy, outRemovedAtOrBeforeCount);
 }
 
 bool ClassicUnitTactics::moveUnitStepToward(
@@ -1251,7 +1696,7 @@ void ClassicUnitTactics::executeREFInvasion(AIContext& ctx) {
 
         const int tx = targetX;
         const int ty = targetY;
-        bool erasedEarlierOrCurrent = false;
+        int removedAtOrBeforeCount = 0;
         int steps = 0;
         while (steps < kMaxUnitStepsPerTurn &&
                i < units.size() &&
@@ -1264,25 +1709,20 @@ void ClassicUnitTactics::executeREFInvasion(AIContext& ctx) {
                 int colIdx = ctx.state.getColonyIndexAt(tx, ty);
                 if (defIdx >= 0 || colIdx >= 0) {
                     const Colonize::UnitData atkSnap = units[i];
-                    size_t beforeCount = units.size();
                     auto odds = CombatSystem::calculateCombatOdds(
                         ctx.state, ctx.gameData, static_cast<int>(i), defIdx, colIdx, -1);
                     const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
                     auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
                     ++ctx.report.battlesInitiated;
                     emitAIMoveEvent(ctx, atkSnap, static_cast<int>(i), curX, curY, tx, ty, true);
-                    if (units.size() < beforeCount &&
-                        ((!cres.attackerWon && cres.attackerNewType < 0) ||
-                         (defIdx >= 0 && defIdx < static_cast<int>(i)))) {
-                        erasedEarlierOrCurrent = true;
-                    }
+                    removedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
                 }
                 break;
             }
-            bool removedAtOrBeforeSelf = false;
-            bool stepped = executeMoveStep(ctx, static_cast<int>(i), tx, ty, &removedAtOrBeforeSelf);
-            if (removedAtOrBeforeSelf) {
-                erasedEarlierOrCurrent = true;
+            int stepRemoved = 0;
+            bool stepped = executeMoveStep(ctx, static_cast<int>(i), tx, ty, &stepRemoved);
+            if (stepRemoved > 0) {
+                removedAtOrBeforeCount = stepRemoved;
                 break;
             }
             if (isShip && carryingPassengers && nearestRebelColX >= 0 && i < units.size()) {
@@ -1307,8 +1747,11 @@ void ClassicUnitTactics::executeREFInvasion(AIContext& ctx) {
             }
             ++steps;
         }
-        if (!erasedEarlierOrCurrent) {
+        if (removedAtOrBeforeCount <= 0) {
             ++i;
+        } else if (removedAtOrBeforeCount > 1) {
+            const size_t stepBack = static_cast<size_t>(removedAtOrBeforeCount - 1);
+            i = (i >= stepBack) ? (i - stepBack) : 0;
         }
     }
 }

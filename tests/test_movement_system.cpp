@@ -2698,6 +2698,230 @@ TEST(test_numpad_and_diagonal_nav_keys_movement_and_dialogs) {
     assert(!actions.empty() && actions[0].action == Viceroy::VillageAction::TradeWithVillage);
 }
 
+TEST(test_goto_port_europe_pacific_malus_and_magellan) {
+    const auto gameData = loadTestGameData();
+
+    // Case 1: 20x20 open ocean map with Pacific sea lane at x=1 (Layer 1 0x20) and Atlantic sea lane at x=13.
+    // A Caravel (4 MP) at (5, 10):
+    //   - Pacific (1, 10): 4 tiles away -> 0 map turns + 4 Pacific transit turns = 4 turns (no Magellan)
+    //   - Atlantic (13, 10): 8 tiles away -> 1 map turn + 2 Atlantic transit turns = 3 turns
+    // Without Magellan, Atlantic (3 turns) must win despite Pacific being closer in tiles.
+    // With Magellan (+1 MP, Pacific transit reduced from 4 to 2 turns):
+    //   - Pacific (1, 10): 4 tiles away -> 0 map turns + 2 transit turns = 2 turns
+    //   - Atlantic (13, 10): 8 tiles away -> 1 map turn + 2 transit turns = 3 turns
+    // With Magellan, Pacific (2 turns) must win.
+    {
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Drake", 20, 20, true);
+        state->setGameData(&gameData);
+        state->getUnits().clear();
+        state->getColonies().clear();
+
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 20; ++x) {
+                state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01)); // Ocean
+                state->setTile(1, x, y, makeTile(0));
+            }
+            // West (Pacific) sea lane at x=1
+            state->setTile(0, 1, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+            state->setTile(1, 1, y, makeTile(0x20));
+            // East (Atlantic) sea lane at x=13
+            state->setTile(0, 13, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+        }
+
+        // Even if lastSeaLane is set to the Pacific, routing must evaluate total travel time
+        state->setLastSeaLane(Colonize::Nation::English, 1, 10);
+
+        Colonize::UnitData caravel{};
+        caravel.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        caravel.x = 5;
+        caravel.y = 10;
+        caravel.moves = 0;
+        const int shipIdx = state->addUnit(caravel);
+        const auto* ship = state->getUnit(shipIdx);
+
+        assert(Viceroy::MovementSystem::calculateTransatlanticTransitTurns(*state, gameData, *ship, 1, 10) == 4);
+        assert(Viceroy::MovementSystem::calculateTransatlanticTransitTurns(*state, gameData, *ship, 13, 10) == 2);
+
+        const SDL_Point beforeMagellan = Viceroy::MovementSystem::findBestSeaLaneForEurope(*state, gameData, *ship);
+        assert(beforeMagellan.x == 13 && beforeMagellan.y == 10);
+
+        // Add Ferdinand Magellan to English Continental Congress -> removes Pacific malus
+        state->setFoundingFatherOwner(Colonize::FoundingFatherId::FerdinandMagellan, 0);
+        assert(Viceroy::MovementSystem::calculateTransatlanticTransitTurns(*state, gameData, *ship, 1, 10) == 2);
+
+        const SDL_Point afterMagellan = Viceroy::MovementSystem::findBestSeaLaneForEurope(*state, gameData, *ship);
+        assert(afterMagellan.x == 1 && afterMagellan.y == 10);
+    }
+
+    // Case 2: Far west coast colony (40x20 map, Pacific at x=1, Atlantic at x=38).
+    // Even without Magellan, a Caravel at (4, 10) takes 0+4=4 turns via Pacific vs 8+2=10 turns via Atlantic,
+    // so it must choose Pacific (1, 10) even when lastSeaLane is on the Atlantic (38, 10).
+    {
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Balboa", 40, 20, true);
+        state->setGameData(&gameData);
+        state->getUnits().clear();
+        state->getColonies().clear();
+
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 40; ++x) {
+                state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01));
+                state->setTile(1, x, y, makeTile(0));
+            }
+            state->setTile(0, 1, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+            state->setTile(1, 1, y, makeTile(0x20));
+            state->setTile(0, 38, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+        }
+
+        state->setLastSeaLane(Colonize::Nation::Spanish, 38, 10);
+
+        Colonize::UnitData caravel{};
+        caravel.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        caravel.x = 4;
+        caravel.y = 10;
+        caravel.moves = 0;
+        const int shipIdx = state->addUnit(caravel);
+        const auto* ship = state->getUnit(shipIdx);
+
+        const SDL_Point best = Viceroy::MovementSystem::findBestSeaLaneForEurope(*state, gameData, *ship);
+        assert(best.x == 1 && best.y == 10);
+
+        // Execute GoTo Europe order and verify automatic departure upon reaching (1, 10)
+        auto* mutShip = state->getUnit(shipIdx);
+        mutShip->order = Viceroy::UnitActionSystem::kOrderGoTo;
+        mutShip->setGotoTarget(static_cast<uint16_t>(best.x), static_cast<uint16_t>(best.y));
+        mutShip->setGoToEurope(true);
+        Viceroy::UnitActionSystem::advanceTurnUnits(*state, gameData);
+        mutShip = state->getUnit(shipIdx);
+        assert(mutShip->isInEuropeOrTransit());
+        assert(mutShip->getEuropeTransitState() == Colonize::EuropeTransitState::BoundForEurope);
+        assert(mutShip->getTransitTurns() == 4);
+    }
+
+    // Case 3: Landmass barrier separating Pacific and Atlantic — ship on Pacific side cannot sail through land
+    {
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Cook", 20, 20, true);
+        state->setGameData(&gameData);
+        state->getUnits().clear();
+        state->getColonies().clear();
+
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 20; ++x) {
+                state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01));
+                state->setTile(1, x, y, makeTile(0));
+            }
+            state->setTile(0, 1, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+            state->setTile(1, 1, y, makeTile(0x20));
+            state->setTile(0, 10, y, makeTile(0x02)); // Full N-S land barrier at x=10
+            state->setTile(0, 13, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+        }
+
+        Colonize::UnitData caravel{};
+        caravel.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        caravel.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        caravel.x = 5;
+        caravel.y = 10;
+        caravel.moves = 0;
+        const int shipIdx = state->addUnit(caravel);
+
+        const SDL_Point best = Viceroy::MovementSystem::findBestSeaLaneForEurope(*state, gameData, *state->getUnit(shipIdx));
+        assert(best.x == 1 && best.y == 10);
+    }
+
+    // Case 4: SidePanelWidget::formatUnitOrderString formats GoTo destinations:
+    //   - Europe Atlantic -> "Go To <@HOMEPORT>"
+    //   - Europe Pacific  -> "Go To <@HOMEPORT> (Pacific)"
+    //   - Colony          -> "Go To <ColonyName>"
+    //   - Coordinates     -> "Go To (x,y)"
+    {
+        Colonize::GameData extGameData;
+        const Colonize::GameData* fmtGameData = &gameData;
+        const auto assets = ViceroyTest::getAssetsDir();
+        if (!assets.empty() && std::filesystem::exists("extensions/LABELS.TXT.EXT")) {
+            Colonize::ExtensionLoadOptions opts;
+            opts.builtinOverlayDirs = {"extensions"};
+            if (extGameData.load(assets.string(), opts)) {
+                fmtGameData = &extGameData;
+            }
+        }
+
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Drake", 20, 20, true);
+        state->setGameData(fmtGameData);
+        state->getUnits().clear();
+        state->getColonies().clear();
+
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 20; ++x) {
+                state->setTile(0, x, y, makeTile(Colonize::TerrainFeature::Sea | 0x01));
+                state->setTile(1, x, y, makeTile(0));
+            }
+            state->setTile(0, 1, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+            state->setTile(1, 1, y, makeTile(0x20));
+            state->setTile(0, 18, y, makeTile(Colonize::TerrainFeature::Sea | 0x02));
+        }
+
+        // Explicit 0x20 Pacific markers present -> unmarked western water tile is NOT Pacific
+        assert(Viceroy::MovementSystem::isPacificTile(*state, 1, 8));
+        assert(!Viceroy::MovementSystem::isPacificTile(*state, 5, 8));
+        assert(!Viceroy::MovementSystem::isPacificTile(*state, 0, 0));
+
+        Colonize::ColonyData col{};
+        col.x = 10;
+        col.y = 8;
+        col.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        std::snprintf(col.name, sizeof(col.name), "%s", "Jamestown");
+        state->getColonies().push_back(col);
+
+        Colonize::UnitData ship{};
+        ship.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+        ship.x = 6;
+        ship.y = 8;
+        ship.order = Viceroy::UnitActionSystem::kOrderGoTo;
+
+        // Atlantic Europe (English -> London from NAMES.TXT @HOMEPORT)
+        ship.setGotoTarget(18, 8);
+        ship.setGoToEurope(true);
+        assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To London");
+
+        // Cleared (0,0) target with GoToEurope must NOT falsely show "(Pacific)"
+        ship.setGotoTarget(0, 0);
+        ship.setGoToEurope(true);
+        assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To London");
+
+        // Pacific Europe (Spanish -> Seville (Pacific) when LABELS.TXT.EXT is loaded)
+        ship.owner = static_cast<uint8_t>(Colonize::Nation::Spanish);
+        ship.setGotoTarget(1, 8);
+        ship.setGoToEurope(true);
+        if (fmtGameData == &extGameData) {
+            assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To Seville (Pacific)");
+        } else {
+            assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To Seville");
+        }
+
+        // Colony destination
+        ship.owner = static_cast<uint8_t>(Colonize::Nation::English);
+        ship.setGotoTarget(10, 8);
+        ship.setGoToEurope(false);
+        assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To Jamestown");
+
+        // Arbitrary map coordinates
+        ship.setGotoTarget(12, 15);
+        ship.setGoToEurope(false);
+        assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To (12,15)");
+
+        // Cleared (0,0) non-Europe GoTo target must NOT show "(0,0)"
+        ship.setGotoTarget(0, 0);
+        ship.setGoToEurope(false);
+        assert(Viceroy::SidePanelWidget::formatUnitOrderString(ship, state.get(), fmtGameData) == "Go To");
+    }
+}
+
 int main() {
     std::cout << "========================================\n";
     std::cout << "Running Movement, Exploration & Action Tests\n";
@@ -2732,6 +2956,7 @@ int main() {
     test_caravel_goto_friendly_colony_with_seen_mask_multi_turn_runner();
     test_section3_and_4_regression_fixes_runner();
     test_numpad_and_diagonal_nav_keys_movement_and_dialogs_runner();
+    test_goto_port_europe_pacific_malus_and_magellan_runner();
 
     std::cout << "========================================\n";
     std::cout << "Results: " << gTestsPassed << " / " << gTestsRun << " tests passed.\n";
