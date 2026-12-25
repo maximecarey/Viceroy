@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-24
+
 ### Added
 - Added **Play Sequences** (`@VICEROY_SEQUENCES`) to the **Cheat** menu via `extensions/MENU.TXT.EXT` (`@CUP`) and `extensions/GAME.TXT.EXT`, allowing on-demand preview of the King's Audience (Tax Demand), Opening Cinematic, Declaration of Independence signature ceremony, and Closing Celebration without mutating campaign state.
 - Added a foreign nation / native tribe turn indicator at the bottom of the right sidebar (`SidePanelWidget`): during another nation's or tribe's turn, displays `"Waiting for your turn"` and `"(Press space to skip)"` (in gold when skippable, loaded from `extensions/LABELS.TXT.EXT` `@MISC[222..223]`), plus an 8px-high full-width color stripe in the faction's palette color with the faction name (`NAMES.TXT @COUNTRY` / `@TRIBES`) centered on top of the stripe in the tiny font using the faction's darker palette tone. Pressing `Space` during AI turn playback skips all remaining turn animations while still applying all AI moves and advancing directly to the player's next turn.
