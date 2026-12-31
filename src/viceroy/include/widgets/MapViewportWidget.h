@@ -198,6 +198,10 @@ private:
     int _masterMapWidth = 0;
     int _masterMapHeight = 0;
     bool _mapDirty = true;
+    // Cache last-applied scale mode so we only call SDL_SetTextureScaleMode when
+    // it actually changes. On Mesa+OpenGL, repeating the call every frame on a
+    // SDL_TEXTUREACCESS_TARGET texture crashes inside GL_SetTextureScaleMode.
+    int _lastScaleMode = -1;
     std::vector<uint8_t> _tileHasCycling;
     std::vector<uint64_t> _tileCycleGen;
     UnitRenderer _unitRenderer;

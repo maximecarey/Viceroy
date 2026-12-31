@@ -1,5 +1,14 @@
 # Viceroy
 
+> [!IMPORTANT]
+> **Fork branch: `fix/mesa-scale-mode` — Mesa/OpenGL crash fix.**
+> This branch carries a single targeted patch submitted upstream as [maximecarey/Viceroy#41](https://github.com/maximecarey/Viceroy/pull/41):
+>
+> - Fixes a reproducible SIGSEGV in `MapViewportWidget::renderImpl` on Mesa + OpenGL (AMD / RADV, Mesa 26.x; reproduced on Steam Deck SteamOS 3 and Ubuntu 26.04) that hits shortly after the 1492 Royal Audience when the overworld starts rendering.
+> - Root cause: `SDL_SetTextureScaleMode` was being called every frame on an `SDL_TEXTUREACCESS_TARGET` texture; Mesa's `GL_SetTextureScaleMode` dereferences `texture->driverdata` which is NULL on repeat invocations.
+> - Fix: cache the last-applied scale mode in the widget and only re-issue the call when the user's `scaling_filter` setting actually changes; reset the cache whenever the texture itself is (re)created. ~12 LoC, no behaviour change on non-Mesa backends.
+> - Workaround without the patch: run with `SDL_RENDER_DRIVER=software`.
+
 **Viceroy** is a modern, portable C++23 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
 
 The project aims to faithfully preserve and modernize the original DOS game experience on contemporary operating systems (Linux, Windows, macOS) with native high-resolution presentation, cross-platform audio mixing, polyphonic General MIDI soundtrack playback, and comprehensive asset parsing tools.

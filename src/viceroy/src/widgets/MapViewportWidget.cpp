@@ -77,6 +77,7 @@ void MapViewportWidget::clearTextureCaches() {
     _unitRenderer.clearCache();
     _masterMapWidth = 0;
     _masterMapHeight = 0;
+    _lastScaleMode = -1;
     std::fill(_tileHasCycling.begin(), _tileHasCycling.end(), 0);
     std::fill(_tileCycleGen.begin(), _tileCycleGen.end(), 0);
     _mapDirty = true;
@@ -525,6 +526,7 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         }
         _masterMapWidth = 0;
         _masterMapHeight = 0;
+        _lastScaleMode = -1;
 
         SDL_RendererInfo rendererInfo{};
         if (SDL_GetRendererInfo(renderer, &rendererInfo) == 0) {
@@ -1358,7 +1360,13 @@ void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetMa
         const SDL_ScaleMode mode = (cfg->getScalingFilterMode() == ScalingFilterMode::Linear)
             ? SDL_ScaleModeLinear
             : SDL_ScaleModeNearest;
-        SDL_SetTextureScaleMode(_masterMapTexture, mode);
+        // Repeating this call every frame crashes inside Mesa's
+        // GL_SetTextureScaleMode on SDL_TEXTUREACCESS_TARGET textures (observed
+        // on AMD/Mesa 26.x). Only re-apply when the mode has changed.
+        if (static_cast<int>(mode) != _lastScaleMode) {
+            SDL_SetTextureScaleMode(_masterMapTexture, mode);
+            _lastScaleMode = static_cast<int>(mode);
+        }
     }
 #endif
 
